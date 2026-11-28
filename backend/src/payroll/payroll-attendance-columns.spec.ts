@@ -93,6 +93,83 @@ describe('payroll attendance upload — column handling', () => {
     code: string,
   ) => upserts.find((u) => u.code === code)?.amount;
 
+  it('imports draft days, OT and deductions without touching employee leave balances', async () => {
+    const path = await writeSheet(
+      [
+        'Employee Code',
+        'Working Days',
+        'Payable Days',
+        'OT Hours',
+        'Other Deductions',
+        'PL Days',
+        'SL Days',
+      ],
+      [['E001', 30, 28, 4.5, 250, 1, 1]],
+    );
+    const { svc, saved, upserts, runEmp } = makeService();
+    (runEmp as any).employeeId = 'master-employee';
+    svc.syncEmployeePaidLeave = jest.fn(() => {
+      throw new Error('must not change balances');
+    });
+    const result = await svc.uploadAttendance('run-1', { path } as any, {
+      draftOnly: true,
+    });
+    expect(result).toMatchObject({ matched: 1, balanceSync: 'DEFERRED' });
+    expect(saved[0]).toMatchObject({
+      totalDays: 30,
+      daysPresent: 28,
+      lopDays: 2,
+      otHours: 4.5,
+    });
+    expect(valueOf(upserts, 'OTHER_DEDUCTIONS')).toBe(250);
+    expect(valueOf(upserts, 'PL_DAYS')).toBe(1);
+    expect(valueOf(upserts, 'SL_DAYS')).toBe(1);
+    expect(svc.syncEmployeePaidLeave).not.toHaveBeenCalled();
+  });
+
+  it('keeps the existing leave synchronization for an ordinary attendance upload', async () => {
+    const path = await writeSheet(
+      ['Employee Code', 'Working Days', 'Payable Days'],
+      [['E001', 30, 28]],
+    );
+    const { svc, runEmp } = makeService();
+    (runEmp as any).employeeId = 'master-employee';
+    svc.syncEmployeePaidLeave = jest.fn(async () => undefined);
+    await svc.uploadAttendance('run-1', { path } as any);
+    expect(svc.syncEmployeePaidLeave).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['PROCESSED', 'SUBMITTED', 'APPROVED', 'REJECTED'])(
+    'rejects draft-only import into %s before writing anything',
+    async (status) => {
+      const { svc, saved } = makeService();
+      svc.runRepo.findOne = async () => ({ id: 'run-1', status });
+      await expect(
+        svc.uploadAttendance(
+          'run-1',
+          { path: 'must-not-read' },
+          { draftOnly: true },
+        ),
+      ).rejects.toThrow('DRAFT');
+      expect(saved).toEqual([]);
+    },
+  );
+
+  it('does not auto-seed unrelated staff into an empty source draft', async () => {
+    const { svc, saved } = makeService();
+    svc.runEmpRepo.find = async () => [];
+    svc.empRepo.find = jest.fn();
+    await expect(
+      svc.uploadAttendance(
+        'run-1',
+        { path: 'must-not-read' },
+        { draftOnly: true },
+      ),
+    ).rejects.toThrow('Select the draft employees');
+    expect(svc.empRepo.find).not.toHaveBeenCalled();
+    expect(saved).toEqual([]);
+  });
+
   it('reads each column under its own header', async () => {
     const path = await writeSheet(
       ['Employee Code', 'Working Days', 'Payable Days', 'OT Hours'],
