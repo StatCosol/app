@@ -121,7 +121,7 @@ import {
             <div class="flex items-start justify-between mb-3">
               <div class="flex-1 min-w-0">
                 <div class="flex items-center gap-2 mb-1">
-                  <h3 class="font-semibold text-gray-900">{{ obs.observationTitle || 'Observation' }}</h3>
+                  <h3 class="font-semibold text-gray-900">{{ displayTitle(obs) }}</h3>
                   <ui-status-badge [status]="obs.status"></ui-status-badge>
                   <span class="px-2 py-0.5 text-xs font-medium rounded"
                         [ngClass]="{
@@ -131,9 +131,9 @@ import {
                         }">{{ obs.riskRating }}</span>
                 </div>
                 <p class="text-sm text-gray-500">
-                  {{ obs.findingType }} · {{ obs.createdAt | date:'mediumDate' }}
+                  {{ humanize(obs.findingType) }} · {{ obs.createdAt | date:'mediumDate' }}
                   @if (obs.applicableState) {
-<span> · {{ obs.applicableState }}</span>
+<span> · {{ stateName(obs.applicableState) }}</span>
 }
                 </p>
               </div>
@@ -187,9 +187,9 @@ import {
 <div class="mt-3 flex items-center gap-2">
               <span class="text-xs text-gray-500">AI Confidence:</span>
               <div class="w-24 h-2 bg-gray-200 rounded-full">
-                <div class="h-2 rounded-full bg-amber-500" [style.width.%]="obs.confidenceScore * 100"></div>
+                <div class="h-2 rounded-full bg-amber-500" [style.width.%]="confidencePercent(obs.confidenceScore)"></div>
               </div>
-              <span class="text-xs text-gray-600">{{ (obs.confidenceScore * 100) | number:'1.0-0' }}%</span>
+              <span class="text-xs text-gray-600">{{ confidencePercent(obs.confidenceScore) }}%</span>
             </div>
 }
           </div>
@@ -202,15 +202,15 @@ import {
       @if (selectedObs) {
 <ui-modal [isOpen]="!!selectedObs" size="lg" (closed)="selectedObs = null">
         <div header>
-          <h2 class="text-lg font-semibold">{{ selectedObs.observationTitle || 'Observation Details' }}</h2>
+          <h2 class="text-lg font-semibold">{{ displayTitle(selectedObs) }}</h2>
         </div>
         <div body>
           <div class="space-y-4">
             <div class="grid grid-cols-2 gap-4 text-sm">
               <div><span class="text-gray-500">Status:</span> <ui-status-badge [status]="selectedObs.status"></ui-status-badge></div>
               <div><span class="text-gray-500">Risk:</span> <span class="font-medium">{{ selectedObs.riskRating }}</span></div>
-              <div><span class="text-gray-500">Type:</span> <span>{{ selectedObs.findingType }}</span></div>
-              <div><span class="text-gray-500">State:</span> <span>{{ selectedObs.applicableState || 'N/A' }}</span></div>
+              <div><span class="text-gray-500">Type:</span> <span>{{ humanize(selectedObs.findingType) }}</span></div>
+              <div><span class="text-gray-500">State:</span> <span>{{ selectedObs.applicableState ? stateName(selectedObs.applicableState) : 'N/A' }}</span></div>
               <div><span class="text-gray-500">Timeline:</span> <span>{{ selectedObs.timelineDays || 'N/A' }} days</span></div>
               <div><span class="text-gray-500">Model:</span> <span>{{ selectedObs.aiModel || 'Rule-based' }}</span></div>
             </div>
@@ -360,7 +360,62 @@ export class AuditorAiAuditComponent implements OnInit, OnDestroy {
     this.cdr.markForCheck();
   }
 
+  /** Stored scores are 0-100 (older rows may be 0-1); always show 0-100. */
+  confidencePercent(score: number | string | null | undefined): number {
+    return aiConfidencePercent(score);
+  }
+
+  humanize(code: string | null | undefined): string {
+    return humanizeCode(code);
+  }
+
+  stateName(state: string | null | undefined): string {
+    return titleCaseState(state);
+  }
+
+  displayTitle(obs: AuditObservation | null | undefined): string {
+    return aiObservationTitle(obs);
+  }
+
   trackObs(_: number, obs: AuditObservation): string {
     return obs.id;
   }
+}
+
+export function aiConfidencePercent(score: number | string | null | undefined): number {
+  const n = Number(score);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return Math.min(100, Math.round(n <= 1 ? n * 100 : n));
+}
+
+/** NON_COMPLIANCE -> Non-compliance; ordinary text is left alone. */
+export function humanizeCode(code: string | null | undefined): string {
+  const v = String(code || '').trim();
+  if (!/^[A-Z0-9]+(_[A-Z0-9]+)*$/.test(v)) return v;
+  const words = v.toLowerCase().split('_').join(' ');
+  return (words.charAt(0).toUpperCase() + words.slice(1)).replace(/^Non /, 'Non-');
+}
+
+export function titleCaseState(state: string | null | undefined): string {
+  const v = String(state || '').trim();
+  if (!v || v !== v.toLowerCase()) return v;
+  return v.replace(/\b([a-z])/g, (c) => c.toUpperCase());
+}
+
+/** Older fallback titles read "Non-Compliance: NON_COMPLIANCE"; name the finding instead. */
+export function aiObservationTitle(
+  obs: { observationTitle?: string | null; findingDescription?: string | null } | null | undefined,
+): string {
+  const raw = String(obs?.observationTitle || '').trim();
+  if (!raw) return 'Observation';
+  const [prefix, ...rest] = raw.split(':');
+  if (!rest.length) return raw;
+  const tail = humanizeCode(rest.join(':').trim());
+  const key = (x: string) => x.toLowerCase().replace(/[^a-z]/g, '');
+  const finding = String(obs?.findingDescription || '').trim();
+  if (key(prefix) === key(tail) && finding) {
+    const short = finding.length > 80 ? `${finding.slice(0, 77).trimEnd()}…` : finding;
+    return `${prefix.trim()}: ${short}`;
+  }
+  return `${prefix.trim()}: ${tail}`;
 }

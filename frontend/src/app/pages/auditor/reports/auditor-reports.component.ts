@@ -28,6 +28,8 @@ import { AuditorReportPending } from '../auditor-dashboard.dto';
     EmptyStateComponent, LoadingSpinnerComponent, FormSelectComponent,
   ],
   templateUrl: './auditor-reports.component.html',
+  // Keep whole words at phone width; "anywhere" squeezed columns to a few letters.
+  styles: [`:host ::ng-deep .reports-table td, :host ::ng-deep .reports-table th { overflow-wrap: break-word; word-break: normal; }`],
 })
 export class AuditorReportsComponent implements OnInit, OnDestroy {
   preview: AuditFilePreview | null = null;
@@ -37,6 +39,13 @@ export class AuditorReportsComponent implements OnInit, OnDestroy {
   loading = true;
   reports: AuditorReportPending[] = [];
   filteredReports: AuditorReportPending[] = [];
+  // Paged in the browser like the workboard queue, so the list stays short.
+  readonly pageSize = 15;
+  page = 1;
+  get pagedReports(): AuditorReportPending[] {
+    const start = (this.page - 1) * this.pageSize;
+    return this.filteredReports.slice(start, start + this.pageSize);
+  }
   statusFilter = '';
   searchTerm = '';
   private destroy$ = new Subject<void>();
@@ -133,6 +142,12 @@ export class AuditorReportsComponent implements OnInit, OnDestroy {
     return !['COMPLETED', 'CLOSED', 'CANCELLED'].includes(audit) && !row.reportHeld && (!report || report === 'DRAFT');
   }
 
+  /** A planned audit with no report yet has nothing to preview. */
+  hasReportContent(row: AuditorReportPending): boolean {
+    const audit = String(row.status || '').toUpperCase();
+    return !['PLANNED', 'ASSIGNED'].includes(audit) || !!row.reportStatus;
+  }
+
   applyFilter(): void {
     let result = [...this.reports];
     if (this.statusFilter) {
@@ -147,6 +162,7 @@ export class AuditorReportsComponent implements OnInit, OnDestroy {
       );
     }
     this.filteredReports = result;
+    this.page = 1;
   }
 
   onStatusFilterChange(val: string): void {

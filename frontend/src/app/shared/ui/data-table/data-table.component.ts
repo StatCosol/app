@@ -185,7 +185,7 @@ export class TableCellDirective {
       <!-- Pagination -->
       @if (showPagination && !loading && data.length > 0) {
 <div
-           class="table-pagination px-6 py-4 border-t border-gray-100 bg-gray-50/60 flex items-center justify-between">
+           class="table-pagination px-4 sm:px-6 py-4 border-t border-gray-100 bg-gray-50/60 flex flex-wrap items-center justify-between gap-3">
         <div class="text-sm text-gray-500 font-medium">
           Showing <span class="text-gray-800">{{ startItem }}</span> to <span class="text-gray-800">{{ endItem }}</span> of <span class="text-gray-800">{{ totalItems }}</span>
         </div>

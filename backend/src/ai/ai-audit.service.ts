@@ -87,7 +87,17 @@ export class AiAuditService {
       );
     }
 
-    const state = applicableState || branchInfo[0]?.statecode || 'India';
+    const rawState = String(
+      applicableState || branchInfo[0]?.statecode || 'India',
+    ).trim();
+    // "telangana" -> "Telangana"; codes and mixed case are kept as typed.
+    const state =
+      rawState === rawState.toLowerCase()
+        ? rawState.replace(
+            /(^|s)([a-z])/g,
+            (_m, sp: string, c: string) => sp + c.toUpperCase(),
+          )
+        : rawState;
 
     let observation: Partial<AiAuditObservationEntity> = {
       auditId: auditId || null,
@@ -262,7 +272,10 @@ export class AiAuditService {
     };
 
     return {
-      observationTitle: `Non-Compliance: ${findingType || 'General Finding'}`,
+      // Name the finding itself; the type code ("NON_COMPLIANCE") read as noise.
+      observationTitle: `Non-Compliance: ${
+        finding.length > 80 ? `${finding.slice(0, 77).trimEnd()}…` : finding
+      }`,
       observationText: `During the audit, the following non-compliance was identified:\n\n${finding}\n\nThis constitutes a violation under ${rule.section}. ${state ? `State-specific rules of ${state} may apply.` : ''}`,
       consequence: rule.consequence,
       sectionReference: rule.section,

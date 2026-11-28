@@ -151,6 +151,20 @@ export class AuditorDashboardComponent implements OnInit, OnDestroy {
     return this.myAudits.slice(start, start + this.queuePageSize);
   }
 
+  // Upcoming = not yet due, nearest first. Overdue work already sits in the
+  // working queue, so repeating all of it here only doubled the page.
+  readonly upcomingLimit = 5;
+  get upcomingDue(): any[] {
+    const today = localDateKey(new Date());
+    return this.upcomingAudits.filter((a) => {
+      const due = a?.dueDate ? localDateKey(a.dueDate) : null;
+      return !due || due >= today;
+    });
+  }
+  get upcomingShown(): any[] {
+    return this.upcomingDue.slice(0, this.upcomingLimit);
+  }
+
   // Data tables
   myAudits: AuditorAuditItem[] = [];
   upcomingAudits: any[] = [];
@@ -744,4 +758,12 @@ export class AuditorDashboardComponent implements OnInit, OnDestroy {
   private statusKey(value: string | null | undefined): string {
     return String(value || '').trim().toUpperCase();
   }
+}
+
+/** YYYY-MM-DD in the viewer's own timezone; plain date strings pass through. */
+export function localDateKey(value: string | Date): string {
+  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return '';
+  return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
 }
