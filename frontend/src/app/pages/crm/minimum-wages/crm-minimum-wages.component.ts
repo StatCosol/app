@@ -1,10 +1,12 @@
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
+import { WageApplicationsComponent } from './wage-applications.component';
 import {
   ChangeDetectionStrategy,
   ChangeDetectorRef,
   Component,
   OnDestroy,
   OnInit,
+  ViewChild,
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -44,7 +46,7 @@ interface FormState extends UpsertWagePayload {
   standalone: true,
   selector: 'app-crm-minimum-wages',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent,
+  imports: [IconComponent, WageApplicationsComponent,
     CommonModule,
     FormsModule,
     PageHeaderComponent,
@@ -56,8 +58,9 @@ interface FormState extends UpsertWagePayload {
   template: `
     <ui-page-header
       title="Minimum Wages"
-      subtitle="View and filter statutory minimum wages. Only Admin can change nationwide rates."
+      subtitle="Only Admin prepares and publishes shared rates. CRM applies published rates to assigned clients and branches."
     ></ui-page-header>
+    <app-wage-applications />
 
     <!-- Filters -->
     <div class="card mb-4 p-4">
@@ -123,6 +126,7 @@ interface FormState extends UpsertWagePayload {
       <ng-template uiTableCell="scheduledEmployment" let-row>{{ row.scheduledEmployment || 'Default' }}</ng-template>
       <ng-template uiTableCell="actions" let-row>
         <div class="flex gap-2">
+          <button class="compact-action text-brand-600 text-sm" (click)="publish(row)" [disabled]="publishing" aria-label="Publish rate">Publish</button>
           <button class="compact-action text-brand-600 hover:underline text-sm" (click)="openEdit(row)" title="Edit" aria-label="Edit" data-action-label="Edit" data-action-icon="pencil"><ui-icon name="pencil" [size]="20" /></button>
           <button class="compact-action text-red-600 hover:underline text-sm" (click)="remove(row)" title="Delete" aria-label="Delete" data-action-label="Delete" data-action-icon="trash"><ui-icon name="trash" [size]="20" /></button>
         </div>
@@ -201,6 +205,8 @@ interface FormState extends UpsertWagePayload {
   `,
 })
 export class CrmMinimumWagesComponent implements OnInit, OnDestroy {
+  @ViewChild(WageApplicationsComponent) applications?: WageApplicationsComponent;
+  publishing = false;
   private destroy$ = new Subject<void>();
   readonly skills = SKILL_OPTIONS;
 
@@ -239,6 +245,17 @@ export class CrmMinimumWagesComponent implements OnInit, OnDestroy {
 
   get canManageRates(): boolean {
     return this.auth.getRoleCode() === 'ADMIN';
+  }
+
+  publish(row: MinimumWageRow): void {
+    if (!this.canManageRates || this.publishing) return;
+    this.publishing = true;
+    this.api.publish(row.id).pipe(takeUntil(this.destroy$), finalize(() => {
+      this.publishing = false; this.cdr.markForCheck();
+    })).subscribe({
+      next: () => { this.toast.success('Rate published for CRM application'); this.applications?.reload(); },
+      error: err => this.toast.error(err?.error?.message || 'Publication failed'),
+    });
   }
 
   get visibleColumns(): TableColumn[] {

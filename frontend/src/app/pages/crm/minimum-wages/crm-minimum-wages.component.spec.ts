@@ -12,7 +12,7 @@ describe('Minimum wages read-only CRM page', () => {
   const row: any = { id: 'test-rate', stateCode: 'TS', skillCategory: 'UNSKILLED', monthlyWage: 10000, effectiveFrom: '2026-11-01' };
   afterEach(() => TestBed.resetTestingModule());
   async function setup(role: string) {
-    const api = { list: vi.fn(() => of({ data: [row] })), create: vi.fn(() => of(row)), update: vi.fn(() => of(row)), remove: vi.fn(() => of({})) };
+    const api = { clients: vi.fn(() => of([])), publications: vi.fn(() => of([])), publish: vi.fn(() => of({})), list: vi.fn(() => of({ data: [row] })), create: vi.fn(() => of(row)), update: vi.fn(() => of(row)), remove: vi.fn(() => of({})) };
     const confirm = vi.fn(async () => true);
     await TestBed.configureTestingModule({ imports: [CrmMinimumWagesComponent], providers: [
       { provide: CrmMinimumWagesService, useValue: api },

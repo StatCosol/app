@@ -1,5 +1,6 @@
 import { operationalDate } from '../common/operational-date';
 import { validateInternshipPeriod } from './internship-period';
+import { appliedMinimumWage } from '../common/applied-minimum-wage';
 import {
   Injectable,
   BadRequestException,
@@ -125,6 +126,17 @@ export class EmployeesService {
     }
 
     const today = operationalDate();
+    const applied = await appliedMinimumWage(
+      (sql, values) => this.ds.query(sql, values),
+      {
+        clientId: params.clientId,
+        branchId: params.branchId,
+        stateCode,
+        skillCategory: skill,
+        scheduledEmployment: sched,
+        onDate: today,
+      },
+    );
     let row: { monthly_wage: string | number; effective_from: string } | null =
       null;
     try {
@@ -149,7 +161,7 @@ export class EmployeesService {
           LIMIT 1`,
         [stateCode, skill, today, sched],
       );
-      row = rows?.[0] || null;
+      row = applied || rows?.[0] || null;
     } catch (err) {
       this.logger.warn(
         `minimum_wages lookup failed for state=${stateCode} skill=${skill}: ${
