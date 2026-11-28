@@ -1,5 +1,6 @@
 import { createHash } from 'crypto';
 import { readIssuedReport } from './issued-report';
+import * as reportPdf from './utils/report-pdf';
 
 describe('Issued report downloads', () => {
   it('returns the exact archived bytes without reading mutable audit data', async () => {
@@ -30,11 +31,33 @@ describe('Issued report downloads', () => {
       'integrity check failed',
     );
   });
-  it('does not silently fabricate a legacy published PDF', async () => {
-    const db = { query: jest.fn().mockResolvedValue([]) };
-    await expect(readIssuedReport(db, 'legacy')).rejects.toThrow(
-      'archived PDF is unavailable',
+  it('serves a legacy report as a marked reconstruction and never archives it', async () => {
+    const rendered = Buffer.from('%PDF-reconstructed');
+    const render = jest
+      .spyOn(reportPdf, 'generateAuditReportPdfBuffer')
+      .mockResolvedValue(rendered);
+    const db = {
+      query: jest.fn(async (sql: string) => {
+        if (sql.includes('FROM audit_report_publications')) return [];
+        if (sql.includes('FROM audit_reports r'))
+          return [
+            {
+              audit_id: 'audit',
+              status: 'PUBLISHED',
+              report_type: 'CLIENT',
+              selected_observation_ids: [],
+            },
+          ];
+        return [];
+      }),
+    };
+    expect(await readIssuedReport(db, 'legacy')).toBe(rendered);
+    expect(render.mock.calls[0][0].notice).toMatch(
+      /^RECONSTRUCTED \d{4}-\d{2}-\d{2} .*NOT THE ORIGINALLY ISSUED COPY$/,
     );
-    expect(db.query).toHaveBeenCalledTimes(1);
+    expect(
+      db.query.mock.calls.some(([sql]) => /INSERT|UPDATE|DELETE/i.test(sql)),
+    ).toBe(false);
+    render.mockRestore();
   });
 });

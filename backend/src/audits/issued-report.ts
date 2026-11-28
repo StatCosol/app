@@ -2,6 +2,7 @@ import { BadRequestException } from '@nestjs/common';
 import { createHash } from 'crypto';
 import { fieldworkAppendix } from './audit-fieldwork-report';
 import { generateAuditReportPdfBuffer } from './utils/report-pdf';
+import { operationalDate } from '../common/operational-date';
 
 type Db = { query(sql: string, params?: any[]): Promise<any> };
 
@@ -13,10 +14,17 @@ export async function readIssuedReport(
     'SELECT pdf, sha256 FROM audit_report_publications WHERE report_id=$1',
     [reportId],
   );
+  // Reports published before archiving began (#889) have no stored copy. Serve
+  // a rebuild that says on every page it is not the issued document; it is
+  // never archived, so it can never pass for one.
   if (!row)
-    throw new BadRequestException(
-      'The archived PDF is unavailable for this legacy report. Reopen and publish a new revision; issued reports cannot be rebuilt from current findings.',
-    );
+    return (
+      await renderIssuedReport(
+        db,
+        reportId,
+        `RECONSTRUCTED ${operationalDate()} FROM CURRENT RECORDS - NOT THE ORIGINALLY ISSUED COPY`,
+      )
+    ).pdf;
   const pdf = Buffer.from(row.pdf);
   if (createHash('sha256').update(pdf).digest('hex') !== row.sha256)
     throw new BadRequestException(
@@ -31,6 +39,25 @@ export async function archiveIssuedReport(
   reportId: string,
   actorId: string | null,
 ) {
+  const { pdf, score } = await renderIssuedReport(db, reportId);
+  await db.query(
+    `INSERT INTO audit_report_publications(report_id, pdf, sha256, assessment_score, published_by)
+    VALUES ($1,$2,$3,$4,$5)`,
+    [
+      reportId,
+      pdf,
+      createHash('sha256').update(pdf).digest('hex'),
+      score,
+      actorId,
+    ],
+  );
+}
+
+async function renderIssuedReport(
+  db: Db,
+  reportId: string,
+  notice?: string,
+): Promise<{ pdf: Buffer; score: unknown }> {
   const [r] = await db.query(
     `SELECT r.*, a.audit_code, a.audit_type, a.period_code, a.score,
     c.client_name, b.branchname AS branch_name, u.name AS contractor_name
@@ -86,16 +113,7 @@ export async function archiveIssuedReport(
       evidenceFilePaths: o.evidence_file_paths,
       categoryName: o.category_name,
     })),
+    notice: notice ?? null,
   });
-  await db.query(
-    `INSERT INTO audit_report_publications(report_id, pdf, sha256, assessment_score, published_by)
-    VALUES ($1,$2,$3,$4,$5)`,
-    [
-      reportId,
-      pdf,
-      createHash('sha256').update(pdf).digest('hex'),
-      r.score,
-      actorId,
-    ],
-  );
+  return { pdf, score: r.score };
 }
