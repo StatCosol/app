@@ -1,3 +1,4 @@
+import { operationalDate } from '../common/operational-date';
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { DataSource } from 'typeorm';
@@ -16,13 +17,13 @@ export class RiskSnapshotCronService {
     private readonly riskService: RiskService,
   ) {}
 
-  @Cron('0 0 1 * * *') // 1 AM daily
+  // 06:30 IST (the 01:00 UTC it always ran at).
+  @Cron('0 30 6 * * *', { timeZone: 'Asia/Kolkata' })
   async snapshotDaily(): Promise<void> {
     this.logger.log('Starting daily risk snapshot...');
 
-    const now = new Date();
-    const month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-    const snapshotDate = now.toISOString().substring(0, 10);
+    const snapshotDate = operationalDate();
+    const month = snapshotDate.slice(0, 7);
 
     const tableCheck: Array<{ regclass: string | null }> = await this.ds.query(
       `SELECT to_regclass('public.branch_risk_snapshots') AS regclass`,

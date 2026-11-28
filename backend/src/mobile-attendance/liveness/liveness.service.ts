@@ -123,7 +123,7 @@ export class LivenessService {
   }
 
   /** Purge expired/consumed nonces older than 24 h — runs nightly via cron. */
-  @Cron(CronExpression.EVERY_DAY_AT_3AM)
+  @Cron(CronExpression.EVERY_DAY_AT_3AM, { timeZone: 'Asia/Kolkata' })
   async pruneOldNonces(): Promise<void> {
     try {
       const result = await this.nonceRepo

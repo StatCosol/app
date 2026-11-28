@@ -15,7 +15,7 @@ export class ClientArchivePurgeCronService {
 
   constructor(private readonly dataSource: DataSource) {}
 
-  @Cron('0 0 4 * * *') // 04:00 daily
+  @Cron('0 0 4 * * *', { timeZone: 'Asia/Kolkata' }) // 04:00 IST daily
   async handlePurge(): Promise<void> {
     this.logger.log('Starting client_deletion_archive purge…');
     try {

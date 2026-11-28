@@ -1,3 +1,4 @@
+import { operationalDate } from '../common/operational-date';
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -36,7 +37,8 @@ export class RiskMonitorCronService {
    *  - If inspectionProbability >= 85 → CRITICAL notification (once per month)
    *  - If CRITICAL for 2 consecutive months → auto-escalation + notification
    */
-  @Cron('0 10 3 * * *')
+  // 08:40 IST (the 03:10 UTC it always ran at).
+  @Cron('0 40 8 * * *', { timeZone: 'Asia/Kolkata' })
   async runDaily() {
     this.logger.log('Risk monitor cron started');
 
@@ -253,8 +255,7 @@ export class RiskMonitorCronService {
   }
 
   private currentMonth(): string {
-    const d = new Date();
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    return operationalDate().slice(0, 7);
   }
 
   private shiftMonth(yyyyMm: string, delta: number): string {

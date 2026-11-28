@@ -36,7 +36,7 @@ export class FaceRetentionService {
     return v ? Math.max(1, Number(v)) : null;
   }
 
-  @Cron(CronExpression.EVERY_DAY_AT_3AM)
+  @Cron(CronExpression.EVERY_DAY_AT_3AM, { timeZone: 'Asia/Kolkata' })
   async runRetentionSweep(): Promise<void> {
     await this.purgeOldPunchPhotos().catch((err) =>
       this.logger.error(`photo retention sweep failed: ${err?.message}`),

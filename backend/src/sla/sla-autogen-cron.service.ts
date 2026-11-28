@@ -22,7 +22,9 @@ export class SlaAutogenCronService {
     private readonly schedule: SlaComplianceScheduleService,
   ) {}
 
-  @Cron('0 30 2 * * *') // 2:30 AM daily
+  // 08:00 IST (the 02:30 UTC it always ran at). Its date maths uses the
+  // server's UTC calendar, which matches India's only after 05:30 IST.
+  @Cron('0 0 8 * * *', { timeZone: 'Asia/Kolkata' })
   async runDaily(): Promise<void> {
     this.logger.log('SLA auto-generation started...');
 

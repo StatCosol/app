@@ -1,3 +1,4 @@
+import { addCalendarDays, operationalDate } from '../common/operational-date';
 import {
   ForbiddenException,
   Injectable,
@@ -1154,13 +1155,12 @@ export class AttendanceService {
   }
 
   // ── Fix #1: Persisted mismatch detection via nightly cron ──
-  @Cron(CronExpression.EVERY_DAY_AT_1AM)
+  // 06:30 IST (the 01:00 UTC it always ran at), for the previous Indian day.
+  @Cron('0 30 6 * * *', { timeZone: 'Asia/Kolkata' })
   async detectMismatchesNightly(): Promise<void> {
     this.logger.log('Running nightly attendance mismatch detection job…');
     try {
-      const yesterday = new Date();
-      yesterday.setDate(yesterday.getDate() - 1);
-      const dateStr = yesterday.toISOString().slice(0, 10);
+      const dateStr = addCalendarDays(operationalDate(), -1);
 
       // Get distinct clientIds with attendance records yesterday
       const clients = await this.ds.query<Array<{ client_id: string }>>(
@@ -1298,14 +1298,13 @@ export class AttendanceService {
   }
 
   // ── Fix #8: Short work day escalation ───────────────────────
-  @Cron(CronExpression.EVERY_DAY_AT_2AM)
+  // 07:30 IST (the 02:00 UTC it always ran at).
+  @Cron('0 30 7 * * *', { timeZone: 'Asia/Kolkata' })
   async escalateShortWorkDays(): Promise<void> {
     this.logger.log('Running short-work-day escalation job…');
     try {
       const gracedays = Number(process.env.SHORT_WORK_GRACE_DAYS ?? 2);
-      const cutoff = new Date();
-      cutoff.setDate(cutoff.getDate() - gracedays);
-      const cutoffStr = cutoff.toISOString().slice(0, 10);
+      const cutoffStr = addCalendarDays(operationalDate(), -gracedays);
       const standardHours = Number(process.env.STANDARD_WORK_HOURS ?? 9);
 
       // Find PRESENT records where workedHours < standard and no short_work_reason, older than grace period
