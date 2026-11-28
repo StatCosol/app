@@ -430,15 +430,26 @@ export class PayrollProcessingService {
   async uploadAttendance(
     runId: string,
     file: Express.Multer.File,
+    options: { draftOnly?: boolean } = {},
   ): Promise<{
     matched: number;
     skipped: string[];
     unrecognisedHeaders?: string[];
+    balanceSync?: 'DEFERRED';
   }> {
     const run = await this.runRepo.findOne({ where: { id: runId } });
     if (!run) throw new NotFoundException('Run not found');
 
+    if (options.draftOnly && run.status !== 'DRAFT')
+      throw new BadRequestException(
+        'Draft-only attendance requires a DRAFT run',
+      );
+
     let employees = await this.runEmpRepo.find({ where: { runId } });
+    if (options.draftOnly && !employees.length)
+      throw new BadRequestException(
+        'Select the draft employees before uploading attendance',
+      );
 
     // Auto-seed from master employee list if run has no employees yet
     if (!employees.length) {
@@ -754,7 +765,7 @@ export class PayrollProcessingService {
       }
 
       // ── Sync EL paid leave to leave_ledger + leave_balances ──
-      if (emp.employeeId) {
+      if (emp.employeeId && !options.draftOnly) {
         await this.syncEmployeePaidLeave(
           emp.employeeId,
           run.clientId,
@@ -768,7 +779,12 @@ export class PayrollProcessingService {
       }
     }
 
-    return { matched, skipped, unrecognisedHeaders };
+    return {
+      matched,
+      skipped,
+      unrecognisedHeaders,
+      ...(options.draftOnly ? { balanceSync: 'DEFERRED' as const } : {}),
+    };
   }
 
   /**
