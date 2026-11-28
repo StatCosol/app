@@ -8,6 +8,9 @@ const { transitionGovernedReport } = require('../dist/src/audits/report-governan
 const { readIssuedReport } = require('../dist/src/audits/issued-report');
 const { AuditsService } = require('../dist/src/audits/audits.service');
 const { AuditReportService } = require('../dist/src/audits/audit-report.service');
+const { AuditOutputEngineService } = require('../dist/src/automation/services/audit-output-engine.service');
+const { AuditFollowUpsService } = require('../dist/src/audits/audit-follow-ups.service');
+const { PDFParse } = require('pdf-parse');
 const url = new URL(process.env.AUDIT_TEST_DB_URL || 'postgresql://digest_test@127.0.0.1:55438/postgres');
 assert(['localhost','127.0.0.1'].includes(url.hostname), 'Loopback test database required');
 const schema = 'audit_integrity_' + Date.now();
@@ -111,7 +114,8 @@ async function main() {
   await transitionGovernedReport(db,{id:revision,status:'APPROVED'},'publishAdmin');
   assert.notDeepEqual(await readIssuedReport(db,revision),original);
   assert.deepEqual(await readIssuedReport(db,report),original);
-  await assert.rejects(readIssuedReport(db,randomUUID()),/archived PDF is unavailable/);
+  await assert.rejects(readIssuedReport(db,randomUUID()),/Report is not published/);
+  await verifyLegacyReconstruction(client);
   await db.query("UPDATE audits SET status='SUBMITTED',score=62,submitted_at=now() WHERE id=$1",[audit]);
   await db.query("UPDATE audits SET status='CLOSED',score=100 WHERE id=$1",[audit]);
   assert.equal(Number((await db.query('SELECT score FROM audits WHERE id=$1',[audit]))[0].score),62);
@@ -129,6 +133,82 @@ async function main() {
   assert.deepEqual(await readIssuedReport(db,report),original);
   console.log('PASS: idempotent migration, stored PDF, immutable versions, 62% score retention, draft locks, concurrent finalization, CRM/Admin publication and failure rollback. No live data or emails.');
   console.log('PASS: CRM approval/publication remarks survive reload with reviewer/version/time, invalid remarks and duplicate decisions are refused, review-log failure rolls back state and PDF, and new revisions retain separate history.');
+}
+
+async function verifyLegacyReconstruction(client) {
+  const audit = randomUUID(), report = randomUUID(), nc = randomUUID(), resub = randomUUID(), job = randomUUID();
+  await db.query("INSERT INTO audits(id,client_id,audit_code,audit_type,period_code,status,score) VALUES($1,$2,'TEST-LEGACY-RECONSTRUCTION','FACTORY','2026-08','IN_PROGRESS',62)", [audit,client]);
+  const observations = [];
+  for (let i=1; i<=12; i++) {
+    const id = randomUUID(); observations.push(id);
+    await db.query("INSERT INTO audit_observations(id,audit_id,sequence_number,observation,risk,status,evidence_file_paths) VALUES($1,$2,$3,$4,'HIGH','OPEN',$5)", [
+      id,audit,i,'TEST ONLY reconstruction finding '+i+'. '+('Synthetic long finding and corrective requirement. '.repeat(12)),
+      JSON.stringify(['TEST-ONLY-evidence-'+i+'.pdf','TEST-ONLY-photo-'+i+'.png']),
+    ]);
+  }
+  await db.query("INSERT INTO audit_observations(id,audit_id,sequence_number,observation,risk,status) VALUES($1,$2,13,'EXCLUDED-SYNTHETIC-FINDING','LOW','OPEN')",[randomUUID(),audit]);
+  await db.query("INSERT INTO audit_reports(id,audit_id,status,report_type,version_no,selected_observation_ids,executive_summary) VALUES($1,$2,'PUBLISHED','CLIENT',1,$3,'TEST ONLY legacy published report without an archived PDF')", [report,audit,JSON.stringify(observations)]);
+  const writes = [];
+  const readOnly = { query: (sql,params) => {
+    if (/^\s*(INSERT|UPDATE|DELETE)/i.test(sql)) { writes.push(sql); throw new Error('Reconstruction attempted a write'); }
+    return db.query(sql,params);
+  }};
+  const pdf = await readIssuedReport(readOnly,report);
+  const parser = new PDFParse({data:new Uint8Array(pdf)});
+  try {
+    const result = await parser.getText();
+    assert(result.total > 2, 'Long report must exercise continuation pages');
+    for (const page of result.pages) {
+      assert.match(page.text.replace(/\s+/g,' '), /RECONSTRUCTED \d{4}-\d{2}-\d{2} FROM CURRENT RECORDS - NOT THE ORIGINALLY ISSUED COPY/, 'Each page must identify the reconstruction');
+    }
+    assert(result.text.includes('reconstruction finding 12'));
+    assert(result.text.includes('TEST-ONLY-evidence-12.pdf'));
+    assert(!result.text.includes('EXCLUDED-SYNTHETIC-FINDING'), 'Keep the report observation selection');
+    console.log('PASS: legacy reconstruction stamp, findings and attachment index on '+result.total+' PDF pages.');
+  } finally { await parser.destroy(); }
+  assert.equal(writes.length,0);
+  assert.equal((await db.query('SELECT * FROM audit_report_publications WHERE report_id=$1',[report])).length,0);
+  if (process.env.AUDIT_TEST_ARTIFACT_DIR) {
+    fs.mkdirSync(process.env.AUDIT_TEST_ARTIFACT_DIR,{recursive:true});
+    fs.writeFileSync(path.join(process.env.AUDIT_TEST_ARTIFACT_DIR,'legacy-reconstruction.pdf'),pdf);
+  }
+  // Exercise the real durable NC_ACCEPTED job, refresh and PDF read on one transaction.
+  await db.query(`CREATE TABLE audit_non_compliances(id uuid PRIMARY KEY,audit_id uuid,status text);
+    CREATE TABLE audit_resubmissions(id uuid PRIMARY KEY,non_compliance_id uuid,final_mark text,resubmitted_at timestamptz DEFAULT now(),created_at timestamptz DEFAULT now());
+    CREATE TABLE audit_follow_up_jobs(id uuid PRIMARY KEY,audit_id uuid,nc_id uuid,resubmission_id uuid,event text,payload jsonb,status text,attempts int DEFAULT 0,next_attempt_at timestamptz DEFAULT now(),last_error text,completed_at timestamptz,updated_at timestamptz DEFAULT now());`);
+  await db.query("INSERT INTO audit_non_compliances VALUES($1,$2,'ACCEPTED')",[nc,audit]);
+  await db.query("INSERT INTO audit_resubmissions(id,non_compliance_id,final_mark) VALUES($1,$2,'COMPLIED')",[resub,nc]);
+  await db.query("INSERT INTO audit_follow_up_jobs(id,audit_id,nc_id,resubmission_id,event,payload,status) VALUES($1,$2,$3,$4,'NC_ACCEPTED',$5,'PENDING')",[job,audit,nc,resub,JSON.stringify({action:'NC_ACCEPTED'})]);
+  const fixtureAudit = {id:audit,clientId:client,auditCode:'TEST-LEGACY-RECONSTRUCTION',notes:'TEST ONLY isolated reconstruction',score:62};
+  const repo = {findOne:async()=>fixtureAudit};
+  const unexpectedDelivery = () => { throw new Error('Synthetic fixtures must not send notifications'); };
+  const output = new AuditOutputEngineService(repo,{}, {}, {createTicket:unexpectedDelivery}, {sendAuditReportReady:unexpectedDelivery}, db);
+  const managerFor = manager => ({
+    query:manager.query.bind(manager), getRepository:()=>repo,
+  });
+  let refreshed;
+  const followUps = new AuditFollowUpsService(db,
+    {closeNc:async(id,manager)=>manager.query("UPDATE audit_non_compliances SET status='CLOSED' WHERE id=$1",[id])},
+    {refreshAuditOutputs:async(id,manager)=>{refreshed=await output.refreshAuditOutputs(id,managerFor(manager));}},
+    {log:async()=>{}},
+  );
+  assert.equal(await followUps.run(job),'SUCCEEDED');
+  assert.equal(refreshed.score.blendedScore,62);
+  assert.equal(refreshed.report.version,1);
+  assert(refreshed.report.pdfBuffer.length>1000);
+  const refreshedParser = new PDFParse({data:new Uint8Array(refreshed.report.pdfBuffer)});
+  try {
+    for (const page of (await refreshedParser.getText()).pages) {
+      assert(page.text.includes('NOT THE ORIGINALLY ISSUED COPY'));
+    }
+  } finally { await refreshedParser.destroy(); }
+  assert.equal((await db.query('SELECT status FROM audit_non_compliances WHERE id=$1',[nc]))[0].status,'CLOSED');
+  assert.equal((await db.query('SELECT status FROM audit_follow_up_jobs WHERE id=$1',[job]))[0].status,'SUCCEEDED');
+  assert.equal((await db.query('SELECT * FROM audit_report_publications WHERE report_id=$1',[report])).length,0);
+  assert.equal(Number((await db.query('SELECT score FROM audits WHERE id=$1',[audit]))[0].score),62);
+  assert.equal(await followUps.run(job),'SUCCEEDED');
+  assert.equal((await db.query('SELECT attempts FROM audit_follow_up_jobs WHERE id=$1',[job]))[0].attempts,1);
+  console.log('PASS: accepted legacy correction refresh succeeds once, preserves score/version, creates no archive and sends no test notifications.');
 }
 main().catch(e=>{console.error(e);process.exitCode=1;}).finally(async()=>{
   if(db?.isInitialized) await db.destroy();
