@@ -132,3 +132,11 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* "anywhere" let phone-width columns shrink to a few letters ("ITC LIMITE D").
+   break-word keeps whole words, so the table scrolls sideways instead. */
+:host ::ng-deep .dashboard-queue td,
+:host ::ng-deep .dashboard-queue th {
+  overflow-wrap: break-word;
+  word-break: normal;
+}

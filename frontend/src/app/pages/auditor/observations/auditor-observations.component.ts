@@ -138,10 +138,7 @@ export class AuditorObservationsComponent implements OnInit, OnDestroy {
   }
 
   get selectedAgeDays(): number {
-    if (!this.selected?.createdAt) return 0;
-    const created = new Date(this.selected.createdAt);
-    if (Number.isNaN(created.getTime())) return 0;
-    return Math.max(0, Math.floor((Date.now() - created.getTime()) / 86400000));
+    return this.ageDays(this.selected);
   }
 
   get canAcknowledge(): boolean {
@@ -395,6 +392,7 @@ export class AuditorObservationsComponent implements OnInit, OnDestroy {
   }
 
   ageClass(row: any): string {
+    if (this.statusKey(row?.status) === 'CLOSED') return 'badge badge--good';
     const age = this.ageDays(row);
     if (age > 30) return 'badge badge--bad';
     if (age > 14) return 'badge badge--warn';
@@ -542,10 +540,13 @@ export class AuditorObservationsComponent implements OnInit, OnDestroy {
       });
   }
 
+  /** Days open. A closed finding stops ageing at its last update, not today. */
   private ageDays(row: any): number {
     const created = row?.createdAt ? new Date(row.createdAt) : null;
     if (!created || Number.isNaN(created.getTime())) return 0;
-    return Math.max(0, Math.floor((Date.now() - created.getTime()) / 86400000));
+    const closedAt = this.statusKey(row?.status) === 'CLOSED' && row?.updatedAt ? new Date(row.updatedAt) : null;
+    const end = closedAt && !Number.isNaN(closedAt.getTime()) ? closedAt.getTime() : Date.now();
+    return Math.max(0, Math.floor((end - created.getTime()) / 86400000));
   }
 
   private statusKey(status: string | null | undefined): string {

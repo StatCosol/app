@@ -128,11 +128,14 @@
 }
 
       @if (replyError) { <p class="p-4" role="alert">{{ replyError }}</p> }
+      <!-- No reply box until a thread is open: its hint read as an error on an empty inbox. -->
+      @if (selected) {
       <app-composer [clearOnSend]="false"
-        [disabled]="statusUpdating || loadingThread || !selected || selected.status === 'CLOSED' || selected.status === 'RESOLVED'"
+        [disabled]="statusUpdating || loadingThread || selected.status === 'CLOSED' || selected.status === 'RESOLVED'"
         [sending]="sending"
         (send)="sendReply($event)">
       </app-composer>
+      }
     </div>
   </div>
 </div>

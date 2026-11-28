@@ -11,6 +11,13 @@ import { AiAuditObservationEntity } from './entities/ai-audit-observation.entity
 import { AiCoreService } from './ai-core.service';
 import { AiAuditObservationLearningService } from './ai-audit-observation-learning.service';
 
+/** "telangana" -> "Telangana", "west bengal" -> "West Bengal"; codes and mixed case are kept as typed. */
+export function titleCaseState(value: string): string {
+  const v = value.trim();
+  if (v !== v.toLowerCase()) return v;
+  return v.replace(/\b[a-z]/g, (c) => c.toUpperCase());
+}
+
 @Injectable()
 export class AiAuditService {
   private readonly logger = new Logger(AiAuditService.name);
@@ -87,7 +94,9 @@ export class AiAuditService {
       );
     }
 
-    const state = applicableState || branchInfo[0]?.statecode || 'India';
+    const state = titleCaseState(
+      String(applicableState || branchInfo[0]?.statecode || 'India'),
+    );
 
     let observation: Partial<AiAuditObservationEntity> = {
       auditId: auditId || null,
@@ -262,7 +271,10 @@ export class AiAuditService {
     };
 
     return {
-      observationTitle: `Non-Compliance: ${findingType || 'General Finding'}`,
+      // Name the finding itself; the type code ("NON_COMPLIANCE") read as noise.
+      observationTitle: `Non-Compliance: ${
+        finding.length > 80 ? `${finding.slice(0, 77).trimEnd()}…` : finding
+      }`,
       observationText: `During the audit, the following non-compliance was identified:\n\n${finding}\n\nThis constitutes a violation under ${rule.section}. ${state ? `State-specific rules of ${state} may apply.` : ''}`,
       consequence: rule.consequence,
       sectionReference: rule.section,
