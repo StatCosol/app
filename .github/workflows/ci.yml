@@ -74,6 +74,10 @@ jobs:
         env:
           AUDIT_TEST_DB_URL: postgresql://postgres:postgres@localhost:5432/statcompy_ci
         run: node scripts/test-audit-issued-integrity.cjs
+      - name: Published minimum wage application PostgreSQL regressions
+        env:
+          AUDIT_TEST_DB_URL: postgresql://postgres:postgres@localhost:5432/statcompy_ci
+        run: node scripts/test-minimum-wage-applications.cjs
       - name: Intern payroll migration regressions
         env:
           TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/statcompy_ci

@@ -52,6 +52,8 @@ import { ContractorEmployeesService } from './contractor-employees/contractor-em
 import { MinimumWageEntity } from './contractor-employees/entities/minimum-wage.entity';
 import { MinimumWageService } from './contractor-employees/minimum-wage.service';
 import { MinimumWageController } from './contractor-employees/minimum-wage.controller';
+import { MinimumWageApplicationsController } from './contractor-employees/minimum-wage-applications.controller';
+import { MinimumWageApplicationsService } from './contractor-employees/minimum-wage-applications.service';
 import { ClraAssignmentsController } from './clra-assignments.controller';
 import { ClraContractorPortalController } from './clra-contractor-portal.controller';
 import { ClraAssignmentsService } from './clra-assignments.service';
@@ -138,6 +140,7 @@ import { PayrollClientSetupEntity } from '../payroll/entities/payroll-client-set
     ContractorEmployeesController,
     ClientContractorEmployeesController,
     MinimumWageController,
+    MinimumWageApplicationsController,
     ClraAssignmentsController,
     ClraContractorPortalController,
     ContractorComputationController,
@@ -153,6 +156,7 @@ import { PayrollClientSetupEntity } from '../payroll/entities/payroll-client-set
     ContractorRequiredDocumentsService,
     ContractorEmployeesService,
     MinimumWageService,
+    MinimumWageApplicationsService,
     ClraAssignmentsService,
     ClraAccessService,
     ContractorComputationService,

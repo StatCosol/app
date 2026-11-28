@@ -38,9 +38,19 @@ export interface UpsertWagePayload {
 
 @Injectable({ providedIn: 'root' })
 export class CrmMinimumWagesService {
+  private readonly applicationsBase = `${environment.apiBaseUrl || ''}/api/v1/minimum-wage-applications`;
   private readonly base = `${environment.apiBaseUrl || ''}/api/v1/minimum-wages`;
 
   constructor(private http: HttpClient) {}
+
+  publications() { return this.http.get<any[]>(`${this.applicationsBase}/publications`); }
+  publish(rateId: string) { return this.http.post(`${this.applicationsBase}/publish/${rateId}`, {}); }
+  clients() { return this.http.get<{id: string; clientName: string}[]>(`${this.applicationsBase}/clients`); }
+  branches(clientId: string) { return this.http.get<{id: string; branchName: string; stateCode?: string}[]>(`${this.applicationsBase}/clients/${clientId}/branches`); }
+  applications(clientId: string) { return this.http.get<any[]>(`${this.applicationsBase}/clients/${clientId}`); }
+  applyPublication(input: {clientId: string; branchId?: string; publicationId: string; effectiveFrom: string; reason: string}) {
+    return this.http.post(`${this.applicationsBase}`, input);
+  }
 
   list(filters?: {
     stateCode?: string;
