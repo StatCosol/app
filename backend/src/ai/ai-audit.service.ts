@@ -11,6 +11,13 @@ import { AiAuditObservationEntity } from './entities/ai-audit-observation.entity
 import { AiCoreService } from './ai-core.service';
 import { AiAuditObservationLearningService } from './ai-audit-observation-learning.service';
 
+/** "telangana" -> "Telangana", "west bengal" -> "West Bengal"; codes and mixed case are kept as typed. */
+export function titleCaseState(value: string): string {
+  const v = value.trim();
+  if (v !== v.toLowerCase()) return v;
+  return v.replace(/\b[a-z]/g, (c) => c.toUpperCase());
+}
+
 @Injectable()
 export class AiAuditService {
   private readonly logger = new Logger(AiAuditService.name);
@@ -87,17 +94,9 @@ export class AiAuditService {
       );
     }
 
-    const rawState = String(
-      applicableState || branchInfo[0]?.statecode || 'India',
-    ).trim();
-    // "telangana" -> "Telangana"; codes and mixed case are kept as typed.
-    const state =
-      rawState === rawState.toLowerCase()
-        ? rawState.replace(
-            /(^|s)([a-z])/g,
-            (_m, sp: string, c: string) => sp + c.toUpperCase(),
-          )
-        : rawState;
+    const state = titleCaseState(
+      String(applicableState || branchInfo[0]?.statecode || 'India'),
+    );
 
     let observation: Partial<AiAuditObservationEntity> = {
       auditId: auditId || null,

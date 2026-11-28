@@ -1,4 +1,19 @@
-import { AiAuditService } from './ai-audit.service';
+import { AiAuditService, titleCaseState } from './ai-audit.service';
+
+describe('titleCaseState', () => {
+  it('capitalises each word, including states containing "s"', () => {
+    expect(titleCaseState('telangana')).toBe('Telangana');
+    expect(titleCaseState('maharashtra')).toBe('Maharashtra');
+    expect(titleCaseState('assam')).toBe('Assam');
+    expect(titleCaseState('west bengal')).toBe('West Bengal');
+    expect(titleCaseState(' andhra pradesh ')).toBe('Andhra Pradesh');
+  });
+
+  it('keeps codes and mixed case as typed', () => {
+    expect(titleCaseState('TS')).toBe('TS');
+    expect(titleCaseState('Tamil Nadu')).toBe('Tamil Nadu');
+  });
+});
 
 describe('AI audit fallback observation', () => {
   const svc = new AiAuditService({} as any, {} as any, {} as any);
