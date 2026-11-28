@@ -59,21 +59,30 @@ describe('Nationwide minimum wage permissions over HTTP', () => {
     ['delete', '/test-rate', {}, 200],
     ['post', '/bulk-import', { rows: [{ ...row, monthlyWage: 12000 }] }, 201],
   ] as const;
-  describe.each(['CRM', 'CLIENT', 'CONTRACTOR', 'AUDITOR', 'PAYROLL', 'CCO'])(
-    '%s',
-    (role) => {
-      it.each(mutations)('cannot %s %s', async (method, suffix, body) => {
-        await request(app.getHttpServer())
-          [method](`/v1/minimum-wages${suffix}`)
-          .set('x-test-role', role)
-          .send(body)
-          .expect(403);
-        expect(repo.findOne).not.toHaveBeenCalled();
-        expect(repo.save).not.toHaveBeenCalled();
-        expect(repo.delete).not.toHaveBeenCalled();
-      });
-    },
-  );
+  describe.each([
+    'CRM',
+    'CLIENT',
+    'BRANCH',
+    'CONTRACTOR',
+    'AUDITOR',
+    'PAYROLL',
+    'CCO',
+    'CEO',
+    'EMPLOYEE',
+    'ACCOUNTS',
+    'UNKNOWN',
+  ])('%s', (role) => {
+    it.each(mutations)('cannot %s %s', async (method, suffix, body) => {
+      await request(app.getHttpServer())
+        [method](`/v1/minimum-wages${suffix}`)
+        .set('x-test-role', role)
+        .send(body)
+        .expect(403);
+      expect(repo.findOne).not.toHaveBeenCalled();
+      expect(repo.save).not.toHaveBeenCalled();
+      expect(repo.delete).not.toHaveBeenCalled();
+    });
+  });
   it.each(mutations)(
     'Admin can %s %s',
     async (method, suffix, body, status) => {
@@ -104,11 +113,15 @@ describe('Nationwide minimum wage permissions over HTTP', () => {
       );
     },
   );
-  it('rejects a missing authenticated role before creating a rate', async () => {
-    await request(app.getHttpServer())
-      .post('/v1/minimum-wages')
-      .send(row)
-      .expect(403);
-    expect(repo.save).not.toHaveBeenCalled();
-  });
+  it.each(mutations)(
+    'rejects a missing authenticated role for %s %s',
+    async (method, suffix, body) => {
+      await request(app.getHttpServer())
+        [method](`/v1/minimum-wages${suffix}`)
+        .send(body)
+        .expect(403);
+      expect(repo.save).not.toHaveBeenCalled();
+      expect(repo.delete).not.toHaveBeenCalled();
+    },
+  );
 });
