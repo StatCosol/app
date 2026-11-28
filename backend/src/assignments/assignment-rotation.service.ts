@@ -29,14 +29,14 @@ export class AssignmentRotationService {
     private readonly emailService: EmailService,
   ) {}
 
-  // Daily at 01:00
-  @Cron('0 0 1 * * *')
+  // Daily at 01:00 IST
+  @Cron('0 0 1 * * *', { timeZone: 'Asia/Kolkata' })
   async rotateCrmDaily(): Promise<void> {
     await this.rotateExpired('CRM', 365);
   }
 
-  // Daily at 01:05
-  @Cron('0 5 1 * * *')
+  // Daily at 01:05 IST
+  @Cron('0 5 1 * * *', { timeZone: 'Asia/Kolkata' })
   async rotateAuditorDaily(): Promise<void> {
     await this.rotateExpired('AUDITOR', 120);
   }

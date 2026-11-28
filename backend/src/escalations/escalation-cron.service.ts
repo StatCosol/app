@@ -1,3 +1,4 @@
+import { operationalDate } from '../common/operational-date';
 import { actualRegistrationSql } from '../common/actual-records';
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
@@ -23,12 +24,12 @@ export class EscalationCronService {
     private readonly escRepo: Repository<EscalationEntity>,
   ) {}
 
-  @Cron('0 0 3 * * *') // 3 AM daily
+  // 08:30 IST (the 03:00 UTC it always ran at).
+  @Cron('0 30 8 * * *', { timeZone: 'Asia/Kolkata' })
   async run(): Promise<void> {
     this.logger.log('Starting auto-escalation check...');
 
-    const now = new Date();
-    const month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const month = operationalDate().slice(0, 7);
 
     const branches: { id: string; clientid: string; branchname: string }[] =
       await this.ds.query(
