@@ -11,7 +11,8 @@ export function applySearch<T extends ObjectLiteral>(
   columns: string[],
 ): SelectQueryBuilder<T> {
   if (!search?.trim() || !columns.length) return qb;
-  const param = `%${search.trim().replace(/%/g, '\\%')}%`;
+  // Search is literal text: escape LIKE wildcards and its escape character.
+  const param = `%${search.trim().replace(/[\\%_]/g, '\\$&')}%`;
   const clauses = columns.map((c) => `${c} ILIKE :__q`).join(' OR ');
   qb.andWhere(`(${clauses})`, { __q: param });
   return qb;
