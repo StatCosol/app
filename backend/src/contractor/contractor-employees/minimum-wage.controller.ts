@@ -51,6 +51,26 @@ export class MinimumWageController {
     private readonly svc: MinimumWageService,
   ) {}
 
+  /** Keep the legacy fallback effective while Admin prepares a new revision. */
+  private editableDraft(row: MinimumWageEntity): MinimumWageEntity {
+    if (row.publicationRequired !== false) return row;
+    return this.repo.create({
+      stateCode: row.stateCode,
+      skillCategory: row.skillCategory,
+      scheduledEmployment: row.scheduledEmployment,
+      zone: row.zone,
+      occupation: row.occupation,
+      rateType: row.rateType,
+      publicationRequired: true,
+      monthlyWage: row.monthlyWage,
+      dailyWage: row.dailyWage,
+      effectiveFrom: row.effectiveFrom,
+      effectiveTo: row.effectiveTo,
+      source: row.source,
+      notes: row.notes,
+    });
+  }
+
   @Get()
   @Roles('ADMIN', 'CRM', 'CONTRACTOR', 'CLIENT')
   async list(
@@ -112,8 +132,9 @@ export class MinimumWageController {
   @Put(':id')
   @Roles('ADMIN')
   async update(@Param('id') id: string, @Body() dto: Partial<UpsertWageDto>) {
-    const row = await this.repo.findOne({ where: { id } });
+    let row = await this.repo.findOne({ where: { id } });
     if (!row) return { error: 'not found' };
+    row = this.editableDraft(row);
     Object.assign(row, normalizeWageClassification({ ...row, ...dto }));
     if (dto.stateCode !== undefined)
       row.stateCode = dto.stateCode.toUpperCase();
@@ -235,7 +256,9 @@ export class MinimumWageController {
           .andWhere('mw.rate_type = :rateType', {
             rateType: classification.rateType,
           });
-        const existing = await qb.getOne();
+        const existing = await qb
+          .orderBy('mw.publication_required', 'DESC')
+          .getOne();
 
         if (existing) {
           // Skip if all fields already match.
@@ -260,13 +283,14 @@ export class MinimumWageController {
             continue;
           }
           if (!dryRun) {
-            existing.monthlyWage = monthlyWage;
-            existing.dailyWage =
-              r.dailyWage != null ? Number(r.dailyWage) : null;
-            existing.effectiveTo = r.effectiveTo ?? null;
-            existing.source = r.source ?? null;
-            existing.notes = r.notes ?? null;
-            await this.repo.save(existing);
+            const draft = this.editableDraft(existing);
+            draft.monthlyWage = monthlyWage;
+            draft.dailyWage = r.dailyWage != null ? Number(r.dailyWage) : null;
+            draft.effectiveTo = r.effectiveTo ?? null;
+            draft.source = r.source ?? null;
+            draft.notes = r.notes ?? null;
+            await this.repo.save(draft);
+            existing.id = draft.id;
           }
           updated++;
           results.push({

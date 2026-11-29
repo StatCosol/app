@@ -126,6 +126,13 @@ async function main() {
   await controller.create({...categories[0],stateCode:'XX',zone:null,occupation:null,rateType:'UNSPECIFIED',monthlyWage:12345});
   assert.equal((await classifiedLookup.lookup('XX','SKILLED',today,'TEST FABRICATION')).minimumMonthlyWage,undefined,'New unverified drafts are not legacy fallback');
   assert.equal((await classifiedLookup.lookup('YY','SKILLED',today,'TEST FABRICATION')).minimumMonthlyWage,12345,'Preserve legacy unclassified fallback');
+  const legacyEdit=await controller.update(legacyId,{monthlyWage:19000});
+  assert.notEqual(legacyEdit.id,legacyId,'Editing legacy preparation creates a draft revision');
+  assert.equal((await classifiedLookup.lookup('YY','SKILLED',today,'TEST FABRICATION')).minimumMonthlyWage,12345,'Legacy fallback remains unchanged while a revision is prepared');
+  const legacyImport={...categories[0],stateCode:'YY',zone:null,occupation:null,rateType:'UNSPECIFIED',monthlyWage:20000,source:'LEGACY TEST ONLY'};
+  assert.equal((await controller.bulkImport({rows:[legacyImport]})).updated,1);
+  assert.equal((await controller.bulkImport({rows:[legacyImport]})).skipped,1);
+  assert.equal((await classifiedLookup.lookup('YY','SKILLED',today,'TEST FABRICATION')).minimumMonthlyWage,12345,'Import updates draft instead of legacy fallback');
   console.log('PASS: Classification migration, nine-category idempotent import, case-insensitive keys, unpublished-rate isolation, exact zone/occupation matching, BASIC_ONLY denial, legacy preservation, Admin publication, current CRM assignment, cross-client/branch denial, single-connection transactions, state/skill/schedule/date matching, immutable snapshots, revisions, idempotent application, branch precedence, retained history and unchanged payroll sentinel.');
 }
 main().catch(e=>{console.error(e);process.exitCode=1;}).finally(async()=>{

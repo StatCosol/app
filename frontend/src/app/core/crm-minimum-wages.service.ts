@@ -13,6 +13,7 @@ export type MinimumWageRateType = 'UNSPECIFIED' | 'BASIC_ONLY' | 'TOTAL';
 export interface WageClassification { zone?: string | null; occupation?: string | null; rateType?: MinimumWageRateType; }
 
 export interface MinimumWageRow extends WageClassification {
+  publicationRequired?: boolean;
   id: string;
   stateCode: string;
   skillCategory: MinimumWageSkill;

@@ -20,6 +20,7 @@ describe('Nationwide minimum wage permissions over HTTP', () => {
     createQueryBuilder: jest.fn(() => ({
       where: jest.fn().mockReturnThis(),
       andWhere: jest.fn().mockReturnThis(),
+      orderBy: jest.fn().mockReturnThis(),
       getOne: jest.fn(async () => ({ ...row })),
     })),
     find: jest.fn(async () => [row]),

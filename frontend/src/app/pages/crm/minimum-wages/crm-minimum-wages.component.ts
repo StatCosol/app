@@ -124,7 +124,7 @@ interface FormState extends UpsertWagePayload {
       <ng-template uiTableCell="dailyWage" let-row>{{ row.dailyWage !== null && row.dailyWage !== undefined ? '₹' + (row.dailyWage | number:'1.2-2') : '—' }}</ng-template>
       <ng-template uiTableCell="effectiveTo" let-row>{{ row.effectiveTo || '—' }}</ng-template>
       <ng-template uiTableCell="scheduledEmployment" let-row>{{ row.scheduledEmployment || 'Default' }}</ng-template>
-      <ng-template uiTableCell="classification" let-row>{{ row.zone || 'Zone unverified' }} · {{ row.occupation || 'Occupation unverified' }} · {{ row.rateType || 'UNSPECIFIED' }}</ng-template>
+      <ng-template uiTableCell="classification" let-row>{{ row.zone || 'Zone unverified' }} · {{ row.occupation || 'Occupation unverified' }} · {{ row.rateType || 'UNSPECIFIED' }}<span class="block text-xs">{{ row.publicationRequired === false ? 'Legacy automatic rate' : 'Prepared rate — publication and CRM application required' }}</span></ng-template>
       <ng-template uiTableCell="actions" let-row>
         <div class="flex gap-2">
           <button class="compact-action text-brand-600 text-sm" (click)="publish(row)" [disabled]="publishing || !canPublish(row)" title="Verify total rate, zone and occupation before publishing" aria-label="Publish rate">Publish</button>
