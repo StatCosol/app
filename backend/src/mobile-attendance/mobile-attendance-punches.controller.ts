@@ -25,6 +25,7 @@ import { DeviceService } from './devices/device.service';
 import { DeviceAuthGuard } from './devices/device-auth.guard';
 import { PunchService } from './punch/punch.service';
 import { RecordPunchDto } from './punch/punch.dto';
+import { ContractorExportQueryDto } from './punch/contractor-export-query.dto';
 import {
   encryptRosterEmbedding,
   ROSTER_EMBEDDING_TTL_MS,
@@ -257,22 +258,12 @@ export class MobileAttendancePunchesController {
   async exportContractorAttendance(
     @CurrentUser() user: ReqUser,
     @Res() res: Response,
-    @Query('from') from?: string,
-    @Query('to') to?: string,
-    @Query('branchId') branchId?: string,
-    @Query('contractorEmployeeId') contractorEmployeeId?: string,
-    @Query('contractorUserId') contractorUserId?: string,
+    @Query() query: ContractorExportQueryDto,
   ) {
     const clientId = requireMobileAttendanceClient(user);
     const file = await this.punchService.exportContractorAttendance(
       clientId,
-      {
-        from,
-        to,
-        branchId,
-        contractorEmployeeId,
-        contractorUserId,
-      },
+      query,
       mobileAttendanceBranchScope(user),
     );
     res.setHeader(
