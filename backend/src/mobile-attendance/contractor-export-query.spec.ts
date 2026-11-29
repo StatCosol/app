@@ -5,6 +5,7 @@ import { DeviceService } from './devices/device.service';
 import { MobileAttendancePunchesController } from './mobile-attendance-punches.controller';
 import { PunchContractorAdminService } from './punch/punch-contractor-admin.service';
 import { PunchService } from './punch/punch.service';
+import { createGlobalValidationPipe } from '../common/validators/global-validation-pipe';
 
 describe('Contractor attendance export query validation', () => {
   let app: INestApplication;
@@ -29,6 +30,7 @@ describe('Contractor attendance export query validation', () => {
     }).compile();
     app = module.createNestApplication();
     app.enableVersioning({ type: VersioningType.URI });
+    app.useGlobalPipes(createGlobalValidationPipe());
     // Synthetic identity and empty read stub. No device, database or record mutation.
     app.use((req, _res, next) => {
       req.user = {
@@ -106,6 +108,32 @@ describe('Contractor attendance export query validation', () => {
     expect(read).toHaveBeenCalledWith(
       'test-client',
       expect.objectContaining({ from: undefined, to: undefined }),
+      ['test-branch'],
+    );
+  });
+  it.each(['branchId', 'contractorEmployeeId', 'contractorUserId'])(
+    'rejects malformed %s identifiers before reading',
+    async (field) => {
+      await request(app.getHttpServer())
+        .get(path)
+        .query({ [field]: 'not-a-uuid' })
+        .expect(400);
+      expect(read).not.toHaveBeenCalled();
+    },
+  );
+  it('retains valid scoped UUID filters', async () => {
+    const id = '00000000-0000-4000-8000-000000000111';
+    await request(app.getHttpServer())
+      .get(path)
+      .query({ branchId: id, contractorEmployeeId: id, contractorUserId: id })
+      .expect(200);
+    expect(read).toHaveBeenCalledWith(
+      'test-client',
+      expect.objectContaining({
+        branchId: id,
+        contractorEmployeeId: id,
+        contractorUserId: id,
+      }),
       ['test-branch'],
     );
   });
