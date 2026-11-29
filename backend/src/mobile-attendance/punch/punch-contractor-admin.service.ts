@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import * as ExcelJS from 'exceljs';
+import { isISO8601 } from 'class-validator';
 import { Repository } from 'typeorm';
 import { ContractorBiometricPunchEntity } from './contractor-punch.entity';
 import { contractorHours, contractorPunchPair } from './contractor-hours';
@@ -179,6 +180,23 @@ export class PunchContractorAdminService {
     } = {},
     branchScope?: BranchScope,
   ): Promise<ContractorAttendanceExport> {
+    const from = this.exportDay(opts.from, 'from');
+    const to = this.exportDay(opts.to, 'to');
+    if (from && to && from > to)
+      throw new BadRequestException('from must be on or before to');
+    opts = {
+      from,
+      to,
+      branchId: this.exportIdentifier(opts.branchId, 'branchId'),
+      contractorEmployeeId: this.exportIdentifier(
+        opts.contractorEmployeeId,
+        'contractorEmployeeId',
+      ),
+      contractorUserId: this.exportIdentifier(
+        opts.contractorUserId,
+        'contractorUserId',
+      ),
+    };
     const range = this.kolkataExportRange(opts);
     const punches = await this.listContractorPunches(
       clientId,
@@ -226,9 +244,7 @@ export class PunchContractorAdminService {
 
     const contractorName =
       rows[0]?.contractor || opts.contractorUserId || 'contractor';
-    const rangeLabel =
-      `${this.safeFilePart(opts.from?.slice(0, 10) || 'from')}-to-` +
-      `${this.safeFilePart(opts.to?.slice(0, 10) || 'to')}`;
+    const rangeLabel = `${from || 'from'}-to-${to || 'to'}`;
     return {
       buffer: Buffer.from(await workbook.xlsx.writeBuffer()),
       fileName: `contractor-attendance-${this.safeFilePart(contractorName)}-${rangeLabel}.xlsx`,
@@ -485,6 +501,26 @@ export class PunchContractorAdminService {
         .replace(/^-+|-+$/g, '')
         .slice(0, 48) || 'contractor'
     );
+  }
+
+  private exportDay(value: unknown, field: string): string | undefined {
+    if (value == null || value === '') return undefined;
+    if (
+      typeof value !== 'string' ||
+      value.length > 40 ||
+      !/^\d{4}-\d{2}-\d{2}(?:$|T)/.test(value) ||
+      !isISO8601(value, { strict: true, strictSeparator: true }) ||
+      Number(value.slice(0, 4)) < 100
+    )
+      throw new BadRequestException(`${field} must be a single valid ISO date`);
+    return value.slice(0, 10);
+  }
+
+  private exportIdentifier(value: unknown, field: string): string | undefined {
+    if (value == null || value === '') return undefined;
+    if (typeof value !== 'string' || value.length > 128)
+      throw new BadRequestException(`${field} must be a single identifier`);
+    return value;
   }
 
   private kolkataExportRange(opts: { from?: string; to?: string }): {
