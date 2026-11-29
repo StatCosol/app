@@ -45,6 +45,8 @@ export type AuditReportPdfInput = {
     remarks: string;
     evidence: string;
   }>;
+  /** Printed in red across the top of every page, e.g. for a reconstructed copy. */
+  notice?: string | null;
 };
 
 function formatDate(value?: string | Date | null): string {
@@ -550,6 +552,16 @@ export async function generateAuditReportPdfBuffer(
         doc.switchToPage(i);
         const bottomMargin = doc.page.margins.bottom;
         doc.page.margins.bottom = 0;
+        if (input.notice)
+          doc
+            .font('ReportBold')
+            .fontSize(8)
+            .fillColor('#B42318')
+            .text(input.notice, 44, 15, {
+              width: 507,
+              align: 'center',
+              lineBreak: false,
+            });
         if (i > 0) {
           doc
             .font('ReportBold')

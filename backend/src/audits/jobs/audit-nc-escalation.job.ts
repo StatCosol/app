@@ -1,3 +1,4 @@
+import { operationalDate } from '../../common/operational-date';
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -44,7 +45,7 @@ export class AuditNcEscalationJob {
   }
 
   async scan(): Promise<{ scanned: number; escalated: number }> {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = operationalDate();
     const overdue: AuditNonComplianceEntity[] = await this.ncRepo
       .createQueryBuilder('nc')
       .where('nc.status IN (:...st)', {
@@ -52,12 +53,13 @@ export class AuditNcEscalationJob {
       })
       .andWhere('nc.vendorWindowUntil IS NOT NULL')
       .andWhere('nc.vendorWindowUntil < :today', { today })
-      // Skip NCs whose audit/client has been soft-deleted
+      // Skip NCs whose client was soft-deleted or whose audit was cancelled
+      // (cancellations before NCs were retired at cancel left them open).
       .andWhere(
         `nc.auditId NOT IN (
            SELECT a.id FROM audits a
            JOIN clients c ON c.id = a.client_id
-           WHERE COALESCE(c.is_deleted, false) = true
+           WHERE COALESCE(c.is_deleted, false) = true OR a.status = 'CANCELLED'
          )`,
       )
       .getMany();

@@ -73,6 +73,56 @@ describe('synthetic correction follow-ups', () => {
     expect(manager.getRepository).toHaveBeenCalledTimes(2);
     expect(h.tasks.createAuditNcTask).not.toHaveBeenCalled();
   });
+  it('gives the assigned auditor a verification task once a correction is uploaded', async () => {
+    const h = build(
+      { assignedAuditorId: 'auditor' },
+      { documentName: 'Wage register' },
+    );
+    const tasks = { closeTasksByReference: jest.fn(), createTask: jest.fn() };
+    (h.service as any).taskEngine = tasks;
+    await h.service.createVerificationTaskForNc('nc');
+    expect(tasks.closeTasksByReference).toHaveBeenCalledWith(
+      'AUDIT_NON_COMPLIANCE',
+      'nc',
+      undefined,
+    );
+    expect(tasks.createTask).toHaveBeenCalledWith(
+      expect.objectContaining({
+        assignedRole: 'AUDITOR',
+        assignedUserId: 'auditor',
+        referenceType: 'AUDIT_NON_COMPLIANCE',
+        referenceId: 'nc',
+        title: 'Verify corrected audit document',
+      }),
+      undefined,
+    );
+    expect(
+      tasks.closeTasksByReference.mock.invocationCallOrder[0],
+    ).toBeLessThan(tasks.createTask.mock.invocationCallOrder[0]);
+  });
+  it('creates no verification task for test audits or audits without an auditor', async () => {
+    for (const [a, n] of [
+      [{ notes: 'TEST ONLY audit', assignedAuditorId: 'auditor' }, {}],
+      [{ assignedAuditorId: null }, { documentName: 'Wage register' }],
+    ] as const) {
+      const h = build(a, n);
+      const tasks = { closeTasksByReference: jest.fn(), createTask: jest.fn() };
+      (h.service as any).taskEngine = tasks;
+      await h.service.createVerificationTaskForNc('nc');
+      expect(tasks.createTask).not.toHaveBeenCalled();
+    }
+  });
+  it.each(['TEST ONLY corrected register', 'synthetic test only_evidence'])(
+    'does not replace tasks for synthetic evidence %s on an actual audit',
+    async (documentName) => {
+      const h = build({ assignedAuditorId: 'auditor' }, { documentName });
+      const tasks = { closeTasksByReference: jest.fn(), createTask: jest.fn() };
+      (h.service as any).taskEngine = tasks;
+      await h.service.createVerificationTaskForNc('nc');
+      expect(tasks.closeTasksByReference).not.toHaveBeenCalled();
+      expect(tasks.createTask).not.toHaveBeenCalled();
+    },
+  );
   it('excludes synthetic audits and evidence from daily reminder selection', async () => {
     const h = build();
     await h.service.getOpenNcForDailyReminder();

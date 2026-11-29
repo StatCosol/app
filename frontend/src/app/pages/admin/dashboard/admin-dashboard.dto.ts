@@ -41,10 +41,11 @@ export interface AdminDashboardSummaryDto {
     status: 'ACTIVE' | 'OVERDUE_ROTATION' | 'MISSING';
   }>;
   systemHealth: {
-    inactiveUsers15d: number;
-    unassignedClients: number;
-    failedNotifications7d: number;
-    failedJobs24h: number;
+    available?: boolean;
+    inactiveUsers15d: number | null;
+    unassignedClients: number | null;
+    failedNotifications7d: number | null;
+    failedJobs24h: number | null;
   };
 }
 

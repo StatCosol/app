@@ -31,8 +31,15 @@ describe('Durable audit follow-ups', () => {
     const nc = { status: event === 'NC_REJECTED' ? 'NC_RAISED' : 'ACCEPTED' };
     const latest = {
       id: 'upload',
-      final_mark: event === 'NC_REJECTED' ? 'NON_COMPLIED' : 'COMPLIED',
+      final_mark: (event === 'NC_REJECTED' ? 'NON_COMPLIED' : 'COMPLIED') as
+        | string
+        | null,
     };
+    if (event === 'NC_REUPLOADED') {
+      audit.status = 'REVERIFICATION_PENDING';
+      nc.status = 'REUPLOADED';
+      latest.final_mark = null;
+    }
     const client = { is_deleted: false };
     const query = jest.fn(async (sql: string) => {
       if (sql.includes('FROM audits WHERE')) return [audit];
@@ -47,7 +54,12 @@ describe('Durable audit follow-ups', () => {
       query: jest.fn().mockResolvedValue([job]),
       transaction: jest.fn((cb) => cb(manager)),
     };
-    const ncEngine = { closeNc: jest.fn(), createTaskForNc: jest.fn() };
+    const ncEngine = {
+      closeNc: jest.fn(),
+      createTaskForNc: jest.fn(),
+      closeTasksForNc: jest.fn(),
+      createVerificationTaskForNc: jest.fn(),
+    };
     const output = { refreshAuditOutputs: jest.fn() };
     const logs = { log: jest.fn() };
     const service = new AuditFollowUpsService(
@@ -145,6 +157,85 @@ describe('Durable audit follow-ups', () => {
     expect(t.ncEngine.createTaskForNc).toHaveBeenCalledWith('nc', t.manager);
     expect(t.output.refreshAuditOutputs).not.toHaveBeenCalled();
   });
+
+  it('closes the auditor verification task before the vendor corrects again', async () => {
+    const t = setup('NC_REJECTED');
+    expect(await t.service.run('job')).toBe('SUCCEEDED');
+    expect(t.ncEngine.closeTasksForNc).toHaveBeenCalledWith('nc', t.manager);
+    expect(t.ncEngine.closeTasksForNc.mock.invocationCallOrder[0]).toBeLessThan(
+      t.ncEngine.createTaskForNc.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('hands a re-uploaded correction to the auditor', async () => {
+    const t = setup('NC_REUPLOADED');
+    t.audit.status = 'REVERIFICATION_PENDING';
+    expect(await t.service.run('job')).toBe('SUCCEEDED');
+    expect(t.ncEngine.createVerificationTaskForNc).toHaveBeenCalledWith(
+      'nc',
+      t.manager,
+    );
+    expect(t.ncEngine.closeNc).not.toHaveBeenCalled();
+    expect(t.ncEngine.createTaskForNc).not.toHaveBeenCalled();
+  });
+
+  it.each(['REUPLOADED', 'REVERIFICATION_PENDING'])(
+    'retries current undecided corrections in %s',
+    async (status) => {
+      const t = setup('NC_REUPLOADED');
+      t.nc.status = status;
+      t.job.status = 'RETRY';
+      expect(await t.service.run('job')).toBe('SUCCEEDED');
+      expect(t.ncEngine.createVerificationTaskForNc).toHaveBeenCalledWith(
+        'nc',
+        t.manager,
+      );
+    },
+  );
+
+  it.each([
+    'accepted',
+    'rejected',
+    'newer-upload',
+    'decided-mark',
+    'raised-nc',
+    'CLOSED',
+    'COMPLETED',
+    'CANCELLED',
+    'deleted-client',
+    'missing-upload',
+  ])(
+    'skips stale re-upload tasks for %s and retains the activity log',
+    async (reason) => {
+      const t = setup('NC_REUPLOADED');
+      t.job.status = 'RETRY';
+      if (reason === 'accepted') {
+        t.latest.final_mark = 'COMPLIED';
+        t.nc.status = 'CLOSED';
+      }
+      if (reason === 'rejected') {
+        t.latest.final_mark = 'NON_COMPLIED';
+        t.nc.status = 'NC_RAISED';
+      }
+      if (reason === 'newer-upload') t.latest.id = 'new-upload';
+      if (reason === 'decided-mark') t.latest.final_mark = 'COMPLIED';
+      if (reason === 'raised-nc') t.nc.status = 'NC_RAISED';
+      if (['CLOSED', 'COMPLETED', 'CANCELLED'].includes(reason))
+        t.audit.status = reason;
+      if (reason === 'deleted-client') t.client.is_deleted = true;
+      if (reason === 'missing-upload') {
+        const query = t.query.getMockImplementation()!;
+        t.query.mockImplementation(async (sql) =>
+          sql.includes('FROM audit_resubmissions') ? [] : query(sql),
+        );
+      }
+      expect(await t.service.run('job')).toBe('SKIPPED');
+      for (const effect of Object.values(t.ncEngine))
+        expect(effect).not.toHaveBeenCalled();
+      expect(t.output.refreshAuditOutputs).not.toHaveBeenCalled();
+      expect(t.logs.log).toHaveBeenCalledWith(t.job.payload, t.manager);
+    },
+  );
 
   it.each(['CLOSED', 'COMPLETED'])(
     'does not create a delayed rejection task for a %s audit',

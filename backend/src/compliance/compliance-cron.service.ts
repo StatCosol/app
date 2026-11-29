@@ -1,4 +1,5 @@
 import { actualContractorDocumentSql } from '../common/actual-records';
+import { operationalDate } from '../common/operational-date';
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -31,10 +32,7 @@ export class ComplianceCronService {
   ) {}
 
   private toDateOnly(d: Date): string {
-    const yyyy = d.getUTCFullYear();
-    const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
-    const dd = String(d.getUTCDate()).padStart(2, '0');
-    return `${yyyy}-${mm}-${dd}`;
+    return operationalDate(d);
   }
 
   private async findAdminUserId(): Promise<string | null> {
@@ -49,7 +47,7 @@ export class ComplianceCronService {
     return admin?.id ?? null;
   }
 
-  @Cron('0 30 1 * * *')
+  @Cron('0 30 1 * * *', { timeZone: 'Asia/Kolkata' })
   async markOverdueAndNotify() {
     const logId = await this.cronLogger.start(
       'compliance:markOverdueAndNotify',
@@ -57,34 +55,27 @@ export class ComplianceCronService {
     try {
       const today = this.toDateOnly(new Date());
 
-      const due = await this.tasks
-        .createQueryBuilder('t')
-        .where('t.dueDate < :today', { today })
-        .andWhere('t.status IN (:...st)', {
-          st: ['PENDING', 'IN_PROGRESS', 'REJECTED'] as TaskStatus[],
-        })
-        // Don't escalate tasks for soft-deleted clients
-        .andWhere(
-          't.clientId NOT IN (SELECT id FROM clients WHERE COALESCE(is_deleted, false) = true)',
-        )
-        .getMany();
-
+      // One atomic transition: concurrent workers cannot claim the same tasks,
+      // and an approval committed meanwhile is never overwritten.
+      const due: Array<
+        ComplianceTask & { clientName: string; branchName: string | null }
+      > = await this.dataSource.query(
+        `WITH claimed AS (
+          UPDATE compliance_tasks SET status='OVERDUE',updated_at=now()
+          WHERE due_date < $1::date AND status IN ('PENDING','IN_PROGRESS','REJECTED')
+          AND client_id NOT IN (SELECT id FROM clients WHERE COALESCE(is_deleted,false)=true)
+          RETURNING *
+        ) SELECT t.id,t.client_id AS "clientId",t.branch_id AS "branchId",
+          t.assigned_by_user_id AS "assignedByUserId",t.assigned_to_user_id AS "assignedToUserId",
+          t.title,to_char(t.due_date,'YYYY-MM-DD') AS "dueDate",t.period_label AS "periodLabel",
+          c.client_name AS "clientName",b.branchname AS "branchName"
+          FROM claimed t JOIN clients c ON c.id=t.client_id LEFT JOIN client_branches b ON b.id=t.branch_id`,
+        [today],
+      );
       if (!due.length) {
+        await this.cronLogger.succeed(logId, 0);
         return;
       }
-
-      await this.tasks
-        .createQueryBuilder()
-        .update()
-        .set({ status: 'OVERDUE' as TaskStatus })
-        .where('dueDate < :today', { today })
-        .andWhere('status IN (:...st)', {
-          st: ['PENDING', 'IN_PROGRESS', 'REJECTED'] as TaskStatus[],
-        })
-        .andWhere(
-          'client_id NOT IN (SELECT id FROM clients WHERE COALESCE(is_deleted, false) = true)',
-        )
-        .execute();
 
       for (const t of due) {
         const taskId = t.id;
@@ -129,7 +120,17 @@ export class ComplianceCronService {
           }
         }
 
-        // Existing email logic remains
+        const escape = (value: string | null | undefined) =>
+          String(value || '—')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
+        const summaryItem = `<p><strong>${escape(t.title)}</strong> (task #${taskId})</p>
+          <p>Client: ${escape(t.clientName)}<br>Branch: ${escape(t.branchName)}<br>
+          Period: ${escape(t.periodLabel)}<br>Due date: ${escape(t.dueDate)}</p>
+          <p>Overdue as of ${today}. Review the task and arrange submission of the required evidence.</p>`;
+        // Both roles add to the same daily summary; repeated recipients deduplicate.
         if (t.assignedByUserId) {
           const crm = await this.users.findOne({
             where: { id: t.assignedByUserId },
@@ -139,7 +140,7 @@ export class ComplianceCronService {
               crm.email,
               `Task Overdue #${taskId}`,
               'Compliance Task Overdue',
-              `Task #${taskId} is overdue as of ${today}. Please follow up with the contractor.`,
+              summaryItem,
             );
           }
         }
@@ -152,7 +153,7 @@ export class ComplianceCronService {
               contractor.email,
               `Task Overdue #${taskId}`,
               'Compliance Task Overdue',
-              `Task #${taskId} is overdue. Please upload evidence and submit immediately.`,
+              summaryItem,
             );
           }
         }
@@ -168,7 +169,7 @@ export class ComplianceCronService {
     }
   }
 
-  @Cron('0 0 1 * * *')
+  @Cron('0 0 1 * * *', { timeZone: 'Asia/Kolkata' })
   async sendSlaReminders() {
     const today = new Date();
     const todayStr = this.toDateOnly(today);
@@ -301,7 +302,7 @@ export class ComplianceCronService {
 
   /* ═══════ Reupload Reminders (daily 09:30) ═══════ */
 
-  @Cron('0 30 9 * * *')
+  @Cron('0 30 9 * * *', { timeZone: 'Asia/Kolkata' })
   async sendReuploadReminders() {
     const now = new Date();
     const adminId = await this.findAdminUserId();
@@ -410,7 +411,7 @@ export class ComplianceCronService {
 
   /* ═══════ MCD Reminders (daily 10:00) ═══════ */
 
-  @Cron('0 0 10 * * *')
+  @Cron('0 0 10 * * *', { timeZone: 'Asia/Kolkata' })
   async sendMcdReminders() {
     const now = new Date();
     const year = now.getUTCFullYear();
@@ -478,7 +479,7 @@ export class ComplianceCronService {
 
   /* ═══════ MCD Escalation (1st of month at 08:00) ═══════ */
 
-  @Cron('0 0 8 1 * *')
+  @Cron('0 0 8 1 * *', { timeZone: 'Asia/Kolkata' })
   async escalateOverdueMcd() {
     const now = new Date();
     // Escalate previous month's incomplete MCD
@@ -564,7 +565,7 @@ export class ComplianceCronService {
    * Sends notification + email for each contractor that has REJECTED documents
    * on any active (non-completed, non-cancelled) audit.
    */
-  @Cron('0 0 2 * * *')
+  @Cron('0 0 2 * * *', { timeZone: 'Asia/Kolkata' })
   async notifyNonCompliantAuditDocuments() {
     const logId = await this.cronLogger.start(
       'audit:notifyNonCompliantDocuments',

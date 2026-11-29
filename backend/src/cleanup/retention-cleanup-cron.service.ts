@@ -21,7 +21,7 @@ export class RetentionCleanupCronService {
 
   constructor(private readonly dataSource: DataSource) {}
 
-  @Cron('0 30 3 * * *') // 3:30 AM daily
+  @Cron('0 30 3 * * *', { timeZone: 'Asia/Kolkata' }) // 03:30 IST daily
   async handleRetentionCleanup() {
     this.logger.log('Starting 3-year retention cleanup...');
 

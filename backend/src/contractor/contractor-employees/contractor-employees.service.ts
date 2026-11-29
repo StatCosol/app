@@ -1,3 +1,4 @@
+import { operationalDate } from '../../common/operational-date';
 import {
   Injectable,
   BadRequestException,
@@ -489,6 +490,8 @@ export class ContractorEmployeesService {
     // spreadsheet has a stateCode column.
     const scheduledEmployment = await this.resolveSchedule(contractorUserId);
     await this.minWage.validateSalary({
+      clientId,
+      branchId,
       stateCode:
         (await this.resolveBranchStateCode(branchId)) ??
         prepared.stateCode ??
@@ -648,6 +651,8 @@ export class ContractorEmployeesService {
 
         // Item #4b: per-row min-wage soft check (warning, not abort).
         const wageWarning = await this.minWage.checkSalary({
+          clientId,
+          branchId,
           stateCode: branchStates.get(branchId) ?? prepared.stateCode ?? null,
           skillCategory: prepared.skillCategory ?? null,
           monthlySalary: prepared.monthlySalary ?? null,
@@ -817,6 +822,8 @@ export class ContractorEmployeesService {
     // strips branchId — an update cannot move the worker.
     const scheduledEmployment = await this.resolveSchedule(contractorUserId);
     await this.minWage.validateSalary({
+      clientId: emp.clientId,
+      branchId: emp.branchId,
       stateCode:
         (await this.resolveBranchStateCode(emp.branchId)) ??
         emp.stateCode ??
@@ -858,7 +865,7 @@ export class ContractorEmployeesService {
     }
     emp.isActive = false;
     emp.status = 'LEFT';
-    emp.dateOfExit = new Date().toISOString().split('T')[0];
+    emp.dateOfExit = operationalDate();
     emp.exitReason = exitReason || null;
     return this.repo.save(emp);
   }

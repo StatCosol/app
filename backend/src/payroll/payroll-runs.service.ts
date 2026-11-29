@@ -6,6 +6,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, Repository } from 'typeorm';
 import { payrollCategory } from './payroll-category';
+import { selectRunEmployees } from './select-run-employees';
 import { excludeTestPayrollRecords } from './payroll-operational-records';
 import { ReqUser } from '../access/access-scope.service';
 import { ClientEntity } from '../clients/entities/client.entity';
@@ -169,6 +170,20 @@ export class PayrollRunsService {
       if (!title) title = input.title;
     }
 
+    // Validate the requested subset before persisting any run. Omitting the
+    // subset keeps the existing all-active-employees behaviour.
+    const whereClause: Record<string, any> = {
+      clientId: dto.clientId,
+      isActive: true,
+      payrollCategory: category,
+    };
+    if (dto.branchId) whereClause.branchId = dto.branchId;
+    const candidates = await this.employeeRepo.find({
+      where: whereClause,
+      order: { employeeCode: 'ASC' },
+    });
+    const masterEmployees = selectRunEmployees(candidates, dto.employeeIds);
+
     const row = this.runRepo.create({
       clientId: dto.clientId,
       branchId: dto.branchId ?? null,
@@ -180,20 +195,6 @@ export class PayrollRunsService {
       payrollCategory: category,
     });
     const savedRun = await this.runRepo.save(row);
-
-    // ── Auto-seed employees from master employee list ──────────────────
-    const whereClause: Record<string, any> = {
-      clientId: dto.clientId,
-      isActive: true,
-      payrollCategory: category,
-    };
-    if (dto.branchId) {
-      whereClause.branchId = dto.branchId;
-    }
-    const masterEmployees = await this.employeeRepo.find({
-      where: whereClause,
-      order: { employeeCode: 'ASC' },
-    });
 
     if (masterEmployees.length) {
       const seedEntities = masterEmployees.map((emp) =>

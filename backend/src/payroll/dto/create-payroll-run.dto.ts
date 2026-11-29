@@ -7,9 +7,21 @@ import {
   IsIn,
   Min,
   Max,
+  IsArray,
+  ArrayMinSize,
+  ArrayMaxSize,
+  ArrayUnique,
 } from 'class-validator';
 
 export class CreatePayrollRunDto {
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(500)
+  @ArrayUnique()
+  @IsUUID('4', { each: true })
+  employeeIds?: string[];
+
   @IsUUID()
   @IsNotEmpty()
   clientId: string;

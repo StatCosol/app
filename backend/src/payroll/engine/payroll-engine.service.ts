@@ -1,3 +1,4 @@
+import { appliedMinimumWage } from '../../common/applied-minimum-wage';
 import {
   BadRequestException,
   Injectable,
@@ -426,12 +427,26 @@ export class PayrollEngineService {
     skillCategory: string = 'UNSKILLED',
     scheduledEmployment: string | null = null,
     clientId: string | null = null,
+    branchId: string | null = null,
   ): Promise<number> {
     const skill = String(skillCategory || 'UNSKILLED').toUpperCase();
     const sched =
       scheduledEmployment && String(scheduledEmployment).trim()
         ? String(scheduledEmployment).trim()
         : null;
+
+    const applied = await appliedMinimumWage(
+      (sql, params) => this.ds.query(sql, params),
+      {
+        clientId,
+        branchId,
+        stateCode,
+        skillCategory: skill,
+        scheduledEmployment: sched,
+        onDate,
+      },
+    );
+    if (applied) return Number(applied.monthly_wage);
 
     if (stateCode) {
       try {
@@ -715,6 +730,7 @@ export class PayrollEngineService {
       'UNSKILLED',
       previewSched,
       clientId,
+      branchId ?? null,
     );
 
     const scope = {
@@ -1497,6 +1513,7 @@ export class PayrollEngineService {
           'UNSKILLED',
           runSched,
           run.clientId,
+          emp.branchId ?? null,
         );
       }
 

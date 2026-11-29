@@ -1,3 +1,5 @@
+import { operationalDate } from '../common/operational-date';
+import { assertContractorAuditScope } from '../audits/contractor-audit-scope';
 import {
   isTestAudit,
   isTestContractorDocument,
@@ -101,6 +103,7 @@ export class ContractorDocumentsService {
         'clientId',
         'branchId',
         'contractorUserId',
+        'auditType',
         'notes',
         'auditCode',
       ],
@@ -109,6 +112,11 @@ export class ContractorDocumentsService {
     if (audit.clientId !== clientId) {
       throw new BadRequestException('Audit does not belong to this client');
     }
+    assertContractorAuditScope(
+      audit.auditType,
+      audit.branchId,
+      audit.contractorUserId,
+    );
     if (audit.branchId && audit.branchId !== branchId) {
       throw new BadRequestException('Audit does not belong to this branch');
     }
@@ -154,7 +162,7 @@ export class ContractorDocumentsService {
     if (!audit) return; // unknown audit — let the upload proceed
     const { uploadLockFrom, uploadLockUntil } = audit;
     if (!uploadLockFrom || !uploadLockUntil) return;
-    const today = new Date().toISOString().slice(0, 10);
+    const today = operationalDate();
     if (today >= uploadLockFrom && today <= uploadLockUntil) {
       throw new BadRequestException(
         `Document uploads are locked by the auditor until ${uploadLockUntil}. Please wait for the lock period to end before uploading.`,

@@ -28,6 +28,7 @@ import {
 import { AuditorObservationsService } from '../../core/auditor-observations.service';
 import { ToastService } from '../../shared/toast/toast.service';
 import { AuditContextComponent } from './audit-context.component';
+import { auditContext } from './audit-context';
 import { ProtectedFileService } from '../../shared/files/services/protected-file.service';
 import { ConfirmDialogService } from '../../shared/ui/confirm-dialog/confirm-dialog.service';
 
@@ -160,9 +161,14 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
   }
 
   get documentBranchOptions(): Array<{ id: string; name: string }> {
-    return this.documentOptions(this.documentGroupRows, row => this.documentBranchId(row), row =>
+    const options = this.documentOptions(this.documentGroupRows, row => this.documentBranchId(row), row =>
       row.branchName || row.task?.branch?.branchName || row.task?.branch?.branchname ||
       (this.documentBranchId(row) === '__UNASSIGNED__' ? 'No branch specified' : this.audit?.branch?.branchName || 'Audit branch'));
+    // The assignment still identifies the scope when this group has no uploads.
+    if (this.documentGroup && this.audit?.branchId && !options.some(option => option.id === this.audit.branchId)) {
+      options.push({ id: this.audit.branchId, name: auditContext(this.audit).branch });
+    }
+    return options;
   }
 
   private get branchScopedDocuments(): any[] {
@@ -171,7 +177,13 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
   }
 
   get documentContractorOptions(): Array<{ id: string; name: string }> {
-    return this.documentOptions(this.branchScopedDocuments, row => String(row.contractorUserId || '__UNASSIGNED__'), row => row.contractorName || row.contractorEmail || 'No contractor specified');
+    const options = this.documentOptions(this.branchScopedDocuments, row => String(row.contractorUserId || '__UNASSIGNED__'), row => row.contractorName || row.contractorEmail || 'No contractor specified');
+    if (this.documentGroup === 'CONTRACTOR' && this.audit?.branchId &&
+        this.contractorDocBranchFilter === this.audit.branchId && this.audit?.contractorUserId &&
+        !options.some(option => option.id === this.audit.contractorUserId)) {
+      options.push({ id: this.audit.contractorUserId, name: auditContext(this.audit).contractor });
+    }
+    return options;
   }
 
   private get contractorScopedDocuments(): any[] {
@@ -473,11 +485,11 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
   }
 
   get canSubmitObservation(): boolean {
-    return this.canReviewDocuments && !!this.auditId && this.observationForm.observation.trim().length >= 5;
+    return (this.canReviewDocuments || (this.audit?.status === 'SUBMITTED' && this.reportStatus === 'DRAFT')) && (!this.reportStatus || this.reportStatus === 'DRAFT') && !!this.auditId && this.observationForm.observation.trim().length >= 5;
   }
 
   get canGenerateAiDraft(): boolean {
-    return this.canReviewDocuments && !!this.auditId && !!this.audit?.clientId && this.observationForm.observation.trim().length >= 10;
+    return this.canReviewDocuments && (!this.reportStatus || this.reportStatus === 'DRAFT') && !!this.auditId && !!this.audit?.clientId && this.observationForm.observation.trim().length >= 10;
   }
 
   get isReportFinalized(): boolean {
@@ -797,7 +809,17 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
   }
 
   goBack(): void {
-    this.router.navigate(['/auditor/audits']);
+    const query = this.route.snapshot.queryParamMap;
+    this.router.navigate(['/auditor/audits'], {queryParams: {
+      recordScope: query.get('recordScope') === 'TEST' ? 'TEST' : null,
+      clientId: query.get('returnClientId') || this.audit?.clientId || null,
+      branchId: query.get('returnBranchId') || this.audit?.branchId || null,
+      contractorUserId: query.get('returnContractorUserId') || null,
+      periodCode: query.get('returnPeriodCode') || null,
+      auditType: query.get('returnAuditType') || null,
+      status: query.get('returnStatus') || null,
+      search: query.get('returnSearch') || null,
+    }});
   }
 
   openStatutoryEntry(): void {
@@ -1214,8 +1236,16 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
       });
   }
 
+  get canStartReportRevision(): boolean {
+    if (this.reportHeld) return false;
+    const status = this.statusKey(this.audit?.status);
+    return ['COMPLETED', 'CLOSED'].includes(status) ||
+      (this.reportStatus === 'PUBLISHED' &&
+        ['IN_PROGRESS', 'SUBMITTED', 'CORRECTION_PENDING', 'REVERIFICATION_PENDING'].includes(status));
+  }
+
   async reopenForReaudit(): Promise<void> {
-    if (!this.auditId || this.busy || !['COMPLETED', 'CLOSED'].includes(this.statusKey(this.audit?.status))) return;
+    if (!this.auditId || this.busy || !this.canStartReportRevision) return;
     const result = await this.dialog.prompt('Reopen audit', 'Explain the corrections required. The last published report remains available while a new draft is reviewed.', { placeholder: 'Reason for reopening', confirmText: 'Reopen audit' });
     if (!result.confirmed) return;
     const reason = (result.value || '').trim();
@@ -1462,6 +1492,12 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
       .subscribe({
         next: (audit) => {
           this.audit = audit || null;
+          // An assigned audit already establishes its exact document scope.
+          // Legacy audits without a branch still require an explicit choice.
+          if (!this.documentGroup && this.audit?.branchId) {
+            this.documentGroup = this.audit.auditType === 'CONTRACTOR' ? 'CONTRACTOR' : 'BRANCH';
+            this.changeDocumentFilters('group');
+          }
           this.loadReportStatus();
           this.loadEvidence();
           this.loadObservations();

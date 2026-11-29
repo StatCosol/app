@@ -11,6 +11,10 @@ const migrationsDir = join(__dirname, '..', 'migrations');
 loadEnv({ path: join(__dirname, '..', '.env') });
 
 const serviceMigrationFiles = new Set([
+  '20261129_notification_message_parent_compatibility.sql',
+  '20261129_minimum_wage_applications.sql',
+  '20261128_audit_report_publications.sql',
+  '20261128_recipient_notification_digests.sql',
   // ESI ceiling exclusion marker; must exist before payroll reads employees.
   '20261126_employee_esi_ceiling_exclusion.sql',
   '20261123_registration_request_test_scope.sql',

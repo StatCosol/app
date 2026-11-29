@@ -1,4 +1,6 @@
+import { operationalDate } from '../common/operational-date';
 import { PayrollDocumentReconciliationService } from '../payroll-reconciliation/payroll-document-reconciliation.service';
+import { appliedMinimumWage } from '../common/applied-minimum-wage';
 import {
   calculateRateCard,
   calculateRateCardSegments,
@@ -123,9 +125,7 @@ export class ContractorComputationService {
   async compareQuotations(user: ReqUser, q: Record<string, string>) {
     const clientId = await this.resolveCrmClient(user, q.clientId);
     const onDate =
-      q.onDate && this.validDate(q.onDate)
-        ? q.onDate
-        : new Date().toISOString().slice(0, 10);
+      q.onDate && this.validDate(q.onDate) ? q.onDate : operationalDate();
     const branchId = q.branchId || null;
     const qb = this.quotationRepo
       .createQueryBuilder('q')
@@ -1538,7 +1538,14 @@ export class ContractorComputationService {
         employee.designation || '',
       ),
       this.findPayrollSetup(clientId),
-      this.findMinimumDailyWage(stateCode, skillCategory, `${periodMonth}-01`),
+      this.findMinimumDailyWage(
+        stateCode,
+        skillCategory,
+        `${periodMonth}-01`,
+        clientId,
+        branchId,
+        contractorUserId,
+      ),
     ]);
     const candidates = await this.quotationRepo
       .createQueryBuilder('q')
@@ -1986,8 +1993,35 @@ export class ContractorComputationService {
     stateCode: string | null,
     skillCategory: ContractorWageSkill,
     onDate: string,
+    clientId?: string,
+    branchId?: string | null,
+    contractorUserId?: string,
   ): Promise<number | null> {
     if (!stateCode) return null;
+    const [contractor] = contractorUserId
+      ? await this.quotationRepo.manager.query(
+          'SELECT scheduled_employment FROM users WHERE id=$1',
+          [contractorUserId],
+        )
+      : [];
+    const applied = await appliedMinimumWage(
+      (sql, params) => this.quotationRepo.manager.query(sql, params),
+      {
+        clientId,
+        branchId,
+        stateCode,
+        skillCategory,
+        scheduledEmployment: contractor?.scheduled_employment,
+        onDate,
+      },
+    );
+    if (applied)
+      return applied.daily_wage != null
+        ? Number(applied.daily_wage)
+        : this.round(
+            Number(applied.monthly_wage) /
+              workingDaysInMonth(onDate.slice(0, 7)),
+          );
     const row = await this.minimumWageRepo
       .createQueryBuilder('mw')
       .where('mw.state_code = :stateCode', { stateCode })
@@ -2295,7 +2329,7 @@ export class ContractorComputationService {
     const onDate =
       input.onDate && this.validDate(input.onDate)
         ? input.onDate
-        : new Date().toISOString().slice(0, 10);
+        : operationalDate();
     let stateCode: string | null = null;
     if (input.branchId)
       stateCode =
@@ -2331,6 +2365,17 @@ export class ContractorComputationService {
         String(contractor?.scheduled_employment ?? '').trim() || null;
     }
     let minimumMonthlyWage: number | null = null;
+    const applied = await appliedMinimumWage(
+      (sql, params) => this.quotationRepo.manager.query(sql, params),
+      {
+        clientId: input.clientId,
+        branchId: input.branchId,
+        stateCode,
+        skillCategory: skill,
+        scheduledEmployment,
+        onDate,
+      },
+    );
     if (stateCode && skill) {
       const qb = this.minimumWageRepo
         .createQueryBuilder('mw')
@@ -2360,6 +2405,11 @@ export class ContractorComputationService {
           ? this.round(Number(row.dailyWage) * input.payDays)
           : Number(row.monthlyWage);
     }
+    if (applied)
+      minimumMonthlyWage =
+        applied.daily_wage != null
+          ? this.round(Number(applied.daily_wage) * input.payDays)
+          : Number(applied.monthly_wage);
     let ptSlabs: ComplianceContext['ptSlabs'] = null;
     if (stateCode && input.clientId) {
       const effective = await this.stateSlab.listEffective({

@@ -536,7 +536,6 @@ export class BranchSidebarComponent implements OnInit, OnDestroy {
 
   ngOnInit(): void {
     this.loadBadges();
-    this.loadBranchType();
     this.checkPayrollAccess();
 
     // Auto-expand compliance group if currently on a compliance route
@@ -575,11 +574,8 @@ export class BranchSidebarComponent implements OnInit, OnDestroy {
       });
   }
 
-  /** Load branch type and conditionally show factory compliance nav */
-  private loadBranchType(): void {
-    // Factory/Office compliance handled by Monthly Compliance page
-    // based on branch type filtering — no separate nav items needed
-  }
+  // Factory and office branches share Monthly Compliance, which filters by
+  // branch type; /branch/compliance/factory|office redirect there.
 
   /** Hide Payroll nav if branch user lacks payroll access */
   private checkPayrollAccess(): void {
@@ -634,37 +630,6 @@ export class BranchSidebarComponent implements OnInit, OnDestroy {
     if (route.startsWith('/branch/appraisal') || route.startsWith('/branch/appraisals')) return ['APPRAISAL'];
     if (route.startsWith('/branch/compliance') || route.startsWith('/branch/uploads') || route.startsWith('/branch/calendar') || route.startsWith('/branch/registrations') || route.startsWith('/branch/safety') || route.startsWith('/branch/unit-documents') || route.startsWith('/branch/documents') || route.startsWith('/branch/notices')) return ['EMPLOYEE_COMPLIANCE'];
     return null;
-  }
-
-  /** Insert Factory Compliance into the Compliance group */
-  private addFactoryComplianceNav(): void {
-    const complianceGroup = this.navItems.find(i => i.children);
-    if (!complianceGroup?.children) return;
-    // Avoid duplicates
-    if (complianceGroup.children.some(c => c.route.includes('/compliance/factory'))) return;
-
-    const monthlyIdx = complianceGroup.children.findIndex(c => c.label === 'Monthly Compliance');
-    const insertIdx = monthlyIdx >= 0 ? monthlyIdx + 1 : 1;
-    complianceGroup.children.splice(insertIdx, 0, {
-      label: 'Factory Compliance',
-      route: '/branch/compliance/factory',
-      icon: this.svg('M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z'),
-    });
-  }
-
-  /** Insert Office Compliance into the Compliance group for non-factory branches */
-  private addOfficeComplianceNav(): void {
-    const complianceGroup = this.navItems.find(i => i.children);
-    if (!complianceGroup?.children) return;
-    if (complianceGroup.children.some(c => c.route.includes('/compliance/office'))) return;
-
-    const monthlyIdx = complianceGroup.children.findIndex(c => c.label === 'Monthly Compliance');
-    const insertIdx = monthlyIdx >= 0 ? monthlyIdx + 1 : 1;
-    complianceGroup.children.splice(insertIdx, 0, {
-      label: 'Office Compliance',
-      route: '/branch/compliance/office',
-      icon: this.svg('M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4'),
-    });
   }
 
   /** Apply badge counts to compliance nav items */

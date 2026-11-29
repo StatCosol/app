@@ -192,10 +192,11 @@ export class AdminDashboardComponent implements OnInit, OnDestroy {
               escalations: res.summary.escalations ?? [],
               assignmentsAttention: res.summary.assignmentsAttention ?? [],
               systemHealth: res.summary.systemHealth ?? {
-                inactiveUsers15d: 0,
-                unassignedClients: 0,
-                failedNotifications7d: 0,
-                failedJobs24h: 0,
+                available: false,
+                inactiveUsers15d: null,
+                unassignedClients: null,
+                failedNotifications7d: null,
+                failedJobs24h: null,
               },
             }
           : null;

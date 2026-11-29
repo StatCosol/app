@@ -1,3 +1,5 @@
+import { operationalDate } from '../../common/operational-date';
+import { appliedMinimumWage } from '../../common/applied-minimum-wage';
 import { Injectable, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -38,19 +40,39 @@ export class MinimumWageService {
     skillCategory: string | null | undefined,
     onDate?: string,
     scheduledEmployment?: string | null,
+    clientId?: string | null,
+    branchId?: string | null,
   ): Promise<MinimumWageLookupResult> {
     if (!stateCode || !skillCategory) {
       return { ok: true, reason: 'state or skill missing' };
     }
     const skill = String(skillCategory).toUpperCase() as MinimumWageSkill;
     const dateStr =
-      onDate && /^\d{4}-\d{2}-\d{2}$/.test(onDate)
-        ? onDate
-        : new Date().toISOString().slice(0, 10);
+      onDate && /^\d{4}-\d{2}-\d{2}$/.test(onDate) ? onDate : operationalDate();
     const sched =
       scheduledEmployment && String(scheduledEmployment).trim()
         ? String(scheduledEmployment).trim()
         : null;
+
+    const applied = await appliedMinimumWage(
+      (sql, params) => this.repo.manager.query(sql, params),
+      {
+        clientId,
+        branchId,
+        stateCode,
+        skillCategory: skill,
+        onDate: dateStr,
+        scheduledEmployment: sched,
+      },
+    );
+    if (applied)
+      return {
+        ok: true,
+        minimumMonthlyWage: Number(applied.monthly_wage),
+        effectiveFrom: applied.effective_from,
+        source: applied.source,
+        scheduledEmployment: applied.scheduled_employment,
+      };
 
     // Prefer an exact schedule-of-employment match, fall back to a NULL
     // (wildcard / default) row. Order ensures schedule-specific rows win,
@@ -98,6 +120,8 @@ export class MinimumWageService {
    * Soft cases (no state, no skill, no master row, no salary) are no-ops.
    */
   async validateSalary(params: {
+    clientId?: string | null;
+    branchId?: string | null;
     stateCode?: string | null;
     skillCategory?: string | null;
     monthlySalary?: number | null;
@@ -118,6 +142,8 @@ export class MinimumWageService {
       skillCategory,
       onDate,
       scheduledEmployment,
+      params.clientId,
+      params.branchId,
     );
     if (lookup.minimumMonthlyWage == null) return lookup;
 
@@ -138,6 +164,8 @@ export class MinimumWageService {
    * bulk upload to record per-row warnings without aborting the batch.
    */
   async checkSalary(params: {
+    clientId?: string | null;
+    branchId?: string | null;
     stateCode?: string | null;
     skillCategory?: string | null;
     monthlySalary?: number | null;

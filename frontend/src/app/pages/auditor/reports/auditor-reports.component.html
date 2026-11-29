@@ -1,9 +1,5 @@
 <div class="max-w-7xl mx-auto px-4 sm:px-6 py-6">
-  <ui-page-header
-    title="Audit Reports"
-    description="Review assigned audits, compose reports, and export findings"
-    icon="document-report">
-  </ui-page-header>
+  <ui-page-header title="Audit Reports" icon="document-report"></ui-page-header>
 
   @if (loadError) { <div role="alert" class="card mb-4">{{ loadError }} <button class="standard-action" (click)="load()">Retry</button></div> }
   @if (exportError) { <div role="alert" class="card mb-4">{{ exportError }}</div> }
@@ -64,7 +60,9 @@
     <!-- Reports Table -->
     @if (filteredReports.length > 0) {
 <div class="card">
-      <ui-data-table [enableSearch]="false" [columns]="columns" [data]="filteredReports">
+      <ui-data-table class="reports-table" [enableSearch]="false" [columns]="columns" [data]="pagedReports"
+        [showPagination]="filteredReports.length > pageSize" [currentPage]="page" [pageSize]="pageSize"
+        [totalItems]="filteredReports.length" (pageChange)="page = $event.page">
         <ng-template uiTableCell="auditName" let-row>
           <div class="font-medium text-gray-900">{{ auditContext(row).type }}</div>
           <div class="text-xs text-gray-500">{{ auditContext(row).period }} · {{ auditContext(row).code }}</div>
@@ -85,6 +83,7 @@
         </ng-template>
         <ng-template uiTableCell="actions" let-row>
           <div class="flex flex-wrap items-center gap-2 justify-start">
+            @if (hasReportContent(row)) {
             <ui-button
               variant="secondary"
               size="sm"
@@ -96,6 +95,7 @@
               </svg>
               Preview PDF
             </ui-button>
+            }
             <ui-button
               variant="secondary"
               size="sm"
@@ -105,11 +105,11 @@
               Findings
             </ui-button>
             <ui-button
-              variant="primary"
+              [variant]="canEditReport(row) ? 'primary' : 'secondary'"
               size="sm"
               [disabled]="!row.auditId"
               [routerLink]="['/auditor/reports', row.auditId, 'builder']">
-              Edit report
+              {{ canEditReport(row) ? 'Edit report' : 'View report' }}
             </ui-button>
           </div>
         </ng-template>

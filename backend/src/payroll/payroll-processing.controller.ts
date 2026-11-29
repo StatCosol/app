@@ -164,6 +164,30 @@ export class PayrollProcessingController {
     return this.processingSvc.uploadAttendance(runId, file);
   }
 
+  // A separate route fails closed on older replicas during a rolling deploy.
+  @ApiOperation({
+    summary: 'Upload draft attendance without changing leave balances',
+  })
+  @Post(':runId/upload-draft-attendance')
+  @UseInterceptors(FileInterceptor('file', breakupUploadOptions))
+  async uploadDraftAttendance(
+    @Param('runId') runId: string,
+    @UploadedFile() file: Express.Multer.File,
+    @CurrentUser() user: ReqUser,
+  ) {
+    if (!file) throw new BadRequestException('File is required');
+    assertSafeFileOnDisk(file);
+    // A source-only draft import must not demote or change an existing run.
+    const run = await this.loadEditableRun(runId, user, false);
+    if (run.status !== 'DRAFT')
+      throw new BadRequestException(
+        'Draft-only attendance requires a DRAFT run',
+      );
+    return this.processingSvc.uploadAttendance(runId, file, {
+      draftOnly: true,
+    });
+  }
+
   // Validate attendance leave vs ESS-approved leave applications
   @ApiOperation({ summary: 'Validate Attendance Leave vs ESS Applied' })
   @Get(':runId/leave-validation')

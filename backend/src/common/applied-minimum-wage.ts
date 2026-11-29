@@ -1,0 +1,50 @@
+export interface AppliedWageScope {
+  clientId?: string | null;
+  branchId?: string | null;
+  stateCode?: string | null;
+  skillCategory?: string | null;
+  scheduledEmployment?: string | null;
+  onDate: string;
+}
+
+/** Explicit CRM applications override automatic matching only in their own scope. */
+export async function appliedMinimumWage(
+  query: (sql: string, params: any[]) => Promise<any[]>,
+  scope: AppliedWageScope,
+): Promise<{
+  monthly_wage: number;
+  daily_wage: number | null;
+  effective_from: string;
+  source: string;
+  scheduled_employment: string | null;
+} | null> {
+  if (!scope.clientId || !scope.stateCode || !scope.skillCategory) return null;
+  const rows = await query(
+    `SELECT (p.snapshot->>'monthly_wage')::numeric AS monthly_wage,
+            (p.snapshot->>'daily_wage')::numeric AS daily_wage,
+            a.effective_from::text, p.snapshot->>'source' AS source,
+            p.snapshot->>'scheduled_employment' AS scheduled_employment
+       FROM minimum_wage_applications a
+       JOIN minimum_wage_publications p ON p.id=a.publication_id
+      WHERE a.client_id=$1 AND (a.branch_id IS NULL OR a.branch_id=$2)
+        AND a.effective_from <= $3::date
+        AND (p.snapshot->>'effective_from')::date <= $3::date
+        AND (NULLIF(p.snapshot->>'effective_to','') IS NULL OR (p.snapshot->>'effective_to')::date >= $3::date)
+        AND UPPER(p.snapshot->>'state_code')=UPPER($4)
+        AND p.snapshot->>'skill_category'=UPPER($5)
+        AND (NULLIF(p.snapshot->>'scheduled_employment','') IS NULL
+          OR LOWER(p.snapshot->>'scheduled_employment')=LOWER($6))
+      ORDER BY (a.branch_id IS NOT NULL) DESC,
+        (NULLIF(p.snapshot->>'scheduled_employment','') IS NOT NULL) DESC,
+        a.effective_from DESC, a.created_at DESC, a.id DESC LIMIT 1`,
+    [
+      scope.clientId,
+      scope.branchId || null,
+      scope.onDate,
+      scope.stateCode,
+      scope.skillCategory,
+      scope.scheduledEmployment?.trim() || null,
+    ],
+  );
+  return rows?.[0] || null;
+}

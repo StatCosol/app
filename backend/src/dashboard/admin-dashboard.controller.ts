@@ -160,12 +160,7 @@ export class AdminDashboardController {
         unreadNotifications: 0,
         escalations: [],
         assignmentsAttention: [],
-        systemHealth: {
-          inactiveUsers15d: 0,
-          unassignedClients: 0,
-          failedNotifications7d: 0,
-          failedJobs24h: 0,
-        },
+        systemHealth: this.unavailableSystemHealth(),
       };
     }
   }
@@ -283,12 +278,17 @@ export class AdminDashboardController {
     return { values };
   }
 
-  private async getSystemHealth(): Promise<{
-    inactiveUsers15d: number;
-    unassignedClients: number;
-    failedNotifications7d: number;
-    failedJobs24h: number;
-  }> {
+  private unavailableSystemHealth() {
+    return {
+      available: false,
+      inactiveUsers15d: null,
+      unassignedClients: null,
+      failedNotifications7d: null,
+      failedJobs24h: null,
+    };
+  }
+
+  private async getSystemHealth() {
     try {
       const since15d = new Date();
       since15d.setDate(since15d.getDate() - 15);
@@ -321,23 +321,42 @@ export class AdminDashboardController {
         [since7d],
       );
 
-      // Count failed jobs (24 hours)
-      const [failedJobsRow] = await this.dataSource.query(
-        `SELECT COUNT(*)::int AS n
-         FROM information_schema.tables
-         WHERE table_name = 'background_jobs'`,
+      // Each row is one execution, not one failed task or email. These stores
+      // represent separate workers; the automation centre uses automation_runs.
+      const [stores] = await this.dataSource.query(
+        `SELECT to_regclass('background_jobs') AS background,
+                to_regclass('automation_runs') AS automation,
+                to_regclass('audit_follow_up_jobs') AS audit_followups`,
       );
-      const failedJobsCount = failedJobsRow?.n
-        ? ((
-            await this.dataSource.query(
-              `SELECT COUNT(*)::int AS n FROM background_jobs
-             WHERE status = 'FAILED' AND created_at >= $1`,
-              [since24h],
-            )
-          )[0]?.n ?? 0)
-        : 0;
+      let failedJobsCount = 0;
+      if (stores?.background) {
+        const [row] = await this.dataSource.query(
+          `SELECT COUNT(*)::int AS n FROM background_jobs
+           WHERE status = 'FAILED' AND created_at >= $1`,
+          [since24h],
+        );
+        failedJobsCount += Number(row?.n ?? 0);
+      }
+      if (stores?.automation) {
+        const [row] = await this.dataSource.query(
+          `SELECT COUNT(*)::int AS n FROM automation_runs
+           WHERE status IN ('FAILED', 'PARTIAL')
+             AND COALESCE(finished_at, started_at) >= $1`,
+          [since24h],
+        );
+        failedJobsCount += Number(row?.n ?? 0);
+      }
+      if (stores?.audit_followups) {
+        const [row] = await this.dataSource.query(
+          `SELECT COUNT(*)::int AS n FROM audit_follow_up_jobs
+           WHERE status = 'FAILED' AND updated_at >= $1`,
+          [since24h],
+        );
+        failedJobsCount += Number(row?.n ?? 0);
+      }
 
       return {
+        available: true,
         inactiveUsers15d: inactiveUsersRow?.n ?? 0,
         unassignedClients: unassignedClientsRow?.n ?? 0,
         failedNotifications7d: failedNotificationsRow?.n ?? 0,
@@ -345,12 +364,7 @@ export class AdminDashboardController {
       };
     } catch (error) {
       this.logger.error('Error fetching system health:', error);
-      return {
-        inactiveUsers15d: 0,
-        unassignedClients: 0,
-        failedNotifications7d: 0,
-        failedJobs24h: 0,
-      };
+      return this.unavailableSystemHealth();
     }
   }
 

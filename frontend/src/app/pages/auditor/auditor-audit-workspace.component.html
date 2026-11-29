@@ -2,7 +2,6 @@
   <header class="page-head card">
     <div>
       <h1>Conduct Audit</h1>
-      <p>Review evidence, record site inspections and follow corrections through to the final report.</p>
     </div>
   </header>
   <app-audit-context [audit]="audit" />
@@ -590,6 +589,13 @@
           <p class="text-xs text-gray-500 mt-1.5">Reopening enables corrections and creates a new report draft. The last published report stays available until a revised report is approved and published.</p>
         </div>
 }
+
+        @if (canStartReportRevision && !['COMPLETED', 'CLOSED'].includes(statusKey(auditDetail.status))) {
+          <div class="py-3">
+            <button type="button" class="standard-action btn btn-secondary" [disabled]="busy" (click)="reopenForReaudit()">Start correction revision</button>
+            <p class="text-xs text-gray-500 mt-1.5">Create a new draft to resolve findings. The issued report remains unchanged; the revision requires CRM approval and publication.</p>
+          </div>
+        }
 
         @if (statusKey(auditDetail.status) === 'SUBMITTED') {
 <div class="py-3">

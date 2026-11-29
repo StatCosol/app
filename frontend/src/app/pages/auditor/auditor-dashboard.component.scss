@@ -82,6 +82,18 @@
   gap: 1rem;
 }
 
+/* Wide tables (observations, evidence) need the full row. */
+.dashboard-stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+}
+
+/* The queue is paged, so the page scrolls rather than a nested table box. */
+:host ::ng-deep .dashboard-queue .table-scroll {
+  max-height: none;
+}
+
 :host .card .field-action-group {
   flex-wrap: wrap;
 }
@@ -119,4 +131,12 @@
   .dashboard-grid-2 {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+/* "anywhere" let phone-width columns shrink to a few letters ("ITC LIMITE D").
+   break-word keeps whole words, so the table scrolls sideways instead. */
+:host ::ng-deep .dashboard-queue td,
+:host ::ng-deep .dashboard-queue th {
+  overflow-wrap: break-word;
+  word-break: normal;
 }

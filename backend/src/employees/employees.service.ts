@@ -1,4 +1,6 @@
+import { operationalDate } from '../common/operational-date';
 import { validateInternshipPeriod } from './internship-period';
+import { appliedMinimumWage } from '../common/applied-minimum-wage';
 import {
   Injectable,
   BadRequestException,
@@ -123,7 +125,18 @@ export class EmployeesService {
       sched = null;
     }
 
-    const today = new Date().toISOString().slice(0, 10);
+    const today = operationalDate();
+    const applied = await appliedMinimumWage(
+      (sql, values) => this.ds.query(sql, values),
+      {
+        clientId: params.clientId,
+        branchId: params.branchId,
+        stateCode,
+        skillCategory: skill,
+        scheduledEmployment: sched,
+        onDate: today,
+      },
+    );
     let row: { monthly_wage: string | number; effective_from: string } | null =
       null;
     try {
@@ -148,7 +161,7 @@ export class EmployeesService {
           LIMIT 1`,
         [stateCode, skill, today, sched],
       );
-      row = rows?.[0] || null;
+      row = applied || rows?.[0] || null;
     } catch (err) {
       this.logger.warn(
         `minimum_wages lookup failed for state=${stateCode} skill=${skill}: ${
@@ -678,7 +691,7 @@ export class EmployeesService {
       throw new BadRequestException('dateOfExit must be in YYYY-MM-DD format');
     }
     emp.isActive = false;
-    emp.dateOfExit = dateOfExit || new Date().toISOString().split('T')[0];
+    emp.dateOfExit = dateOfExit || operationalDate();
     emp.exitReason = exitReason || null;
     const deactivated = await this.empRepo.save(emp);
     if (deactivated.branchId)
