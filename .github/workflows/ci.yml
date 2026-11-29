@@ -245,6 +245,8 @@ jobs:
       - name: ESS native session bridge regressions
         run: node scripts/validate-ess-session-bridge.cjs
         working-directory: .
+      - name: Browser helper listener isolation
+        run: node --test puppeteer-tests/local-listener.test.cjs
       - name: Unit tests (Vitest service specs)
         run: npm run test:unit
       - name: Intern enrollment and branch view regressions
@@ -255,6 +257,8 @@ jobs:
         # is unavailable and prevent every required downstream check.
         timeout-minutes: 5
         run: npx playwright install chromium
+      - name: Browser tool compatibility
+        run: node --test scripts/puppeteer-compatibility.test.cjs
       - name: Unit tests (Angular TestBed suite)
         run: npm test
 
