@@ -1,4 +1,4 @@
-import { Component, OnInit, OnDestroy, ChangeDetectorRef } from '@angular/core';
+import { Component, OnInit, OnDestroy, ChangeDetectorRef, ChangeDetectionStrategy } from '@angular/core';
 
 import { FormsModule } from '@angular/forms';
 import { RouterModule } from '@angular/router';
@@ -28,6 +28,7 @@ import { ConfirmDialogService } from '../../shared/ui/confirm-dialog/confirm-dia
     ActionButtonComponent,
     FormSelectComponent
 ],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <div class="max-w-7xl mx-auto px-4 sm:px-6 py-6">
       <ui-page-header

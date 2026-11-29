@@ -1,4 +1,4 @@
-import { Component } from '@angular/core';
+import { Component, ChangeDetectionStrategy } from '@angular/core';
 
 import { PageHeaderComponent } from '../../../shared/ui';
 import { ThreadLayoutComponent } from '../../../shared/thread';
@@ -8,6 +8,7 @@ import { AuditorThreadApiService } from '../../../core/auditor-thread-api.servic
   selector: 'app-auditor-notifications',
   standalone: true,
   imports: [PageHeaderComponent, ThreadLayoutComponent],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <main class="max-w-7xl mx-auto px-4 sm:px-6 py-6">
       <ui-page-header

@@ -1,6 +1,6 @@
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
 import { CommonModule } from '@angular/common';
-import { Component, OnInit } from '@angular/core';
+import { Component, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { forkJoin } from 'rxjs';
 import {
@@ -17,6 +17,7 @@ import { ActionButtonComponent, LoadingSpinnerComponent, PageHeaderComponent } f
   selector: 'app-cco-service-package-approvals',
   standalone: true,
   imports: [IconComponent, CommonModule, FormsModule, PageHeaderComponent, LoadingSpinnerComponent, ActionButtonComponent],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <section class="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
       <ui-page-header

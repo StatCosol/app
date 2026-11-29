@@ -1,4 +1,4 @@
-import { Component, HostListener, OnInit, inject } from '@angular/core';
+import { Component, HostListener, OnInit, inject, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
@@ -12,6 +12,7 @@ import { ProtectedFileService } from '../files/services/protected-file.service';
   selector: 'app-auditee-audit-documents',
   imports: [CommonModule, FormsModule],
   templateUrl: './auditee-audit-documents.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['../../pages/auditor/auditor-statutory-entry.component.scss'],
 })
 export class AuditeeAuditDocumentsComponent implements OnInit {

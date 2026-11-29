@@ -1,4 +1,4 @@
-import { Component, OnInit, OnDestroy, ChangeDetectorRef } from '@angular/core';
+import { Component, OnInit, OnDestroy, ChangeDetectorRef, ChangeDetectionStrategy } from '@angular/core';
 
 import { FormsModule } from '@angular/forms';
 import { Subject } from 'rxjs';
@@ -11,6 +11,7 @@ import { ChangePasswordComponent } from '../../shared/components/change-password
   selector: 'app-cco-profile',
   standalone: true,
   imports: [FormsModule, PageHeaderComponent, LoadingSpinnerComponent, ChangePasswordComponent],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <main class="max-w-7xl mx-auto px-4 sm:px-6 py-6">
       <ui-page-header title="My Profile (CCO)" description="User profile and settings" icon="user-circle"></ui-page-header>

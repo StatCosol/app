@@ -1,7 +1,7 @@
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
 import { ProtectedFileService } from '../../../shared/files/services/protected-file.service';
 import { CommonModule } from '@angular/common';
-import { Component, ChangeDetectorRef, OnInit, OnDestroy } from '@angular/core';
+import { Component, ChangeDetectorRef, OnInit, OnDestroy, ChangeDetectionStrategy } from '@angular/core';
 import { ActivatedRoute, RouterModule } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { Subject, takeUntil, finalize } from 'rxjs';
@@ -37,6 +37,7 @@ interface ReuploadRow {
   selector: 'app-crm-reupload-backlog',
   standalone: true,
   imports: [IconComponent, CommonModule, FormsModule, RouterModule, PageHeaderComponent, LoadingSpinnerComponent],
+  changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './crm-reupload-backlog.component.html',
 })
 export class CrmReuploadBacklogComponent implements OnInit, OnDestroy {

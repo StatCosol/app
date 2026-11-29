@@ -2,7 +2,7 @@ import { IconComponent } from '../ui/icon/icon.component';
 import { downloadBlob } from '../utils/download-blob';
 import { CommonModule } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
-import { Component, Input, OnChanges, OnDestroy, signal } from '@angular/core';
+import { Component, Input, OnChanges, OnDestroy, signal, ChangeDetectionStrategy } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Subscription } from 'rxjs';
 import { AuthService } from '../../core/auth.service';
@@ -191,6 +191,7 @@ import { AuthService } from '../../core/auth.service';
       </section>
     }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [
     `
       .attendance-heading, .attendance-heading-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }

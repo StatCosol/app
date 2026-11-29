@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { Component, OnInit, OnDestroy, ChangeDetectorRef } from '@angular/core';
+import { Component, OnInit, OnDestroy, ChangeDetectorRef, ChangeDetectionStrategy } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { Subject } from 'rxjs';
@@ -11,6 +11,7 @@ import { PageHeaderComponent, LoadingSpinnerComponent } from '../../../shared/ui
   standalone: true,
   selector: 'app-escalation-details',
   imports: [CommonModule, FormsModule, PageHeaderComponent, LoadingSpinnerComponent],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <main class="max-w-4xl mx-auto px-4 sm:px-6 py-6">
       <a (click)="goBack()" class="inline-flex items-center gap-1 text-sm text-brand-600 hover:text-brand-800 mb-4 cursor-pointer">

@@ -1,4 +1,4 @@
-import { ChangeDetectorRef, Component, Input, OnDestroy } from '@angular/core';
+import { ChangeDetectorRef, Component, Input, OnDestroy, ChangeDetectionStrategy } from '@angular/core';
 import { Subscription, finalize } from 'rxjs';
 import { ProtectedFileService } from '../files/services/protected-file.service';
 import { IconComponent } from '../ui/icon/icon.component';
@@ -7,6 +7,7 @@ import { IconComponent } from '../ui/icon/icon.component';
   selector: 'app-helpdesk-attachments',
   standalone: true,
   imports: [IconComponent],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     @for (file of attachments; track file.url) {
       <button type="button" class="standard-action flex items-center gap-2 max-w-full text-left text-sm text-brand-700 py-2 disabled:opacity-50"

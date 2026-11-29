@@ -1,4 +1,4 @@
-import { Component, ElementRef, HostListener, Input, ViewChild, inject, signal, computed } from '@angular/core';
+import { Component, ElementRef, HostListener, Input, ViewChild, inject, signal, computed, ChangeDetectionStrategy } from '@angular/core';
 import { DOCUMENT } from '@angular/common';
 import { Router } from '@angular/router';
 
@@ -35,6 +35,7 @@ interface ModuleLink { label: string; url: string }
       <footer>Tab to browse · Enter to open · Esc to close</footer>
     </dialog>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './workspace-tools.component.scss',
 })
 export class WorkspaceToolsComponent {

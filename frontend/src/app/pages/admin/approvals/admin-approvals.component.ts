@@ -1,5 +1,5 @@
 import { ContractorPayrollOversightComponent } from '../../../shared/contractor-payroll/contractor-payroll-oversight.component';
-import { Component, OnInit, OnDestroy, ChangeDetectorRef } from '@angular/core';
+import { Component, OnInit, OnDestroy, ChangeDetectorRef, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { Subject } from 'rxjs';
 import { finalize, timeout, takeUntil } from 'rxjs/operators';
@@ -11,6 +11,7 @@ import { PageHeaderComponent, StatusBadgeComponent, ActionButtonComponent, Loadi
   standalone: true,
   selector: 'app-admin-approvals',
   imports: [ContractorPayrollOversightComponent, CommonModule, PageHeaderComponent, StatusBadgeComponent, ActionButtonComponent, LoadingSpinnerComponent, EmptyStateComponent],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <div class="max-w-7xl mx-auto px-4 sm:px-6 py-6">
       <app-contractor-payroll-oversight />

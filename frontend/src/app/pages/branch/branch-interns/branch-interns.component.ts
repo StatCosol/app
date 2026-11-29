@@ -1,6 +1,6 @@
 import { ClientPayrollSettingsService } from '../../../core/client-payroll-settings.service';
 import { FaceDeskComponent } from '../../client/facedesk/facedesk.component';
-import { Input, Component, OnDestroy, OnInit } from '@angular/core';
+import { Input, Component, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
@@ -24,6 +24,7 @@ import { environment } from '../../../../environments/environment';
     BranchMarkAttendanceComponent,
     FaceDeskComponent,
   ],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <div class="p-6 space-y-5">
       <header class="flex flex-wrap items-center justify-between gap-3">

@@ -1,7 +1,7 @@
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
 import * as XLSX from 'xlsx';
 import { downloadBlob } from '../../../shared/utils/download-blob';
-import { ChangeDetectorRef, Component, OnInit, OnDestroy } from '@angular/core';
+import { ChangeDetectorRef, Component, OnInit, OnDestroy, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Subject } from 'rxjs';
@@ -17,6 +17,7 @@ import { ToastService } from '../../../shared/toast/toast.service';
   selector: 'app-crm-contractors',
   imports: [IconComponent, CommonModule, FormsModule, PageHeaderComponent, LoadingSpinnerComponent, ActionButtonComponent, DataTableComponent, TableCellDirective, ClientContextStripComponent],
   templateUrl: './crm-contractors.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['./crm-contractors.component.scss'],
 })
 export class CrmContractorsComponent implements OnInit, OnDestroy {

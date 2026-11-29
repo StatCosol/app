@@ -1,4 +1,4 @@
-import { ChangeDetectorRef, Component, OnInit } from '@angular/core';
+import { ChangeDetectorRef, Component, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { IconComponent } from '../../shared/ui/icon/icon.component';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -15,6 +15,7 @@ import { PageHeaderComponent } from '../../shared/ui';
   selector: 'app-sales-leads-list',
   standalone: true,
   imports: [IconComponent, CommonModule, FormsModule, RouterModule, PageHeaderComponent],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <div class="space-y-5">
       <ui-page-header title="Leads" subtitle="Pipeline of open, won, and archived opportunities">

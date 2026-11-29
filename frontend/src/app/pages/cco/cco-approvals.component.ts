@@ -1,4 +1,4 @@
-import { Component, OnInit, OnDestroy, ChangeDetectorRef } from '@angular/core';
+import { Component, OnInit, OnDestroy, ChangeDetectorRef, ChangeDetectionStrategy } from '@angular/core';
 
 import { FormsModule } from '@angular/forms';
 import { Subject } from 'rxjs';
@@ -16,6 +16,7 @@ import {
   selector: 'app-cco-approvals',
   standalone: true,
   imports: [FormsModule, PageHeaderComponent, StatusBadgeComponent, ActionButtonComponent, DataTableComponent, TableCellDirective, LoadingSpinnerComponent, FormSelectComponent],
+  changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './cco-approvals.component.html',
 })
 export class CcoApprovalsComponent implements OnInit, OnDestroy {

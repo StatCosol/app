@@ -1,5 +1,5 @@
 import { IconComponent } from '../../../ui/icon/icon.component';
-import { Component, Input, Output, EventEmitter } from '@angular/core';
+import { Component, Input, Output, EventEmitter, ChangeDetectionStrategy } from '@angular/core';
 
 import { FormsModule } from '@angular/forms';
 
@@ -7,6 +7,7 @@ import { FormsModule } from '@angular/forms';
   selector: 'app-composer',
   standalone: true,
   imports: [IconComponent, FormsModule],
+  changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './composer.component.html',
 })
 export class ComposerComponent {
