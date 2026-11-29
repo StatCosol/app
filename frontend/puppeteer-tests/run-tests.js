@@ -1,4 +1,5 @@
 const express = require('express');
+const { rateLimit } = require('express-rate-limit');
 const path = require('path');
 const puppeteer = require('puppeteer');
 const { setTimeout: delay } = require('node:timers/promises');
@@ -6,11 +7,12 @@ const { setTimeout: delay } = require('node:timers/promises');
 (async () => {
   const dist = path.join(__dirname, '..', 'dist', 'statco-frontend');
   const app = express();
+  app.use(rateLimit({ windowMs: 60_000, limit: 1000, standardHeaders: 'draft-8', legacyHeaders: false }));
   const port = 4200;
   app.use(express.static(dist));
   app.use((req, res) => res.sendFile(path.join(dist, 'index.html')));
 
-  const server = app.listen(port, async () => {
+  const server = app.listen(port, '127.0.0.1', async () => {
     console.log('Static server running on', port);
     try {
       const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox'] });
