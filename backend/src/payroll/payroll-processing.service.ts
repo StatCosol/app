@@ -628,6 +628,7 @@ export class PayrollProcessingService {
       workingDays: number;
       payableDays: number;
       otHours: number;
+      otHoursProvided: boolean;
       otherEarnings: number;
       arrearAttBonus: number;
       otherDeductions: number;
@@ -652,8 +653,10 @@ export class PayrollProcessingService {
         payableDaysCol > 0
           ? (this.cellNum(row.getCell(payableDaysCol).value) ?? workingDays)
           : workingDays;
-      const otHours =
-        otHoursCol > 0 ? (this.cellNum(row.getCell(otHoursCol).value) ?? 0) : 0;
+      const parsedOtHours =
+        otHoursCol > 0 ? this.cellNum(row.getCell(otHoursCol).value) : null;
+      const otHours = parsedOtHours ?? 0;
+      const otHoursProvided = parsedOtHours !== null;
       const otherEarnings =
         otherEarningsCol > 0
           ? (this.cellNum(row.getCell(otherEarningsCol).value) ?? 0)
@@ -684,6 +687,7 @@ export class PayrollProcessingService {
         workingDays,
         payableDays,
         otHours,
+        otHoursProvided,
         otherEarnings,
         arrearAttBonus,
         otherDeductions,
@@ -742,7 +746,12 @@ export class PayrollProcessingService {
         { code: 'PL_DAYS', amount: att.plDays },
         { code: 'SL_DAYS', amount: att.slDays },
       ];
-      if (otHours > 0) upserts.push({ code: 'OT_HOURS', amount: otHours });
+      // Preserve explicit zero versus a missing OT cell, and replace old OT on re-upload.
+      upserts.push({ code: 'OT_HOURS', amount: otHours });
+      upserts.push({
+        code: 'OT_HOURS_PRESENT',
+        amount: att.otHoursProvided ? 1 : 0,
+      });
       upserts.push({ code: 'OTHER_EARNINGS', amount: otherEarnings });
       if (arrearAttBonus > 0)
         upserts.push({ code: 'ARREAR_ATT_BONUS', amount: arrearAttBonus });
@@ -1315,11 +1324,21 @@ export class PayrollProcessingService {
     const compRows = await this.compValRepo
       .createQueryBuilder('cv')
       .where('cv.run_id = :runId', { runId })
-      .andWhere('cv.component_code = :code', { code: 'OT_HOURS' })
+      .andWhere('cv.component_code IN (:...codes)', {
+        codes: ['OT_HOURS', 'OT_HOURS_PRESENT'],
+      })
       .getMany();
     const sheetByRunEmp = new Map<string, number>();
+    const sheetPresence = new Map<string, boolean>();
+    const explicitlyEdited = new Set<string>();
     for (const cv of compRows) {
-      sheetByRunEmp.set(cv.runEmployeeId, Number(cv.amount) || 0);
+      if (cv.componentCode === 'OT_HOURS_PRESENT') {
+        sheetPresence.set(cv.runEmployeeId, Number(cv.amount) === 1);
+      } else {
+        sheetByRunEmp.set(cv.runEmployeeId, Number(cv.amount) || 0);
+        if (cv.source === 'MANUAL_EDIT' || cv.source === 'OVERRIDE')
+          explicitlyEdited.add(cv.runEmployeeId);
+      }
     }
 
     // Pull dismissal markers — OT mismatches the user has resolved.
@@ -1343,7 +1362,10 @@ export class PayrollProcessingService {
         const essOt = round(
           emp.employeeId ? (essByEmp.get(emp.employeeId) ?? 0) : 0,
         );
-        const sheetAvailable = sheetByRunEmp.has(emp.id);
+        // Older uploads dropped zero OT components. Preserve their existing zero
+        // comparison; only an explicit new presence marker can establish absence.
+        const sheetAvailable =
+          explicitlyEdited.has(emp.id) || (sheetPresence.get(emp.id) ?? true);
         const branchAvailable =
           !!emp.employeeId && branchByEmp.has(emp.employeeId);
         const essAvailable = !!emp.employeeId && essByEmp.has(emp.employeeId);

@@ -19,7 +19,15 @@ describe('OT validation source presence', () => {
       return q;
     };
     const values =
-      sheet === null ? [] : [{ runEmployeeId: emp.id, amount: String(sheet) }];
+      sheet === null
+        ? [
+            {
+              runEmployeeId: emp.id,
+              componentCode: 'OT_HOURS_PRESENT',
+              amount: '0',
+            },
+          ]
+        : [{ runEmployeeId: emp.id, amount: String(sheet) }];
     Object.assign(service, {
       runRepo: {
         findOne: jest.fn(async () => ({
@@ -115,4 +123,56 @@ describe('OT validation source presence', () => {
     expect(service.runEmpRepo.save).not.toHaveBeenCalled();
     expect(service.compValRepo.createQueryBuilder).toHaveBeenCalledTimes(2);
   });
+  it('retains legacy zero input when no presence marker or OT component exists', async () => {
+    const service = setup([record(true, 11)]);
+    const q: any = {
+      where: () => q,
+      andWhere: () => q,
+      getMany: async () => [],
+    };
+    service.compValRepo.createQueryBuilder = jest.fn(() => q);
+    expect((await service.otValidation('run')).rows[0]).toMatchObject({
+      attendanceSheetOt: 0,
+      sheetAvailable: true,
+      maxDiff: 2,
+    });
+  });
+  it.each(['MANUAL_EDIT', 'OVERRIDE'])(
+    'recognizes an explicit %s after a blank upload',
+    async (source) => {
+      const service = setup([record(true, 10)]);
+      const query = (rows: any[]) => {
+        const q: any = {
+          where: () => q,
+          andWhere: () => q,
+          getMany: async () => rows,
+        };
+        return q;
+      };
+      service.compValRepo.createQueryBuilder = jest
+        .fn()
+        .mockImplementationOnce(() =>
+          query([
+            {
+              runEmployeeId: emp.id,
+              componentCode: 'OT_HOURS',
+              amount: '0',
+              source,
+            },
+            {
+              runEmployeeId: emp.id,
+              componentCode: 'OT_HOURS_PRESENT',
+              amount: '0',
+              source: 'UPLOADED',
+            },
+          ]),
+        )
+        .mockImplementationOnce(() => query([]));
+      expect((await service.otValidation('run')).rows[0]).toMatchObject({
+        attendanceSheetOt: 0,
+        sheetAvailable: true,
+        maxDiff: 1,
+      });
+    },
+  );
 });
