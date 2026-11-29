@@ -77,13 +77,14 @@ export function sanitizeUploadBaseName(filename: string): string {
   const base = path.basename(filename || 'upload');
   const dot = base.lastIndexOf('.');
   const stem = dot > 0 ? base.slice(0, dot) : base;
-  return (
-    stem
-      .replace(/[^a-zA-Z0-9._-]/g, '_')
-      .replace(/_+/g, '_')
-      .replace(/^[_ .-]+|[_ .-]+$/g, '')
-      .slice(0, 80) || 'upload'
-  );
+  const normalized = stem.replace(/[^a-zA-Z0-9._-]/g, '_').replace(/_+/g, '_');
+  // Scan the edges once; an unanchored trailing regex can backtrack quadratically.
+  const isEdge = (char: string) => char === '_' || char === '.' || char === '-';
+  let start = 0;
+  let end = normalized.length;
+  while (start < end && isEdge(normalized[start])) start++;
+  while (end > start && isEdge(normalized[end - 1])) end--;
+  return normalized.slice(start, Math.min(end, start + 80)) || 'upload';
 }
 
 export function uniqueUploadDiskName(
