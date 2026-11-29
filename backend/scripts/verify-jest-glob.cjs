@@ -34,7 +34,12 @@ try {
       assert.deepEqual(actual, expected, `${consumer}: ${pattern}`);
     }
   }
-  console.log('PASS: all three Jest consumers resolve patched glob/minimatch; 15 discovery, module and coverage glob cases pass.');
+  // Legacy coverage/cleanup consumers require glob's callback API.
+  for (const consumer of ['test-exclude', 'rimraf']) {
+    const fromLegacyConsumer = createRequire(require.resolve(consumer));
+    assert.equal(fromLegacyConsumer('glob/package.json').version, '7.2.3', consumer + ' must retain its compatible glob API');
+  }
+  console.log('PASS: all three Jest consumers resolve patched glob/minimatch; 15 discovery, module and coverage cases pass; legacy coverage/cleanup glob is preserved.');
 } finally {
   const resolved = path.resolve(fixture);
   const tempRoot = path.resolve(os.tmpdir()) + path.sep;

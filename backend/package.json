@@ -180,13 +180,31 @@
       "glob": "^14.0.6"
     },
     "@jest/reporters": {
-      "glob@^10.5.0": "14.0.6"
+      "glob": "14.0.6",
+      "test-exclude": {
+        "glob": "7.2.3"
+      },
+      "rimraf": {
+        "glob": "7.2.3"
+      }
     },
     "jest-config": {
-      "glob@^10.5.0": "14.0.6"
+      "glob": "14.0.6",
+      "test-exclude": {
+        "glob": "7.2.3"
+      },
+      "rimraf": {
+        "glob": "7.2.3"
+      }
     },
     "jest-runtime": {
-      "glob@^10.5.0": "14.0.6"
+      "glob": "14.0.6",
+      "test-exclude": {
+        "glob": "7.2.3"
+      },
+      "rimraf": {
+        "glob": "7.2.3"
+      }
     }
   }
 }
