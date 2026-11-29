@@ -19,7 +19,10 @@ import { ConfigService } from '@nestjs/config';
 import { GlobalExceptionFilter } from './common/filters/http-exception.filter';
 import { createGlobalValidationPipe } from './common/validators/global-validation-pipe';
 import { CacheHeaderInterceptor } from './common/interceptors/cache-header.interceptor';
-import { actualAuditSql } from './common/actual-records';
+import {
+  actualAuditNcDocumentSql,
+  actualAuditSql,
+} from './common/actual-records';
 import { Logger as PinoLogger } from 'nestjs-pino';
 
 async function bootstrap() {
@@ -1588,6 +1591,7 @@ async function bootstrap() {
           AND a.status NOT IN ('CANCELLED', 'CLOSED', 'COMPLETED')
           AND a.assigned_auditor_id IS NOT NULL
           AND ${actualAuditSql('a')}
+          AND ${actualAuditNcDocumentSql('nc')}
           AND NOT EXISTS (
             SELECT 1 FROM system_tasks t
             WHERE t.reference_type = 'AUDIT_NON_COMPLIANCE'

@@ -1,6 +1,7 @@
 import { AutomationScope, scopedRows } from '../automation-scope';
 import {
   actualAuditSql,
+  actualAuditNcDocumentSql,
   isTestAudit,
   isTestContractorDocument,
 } from '../../common/actual-records';
@@ -230,7 +231,7 @@ export class NonComplianceEngineService {
       `SELECT nc.id, a.client_id, a.branch_id FROM audit_non_compliances nc
       JOIN audits a ON a.id=nc.audit_id WHERE nc.closed_at IS NULL
       AND ${actualAuditSql('a')}
-      AND COALESCE(nc.document_name, '') !~* '^(TEST ONLY|SYNTHETIC TEST ONLY)([ _-]|$)'
+      AND ${actualAuditNcDocumentSql('nc')}
       AND nc.status IN ('NC_RAISED','AWAITING_REUPLOAD','REUPLOADED','REVERIFICATION_PENDING')`,
       [],
       scope,

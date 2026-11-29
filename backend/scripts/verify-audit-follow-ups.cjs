@@ -6,6 +6,7 @@ const { join } = require('node:path');
 const { Client } = require('pg');
 const { DataSource } = require('typeorm');
 const { AuditFollowUpsService } = require('../dist/src/audits/audit-follow-ups.service');
+const { actualAuditSql, actualAuditNcDocumentSql } = require('../dist/src/common/actual-records');
 const config = {
   host: '127.0.0.1', port: Number(process.env.AUDITXPERT_TEST_PORT || 55439),
   user: process.env.AUDITXPERT_TEST_USER || 'monthly_close_test',
@@ -25,6 +26,8 @@ const worker = () => new AuditFollowUpsService(ds, {
     await effect('task-closed', manager);
   },
   createTaskForNc: (_, manager) => effect('task-created', manager),
+  closeTasksForNc: (_, manager) => effect('tasks-closed', manager),
+  createVerificationTaskForNc: (_, manager) => effect('verification-created', manager),
 }, {
   refreshAuditOutputs: async (_, manager) => {
     await effect('report-and-notification', manager);
@@ -182,8 +185,51 @@ async function main() {
     await ds.query("UPDATE audit_non_compliances SET status='NC_RAISED'");
     await ds.query("UPDATE audits SET status='CORRECTION_PENDING'");
     assert.equal(await queue.run(id), 'SUCCEEDED');
-    assert.deepEqual(await effects(), ['task-created', 'NC_REJECTED']);
+    assert.deepEqual(await effects(), ['tasks-closed', 'task-created', 'NC_REJECTED']);
   });
+  async function pendingUpload() {
+    await ds.query("UPDATE audits SET status='REVERIFICATION_PENDING'");
+    await ds.query("UPDATE audit_non_compliances SET status='REUPLOADED'");
+    await ds.query('UPDATE audit_resubmissions SET final_mark=NULL');
+    return enqueue('NC_REUPLOADED');
+  }
+  await test('concurrent re-upload workers create verification only once', async () => {
+    const id = await pendingUpload();
+    await Promise.all([queue.run(id), worker().run(id)]);
+    await queue.run(id);
+    assert.deepEqual(await effects(), ['verification-created', 'NC_REUPLOADED']);
+  });
+  for (const mark of ['COMPLIED', 'NON_COMPLIED']) {
+    await test(`delayed re-upload preserves the newer ${mark} task decision`, async () => {
+      const id = await pendingUpload();
+      const runner = ds.createQueryRunner();
+      await runner.connect();
+      await runner.startTransaction();
+      try {
+        await runner.query('SELECT id FROM audits WHERE id=$1 FOR UPDATE', [ids.audit]);
+        assert.equal(await queue.run(id), 'PENDING');
+        await runner.query('UPDATE audit_resubmissions SET final_mark=$1', [mark]);
+        await runner.query('UPDATE audit_non_compliances SET status=$1', [mark === 'COMPLIED' ? 'CLOSED' : 'NC_RAISED']);
+        await runner.commitTransaction();
+      } finally { if (runner.isTransactionActive) await runner.rollbackTransaction(); await runner.release(); }
+      assert.equal(await queue.run(id), 'SKIPPED');
+      assert.deepEqual(await effects(), ['NC_REUPLOADED']);
+    });
+  }
+  await test('a newer undecided upload supersedes the queued upload', async () => {
+    const id = await pendingUpload();
+    await ds.query("INSERT INTO audit_resubmissions VALUES($1,$2,NULL,now()+interval '1 second',now())", [randomUUID(), ids.nc]);
+    assert.equal(await queue.run(id), 'SKIPPED');
+    assert.deepEqual(await effects(), ['NC_REUPLOADED']);
+  });
+  for (const status of ['CLOSED', 'COMPLETED', 'CANCELLED']) {
+    await test(`re-upload does not reopen verification on ${status} audits`, async () => {
+      const id = await pendingUpload();
+      await ds.query('UPDATE audits SET status=$1', [status]);
+      assert.equal(await queue.run(id), 'SKIPPED');
+      assert.deepEqual(await effects(), ['NC_REUPLOADED']);
+    });
+  }
   await test('list filters, paginates, and does not expose the job payload', async () => {
     const id = await enqueue();
     let result = await queue.list(actor, 'FAILED', 1, 25);
@@ -200,6 +246,41 @@ async function main() {
     await enqueue();
     await ds.query('DELETE FROM audits WHERE id=$1', [ids.audit]);
     assert.equal((await ds.query('SELECT * FROM audit_follow_up_jobs')).length, 0);
+  });
+  await test('startup backfill excludes synthetic documents on real audits and is idempotent', async () => {
+    await ds.query(`
+      ALTER TABLE audits ADD notes text, ADD branch_id uuid, ADD assigned_auditor_id uuid;
+      ALTER TABLE audit_non_compliances ADD document_name text, ADD closed_at timestamptz;
+      CREATE TABLE system_tasks(id uuid DEFAULT gen_random_uuid(), task_type text, module text, title text,
+        description text, reference_id uuid, reference_type text, priority text, assigned_role text,
+        assigned_user_id uuid, client_id uuid, branch_id uuid, due_date date, status text,
+        created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now());
+    `);
+    await ds.query("UPDATE audits SET status='REVERIFICATION_PENDING',assigned_auditor_id=$1", [actor.userId]);
+    await ds.query('DELETE FROM audit_non_compliances');
+    const fixtures = [
+      ['Wage register', true], ['TEST ONLY corrected register', false],
+      ['synthetic test only_evidence', false], ['TEST ONLY', false],
+      ['Test certificate', true], [null, true],
+    ];
+    for (const [name] of fixtures) {
+      const ncId = randomUUID();
+      await ds.query("INSERT INTO audit_non_compliances(id,audit_id,status,document_name) VALUES($1,$2,'REUPLOADED',$3)", [ncId, ids.audit, name]);
+      await ds.query("INSERT INTO system_tasks(reference_id,reference_type,assigned_role,status) VALUES($1,'AUDIT_NON_COMPLIANCE','CONTRACTOR','OPEN')", [ncId]);
+    }
+    // Execute the actual startup query, without booting the application or jobs.
+    const source = readFileSync(join(__dirname, '../src/main.ts'), 'utf8');
+    const query = source.match(/WITH pending AS \([\s\S]*?INSERT INTO system_tasks[\s\S]*?FROM pending p/)[0]
+      .replace("${actualAuditSql('a')}", actualAuditSql('a'))
+      .replace("${actualAuditNcDocumentSql('nc')}", actualAuditNcDocumentSql('nc'));
+    await ds.query(query);
+    await ds.query(query);
+    for (const [name, operational] of fixtures) {
+      const rows = await ds.query(`SELECT t.assigned_role,t.status FROM system_tasks t
+        JOIN audit_non_compliances nc ON nc.id=t.reference_id WHERE nc.document_name IS NOT DISTINCT FROM $1`, [name]);
+      assert.deepEqual(rows.filter(r => r.assigned_role === 'CONTRACTOR').map(r => r.status), [operational ? 'CLOSED' : 'OPEN']);
+      assert.equal(rows.filter(r => r.assigned_role === 'AUDITOR' && r.status === 'OPEN').length, operational ? 1 : 0);
+    }
   });
   console.log(`${passed} audit recovery database checks passed.`);
 }

@@ -54,6 +54,10 @@ export function actualContractorDocumentSql(alias = ''): string {
     )
     .join(' AND ');
 }
+/** NC document names carry the title marker, not the source file-name marker. */
+export function actualAuditNcDocumentSql(alias = 'nc'): string {
+  return `COALESCE(${column(alias, 'document_name')}, '') !~* '${TEST_MARKER}'`;
+}
 /** Unit-document lists exclude only explicit fixture labels; detail access is unchanged. */
 export function actualUnitDocumentSql(alias = 'd'): string {
   return ['file_name', 'remarks']

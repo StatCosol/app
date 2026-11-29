@@ -112,6 +112,17 @@ describe('synthetic correction follow-ups', () => {
       expect(tasks.createTask).not.toHaveBeenCalled();
     }
   });
+  it.each(['TEST ONLY corrected register', 'synthetic test only_evidence'])(
+    'does not replace tasks for synthetic evidence %s on an actual audit',
+    async (documentName) => {
+      const h = build({ assignedAuditorId: 'auditor' }, { documentName });
+      const tasks = { closeTasksByReference: jest.fn(), createTask: jest.fn() };
+      (h.service as any).taskEngine = tasks;
+      await h.service.createVerificationTaskForNc('nc');
+      expect(tasks.closeTasksByReference).not.toHaveBeenCalled();
+      expect(tasks.createTask).not.toHaveBeenCalled();
+    },
+  );
   it('excludes synthetic audits and evidence from daily reminder selection', async () => {
     const h = build();
     await h.service.getOpenNcForDailyReminder();

@@ -1,6 +1,8 @@
 import {
   actualAuditSql,
   actualContractorDocumentSql,
+  actualAuditNcDocumentSql,
+  isTestContractorDocument,
   LEGACY_TEST_AUDIT_CODES,
 } from './actual-records';
 import {
@@ -11,6 +13,30 @@ import {
 } from '../auditor/sql/auditor-dashboard.sql';
 
 describe('operational test isolation', () => {
+  it.each([
+    'TEST ONLY correction',
+    'synthetic test only_fixture',
+    'TEST ONLY',
+    'SYNTHETIC TEST ONLY-document',
+    'Test certificate',
+    'Lab test certificate',
+    'TEST-document.pdf',
+    'Annual audit 2099',
+    '',
+    null,
+  ])(
+    'keeps NC backfill and runtime title classification aligned for %s',
+    (name) => {
+      const pattern =
+        actualAuditNcDocumentSql('nc').match(/!~\* '([^']+)'/)![1];
+      expect(new RegExp(pattern, 'i').test(name || '')).toBe(
+        isTestContractorDocument(null, name),
+      );
+    },
+  );
+  it('rejects unsafe NC SQL aliases', () => {
+    expect(() => actualAuditNcDocumentSql('nc;DROP')).toThrow();
+  });
   it.each([
     'TEST-RECON-bank.xlsx',
     'test_upload.pdf',
