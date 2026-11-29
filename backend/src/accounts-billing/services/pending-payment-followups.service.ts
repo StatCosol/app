@@ -8,6 +8,7 @@ import { ConfigService } from '@nestjs/config';
 import { Cron } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
+import { isEmail } from 'class-validator';
 import {
   PendingPaymentFollowup,
   PendingPaymentStatus,
@@ -151,15 +152,21 @@ export class PendingPaymentFollowupsService {
         errors.push({ line: lineNo, reason: 'missing required field(s)' });
         continue;
       }
-      if (!/^\S+@\S+\.\S+$/.test(clientEmail)) {
+      // Bound input before validation, matching the create/edit DTO rules.
+      if (clientEmail.length > 254 || !isEmail(clientEmail)) {
         errors.push({
           line: lineNo,
-          reason: `invalid clientEmail: ${clientEmail}`,
+          reason:
+            'invalid clientEmail: enter one valid email address (maximum 254 characters)',
         });
         continue;
       }
-      if (ccEmail && !/^\S+@\S+\.\S+$/.test(ccEmail)) {
-        errors.push({ line: lineNo, reason: `invalid ccEmail: ${ccEmail}` });
+      if (ccEmail && (ccEmail.length > 254 || !isEmail(ccEmail))) {
+        errors.push({
+          line: lineNo,
+          reason:
+            'invalid ccEmail: enter one valid email address (maximum 254 characters)',
+        });
         continue;
       }
       const amount = Number(amountRaw);
