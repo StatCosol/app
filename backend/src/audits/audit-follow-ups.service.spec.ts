@@ -47,7 +47,12 @@ describe('Durable audit follow-ups', () => {
       query: jest.fn().mockResolvedValue([job]),
       transaction: jest.fn((cb) => cb(manager)),
     };
-    const ncEngine = { closeNc: jest.fn(), createTaskForNc: jest.fn() };
+    const ncEngine = {
+      closeNc: jest.fn(),
+      createTaskForNc: jest.fn(),
+      closeTasksForNc: jest.fn(),
+      createVerificationTaskForNc: jest.fn(),
+    };
     const output = { refreshAuditOutputs: jest.fn() };
     const logs = { log: jest.fn() };
     const service = new AuditFollowUpsService(
@@ -144,6 +149,27 @@ describe('Durable audit follow-ups', () => {
     expect(await t.service.run('job')).toBe('SUCCEEDED');
     expect(t.ncEngine.createTaskForNc).toHaveBeenCalledWith('nc', t.manager);
     expect(t.output.refreshAuditOutputs).not.toHaveBeenCalled();
+  });
+
+  it('closes the auditor verification task before the vendor corrects again', async () => {
+    const t = setup('NC_REJECTED');
+    expect(await t.service.run('job')).toBe('SUCCEEDED');
+    expect(t.ncEngine.closeTasksForNc).toHaveBeenCalledWith('nc', t.manager);
+    expect(t.ncEngine.closeTasksForNc.mock.invocationCallOrder[0]).toBeLessThan(
+      t.ncEngine.createTaskForNc.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('hands a re-uploaded correction to the auditor', async () => {
+    const t = setup('NC_REUPLOADED');
+    t.audit.status = 'REVERIFICATION_PENDING';
+    expect(await t.service.run('job')).toBe('SUCCEEDED');
+    expect(t.ncEngine.createVerificationTaskForNc).toHaveBeenCalledWith(
+      'nc',
+      t.manager,
+    );
+    expect(t.ncEngine.closeNc).not.toHaveBeenCalled();
+    expect(t.ncEngine.createTaskForNc).not.toHaveBeenCalled();
   });
 
   it.each(['CLOSED', 'COMPLETED'])(

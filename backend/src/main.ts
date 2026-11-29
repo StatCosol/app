@@ -19,6 +19,7 @@ import { ConfigService } from '@nestjs/config';
 import { GlobalExceptionFilter } from './common/filters/http-exception.filter';
 import { createGlobalValidationPipe } from './common/validators/global-validation-pipe';
 import { CacheHeaderInterceptor } from './common/interceptors/cache-header.interceptor';
+import { actualAuditSql } from './common/actual-records';
 import { Logger as PinoLogger } from 'nestjs-pino';
 
 async function bootstrap() {
@@ -1570,6 +1571,50 @@ async function bootstrap() {
     logger.log('Schema patch: contractor wage breakup tables OK');
   } catch (e: any) {
     logger.warn(`Schema patch contractor wage breakup skipped: ${e?.message}`);
+  }
+
+  // Corrections re-uploaded before verification tasks existed: give the
+  // assigned auditor a "Verify corrected audit document" task and close the
+  // vendor's finished one. Idempotent: only NCs with no open auditor task.
+  try {
+    await ds.query(`
+      WITH pending AS (
+        SELECT nc.id AS nc_id, nc.document_name, a.assigned_auditor_id,
+               a.client_id, a.branch_id
+        FROM audit_non_compliances nc
+        JOIN audits a ON a.id = nc.audit_id
+        WHERE nc.status IN ('REUPLOADED', 'REVERIFICATION_PENDING')
+          AND nc.closed_at IS NULL
+          AND a.status NOT IN ('CANCELLED', 'CLOSED', 'COMPLETED')
+          AND a.assigned_auditor_id IS NOT NULL
+          AND ${actualAuditSql('a')}
+          AND NOT EXISTS (
+            SELECT 1 FROM system_tasks t
+            WHERE t.reference_type = 'AUDIT_NON_COMPLIANCE'
+              AND t.reference_id = nc.id AND t.assigned_role = 'AUDITOR'
+              AND t.status NOT IN ('CLOSED', 'CANCELLED'))
+      ), closed AS (
+        UPDATE system_tasks t SET status = 'CLOSED', updated_at = NOW()
+        FROM pending p
+        WHERE t.reference_type = 'AUDIT_NON_COMPLIANCE'
+          AND t.reference_id = p.nc_id AND t.assigned_role <> 'AUDITOR'
+          AND t.status NOT IN ('CLOSED', 'CANCELLED')
+        RETURNING t.id
+      )
+      INSERT INTO system_tasks (task_type, module, title, description,
+        reference_id, reference_type, priority, assigned_role, assigned_user_id,
+        client_id, branch_id, due_date, status, created_at, updated_at)
+      SELECT 'AUDIT', 'AUDIT', 'Verify corrected audit document',
+        'Review the corrected ' || COALESCE(p.document_name, 'document') || ' and accept or return it.',
+        p.nc_id, 'AUDIT_NON_COMPLIANCE', 'HIGH', 'AUDITOR', p.assigned_auditor_id,
+        p.client_id, p.branch_id, CURRENT_DATE + 3, 'OPEN', NOW(), NOW()
+      FROM pending p
+    `);
+    logger.log('Schema patch: auditor verification tasks OK');
+  } catch (e: any) {
+    logger.warn(
+      `Schema patch auditor verification tasks skipped: ${e?.message}`,
+    );
   }
 
   // ── Production env-var validation (fail-fast) ───────────────

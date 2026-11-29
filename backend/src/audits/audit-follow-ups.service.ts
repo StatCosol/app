@@ -131,7 +131,11 @@ export class AuditFollowUpsService {
             await this.ncEngine.closeNc(job.nc_id, manager);
             await this.output.refreshAuditOutputs(job.audit_id, manager);
           } else if (applicable && job.event === 'NC_REJECTED') {
+            // The auditor's verification is done; the vendor corrects again.
+            await this.ncEngine.closeTasksForNc(job.nc_id, manager);
             await this.ncEngine.createTaskForNc(job.nc_id, manager);
+          } else if (applicable && job.event === 'NC_REUPLOADED') {
+            await this.ncEngine.createVerificationTaskForNc(job.nc_id, manager);
           }
           // Historical activity remains valid even when a newer decision supersedes it.
           await this.auditLogs.log(job.payload, manager);

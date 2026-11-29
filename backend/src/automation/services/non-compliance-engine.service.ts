@@ -71,6 +71,55 @@ export class NonComplianceEngineService {
     );
   }
 
+  /** Close every open task (vendor or auditor) attached to this NC. */
+  async closeTasksForNc(ncId: string, manager?: EntityManager): Promise<void> {
+    await this.taskEngine.closeTasksByReference(
+      'AUDIT_NON_COMPLIANCE',
+      ncId,
+      manager,
+    );
+  }
+
+  /**
+   * A corrected document was uploaded: the vendor's task is done and the
+   * audit's assigned auditor now has to verify it (their My Work queue).
+   */
+  async createVerificationTaskForNc(
+    ncId: string,
+    manager?: EntityManager,
+  ): Promise<void> {
+    const nc = await (
+      manager?.getRepository(AuditNonComplianceEntity) ?? this.ncRepo
+    ).findOne({ where: { id: ncId } });
+    if (!nc) return;
+    const audit = await (
+      manager?.getRepository(AuditEntity) ?? this.auditRepo
+    ).findOne({ where: { id: nc.auditId } });
+    if (!audit) return;
+    if (isTestAudit(audit) || isTestContractorDocument(null, nc.documentName))
+      return;
+
+    await this.closeTasksForNc(nc.id, manager);
+    if (!audit.assignedAuditorId) return;
+    await this.taskEngine.createTask(
+      {
+        module: 'AUDIT',
+        title: 'Verify corrected audit document',
+        description: `Review the corrected ${nc.documentName || 'document'} and accept or return it.`,
+        referenceId: nc.id,
+        referenceType: 'AUDIT_NON_COMPLIANCE',
+        priority: 'HIGH',
+        assignedRole: 'AUDITOR',
+        assignedUserId: audit.assignedAuditorId,
+        clientId: audit.clientId,
+        branchId: audit.branchId || null,
+        contractorId: null,
+        dueDate: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000),
+      },
+      manager,
+    );
+  }
+
   /** Mark an NC as reuploaded (contractor/branch uploaded corrected doc). */
   async markReuploaded(ncId: string): Promise<AuditNonComplianceEntity> {
     const nc = await this.ncRepo.findOne({ where: { id: ncId } });
