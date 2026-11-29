@@ -102,7 +102,9 @@ describe('Nationwide minimum wage permissions over HTTP', () => {
         .set('x-test-role', role)
         .expect(200);
       await request(app.getHttpServer())
-        .get('/v1/minimum-wages/lookup?stateCode=TS&skillCategory=UNSKILLED')
+        .get(
+          '/v1/minimum-wages/lookup?stateCode=TS&skillCategory=UNSKILLED&zone=III&occupation=Welder',
+        )
         .set('x-test-role', role)
         .expect(200);
       expect(lookup).toHaveBeenCalledWith(
@@ -110,6 +112,10 @@ describe('Nationwide minimum wage permissions over HTTP', () => {
         'UNSKILLED',
         undefined,
         undefined,
+        undefined,
+        undefined,
+        'III',
+        'Welder',
       );
     },
   );

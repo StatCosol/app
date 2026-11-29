@@ -1,3 +1,4 @@
+import { GENERIC_WAGE_CLASSIFICATION_SQL } from '../common/minimum-wage-classification';
 import { operationalDate } from '../common/operational-date';
 import { validateInternshipPeriod } from './internship-period';
 import { appliedMinimumWage } from '../common/applied-minimum-wage';
@@ -151,6 +152,7 @@ export class EmployeesService {
            FROM minimum_wages
           WHERE state_code = $1
             AND skill_category = $2
+              ${GENERIC_WAGE_CLASSIFICATION_SQL}
             AND effective_from <= $3
             AND (effective_to IS NULL OR effective_to >= $3)
             AND (

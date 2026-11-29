@@ -20,7 +20,12 @@ import {
 } from './entities/minimum-wage.entity';
 import { MinimumWageService } from './minimum-wage.service';
 
-interface UpsertWageDto {
+import {
+  normalizeWageClassification,
+  WageClassification,
+} from '../../common/minimum-wage-classification';
+
+interface UpsertWageDto extends WageClassification {
   stateCode: string;
   skillCategory: MinimumWageSkill;
   scheduledEmployment?: string | null;
@@ -71,12 +76,18 @@ export class MinimumWageController {
     @Query('skillCategory') skillCategory: string,
     @Query('onDate') onDate?: string,
     @Query('scheduledEmployment') scheduledEmployment?: string,
+    @Query('zone') zone?: string,
+    @Query('occupation') occupation?: string,
   ) {
     return this.svc.lookup(
       stateCode,
       skillCategory,
       onDate,
       scheduledEmployment,
+      undefined,
+      undefined,
+      zone,
+      occupation,
     );
   }
 
@@ -84,6 +95,7 @@ export class MinimumWageController {
   @Roles('ADMIN')
   async create(@Body() dto: UpsertWageDto) {
     const row = this.repo.create({
+      ...normalizeWageClassification(dto),
       stateCode: dto.stateCode.toUpperCase(),
       skillCategory: dto.skillCategory,
       scheduledEmployment: dto.scheduledEmployment ?? null,
@@ -102,6 +114,7 @@ export class MinimumWageController {
   async update(@Param('id') id: string, @Body() dto: Partial<UpsertWageDto>) {
     const row = await this.repo.findOne({ where: { id } });
     if (!row) return { error: 'not found' };
+    Object.assign(row, normalizeWageClassification({ ...row, ...dto }));
     if (dto.stateCode !== undefined)
       row.stateCode = dto.stateCode.toUpperCase();
     if (dto.skillCategory !== undefined) row.skillCategory = dto.skillCategory;
@@ -128,7 +141,7 @@ export class MinimumWageController {
 
   /**
    * Bulk-import minimum-wage rows. Idempotent upsert keyed on
-   * (state_code, skill_category, COALESCE(scheduled_employment,''), effective_from).
+   * (state, skill, schedule, zone, occupation, rate type, effective date).
    *
    * Body: { rows: UpsertWageDto[], dryRun?: boolean }
    * Returns per-row outcome: 'inserted' | 'updated' | 'skipped' | 'error'.
@@ -192,6 +205,7 @@ export class MinimumWageController {
           throw new Error(`invalid monthlyWage: ${r.monthlyWage}`);
         }
         const scheduledEmployment = r.scheduledEmployment ?? null;
+        const classification = normalizeWageClassification(r);
 
         // Find existing row for the natural key.
         const qb = this.repo
@@ -206,6 +220,21 @@ export class MinimumWageController {
             se: scheduledEmployment,
           });
         }
+        qb.andWhere(
+          'LOWER(mw.zone) IS NOT DISTINCT FROM LOWER(CAST(:zone AS text))',
+          {
+            zone: classification.zone,
+          },
+        )
+          .andWhere(
+            'LOWER(mw.occupation) IS NOT DISTINCT FROM LOWER(CAST(:occupation AS text))',
+            {
+              occupation: classification.occupation,
+            },
+          )
+          .andWhere('mw.rate_type = :rateType', {
+            rateType: classification.rateType,
+          });
         const existing = await qb.getOne();
 
         if (existing) {
@@ -252,6 +281,7 @@ export class MinimumWageController {
           let savedId: string | undefined;
           if (!dryRun) {
             const row = this.repo.create({
+              ...classification,
               stateCode,
               skillCategory,
               scheduledEmployment,
