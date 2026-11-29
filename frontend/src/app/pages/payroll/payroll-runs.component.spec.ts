@@ -336,7 +336,8 @@ it('prevents a prior-month editor from writing the same employee in another run'
     expect(component.otValidationRows[0].resolveSource).toBe('ESS');
     fixture.detectChanges();
     const tableRow = Array.from(fixture.nativeElement.querySelectorAll('tr')).find((r: any) => r.textContent.includes('TEST-OT')) as HTMLElement;
-    const source = tableRow?.querySelector('select')!;
+    expect(tableRow).toBeTruthy();
+    const source = tableRow.querySelector('select')!;
     expect(source).toBeTruthy();
     expect(source.querySelector<HTMLOptionElement>('option[value="BRANCH"]')!.disabled).toBe(true);
     expect(source.querySelector<HTMLOptionElement>('option[value="ESS"]')!.disabled).toBe(false);
