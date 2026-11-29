@@ -1,206 +1,173 @@
 name: DR Restore Drill (PITR)
 
-# Codified version of the manual May 2026 PITR restore drill (DR-2026-05-001).
-# Provisions a sandbox PG Flexible Server via PITR from `statcompy-db`, validates
-# row-count parity vs production, optionally runs an application-revision boot
-# test, then tears the sandbox down.
-#
-# Trigger: workflow_dispatch only.
-# Reference: docs/drills/2026-05-restore-drill.md and
-# docs/policies/BACKUP_AND_DR_POLICY.md §5.2.
-
+# Read-only validation of a restored database; never starts application jobs.
+# See docs/drills/isolated-restore-runbook.md for prerequisites and limitations.
 on:
   workflow_dispatch:
     inputs:
+      recovery_resource_group:
+        description: 'Existing separate recovery group tagged statcompy-dr=approved'
+        required: true
+        type: string
+      confirm_isolated_restore:
+        description: 'Approve temporary resources and costs in that recovery group'
+        required: true
+        default: false
+        type: boolean
       restore_minutes_ago:
-        description: 'Minutes back from "now" for the PITR restore point (>= 10).'
+        description: 'Minutes before now, at least 10 and within retained backups'
         required: true
         default: '15'
-      run_boot_test:
-        description: 'Also run an app-revision boot test against the restored DB (DR-2026-05-A3).'
-        required: true
-        default: 'false'
-        type: choice
-        options: ['false', 'true']
+        type: string
 
 permissions:
   contents: read
-  id-token: write
-
-env:
-  RG: statcompy-rg
-  SOURCE_DB: statcompy-db
-  PG_HOST_SUFFIX: .postgres.database.azure.com
-  PG_USER: Statcocompy
-  PG_DB: statcompy
-  CA_BACKEND: statcompy-backend
 
 jobs:
   drill:
-    name: PITR restore + validate + teardown
+    name: Isolated PITR restore, read-only validation and verified cleanup
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
+    env:
+      SOURCE_RG: statcompy-rg
+      SOURCE_DB: statcompy-db
+      PGUSER: Statcocompy
+      PGDATABASE: statcompy
+      RECOVERY_RG: ${{ inputs.recovery_resource_group }}
+      CONFIRM_RESTORE: ${{ inputs.confirm_isolated_restore }}
+      RESTORE_MINUTES: ${{ inputs.restore_minutes_ago }}
     steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - name: Azure login
         uses: azure/login@v2
         with:
           creds: ${{ secrets.AZURE_CREDENTIALS }}
-
-      - name: Install PostgreSQL client 16 (DR-2026-05-A1)
+      - name: Validate source, recovery group and restore point
+        id: plan
+        run: |
+          set -euo pipefail
+          mkdir -p drill-evidence
+          az postgres flexible-server show -g "$SOURCE_RG" -n "$SOURCE_DB" --query '{id:id,backup:backup}' -o json > source.json
+          az group show -n "$RECOVERY_RG" --query '{id:id,name:name,tags:tags}' -o json > group.json
+          node scripts/dr-restore-guard.cjs plan
+          cp dr-plan.json drill-evidence/plan.json
+      - name: Install PostgreSQL client 16
         run: |
           set -euo pipefail
           sudo install -d /usr/share/postgresql-common/pgdg
-          sudo curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc \
-            -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc
-          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" \
-            | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
           sudo apt-get update -qq
           sudo apt-get install -y postgresql-client-16
-          psql --version
-
-      - name: Compute sandbox name and restore point
-        id: vars
+      - name: Restore into the approved recovery group
+        id: restore
+        env:
+          TARGET: ${{ steps.plan.outputs.name }}
+          SOURCE_ID: ${{ steps.plan.outputs.sourceId }}
+          POINT: ${{ steps.plan.outputs.point }}
+          OWNER: ${{ steps.plan.outputs.owner }}
+          TARGET_ID: ${{ steps.plan.outputs.id }}
         run: |
           set -euo pipefail
-          MINS="${{ github.event.inputs.restore_minutes_ago }}"
-          if [ "$MINS" -lt 10 ]; then
-            echo "restore_minutes_ago must be >= 10"; exit 1
+          az postgres flexible-server list -g "$RECOVERY_RG" --query "[?name=='$TARGET']" -o json > existing.json
+          node -e "if(require('./existing.json').length) throw new Error('Target already exists; refusing to reuse it')"
+          date -u +%FT%TZ > drill-evidence/restore-start.txt
+          az postgres flexible-server restore -g "$RECOVERY_RG" -n "$TARGET" --source-server "$SOURCE_ID" --restore-time "$POINT" --yes --output none
+          az postgres flexible-server show -g "$RECOVERY_RG" -n "$TARGET" -o json > target.json
+          node scripts/dr-restore-guard.cjs target before-tag
+          az tag update --resource-id "$TARGET_ID" --operation merge --tags "statcompy-dr-run=$OWNER" --output none
+          az postgres flexible-server show -g "$RECOVERY_RG" -n "$TARGET" -o json > target.json
+          node scripts/dr-restore-guard.cjs target
+          date -u +%FT%TZ > drill-evidence/restore-ready.txt
+      - name: Permit this runner on the recovery server only
+        env:
+          TARGET: ${{ steps.plan.outputs.name }}
+        run: |
+          set -euo pipefail
+          node scripts/dr-restore-guard.cjs target
+          RUNNER_IP=$(curl --fail --silent --show-error --max-time 20 https://api.ipify.org)
+          export RUNNER_IP
+          node -e "if(require('node:net').isIP(process.env.RUNNER_IP)!==4) throw new Error('Invalid runner IPv4')"
+          az postgres flexible-server firewall-rule create -g "$RECOVERY_RG" -s "$TARGET" -n drill-runner --start-ip-address "$RUNNER_IP" --end-ip-address "$RUNNER_IP" --output none
+      - name: Check a consistent read-only restored snapshot
+        id: validate
+        env:
+          TARGET: ${{ steps.plan.outputs.name }}
+        run: |
+          set -euo pipefail
+          node scripts/dr-restore-guard.cjs target
+          DB_PASSWORD=$(az containerapp secret show -g "$SOURCE_RG" -n statcompy-backend --secret-name db-pass --query value -o tsv)
+          test -n "$DB_PASSWORD"
+          echo "::add-mask::$DB_PASSWORD"
+          export PGPASSWORD="$DB_PASSWORD"
+          export PGHOST="$TARGET.postgres.database.azure.com"
+          export PGSSLMODE=verify-full PGSSLROOTCERT=system PGCONNECT_TIMEOUT=30
+          export PGOPTIONS='-c default_transaction_read_only=on'
+          /usr/lib/postgresql/16/bin/psql -X -v ON_ERROR_STOP=1 -At -F '|' <<'SQL' | tee drill-evidence/restored-snapshot.tsv
+          BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+          SELECT 'transaction_read_only', current_setting('transaction_read_only');
+          SELECT 'transaction_isolation', current_setting('transaction_isolation');
+          SELECT 'pg_version', current_setting('server_version');
+          SELECT 'public_tables', count(*)::text FROM information_schema.tables WHERE table_schema='public';
+          SELECT 'users', count(*)::text FROM users;
+          SELECT 'clients', count(*)::text FROM clients;
+          SELECT 'payroll_runs', count(*)::text FROM payroll_runs;
+          SELECT 'invoices', count(*)::text FROM invoices;
+          SELECT 'compliance_documents', count(*)::text FROM compliance_documents;
+          SELECT 'audit_reports', count(*)::text FROM audit_reports;
+          SELECT 'user_login_logs', count(*)::text FROM user_login_logs;
+          DO $$ BEGIN
+            IF NOT EXISTS (SELECT 1 FROM users) OR NOT EXISTS (SELECT 1 FROM clients) THEN
+              RAISE EXCEPTION 'Restored critical tables are unexpectedly empty';
+            END IF;
+          END $$;
+          COMMIT;
+          SQL
+          unset PGPASSWORD DB_PASSWORD
+          echo 'Read-only restored snapshot checks passed. No live-production count comparison was attempted.' > drill-evidence/validation.txt
+      - name: Delete only this run's owned recovery server and verify absence
+        id: cleanup
+        if: always() && steps.plan.outputs.id != ''
+        env:
+          TARGET: ${{ steps.plan.outputs.name }}
+        run: |
+          set -euo pipefail
+          echo 'Cleanup has not yet been verified. Inspect the recovery group if this step fails.' > drill-evidence/cleanup.txt
+          az postgres flexible-server list -g "$RECOVERY_RG" --query "[?name=='$TARGET']" -o json > remaining.json
+          COUNT=$(node -p "require('./remaining.json').length")
+          if [ "$COUNT" != '0' ]; then
+            node -e "const rows=require('./remaining.json'); if(rows.length!==1) throw new Error('Ambiguous recovery target'); require('fs').writeFileSync('target.json',JSON.stringify(rows[0]))"
+            node scripts/dr-restore-guard.cjs target
+            az postgres flexible-server delete -g "$RECOVERY_RG" -n "$TARGET" --yes --output none
           fi
-          STAMP=$(date -u +%m%d%H%M)
-          SANDBOX="statcompy-db-drill-${STAMP}"
-          POINT=$(date -u -d "-${MINS} minutes" +%Y-%m-%dT%H:%M:%SZ)
-          echo "sandbox=$SANDBOX" >> "$GITHUB_OUTPUT"
-          echo "point=$POINT"     >> "$GITHUB_OUTPUT"
-          echo "Sandbox: $SANDBOX"
-          echo "Restore point: $POINT"
-
-      - name: Get runner public IP
-        id: ip
-        run: echo "ip=$(curl -s https://api.ipify.org)" >> "$GITHUB_OUTPUT"
-
-      - name: Provision sandbox via PITR
-        run: |
-          set -euo pipefail
-          T0=$(date +%s)
-          az postgres flexible-server restore \
-            -g "$RG" -n "${{ steps.vars.outputs.sandbox }}" \
-            --source-server "$SOURCE_DB" \
-            --restore-time "${{ steps.vars.outputs.point }}" \
-            --output none
-          T1=$(date +%s)
-          echo "PITR provision duration: $((T1-T0))s"
-
-      - name: Open temp firewall on sandbox + prod
-        run: |
-          set -euo pipefail
-          az postgres flexible-server firewall-rule create \
-            -g "$RG" -s "${{ steps.vars.outputs.sandbox }}" \
-            -n "drill-${{ github.run_id }}" \
-            --start-ip-address "${{ steps.ip.outputs.ip }}" \
-            --end-ip-address   "${{ steps.ip.outputs.ip }}" \
-            --output none
-          az postgres flexible-server firewall-rule create \
-            -g "$RG" -s "$SOURCE_DB" \
-            -n "drill-${{ github.run_id }}" \
-            --start-ip-address "${{ steps.ip.outputs.ip }}" \
-            --end-ip-address   "${{ steps.ip.outputs.ip }}" \
-            --output none
-
-      - name: Fetch DB password
-        run: |
-          PWD=$(az containerapp secret show \
-            -g "$RG" -n "$CA_BACKEND" --secret-name db-pass \
-            --query value -o tsv)
-          echo "::add-mask::$PWD"
-          echo "PGPASSWORD=$PWD" >> "$GITHUB_ENV"
-
-      - name: Validate sandbox vs production (DR-2026-05-A4 query fix applied)
-        run: |
-          set -euo pipefail
-          SANDBOX_HOST="${{ steps.vars.outputs.sandbox }}${PG_HOST_SUFFIX}"
-          PROD_HOST="${SOURCE_DB}${PG_HOST_SUFFIX}"
-
-          # Note: user_login_logs uses logged_in_at (NOT created_at) — A4 fix.
-          read -r -d '' SQL <<'EOF' || true
-          SELECT 'pg_version'              AS metric, version()::text                                   AS val
-          UNION ALL SELECT 'public_tables',          (SELECT count(*)::text FROM information_schema.tables WHERE table_schema='public')
-          UNION ALL SELECT 'users',                  (SELECT count(*)::text FROM users)
-          UNION ALL SELECT 'clients',                (SELECT count(*)::text FROM clients)
-          UNION ALL SELECT 'payroll_runs',           (SELECT count(*)::text FROM payroll_runs)
-          UNION ALL SELECT 'invoices',               (SELECT count(*)::text FROM invoices)
-          UNION ALL SELECT 'compliance_documents',   (SELECT count(*)::text FROM compliance_documents)
-          UNION ALL SELECT 'audit_reports',          (SELECT count(*)::text FROM audit_reports)
-          UNION ALL SELECT 'user_login_logs',        (SELECT count(*)::text FROM user_login_logs)
-          UNION ALL SELECT 'last_login_at',          (SELECT COALESCE(MAX(logged_in_at)::text,'(none)') FROM user_login_logs);
-          EOF
-
-          echo "=== SANDBOX ($SANDBOX_HOST) ==="
-          psql "host=$SANDBOX_HOST port=5432 dbname=$PG_DB user=$PG_USER sslmode=require" \
-            -At -F '|' -c "$SQL" | tee sandbox.tsv
-          echo ""
-          echo "=== PRODUCTION ($PROD_HOST) ==="
-          psql "host=$PROD_HOST port=5432 dbname=$PG_DB user=$PG_USER sslmode=require" \
-            -At -F '|' -c "$SQL" | tee prod.tsv
-
-          echo ""
-          echo "=== DIFF ==="
-          # Drop the timestamp lines from diff (they will differ between sandbox and prod by design)
-          diff <(grep -v '^last_login_at' sandbox.tsv) <(grep -v '^last_login_at' prod.tsv) \
-            && echo "PARITY: 100%" \
-            || (echo "PARITY MISMATCH" && exit 1)
-
-      - name: App-revision boot test (DR-2026-05-A3, optional)
-        if: ${{ github.event.inputs.run_boot_test == 'true' }}
-        run: |
-          set -euo pipefail
-          SANDBOX_HOST="${{ steps.vars.outputs.sandbox }}${PG_HOST_SUFFIX}"
-          # Pull the latest backend image tag from the active prod revision.
-          IMG=$(az containerapp revision list -g "$RG" -n "$CA_BACKEND" \
-            --query "[?properties.active].properties.template.containers[0].image | [0]" -o tsv)
-          echo "Image under test: $IMG"
-          # Run the container locally with the sandbox DB; succeed if HTTP 200 on /api/v1/health/ready within 60s.
-          az acr login --name "${IMG%%.*}"
-          export DB_PASS="$PGPASSWORD"
-          export JWT_SECRET="$(openssl rand -hex 32)"
-          export AI_ENCRYPTION_KEY="$(openssl rand -hex 32)"
-          docker run -d --name be-boot -p 3000:3000 \
-            -e DB_HOST="$SANDBOX_HOST" \
-            -e DB_PORT=5432 \
-            -e DB_USER="$PG_USER" \
-            -e DB_PASS \
-            -e DB_NAME="$PG_DB" \
-            -e DB_SSL=true \
-            -e JWT_SECRET -e AI_ENCRYPTION_KEY \
-            -e EMAIL_ENABLED=false -e SKIP_BOOTSTRAP_SEED=true \
-            -e NODE_ENV=production \
-            "$IMG" || true
-          for i in {1..30}; do
-            if curl -fsS http://localhost:3000/api/v1/health/ready >/dev/null 2>&1; then
-              echo "BOOT TEST: PASS (after ${i}*2s)"; docker logs be-boot --tail 30 || true; docker rm -f be-boot; exit 0
-            fi
-            sleep 2
-          done
-          echo "BOOT TEST: FAIL (no /api/v1/health/ready 200 in 60s)"
-          docker logs be-boot --tail 80 || true
-          docker rm -f be-boot
-          exit 1
-
-      - name: Tear down sandbox + firewall rules
+          az postgres flexible-server list -g "$RECOVERY_RG" --query "[?name=='$TARGET']" -o json > remaining.json
+          node -e "if(require('./remaining.json').length) throw new Error('Recovery server still exists')"
+          echo 'Verified: this run target is absent. No production firewall was changed.' > drill-evidence/cleanup.txt
+      - name: Save non-sensitive drill evidence
         if: always()
-        run: |
-          set +e
-          az postgres flexible-server firewall-rule delete \
-            -g "$RG" -s "$SOURCE_DB" -n "drill-${{ github.run_id }}" --yes --output none
-          az postgres flexible-server firewall-rule delete \
-            -g "$RG" -s "${{ steps.vars.outputs.sandbox }}" -n "drill-${{ github.run_id }}" --yes --output none
-          az postgres flexible-server delete \
-            -g "$RG" -n "${{ steps.vars.outputs.sandbox }}" --yes --output none
-          echo "Teardown attempted."
-
-      - name: Summary
+        uses: actions/upload-artifact@v4
+        with:
+          name: isolated-dr-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: drill-evidence/
+          if-no-files-found: warn
+          retention-days: 90
+      - name: Report outcomes and remaining drill coverage
         if: always()
+        env:
+          PLAN_RESULT: ${{ steps.plan.outcome }}
+          RESTORE_RESULT: ${{ steps.restore.outcome }}
+          VALIDATE_RESULT: ${{ steps.validate.outcome }}
+          CLEANUP_RESULT: ${{ steps.cleanup.outcome }}
         run: |
-          echo "## DR Restore Drill" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Sandbox: \`${{ steps.vars.outputs.sandbox }}\`" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Restore point: \`${{ steps.vars.outputs.point }}\`" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Boot test: \`${{ github.event.inputs.run_boot_test }}\`" >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo '## Isolated database restore drill'
+            echo "- Plan: $PLAN_RESULT; restore: $RESTORE_RESULT; read-only checks: $VALIDATE_RESULT; cleanup: $CLEANUP_RESULT"
+            echo '- A failed or skipped cleanup is not proof that resources were removed. Inspect the approved recovery group.'
+            echo '- No production database writes, production firewall changes or application jobs are performed.'
+            echo '- This proves only the listed restored-database reads. It does not prove byte equality, zero data loss, file recovery, regional recovery or full application startup.'
+            echo '- Full application/login smoke remains pending a separate environment with outbound integrations and schedulers isolated.'
+            echo '- Archive the evidence for the policy-required three years; this workflow artifact expires after 90 days.'
+          } >> "$GITHUB_STEP_SUMMARY"
