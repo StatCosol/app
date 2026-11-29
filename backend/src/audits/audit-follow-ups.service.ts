@@ -123,15 +123,30 @@ export class AuditFollowUpsService {
             !['CLOSED', 'COMPLETED'].includes(audit.status) &&
             latest.final_mark === 'NON_COMPLIED' &&
             ['NC_RAISED', 'AWAITING_REUPLOAD'].includes(nc?.status);
+          // Re-upload logs remain historical, but verification work belongs only
+          // to the latest undecided correction. These reads share the audit/NC
+          // locks used by uploads and auditor decisions.
+          const reuploaded =
+            current &&
+            !['CLOSED', 'COMPLETED'].includes(audit.status) &&
+            latest.final_mark === null &&
+            ['REUPLOADED', 'REVERIFICATION_PENDING'].includes(nc?.status);
           const applicable =
             active &&
-            (job.event === 'NC_REUPLOADED' ||
-              (job.event === 'NC_ACCEPTED' ? accepted : rejected));
+            (job.event === 'NC_REUPLOADED'
+              ? reuploaded
+              : job.event === 'NC_ACCEPTED'
+                ? accepted
+                : rejected);
           if (applicable && job.event === 'NC_ACCEPTED') {
             await this.ncEngine.closeNc(job.nc_id, manager);
             await this.output.refreshAuditOutputs(job.audit_id, manager);
           } else if (applicable && job.event === 'NC_REJECTED') {
+            // The auditor's verification is done; the vendor corrects again.
+            await this.ncEngine.closeTasksForNc(job.nc_id, manager);
             await this.ncEngine.createTaskForNc(job.nc_id, manager);
+          } else if (applicable && job.event === 'NC_REUPLOADED') {
+            await this.ncEngine.createVerificationTaskForNc(job.nc_id, manager);
           }
           // Historical activity remains valid even when a newer decision supersedes it.
           await this.auditLogs.log(job.payload, manager);
