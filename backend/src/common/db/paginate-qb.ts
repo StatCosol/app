@@ -52,7 +52,11 @@ export function applySort<T extends ObjectLiteral>(
         : (defaultSortLegacy ?? configOrAllowed[0] ?? 'id');
   } else {
     // New path: SortConfig with sortMap
-    const mapped = sort ? configOrAllowed.sortMap[sort] : undefined;
+    const mapped =
+      sort &&
+      Object.prototype.hasOwnProperty.call(configOrAllowed.sortMap, sort)
+        ? configOrAllowed.sortMap[sort]
+        : undefined;
     col = mapped ?? configOrAllowed.defaultSort;
     fallbackDir = configOrAllowed.defaultOrder ?? 'ASC';
   }
