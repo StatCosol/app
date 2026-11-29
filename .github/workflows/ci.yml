@@ -70,6 +70,10 @@ jobs:
         env:
           DIGEST_TEST_DB_URL: postgresql://postgres:postgres@localhost:5432/statcompy_ci
         run: node scripts/test-notification-digests.cjs
+      - name: Reminder schema recovery and dashboard health PostgreSQL regressions
+        env:
+          DIGEST_TEST_DB_URL: postgresql://postgres:postgres@localhost:5432/statcompy_ci
+        run: node scripts/test-reminder-recovery.cjs
       - name: Issued audit report PostgreSQL regressions
         env:
           AUDIT_TEST_DB_URL: postgresql://postgres:postgres@localhost:5432/statcompy_ci

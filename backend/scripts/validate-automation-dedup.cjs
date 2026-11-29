@@ -201,6 +201,17 @@ async function main() {
       clientId: id(1),
       branchId: id(11),
     };
+    // Reproduce the deployed legacy schema, not only the current ORM schema.
+    await ds.query(`CREATE TABLE notification_threads (id uuid PRIMARY KEY);
+      ALTER TABLE notification_messages ADD COLUMN thread_id uuid NOT NULL REFERENCES notification_threads(id);
+      ALTER TABLE notification_messages ALTER COLUMN notification_id DROP NOT NULL;`);
+    await assert.rejects(service.sendTaskDueReminder(task), /thread_id.*not-null/);
+    assert.equal(await count('notifications'), 0);
+    assert.equal(await count('automation_delivery_receipts'), 0);
+    const parentMigration = fs.readFileSync(
+      path.join(__dirname, '../migrations/20261129_notification_message_parent_compatibility.sql'), 'utf8');
+    await ds.query(parentMigration);
+    await ds.query(parentMigration);
     try {
       clock.operationalDate = () => '2026-12-20';
       for (const [n, dueDate] of [
