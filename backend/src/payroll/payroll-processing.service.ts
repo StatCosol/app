@@ -1243,6 +1243,9 @@ export class PayrollProcessingService {
       attendanceSheetOt: number;
       branchClientOt: number;
       essOt: number;
+      sheetAvailable: boolean;
+      branchAvailable: boolean;
+      essAvailable: boolean;
       maxDiff: number;
       status: 'OK' | 'MISMATCH';
     }>;
@@ -1303,7 +1306,7 @@ export class PayrollProcessingService {
     const essByEmp = new Map<string, number>();
     for (const r of records) {
       const ot = dailyOt(r);
-      if (!ot) continue;
+      // A recorded zero is evidence; a source with no records is unavailable.
       const map = r.selfMarked ? essByEmp : branchByEmp;
       map.set(r.employeeId, (map.get(r.employeeId) || 0) + ot);
     }
@@ -1340,8 +1343,19 @@ export class PayrollProcessingService {
         const essOt = round(
           emp.employeeId ? (essByEmp.get(emp.employeeId) ?? 0) : 0,
         );
-        const all = [attendanceSheetOt, branchClientOt, essOt];
-        const maxDiff = round(Math.max(...all) - Math.min(...all));
+        const sheetAvailable = sheetByRunEmp.has(emp.id);
+        const branchAvailable =
+          !!emp.employeeId && branchByEmp.has(emp.employeeId);
+        const essAvailable = !!emp.employeeId && essByEmp.has(emp.employeeId);
+        const available = [
+          ...(sheetAvailable ? [attendanceSheetOt] : []),
+          ...(branchAvailable ? [branchClientOt] : []),
+          ...(essAvailable ? [essOt] : []),
+        ];
+        const maxDiff =
+          available.length > 1
+            ? round(Math.max(...available) - Math.min(...available))
+            : 0;
         const status: 'OK' | 'MISMATCH' = maxDiff < 0.01 ? 'OK' : 'MISMATCH';
         return {
           empCode: emp.employeeCode,
@@ -1350,6 +1364,9 @@ export class PayrollProcessingService {
           attendanceSheetOt,
           branchClientOt,
           essOt,
+          sheetAvailable,
+          branchAvailable,
+          essAvailable,
           maxDiff,
           status,
         };
@@ -1391,6 +1408,17 @@ export class PayrollProcessingService {
       return { empCode, otHours: emp.otHours, source }; // already in sync
     }
 
+    const available =
+      source === 'BRANCH'
+        ? row.branchAvailable
+        : source === 'ESS'
+          ? row.essAvailable
+          : row.sheetAvailable;
+    if (!available) {
+      throw new BadRequestException(
+        'The selected OT source has no records for this period',
+      );
+    }
     let newValue: number;
     if (source === 'BRANCH') newValue = row.branchClientOt;
     else if (source === 'ESS') newValue = row.essOt;

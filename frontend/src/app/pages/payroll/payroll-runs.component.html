@@ -537,9 +537,9 @@
                       <tr [class.lv-warn]="!row.resolved" [class.lv-resolved]="row.resolved">
                         <td>{{ row.empCode }}</td>
                         <td>{{ row.employeeName }}</td>
-                        <td class="num">{{ row.attendanceSheetOt | number: '1.0-2' }}</td>
-                        <td class="num">{{ row.branchClientOt | number: '1.0-2' }}</td>
-                        <td class="num">{{ row.essOt | number: '1.0-2' }}</td>
+                        <td class="num">{{ row.sheetAvailable === false ? 'Unavailable' : (row.attendanceSheetOt | number: '1.0-2') }}</td>
+                        <td class="num">{{ row.branchAvailable === false ? 'Unavailable' : (row.branchClientOt | number: '1.0-2') }}</td>
+                        <td class="num">{{ row.essAvailable === false ? 'Unavailable' : (row.essOt | number: '1.0-2') }}</td>
                         <td class="num lv-diff-pos">{{ row.maxDiff | number: '1.0-2' }}</td>
                         <td>
                           <select [name]="'otSource-' + row.empCode"
@@ -547,11 +547,11 @@
                             class="lv-select"
                             [disabled]="!!row.resolving || !!row.resolved || !canChangePayrollInputs()"
                           >
-                            <option value="BRANCH">
+                            <option value="BRANCH" [disabled]="row.branchAvailable === false">
                               Branch/Client ({{ row.branchClientOt | number: '1.0-2' }})
                             </option>
-                            <option value="ESS">ESS ({{ row.essOt | number: '1.0-2' }})</option>
-                            <option value="SHEET">
+                            <option value="ESS" [disabled]="row.essAvailable === false">ESS ({{ row.essOt | number: '1.0-2' }})</option>
+                            <option value="SHEET" [disabled]="row.sheetAvailable === false">
                               Sheet ({{ row.attendanceSheetOt | number: '1.0-2' }})
                             </option>
                           </select>
