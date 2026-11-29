@@ -7,6 +7,7 @@ const {DataSource} = require('typeorm');
 const {MinimumWageApplicationsService} = require('../dist/src/contractor/contractor-employees/minimum-wage-applications.service');
 const {appliedMinimumWage} = require('../dist/src/common/applied-minimum-wage');
 const {operationalDate} = require('../dist/src/common/operational-date');
+const {ClientCommsCronService} = require('../dist/src/client-contacts/client-comms-cron.service');
 const {MinimumWageEntity} = require('../dist/src/contractor/contractor-employees/entities/minimum-wage.entity');
 const {MinimumWageController} = require('../dist/src/contractor/contractor-employees/minimum-wage.controller');
 const {MinimumWageService} = require('../dist/src/contractor/contractor-employees/minimum-wage.service');
@@ -133,6 +134,26 @@ async function main() {
   assert.equal((await controller.bulkImport({rows:[legacyImport]})).updated,1);
   assert.equal((await controller.bulkImport({rows:[legacyImport]})).skipped,1);
   assert.equal((await classifiedLookup.lookup('YY','SKILLED',today,'TEST FABRICATION')).minimumMonthlyWage,12345,'Import updates draft instead of legacy fallback');
+  const digestService=Object.assign(Object.create(ClientCommsCronService.prototype),{ds});
+  const digestDraft=await controller.create({...categories[0],effectiveFrom:today,zone:'III',occupation:'Digest Welder',monthlyWage:19000});
+  assert.equal((await digestService.latestMinimumWageRevisions(new Date(today))).length,0,'Prepared and legacy unverified rows do not enter client digests');
+  await svc.publish(admin,digestDraft.id);
+  let digestRates=await digestService.latestMinimumWageRevisions(new Date(today));
+  assert.equal(digestRates.length,1);assert.equal(digestRates[0].zone,'III');assert.equal(digestRates[0].occupation,'Digest Welder');assert.equal(digestRates[0].rateType,'TOTAL');
+  await controller.update(digestDraft.id,{monthlyWage:20000});
+  assert.equal((await digestService.latestMinimumWageRevisions(new Date(today)))[0].monthlyWage,19000,'Editing preparation must not alter a published notification');
+  await svc.publish(admin,digestDraft.id);
+  digestRates=await digestService.latestMinimumWageRevisions(new Date(today));
+  assert.equal(digestRates.length,1);assert.equal(digestRates[0].monthlyWage,20000,'Only latest publication revision appears');
+  assert.ok(digestService.renderMinimumWageDigest(digestRates).includes('Digest Welder'));
+  for(let i=1;i<=160;i++){
+    const additional=await controller.create({...categories[0],effectiveFrom:today,zone:'III',occupation:'Digest category '+i,monthlyWage:19000});
+    await svc.publish(admin,additional.id);
+  }
+  digestRates=await digestService.latestMinimumWageRevisions(new Date(today));
+  assert.equal(digestRates.length,161,'The combined digest must not silently truncate a published schedule');
+  assert.ok(digestService.renderMinimumWageDigest(digestRates).includes('Digest category 160'));
+  assert.equal(Number((await ds.query('SELECT amount FROM payroll_sentinel'))[0].amount),12345);
   console.log('PASS: Classification migration, nine-category idempotent import, case-insensitive keys, unpublished-rate isolation, exact zone/occupation matching, BASIC_ONLY denial, legacy preservation, Admin publication, current CRM assignment, cross-client/branch denial, single-connection transactions, state/skill/schedule/date matching, immutable snapshots, revisions, idempotent application, branch precedence, retained history and unchanged payroll sentinel.');
 }
 main().catch(e=>{console.error(e);process.exitCode=1;}).finally(async()=>{
