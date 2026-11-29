@@ -245,6 +245,8 @@ jobs:
       - name: ESS native session bridge regressions
         run: node scripts/validate-ess-session-bridge.cjs
         working-directory: .
+      - name: Browser helper listener isolation
+        run: node --test puppeteer-tests/local-listener.test.cjs
       - name: Unit tests (Vitest service specs)
         run: npm run test:unit
       - name: Intern enrollment and branch view regressions

@@ -9,7 +9,7 @@ const puppeteer = require('puppeteer');
   app.use(express.static(dist));
   app.use((req, res) => res.sendFile(path.join(dist, 'index.html')));
 
-  const server = app.listen(port, async () => {
+  const server = app.listen(port, '127.0.0.1', async () => {
     console.log('Static server running on', port);
     try {
       const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox'] });
