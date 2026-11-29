@@ -438,9 +438,10 @@
               <div>
                 <div class="lv-title">OT Validation</div>
                 <div class="lv-hint">
-                  Compare OT hours from the uploaded attendance sheet against branch/client desk
-                  attendance and ESS self-attendance. OT rule: paid hours beyond 9, min 45 min, at
-                  2× normal hourly rate (gross/26/8).
+                  Compare available OT hours from the attendance sheet, branch/client desk and ESS.
+                  Sources without records are unavailable, not zero. The daily attendance
+                  comparison counts time beyond 9 hours when it reaches 45 minutes.
+                  Payroll amounts follow the configured payroll rules.
                 </div>
               </div>
               <ui-button
@@ -465,7 +466,8 @@
 
             @if (otValidationLoaded && !otValidationError && otValidationRows.length === 0) {
               <div class="lv-empty">
-                All employees match — attendance OT equals branch and ESS daily OT.
+                No differences found between available OT sources. Sources without records have not
+                been compared.
               </div>
             }
 
