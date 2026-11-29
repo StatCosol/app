@@ -255,6 +255,8 @@ jobs:
         # is unavailable and prevent every required downstream check.
         timeout-minutes: 5
         run: npx playwright install chromium
+      - name: Browser tool compatibility
+        run: node --test scripts/puppeteer-compatibility.test.cjs
       - name: Unit tests (Angular TestBed suite)
         run: npm test
 
