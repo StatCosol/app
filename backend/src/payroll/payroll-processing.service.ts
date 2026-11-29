@@ -272,6 +272,8 @@ export class PayrollProcessingService {
         const amount = this.cellNum(row.getCell(cc.col).value);
         if (amount !== null) {
           rowValues.push({ code: cc.code, amount });
+          if (cc.code === 'OT_HOURS')
+            rowValues.push({ code: 'OT_HOURS_PRESENT', amount: 1 });
         }
       }
 
