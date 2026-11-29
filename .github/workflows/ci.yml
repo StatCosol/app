@@ -55,6 +55,9 @@ jobs:
         run: npm run deep-module-check
       - name: Module checker regressions
         run: node --test scripts/deep-module-check.test.js scripts/deployment-gate.test.js scripts/release-checks.test.cjs
+      - name: Isolated recovery workflow guards
+        working-directory: .
+        run: node --test scripts/dr-restore-guard.test.cjs
       - name: Local smoke script safety regressions
         shell: pwsh
         run: ../scripts/test-auditxpert-smoke.ps1
