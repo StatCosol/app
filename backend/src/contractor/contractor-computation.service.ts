@@ -1,3 +1,4 @@
+import { GENERIC_WAGE_CLASSIFICATION_SQL } from '../common/minimum-wage-classification';
 import { operationalDate } from '../common/operational-date';
 import { PayrollDocumentReconciliationService } from '../payroll-reconciliation/payroll-document-reconciliation.service';
 import { appliedMinimumWage } from '../common/applied-minimum-wage';
@@ -2026,6 +2027,7 @@ export class ContractorComputationService {
       .createQueryBuilder('mw')
       .where('mw.state_code = :stateCode', { stateCode })
       .andWhere('mw.skill_category = :skillCategory', { skillCategory })
+      .andWhere('1=1 ' + GENERIC_WAGE_CLASSIFICATION_SQL)
       .andWhere('mw.effective_from <= :onDate', { onDate })
       .andWhere('(mw.effective_to IS NULL OR mw.effective_to >= :onDate)', {
         onDate,
@@ -2383,6 +2385,7 @@ export class ContractorComputationService {
           stateCode: stateCode.toUpperCase(),
         })
         .andWhere('mw.skill_category = :skill', { skill })
+        .andWhere('1=1 ' + GENERIC_WAGE_CLASSIFICATION_SQL)
         .andWhere('mw.effective_from <= :onDate', { onDate })
         .andWhere('(mw.effective_to IS NULL OR mw.effective_to >= :onDate)', {
           onDate,

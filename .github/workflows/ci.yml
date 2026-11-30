@@ -49,6 +49,8 @@ jobs:
         run: npx tsc --noEmit
       - name: Lint
         run: npm run lint:check
+      - name: Estree project matcher compatibility
+        run: node scripts/verify-estree-minimatch.cjs
       - name: Deep module check
         run: npm run deep-module-check
       - name: Module checker regressions
