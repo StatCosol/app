@@ -1,4 +1,4 @@
-import { Component, inject } from '@angular/core';
+import { Component, inject, ChangeDetectionStrategy } from '@angular/core';
 import { Router } from '@angular/router';
 import { WorkspaceNavigationComponent } from './workspace-navigation.component';
 import { portalPagePurpose } from './portal-page-purpose';
@@ -10,6 +10,7 @@ import { portalPagePurpose } from './portal-page-purpose';
   template: `@if (guide; as purpose) {
     <aside aria-label="Page purpose"><strong class="sr-only">{{ purpose.title }}: </strong><p>{{ purpose.purpose }}</p></aside>
   }<app-workspace-navigation></app-workspace-navigation>`,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [`:host { display: block; min-width: 0; }
     aside { padding: .5rem .75rem; margin-bottom: .75rem; border-left: 3px solid #b6cc9b; color: #3f5b50; overflow-wrap: anywhere; }
     .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }

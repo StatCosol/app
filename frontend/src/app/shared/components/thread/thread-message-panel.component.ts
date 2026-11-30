@@ -1,4 +1,4 @@
-import { Component, Input } from '@angular/core';
+import { Component, Input, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ThreadMessage } from './thread.model';
 import { ThreadAttachmentComponent } from './thread-attachment.component';
@@ -7,6 +7,7 @@ import { ThreadAttachmentComponent } from './thread-attachment.component';
   selector: 'ui-thread-message-panel',
   standalone: true,
   imports: [CommonModule, ThreadAttachmentComponent],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <div class="border border-gray-200 rounded-lg bg-white p-3 space-y-2">
       @for (m of messages; track m.id) {

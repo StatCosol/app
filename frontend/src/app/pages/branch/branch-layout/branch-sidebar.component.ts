@@ -1,7 +1,7 @@
 import { branchNavigationUrl } from '../../../shared/navigation/detail-page-purpose';
 import { ResponsiveNavigationDirective } from '../../../shared/directives/responsive-navigation.directive';
 import { activeNavigationRoute } from '../../../shared/navigation/active-route';
-import { Component, Input, Output, EventEmitter, OnDestroy, OnInit } from '@angular/core';
+import { Component, Input, Output, EventEmitter, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 
 import { FormsModule } from '@angular/forms';
@@ -233,6 +233,7 @@ interface SidebarItem {
 }
     </aside>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [`
     :host { display: contents; }
 

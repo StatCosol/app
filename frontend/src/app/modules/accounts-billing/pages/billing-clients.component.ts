@@ -1,4 +1,4 @@
-import { ChangeDetectorRef, Component, OnInit } from '@angular/core';
+import { ChangeDetectorRef, Component, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
 
 import { FormsModule } from '@angular/forms';
@@ -9,6 +9,7 @@ import { BillingClient, BILLING_FREQUENCIES, INDIAN_STATES } from '../models/bil
   selector: 'app-billing-clients',
   standalone: true,
   imports: [IconComponent, FormsModule],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     @if (loadError) { <div role="alert" class="p-4 text-red-700">{{ loadError }} <button (click)="loadClients()">Retry</button></div> }
     @if (loading) { <div role="status" class="p-4">Loading…</div> }

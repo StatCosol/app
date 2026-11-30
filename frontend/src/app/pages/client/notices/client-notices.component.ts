@@ -1,4 +1,4 @@
-import { ChangeDetectorRef, Component, NgZone, OnInit, OnDestroy } from '@angular/core';
+import { ChangeDetectorRef, Component, NgZone, OnInit, OnDestroy, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Subject, Subscription, finalize, takeUntil, timeout } from 'rxjs';
@@ -11,6 +11,7 @@ import { NoticesService, Notice, NoticeKpis } from '../../../core/notices.servic
   standalone: true,
   selector: 'app-client-notices',
   imports: [CommonModule, FormsModule, PageHeaderComponent, LoadingSpinnerComponent, EmptyStateComponent],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <div class="max-w-[1400px] mx-auto p-4">
       <ui-page-header title="Notices & Inspections" subtitle="View department notices, show-cause orders, and response status"></ui-page-header>

@@ -1,4 +1,4 @@
-import { ChangeDetectorRef, Component, NgZone, OnDestroy, OnInit } from '@angular/core';
+import { ChangeDetectorRef, Component, NgZone, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Subject, timer } from 'rxjs';
@@ -62,6 +62,7 @@ interface ControlRegisterRow {
     ActionButtonComponent,
     StatusBadgeComponent,
   ],
+  changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './cco-controls.component.html',
 })
 export class CcoControlsComponent implements OnInit, OnDestroy {

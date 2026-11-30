@@ -1,4 +1,4 @@
-import { Component, Input, OnDestroy } from '@angular/core';
+import { Component, Input, OnDestroy, ChangeDetectionStrategy } from '@angular/core';
 import { Subject, finalize, takeUntil } from 'rxjs';
 
 import { FormsModule } from '@angular/forms';
@@ -10,6 +10,7 @@ import { ActionButtonComponent } from '../../ui';
   standalone: true,
   imports: [FormsModule, ActionButtonComponent],
   templateUrl: './create-query.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['./create-query.component.scss'],
 })
 export class CreateQueryComponent implements OnDestroy {

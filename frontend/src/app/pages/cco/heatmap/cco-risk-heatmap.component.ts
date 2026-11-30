@@ -1,4 +1,4 @@
-import { Component } from '@angular/core';
+import { Component, ChangeDetectionStrategy } from '@angular/core';
 
 import { PageHeaderComponent } from '../../../shared/ui';
 import { HeatmapComponent } from '../../../shared/risk/heatmap.component';
@@ -7,6 +7,7 @@ import { HeatmapComponent } from '../../../shared/risk/heatmap.component';
   selector: 'app-cco-risk-heatmap',
   standalone: true,
   imports: [PageHeaderComponent, HeatmapComponent],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <div class="max-w-7xl mx-auto px-4 sm:px-6 py-6">
       <ui-page-header

@@ -1,5 +1,5 @@
 import { WorkspaceToolsComponent } from '../../../shared/components/workspace-tools/workspace-tools.component';
-import { Component, OnDestroy, OnInit } from '@angular/core';
+import { Component, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/core';
 
 import { RouterOutlet } from '@angular/router';
 import { Subject } from 'rxjs';
@@ -12,6 +12,7 @@ import { AuthService } from '../../../core/auth.service';
   standalone: true,
   host: { class: 'workspace-ui' },
   imports: [WorkspaceToolsComponent, RouterOutlet, SalesSidebarComponent],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <div class="flex min-h-screen">
       <button

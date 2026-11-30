@@ -1,5 +1,5 @@
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
-import { Component, Input, NgZone, OnInit } from '@angular/core';
+import { Component, Input, NgZone, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { finalize } from 'rxjs';
@@ -11,6 +11,7 @@ import { ConfirmDialogService } from '../../../shared/ui/confirm-dialog/confirm-
   selector: 'app-branch-reupload-inbox',
   standalone: true,
   imports: [IconComponent, CommonModule, FormsModule],
+  changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './branch-reupload-inbox.component.html',
 })
 export class BranchReuploadInboxComponent implements OnInit {

@@ -1,5 +1,5 @@
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
-import { Component, OnDestroy, OnInit } from '@angular/core';
+import { Component, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { Subject, Subscription, takeUntil } from 'rxjs';
 
 import { FormsModule } from '@angular/forms';
@@ -13,6 +13,7 @@ import { ToastService } from '../../../shared/toast/toast.service';
   selector: 'app-billing-invoice-view',
   standalone: true,
   imports: [IconComponent, FormsModule, RouterModule],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     @if (invoice) {
 <div class="p-6 space-y-6">

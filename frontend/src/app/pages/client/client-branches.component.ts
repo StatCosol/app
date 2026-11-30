@@ -1,5 +1,5 @@
 import { IconComponent } from '../../shared/ui/icon/icon.component';
-import { Component, OnInit, OnDestroy, ChangeDetectorRef } from '@angular/core';
+import { Component, OnInit, OnDestroy, ChangeDetectorRef, ChangeDetectionStrategy } from '@angular/core';
 
 import { Router } from '@angular/router';
 import { HttpClient } from '@angular/common/http';
@@ -115,6 +115,7 @@ interface Branch {
 }
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [
     `
       .page { max-width: 1280px; margin: 0 auto; padding: 1rem; }

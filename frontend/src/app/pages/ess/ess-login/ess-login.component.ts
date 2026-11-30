@@ -1,4 +1,4 @@
-import { Component, ChangeDetectorRef, HostListener, ViewEncapsulation, OnInit } from '@angular/core';
+import { Component, ChangeDetectorRef, HostListener, ViewEncapsulation, OnInit, ChangeDetectionStrategy } from '@angular/core';
 
 import { FormsModule } from '@angular/forms';
 import { Router, ActivatedRoute } from '@angular/router';
@@ -219,6 +219,7 @@ import { AuthService } from '../../../core/auth.service';
       </div>
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './ess-login.component.scss',
 })
 export class EssLoginComponent implements OnInit {

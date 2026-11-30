@@ -1,5 +1,5 @@
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
-import { ChangeDetectorRef, Component, OnInit } from '@angular/core';
+import { ChangeDetectorRef, Component, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { EssApiService } from '../ess-api.service';
@@ -28,6 +28,7 @@ interface EssMessage {
   selector: 'app-ess-helpdesk',
   standalone: true,
   imports: [IconComponent, CommonModule, FormsModule, PageHeaderComponent],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <div class="space-y-6">
       <ui-page-header

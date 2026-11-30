@@ -1,4 +1,4 @@
-import { Component, Input, Output, EventEmitter, ContentChild, TemplateRef } from '@angular/core';
+import { Component, Input, Output, EventEmitter, ContentChild, TemplateRef, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { TableColumn, TableQuery, SortOrder } from '../../models/table.model';
 import { TableToolbarComponent } from '../table-toolbar/table-toolbar.component';
@@ -7,6 +7,7 @@ import { TableToolbarComponent } from '../table-toolbar/table-toolbar.component'
   selector: 'app-data-table',
   standalone: true,
   imports: [CommonModule, TableToolbarComponent],
+  changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './data-table.component.html',
 })
 export class SmartDataTableComponent<T = any> {

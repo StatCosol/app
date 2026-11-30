@@ -1,5 +1,5 @@
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
-import { Component, OnInit, inject, signal, computed } from '@angular/core';
+import { Component, OnInit, inject, signal, computed, ChangeDetectionStrategy } from '@angular/core';
 
 import { FormsModule } from '@angular/forms';
 import { PageHeaderComponent } from '../../../shared/ui/page-header/page-header.component';
@@ -55,6 +55,7 @@ const DEPT_COLORS: Record<ClientContactDepartment, string> = {
   selector: 'app-admin-client-contacts',
   standalone: true,
   imports: [IconComponent, FormsModule, PageHeaderComponent],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <ui-page-header
       title="Client Department Contacts"
