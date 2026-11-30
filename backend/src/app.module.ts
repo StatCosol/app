@@ -46,6 +46,7 @@ import { MonthlyCloseModule } from './monthly-close/monthly-close.module';
 import { EssModule } from './ess/ess.module';
 import { AiModule } from './ai/ai.module';
 import { BranchComplianceModule } from './branch-compliance/branch-compliance.module';
+import { SmartUploadModule } from './smart-upload/smart-upload.module';
 import { ComplianceDocumentsModule } from './compliance-documents/compliance-documents.module';
 import { CalendarModule } from './calendar/calendar.module';
 import { RiskModule } from './risk/risk.module';
@@ -203,6 +204,7 @@ function positiveIntEnv(raw: string | undefined, fallback: number): number {
     EssModule,
     AiModule,
     BranchComplianceModule,
+    SmartUploadModule,
     ComplianceDocumentsModule,
     CalendarModule,
     RiskModule,
