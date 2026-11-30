@@ -266,11 +266,23 @@
       <p class="checklist-upload-form__note">
         CRM reviews uploaded documents. Excel attendance uploads are sent to the branch for approval before payroll is calculated. After branch approval, review the draft in Generated Payroll and submit it to CRM; an auditor verifies and locks approved payroll. Use employee_code and days_worked columns. Wage rates, overtime amounts and deductions must not be entered in the attendance upload.
       </p>
+      @if (aiChecking === 'CHECKLIST') {
+        <p class="ai-checking" role="status"><span class="spinner-xs"></span> AI is reading the document…</p>
+      }
+      @if (aiCheck?.context === 'CHECKLIST') {
+        <app-ai-doc-check-result [view]="aiCheck!.view" />
+        @if (aiCheck!.pending) {
+          <div class="checklist-upload-form__actions">
+            <button type="button" class="btn-primary" (click)="uploadAnyway()" [disabled]="checklistUploading">Upload anyway</button>
+            <button type="button" class="standard-action btn-secondary" (click)="chooseAnotherFile()">Choose another file</button>
+          </div>
+        }
+      }
       <div class="checklist-upload-form__actions">
         <button
           type="button"
           class="btn-primary"
-          [disabled]="checklistUploading || !checklistUploadFile || !checklistUploadBranchId.trim()"
+          [disabled]="checklistUploading || !!aiChecking || !!aiCheck?.pending || !checklistUploadFile || !checklistUploadBranchId.trim()"
           (click)="submitChecklistUpload()">
           @if (checklistUploading) {
 <span class="spinner-xs"></span>
@@ -857,7 +869,7 @@
                 <button
                   type="button"
                   class="btn btn--primary wizard-upload-btn"
-                  [disabled]="auditDocUploading || !auditDocFile || !auditDocType.trim() || !auditDocTitle.trim() || (availableBranches.length > 1 && !auditDocBranchId)"
+                  [disabled]="auditDocUploading || !!aiChecking || !!aiCheck?.pending || !auditDocFile || !auditDocType.trim() || !auditDocTitle.trim() || (availableBranches.length > 1 && !auditDocBranchId)"
                   (click)="uploadAuditDocument()">
                   @if (!auditDocUploading) {
 <span>↑ Upload</span>
@@ -868,6 +880,18 @@
                 </button>
               </div>
               <div class="wizard-file-help">PDF, PNG, JPG, JPEG, XLSX</div>
+              @if (aiChecking === 'AUDIT') {
+                <p class="ai-checking" role="status"><span class="spinner-xs"></span> AI is reading the document…</p>
+              }
+              @if (aiCheck?.context === 'AUDIT') {
+                <app-ai-doc-check-result [view]="aiCheck!.view" />
+                @if (aiCheck!.pending) {
+                  <div class="wizard-file-row">
+                    <button type="button" class="btn btn--primary" (click)="uploadAnyway()" [disabled]="auditDocUploading">Upload anyway</button>
+                    <button type="button" class="standard-action btn-secondary" (click)="chooseAnotherFile()">Choose another file</button>
+                  </div>
+                }
+              }
             </div>
           </div>
         </div>

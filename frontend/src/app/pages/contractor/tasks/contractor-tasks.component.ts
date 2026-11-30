@@ -8,6 +8,8 @@ import {
   OnDestroy,
   OnInit,
   ViewChild,
+  Injector,
+  Optional,
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute, RouterModule } from '@angular/router';
@@ -19,6 +21,15 @@ import { ComplianceService } from '../../../core/compliance.service';
 import { AuditsService } from '../../../core/audits.service';
 import { ContractorProfileApiService } from '../../../core/contractor-profile-api.service';
 import { ToastService } from '../../../shared/toast/toast.service';
+import {
+  AiDocCheckApi,
+  AiDocCheckView,
+  needsUploaderAttention,
+  toAiDocCheckView,
+} from '../../../shared/ai-doc-check/ai-doc-check.api';
+import { AiDocCheckResultComponent } from '../../../shared/ai-doc-check/ai-doc-check-result.component';
+
+type AiUploadContext = 'AUDIT' | 'CHECKLIST';
 import {
   EmptyStateComponent,
   LoadingSpinnerComponent,
@@ -103,7 +114,7 @@ interface MonthlyChecklist {
 @Component({
   standalone: true,
   selector: 'app-contractor-tasks',
-  imports: [ContractorEvidenceCorrectionsComponent, IconComponent, SmartUploadComponent,
+  imports: [ContractorEvidenceCorrectionsComponent, IconComponent, SmartUploadComponent, AiDocCheckResultComponent,
     CommonModule,
     RouterModule,
     FormsModule,
@@ -627,6 +638,7 @@ export class ContractorTasksComponent implements OnInit, OnDestroy {
     private route: ActivatedRoute,
     private cdr: ChangeDetectorRef,
     private toast: ToastService,
+    @Optional() private injector?: Injector,
   ) {}
 
   ngOnInit(): void {
@@ -1113,6 +1125,7 @@ export class ContractorTasksComponent implements OnInit, OnDestroy {
     if (this.auditDocUploading) return;
     const file = (event.target as HTMLInputElement)?.files?.[0] || null;
     this.auditDocFile = file;
+    this.resetAiCheck('AUDIT');
     if (file && !this.auditDocTitle) {
       this.auditDocTitle = file.name.replace(/\.[^.]+$/, '');
     }
@@ -1158,6 +1171,22 @@ export class ContractorTasksComponent implements OnInit, OnDestroy {
       return;
     }
 
+    const auditMonth = /^\d{4}-(0[1-9]|1[0-2])$/.test(row.periodCode || '') ? row.periodCode : undefined;
+    if (
+      !this.aiGate(
+        'AUDIT',
+        {
+          file: this.auditDocFile,
+          branchId: resolvedBranchId,
+          docType: this.auditDocType.trim(),
+          title: this.auditDocTitle.trim(),
+          month: auditMonth,
+        },
+        () => this.uploadAuditDocument(),
+      )
+    )
+      return;
+
     this.auditDocUploading = true;
     const version = this.auditContextVersion;
     this.cdr.markForCheck();
@@ -1166,11 +1195,12 @@ export class ContractorTasksComponent implements OnInit, OnDestroy {
       branchId: resolvedBranchId,
       docType: this.auditDocType.trim(),
       title: this.auditRecordScope === 'TEST' ? `TEST ONLY ${this.auditDocTitle.trim()}` : this.auditDocTitle.trim(),
-      month: /^\d{4}-(0[1-9]|1[0-2])$/.test(row.periodCode || '') ? row.periodCode : undefined,
+      month: auditMonth,
       file: this.auditDocFile,
     }).pipe(
       takeUntil(this.destroy$),
       finalize(() => {
+        this.aiApproved = null;
         this.auditDocUploading = false;
         this.cdr.markForCheck();
       }),
@@ -1551,6 +1581,7 @@ export class ContractorTasksComponent implements OnInit, OnDestroy {
   onChecklistFileChange(event: Event): void {
     const input = event.target as HTMLInputElement;
     this.checklistUploadFile = input.files?.[0] ?? null;
+    this.resetAiCheck('CHECKLIST');
     this.cdr.markForCheck();
   }
 
@@ -1572,6 +1603,7 @@ export class ContractorTasksComponent implements OnInit, OnDestroy {
       month: this.checklistMonthParam,
       file: this.checklistUploadFile,
     };
+    if (!this.aiGate('CHECKLIST', submitted, () => this.submitChecklistUpload())) return;
     const editorVersion = this.checklistEditorVersion;
     const scopeBranchId = this.checklistBranchId;
     this.checklistUploading = true;
@@ -1581,6 +1613,7 @@ export class ContractorTasksComponent implements OnInit, OnDestroy {
       .pipe(
         takeUntil(this.destroy$),
         finalize(() => {
+          this.aiApproved = null;
           this.checklistUploading = false;
           this.cdr.markForCheck();
         }),
@@ -1646,7 +1679,89 @@ export class ContractorTasksComponent implements OnInit, OnDestroy {
     return isAttendance && isExcel;
   }
 
+  // ─── AI pre-check before upload (suggestions only) ─────────────────
+  /** Resolved lazily: absent (or missing HttpClient) means upload without a pre-check. */
+  private aiDocCheckApi(): AiDocCheckApi | null {
+    try {
+      return this.injector?.get(AiDocCheckApi, null) ?? null;
+    } catch {
+      return null;
+    }
+  }
+  aiChecking: AiUploadContext | null = null;
+  aiCheck: { context: AiUploadContext; view: AiDocCheckView; pending: boolean } | null = null;
+  private aiApproved: AiUploadContext | null = null;
+
+  /**
+   * Returns true when the upload may go ahead now. Otherwise AI reads the
+   * file first and `proceed` runs when it passes, fails to run, or the user
+   * chooses "Upload anyway". AI never blocks an upload on its own.
+   */
+  private aiGate(
+    context: AiUploadContext,
+    params: { file: File; branchId: string; docType: string; title?: string; month?: string },
+    proceed: () => void,
+  ): boolean {
+    if (this.aiApproved === context) return true;
+    if (!/\.(pdf|png|jpe?g)$/i.test(params.file.name)) return true;
+    const api = this.aiDocCheckApi();
+    if (!api) return true;
+    this.aiChecking = context;
+    this.aiCheck = null;
+    this.cdr.markForCheck();
+    api
+      .precheckContractor(params)
+      .pipe(
+        takeUntil(this.destroy$),
+        finalize(() => {
+          this.aiChecking = null;
+          this.cdr.markForCheck();
+        }),
+      )
+      .subscribe({
+        next: (res) => {
+          const view = toAiDocCheckView(res);
+          if (view && needsUploaderAttention(res)) {
+            this.aiCheck = { context, view, pending: true };
+            return;
+          }
+          this.aiCheck = view?.contentRead ? { context, view, pending: false } : null;
+          this.aiApproved = context;
+          proceed();
+        },
+        error: () => {
+          this.aiApproved = context;
+          proceed();
+        },
+      });
+    return false;
+  }
+
+  uploadAnyway(): void {
+    if (!this.aiCheck) return;
+    const context = this.aiCheck.context;
+    this.aiCheck = { ...this.aiCheck, pending: false };
+    this.aiApproved = context;
+    if (context === 'AUDIT') this.uploadAuditDocument();
+    else this.submitChecklistUpload();
+  }
+
+  chooseAnotherFile(): void {
+    const context = this.aiCheck?.context;
+    this.aiCheck = null;
+    this.aiApproved = null;
+    if (context === 'AUDIT') this.auditDocFile = null;
+    if (context === 'CHECKLIST') this.checklistUploadFile = null;
+    this.cdr.markForCheck();
+  }
+
+  private resetAiCheck(context: AiUploadContext): void {
+    if (this.aiCheck?.context === context) this.aiCheck = null;
+    if (this.aiApproved === context) this.aiApproved = null;
+  }
+
   cancelChecklistUpload(): void {
+    this.resetAiCheck('CHECKLIST');
     this.checklistEditorVersion++;
     this.checklistUploadItem = null;
     this.checklistUploadFile = null;

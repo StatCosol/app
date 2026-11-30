@@ -10,6 +10,7 @@ import {
   HttpStatus,
   NotFoundException,
   ForbiddenException,
+  BadRequestException,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { Roles } from '../auth/roles.decorator';
@@ -39,6 +40,13 @@ import { RolesGuard } from '../auth/roles.guard';
 import { UseGuards } from '@nestjs/common';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { AccessScopeService, ReqUser } from '../access/access-scope.service';
+
+function parseDocCheckSource(v?: string): 'CONTRACTOR' | 'BRANCH' {
+  const s = (v || 'CONTRACTOR').toUpperCase();
+  if (s !== 'CONTRACTOR' && s !== 'BRANCH')
+    throw new BadRequestException('source must be CONTRACTOR or BRANCH');
+  return s;
+}
 
 @ApiTags('AI')
 @ApiBearerAuth('JWT')
@@ -418,24 +426,56 @@ export class AiController {
   async runDocumentCheck(
     @Param('documentId') documentId: string,
     @CurrentUser() user: ReqUser,
+    @Query('source') sourceParam?: string,
   ) {
+    const source = parseDocCheckSource(sourceParam);
     // Outside the try: a scope refusal must reach the caller as a 403/404,
     // not be rewrapped as "Document check failed" (500).
-    const owner = await this.docCheck.documentOwner(documentId);
+    await this.assertDocCheckScope(user, source, documentId);
+    try {
+      return await this.docCheck.checkDocument(
+        documentId,
+        user?.userId,
+        source,
+      );
+    } catch (err: any) {
+      throw new HttpException(
+        err?.message || 'Document check failed',
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+  }
+
+  /** Latest AI check of one document, shown to the reviewer beside it. */
+  @ApiOperation({ summary: 'Latest Document Check' })
+  @Get('document-check/:documentId/latest')
+  @Roles('ADMIN', 'CCO', 'CRM', 'AUDITOR')
+  async latestDocumentCheck(
+    @Param('documentId') documentId: string,
+    @CurrentUser() user: ReqUser,
+    @Query('source') sourceParam?: string,
+  ) {
+    const source = parseDocCheckSource(sourceParam);
+    await this.assertDocCheckScope(user, source, documentId);
+    const [check, aiAvailable] = await Promise.all([
+      this.docCheck.latestCheck(source, documentId),
+      this.aiCore.isReady(),
+    ]);
+    return { aiAvailable, check };
+  }
+
+  private async assertDocCheckScope(
+    user: ReqUser,
+    source: 'CONTRACTOR' | 'BRANCH',
+    documentId: string,
+  ) {
+    const owner = await this.docCheck.documentOwner(documentId, source);
     if (!owner) throw new NotFoundException('Document not found');
     await this.access.assertDocumentInScope(user, owner);
     if (user.roleCode === 'CCO') {
       if (!owner.clientId)
         throw new ForbiddenException('Document has no assigned company');
       await this.access.assertCcoClientAllowed(user, owner.clientId);
-    }
-    try {
-      return await this.docCheck.checkDocument(documentId, user?.userId);
-    } catch (err: any) {
-      throw new HttpException(
-        err?.message || 'Document check failed',
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
     }
   }
 
