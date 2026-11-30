@@ -64,6 +64,7 @@ import { BiometricModule } from './biometric/biometric.module';
 import { NewsModule } from './news/news.module';
 import { AutomationModule } from './automation/automation.module';
 import { TaskCenterModule } from './task-center/task-center.module';
+import { AssistantModule } from './assistant/assistant.module';
 import { NoticesModule } from './notices/notices.module';
 import { PerformanceAppraisalModule } from './performance-appraisal/performance-appraisal.module';
 import { AccountsBillingModule } from './accounts-billing/accounts-billing.module';
@@ -222,6 +223,7 @@ function positiveIntEnv(raw: string | undefined, fallback: number): number {
     NewsModule,
     AutomationModule,
     TaskCenterModule,
+    AssistantModule,
     NoticesModule,
     PerformanceAppraisalModule,
     AccountsBillingModule,

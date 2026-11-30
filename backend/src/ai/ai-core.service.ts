@@ -180,6 +180,59 @@ export class AiCoreService {
     return result;
   }
 
+  /**
+   * One chat turn with function calling (used by Ask StatCo). Returns the
+   * assistant message — which may ask for tool calls — or null when AI is
+   * unavailable or the call fails. Cost is tracked like completeWithTracking.
+   */
+  async chatWithTools(
+    messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[],
+    tools: OpenAI.Chat.Completions.ChatCompletionTool[],
+    context?: { clientId?: string; userId?: string; module?: string },
+  ): Promise<{
+    message: OpenAI.Chat.Completions.ChatCompletionMessage;
+    model: string;
+    promptTokens: number;
+    completionTokens: number;
+  } | null> {
+    const client = await this.getClient();
+    const config = await this.getConfig();
+    if (!client || !config) return null;
+    try {
+      const response = await client.chat.completions.create({
+        model: config.modelName,
+        temperature: 0.2,
+        max_tokens: Math.min(config.maxTokens || 1200, 1200),
+        messages,
+        ...(tools.length ? { tools, tool_choice: 'auto' as const } : {}),
+      });
+      const message = response.choices[0]?.message;
+      if (!message) return null;
+      const result = {
+        message,
+        model: response.model,
+        promptTokens: response.usage?.prompt_tokens || 0,
+        completionTokens: response.usage?.completion_tokens || 0,
+      };
+      this.costTracking
+        .logUsage({
+          clientId: context?.clientId,
+          userId: context?.userId,
+          module: context?.module ?? 'general',
+          model: result.model,
+          promptTokens: result.promptTokens,
+          completionTokens: result.completionTokens,
+        })
+        .catch((err) => this.logger.warn('Cost tracking log failed', err));
+      return result;
+    } catch (err: any) {
+      this.logger.error(
+        `AI tool chat failed: status=${err?.status} code=${err?.code} msg=${err?.message}`,
+      );
+      return null;
+    }
+  }
+
   /** Returns true if AI is configured and ready */
   async isReady(): Promise<boolean> {
     const config = await this.getConfig();
