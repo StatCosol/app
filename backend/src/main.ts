@@ -25,6 +25,7 @@ import {
 } from './common/actual-records';
 import { Logger as PinoLogger } from 'nestjs-pino';
 import { AUDIT_COPILOT_SUGGESTIONS_DDL } from './audits/copilot/audit-copilot-suggestion.entity';
+import { LAW_TRACKER_SCHEMA_SQL } from './law-tracker/law-tracker.schema';
 
 async function bootstrap() {
   const logger = new Logger('Bootstrap');
@@ -1714,6 +1715,14 @@ async function bootstrap() {
     logger.warn(
       `Schema patch audit co-pilot suggestions skipped: ${e?.message}`,
     );
+  }
+
+  // Law-change tracker tables (also migrations/20261201_law_change_tracker.sql).
+  try {
+    for (const sql of LAW_TRACKER_SCHEMA_SQL) await ds.query(sql);
+    logger.log('Schema patch: law-change tracker tables OK');
+  } catch (e: any) {
+    logger.warn(`Schema patch law-change tracker skipped: ${e?.message}`);
   }
 
   // ── Production env-var validation (fail-fast) ───────────────

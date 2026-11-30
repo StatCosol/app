@@ -53,13 +53,13 @@ interface MinimumWageRevisionItem {
   source: string | null;
 }
 
-interface ComplianceNewsSource {
+export interface ComplianceNewsSource {
   code: string;
   label: string;
   url: string;
 }
 
-const COMPLIANCE_NEWS_SOURCES: ComplianceNewsSource[] = [
+export const COMPLIANCE_NEWS_SOURCES: ComplianceNewsSource[] = [
   {
     code: 'CENTRAL_LABOUR',
     label: 'Ministry of Labour & Employment',
