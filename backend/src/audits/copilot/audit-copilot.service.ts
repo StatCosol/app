@@ -752,13 +752,14 @@ export class AuditCopilotService {
   }
 }
 
-const clean = (v: unknown) =>
-  String(v ?? '')
-    .replace(/\s+/g, ' ')
-    .trim();
+/** Only text and numbers compare; anything else counts as empty. */
+const asText = (v: unknown): string =>
+  typeof v === 'string' || typeof v === 'number' ? String(v) : '';
+
+const clean = (v: unknown) => asText(v).replace(/\s+/g, ' ').trim();
 
 function normRisk(v: unknown): string {
-  const r = String(v || '').toUpperCase();
+  const r = asText(v).toUpperCase();
   return RISKS.includes(r) ? r : 'MEDIUM';
 }
 

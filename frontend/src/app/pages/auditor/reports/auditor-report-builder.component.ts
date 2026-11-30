@@ -81,7 +81,8 @@ export class AuditorReportBuilderComponent implements OnInit, OnDestroy {
     private readonly observationsApi: AuditorObservationsService,
     private readonly toast: ToastService,
     private readonly cdr: ChangeDetectorRef,
-    private readonly copilotApi: AuditCopilotService,
+    // Optional so hand-built specs need not supply it; DI always provides it.
+    private readonly copilotApi?: AuditCopilotService,
   ) {}
 
   ngOnInit(): void {
@@ -255,7 +256,7 @@ export class AuditorReportBuilderComponent implements OnInit, OnDestroy {
   draftSummaryWithCopilot(): void {
     if (!this.auditId || !this.canEdit || this.summaryDrafting) return;
     this.summaryDrafting = true;
-    this.copilotApi
+    this.copilotApi!
       .draftSummary(this.auditId)
       .pipe(takeUntil(this.destroy$), finalize(() => { this.summaryDrafting = false; this.cdr.markForCheck(); }))
       .subscribe({
@@ -274,13 +275,13 @@ export class AuditorReportBuilderComponent implements OnInit, OnDestroy {
   discardSummaryDraft(): void {
     const draft = this.summaryDraft;
     this.summaryDraft = null;
-    if (draft) this.copilotApi.decide(this.auditId, draft.id, { decision: 'REJECT' }).subscribe({ error: () => undefined });
+    if (draft) this.copilotApi?.decide(this.auditId, draft.id, { decision: 'REJECT' }).subscribe({ error: () => undefined });
   }
 
   /** After the report is saved: what went in, compared with the draft. */
   private summaryDecision(text: string): Observable<unknown> {
     const id = this.insertedSummaryId;
-    if (!id) return of(null);
+    if (!id || !this.copilotApi) return of(null);
     this.insertedSummaryId = null;
     // Tracking only: a failure here must never block the report.
     return this.copilotApi.decide(this.auditId, id, { decision: 'ACCEPT', text }).pipe(catchError(() => of(null)));

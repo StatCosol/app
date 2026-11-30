@@ -296,7 +296,8 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
     private readonly dialog: ConfirmDialogService,
     private readonly cdr: ChangeDetectorRef,
     private readonly protectedFiles: ProtectedFileService,
-    private readonly copilotApi: AuditCopilotService,
+    // Optional so hand-built specs need not supply it; DI always provides it.
+    private readonly copilotApi?: AuditCopilotService,
   ) {}
 
   ngOnInit(): void {
@@ -513,7 +514,7 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
   draftObservationWithCopilot(): void {
     if (!this.auditId || !this.copilotItemId || this.copilotDrafting) return;
     this.copilotDrafting = true;
-    this.copilotApi
+    this.copilotApi!
       .draftObservation(this.auditId, this.copilotItemId)
       .pipe(takeUntil(this.scopeChanged$), takeUntil(this.destroy$), finalize(() => { this.copilotDrafting = false; this.cdr.markForCheck(); }))
       .subscribe({
@@ -541,7 +542,7 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
     const draft = this.copilotDraft;
     if (!draft || !this.auditId) return;
     this.copilotDraft = null;
-    this.copilotApi.decide(this.auditId, draft.id, { decision: 'REJECT' }).subscribe({ error: () => undefined });
+    this.copilotApi?.decide(this.auditId, draft.id, { decision: 'REJECT' }).subscribe({ error: () => undefined });
   }
 
   /** Records what the auditor actually saved against the co-pilot draft. */
@@ -550,7 +551,7 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
     this.copilotDraft = null;
     this.copilotItemId = '';
     if (!draft || !this.auditId) return;
-    this.copilotApi
+    this.copilotApi!
       .decide(this.auditId, draft.id, { decision: 'ACCEPT', text: saved.elaboration, risk: saved.risk, clause: saved.clause, recommendation: saved.recommendation })
       .subscribe({ error: () => undefined });
   }
