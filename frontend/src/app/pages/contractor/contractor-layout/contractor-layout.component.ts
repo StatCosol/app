@@ -5,6 +5,8 @@ import { Component, OnInit, ChangeDetectionStrategy, ChangeDetectorRef } from '@
 import { RouterOutlet, Router } from '@angular/router';
 import { ContractorSidebarComponent } from './contractor-sidebar.component';
 import { AuthService } from '../../../core/auth.service';
+import { TranslatePipe } from '../../../core/i18n/i18n.pipes';
+import { LanguageSwitcherComponent } from '../../../core/i18n/language-switcher.component';
 import { NewsTickerComponent } from '../../../shared/news/news-ticker.component';
 import { StatcoWordmarkComponent } from '../../../shared/components/statco-wordmark/statco-wordmark.component';
 
@@ -13,7 +15,7 @@ import { StatcoWordmarkComponent } from '../../../shared/components/statco-wordm
   standalone: true,
   host: { class: 'workspace-ui' },
   changeDetection: ChangeDetectionStrategy.Eager,
-  imports: [PortalPagePurposeComponent, WorkspaceToolsComponent, RouterOutlet, ContractorSidebarComponent, NewsTickerComponent, StatcoWordmarkComponent],
+  imports: [PortalPagePurposeComponent, WorkspaceToolsComponent, RouterOutlet, ContractorSidebarComponent, NewsTickerComponent, StatcoWordmarkComponent, TranslatePipe, LanguageSwitcherComponent],
   template: `
     <div class="contractor-shell">
       <!-- Mobile menu toggle -->
@@ -102,20 +104,22 @@ import { StatcoWordmarkComponent } from '../../../shared/components/statco-wordm
                   </div>
                   <div class="hidden lg:block leading-tight">
                     <div class="text-sm font-semibold text-gray-900 leading-none">{{ userName }}</div>
-                    <div class="text-[11px] text-gray-400 mt-0.5">Contractor</div>
+                    <div class="text-[11px] text-gray-400 mt-0.5">{{ 'Contractor' | t }}</div>
                   </div>
                 </div>
 
+                <app-language-switcher></app-language-switcher>
+
                 <!-- Logout -->
                 <button
-                  (click)="logout()" aria-label="Logout"
-                  title="Logout"
+                  (click)="logout()" [attr.aria-label]="'Logout' | t"
+                  [title]="'Logout' | t"
                   class="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-semibold text-white rounded-lg hover:opacity-90 active:scale-95 transition-all role-btn-contractor"
                 >
                   <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/>
                   </svg>
-                  <span class="hidden sm:inline">Logout</span>
+                  <span class="hidden sm:inline">{{ 'Logout' | t }}</span>
                 </button>
               </div>
 

@@ -1,3 +1,5 @@
+import { I18N_PIPES } from '../../../core/i18n/i18n.pipes';
+import { injectI18n, markT } from '../../../core/i18n/i18n.service';
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
 import { ChangeDetectorRef, Component, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
@@ -27,63 +29,63 @@ interface EssMessage {
 @Component({
   selector: 'app-ess-helpdesk',
   standalone: true,
-  imports: [IconComponent, CommonModule, FormsModule, PageHeaderComponent],
+  imports: [...I18N_PIPES, IconComponent, CommonModule, FormsModule, PageHeaderComponent],
   changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <div class="space-y-6">
       <ui-page-header
-        title="Helpdesk"
-        subtitle="Raise and track your PF, ESI, and Payslip queries">
+        [title]="'Helpdesk' | t"
+        [subtitle]="'Raise and track your PF, ESI, and Payslip queries' | t">
       </ui-page-header>
 
       <!-- New Ticket Form -->
       <div class="bg-white rounded-xl border border-gray-200 p-6">
-        <h2 class="text-base font-semibold text-gray-900 mb-4">Raise a Query</h2>
+        <h2 class="text-base font-semibold text-gray-900 mb-4">{{ 'Raise a Query' | t }}</h2>
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-4">
           <div>
-            <label class="block text-xs font-medium text-gray-600 mb-1" for="eh-new-category">Category *</label>
+            <label class="block text-xs font-medium text-gray-600 mb-1" for="eh-new-category">{{ 'Category *' | t }}</label>
             <select id="eh-new-category" name="newCategory" [(ngModel)]="newCategory"
                     class="w-full text-sm border border-gray-300 rounded-lg px-3 py-2 bg-white focus:ring-2 focus:ring-brand-500 focus:border-brand-500">
-              <option value="">Select…</option>
-              <option value="PF">PF (Provident Fund)</option>
-              <option value="ESI">ESI (Employee State Insurance)</option>
-              <option value="PAYSLIP">Payslip</option>
+              <option value="">{{ 'Select…' | t }}</option>
+              <option value="PF">{{ 'PF (Provident Fund)' | t }}</option>
+              <option value="ESI">{{ 'ESI (Employee State Insurance)' | t }}</option>
+              <option value="PAYSLIP">{{ 'Payslip' | t }}</option>
             </select>
           </div>
           <div>
-            <label class="block text-xs font-medium text-gray-600 mb-1" for="eh-new-sub-category">Sub-category</label>
-            <input autocomplete="off" id="eh-new-sub-category" name="newSubCategory" [(ngModel)]="newSubCategory" placeholder="e.g. UAN Issue, Claim Delay"
+            <label class="block text-xs font-medium text-gray-600 mb-1" for="eh-new-sub-category">{{ 'Sub-category' | t }}</label>
+            <input autocomplete="off" id="eh-new-sub-category" name="newSubCategory" [(ngModel)]="newSubCategory" [placeholder]="'e.g. UAN Issue, Claim Delay' | t"
                    class="w-full text-sm border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-brand-500 focus:border-brand-500">
           </div>
           <div>
-            <label class="block text-xs font-medium text-gray-600 mb-1" for="eh-new-priority">Priority</label>
+            <label class="block text-xs font-medium text-gray-600 mb-1" for="eh-new-priority">{{ 'Priority' | t }}</label>
             <select id="eh-new-priority" name="newPriority" [(ngModel)]="newPriority"
                     class="w-full text-sm border border-gray-300 rounded-lg px-3 py-2 bg-white focus:ring-2 focus:ring-brand-500 focus:border-brand-500">
-              <option value="NORMAL">Normal</option>
-              <option value="LOW">Low</option>
-              <option value="HIGH">High</option>
-              <option value="CRITICAL">Critical</option>
+              <option value="NORMAL">{{ 'Normal' | t }}</option>
+              <option value="LOW">{{ 'Low' | t }}</option>
+              <option value="HIGH">{{ 'High' | t }}</option>
+              <option value="CRITICAL">{{ 'Critical' | t }}</option>
             </select>
           </div>
         </div>
         <div class="mb-4">
-          <label class="block text-xs font-medium text-gray-600 mb-1" for="eh-new-description">Description *</label>
-          <textarea autocomplete="off" id="eh-new-description" name="newDescription" [(ngModel)]="newDescription" rows="3" placeholder="Describe your query in detail…"
+          <label class="block text-xs font-medium text-gray-600 mb-1" for="eh-new-description">{{ 'Description *' | t }}</label>
+          <textarea autocomplete="off" id="eh-new-description" name="newDescription" [(ngModel)]="newDescription" rows="3" [placeholder]="'Describe your query in detail…' | t"
                     class="w-full text-sm border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-brand-500 focus:border-brand-500"></textarea>
         </div>
         <button (click)="submitTicket()"
                 [disabled]="!newCategory || !newDescription.trim() || submitting"
-                class="compact-action px-5 py-2 bg-brand-600 text-white text-sm font-medium rounded-lg hover:bg-brand-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors" title="Submit Query" aria-label="Submit Query" data-action-label="Submit Query" data-action-icon="send"><ui-icon name="send" [size]="20" /><span class="compact-action-label">
+                class="compact-action px-5 py-2 bg-brand-600 text-white text-sm font-medium rounded-lg hover:bg-brand-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors" [title]="'Submit Query' | t" [attr.aria-label]="'Submit Query' | t" data-action-label="Submit Query" data-action-icon="send"><ui-icon name="send" [size]="20" /><span class="compact-action-label">
           {{ submitting ? 'Submitting…' : 'Submit Query' }}
         </span></button>
         @if (submitSuccess) {
-<span class="ml-3 text-sm text-green-600">✓ Ticket created</span>
+<span class="ml-3 text-sm text-green-600">{{ '✓ Ticket created' | t }}</span>
 }
       </div>
 
       <!-- My Tickets -->
       <div class="bg-white rounded-xl border border-gray-200 p-6">
-        <h2 class="text-base font-semibold text-gray-900 mb-4">My Tickets ({{ tickets.length }})</h2>
+        <h2 class="text-base font-semibold text-gray-900 mb-4">{{ 'My Tickets ({count})' | t: { count: tickets.length } }}</h2>
 
         <!-- Filter -->
         <div class="flex flex-wrap gap-2 mb-4">
@@ -92,13 +94,13 @@ interface EssMessage {
                   (click)="filterStatus = f.value; applyFilter()"
                   class="px-3 py-1 text-xs font-medium rounded-full border transition-colors"
                   [class]="filterStatus === f.value ? 'bg-brand-600 text-white border-brand-600' : 'border-gray-300 text-gray-600 hover:bg-gray-50'">
-            {{ f.label }}
+            {{ f.label | t }}
           </button>
 }
         </div>
 
         @if (filtered.length === 0) {
-<div class="text-sm text-gray-400 text-center py-8">No tickets found</div>
+<div class="text-sm text-gray-400 text-center py-8">{{ 'No tickets found' | t }}</div>
 }
 
         <div class="space-y-3">
@@ -127,9 +129,9 @@ interface EssMessage {
             <!-- Expanded: messages -->
             @if (selectedTicket?.id === t.id) {
 <div class="border-t border-gray-100 p-4 bg-gray-50/50">
-              <h3 class="text-xs font-semibold text-gray-600 uppercase tracking-wider mb-3">Messages</h3>
+              <h3 class="text-xs font-semibold text-gray-600 uppercase tracking-wider mb-3">{{ 'Messages' | t }}</h3>
               @if (messages.length === 0) {
-<div class="text-xs text-gray-400 mb-3">No messages yet</div>
+<div class="text-xs text-gray-400 mb-3">{{ 'No messages yet' | t }}</div>
 }
               <div class="space-y-2 max-h-60 overflow-y-auto mb-3">
                 @for (m of messages; track m) {
@@ -141,11 +143,11 @@ interface EssMessage {
               </div>
               <div class="flex gap-2">
                 <input autocomplete="off" id="eh-reply-message" name="replyMessage" [(ngModel)]="replyMessage" (keydown.enter)="sendReply()"
-                       placeholder="Type a reply…"
+                       [placeholder]="'Type a reply…' | t"
                        class="flex-1 text-sm border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-brand-500 focus:border-brand-500">
                 <button (click)="sendReply()"
                         [disabled]="!replyMessage.trim() || sendingReply"
-                        class="compact-action px-4 py-2 bg-brand-600 text-white text-sm font-medium rounded-lg hover:bg-brand-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors" title="Send" aria-label="Send" data-action-label="Send" data-action-icon="send"><ui-icon name="send" [size]="20" /></button>
+                        class="compact-action px-4 py-2 bg-brand-600 text-white text-sm font-medium rounded-lg hover:bg-brand-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors" [title]="'Send' | t" [attr.aria-label]="'Send' | t" data-action-label="Send" data-action-icon="send"><ui-icon name="send" [size]="20" /></button>
               </div>
             </div>
 }
@@ -157,6 +159,7 @@ interface EssMessage {
   `,
 })
 export class EssHelpdeskComponent implements OnInit {
+  protected readonly i18n = injectI18n();
   tickets: EssTicket[] = [];
   filtered: EssTicket[] = [];
   messages: EssMessage[] = [];
@@ -173,11 +176,11 @@ export class EssHelpdeskComponent implements OnInit {
   // Filters
   filterStatus = '';
   filterOptions = [
-    { label: 'All', value: '' },
-    { label: 'Open', value: 'OPEN' },
-    { label: 'In Progress', value: 'IN_PROGRESS' },
-    { label: 'Resolved', value: 'RESOLVED' },
-    { label: 'Closed', value: 'CLOSED' },
+    { label: markT('All'), value: '' },
+    { label: markT('Open'), value: 'OPEN' },
+    { label: markT('In Progress'), value: 'IN_PROGRESS' },
+    { label: markT('Resolved'), value: 'RESOLVED' },
+    { label: markT('Closed'), value: 'CLOSED' },
   ];
 
   // Reply

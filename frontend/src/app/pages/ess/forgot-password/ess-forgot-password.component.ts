@@ -1,3 +1,5 @@
+import { I18N_PIPES } from '../../../core/i18n/i18n.pipes';
+import { injectI18n } from '../../../core/i18n/i18n.service';
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
 import { Component, OnDestroy, ViewEncapsulation, ChangeDetectionStrategy } from '@angular/core';
 
@@ -11,7 +13,7 @@ type Step = 'email' | 'sent';
 
 @Component({
   standalone: true,
-  imports: [IconComponent, FormsModule],
+  imports: [...I18N_PIPES, IconComponent, FormsModule],
   encapsulation: ViewEncapsulation.ShadowDom,
   selector: 'app-ess-forgot-password',
   template: `
@@ -28,16 +30,16 @@ type Step = 'email' | 'sent';
               <img class="logo-img" src="assets/images/statco-logo.svg" alt="StatCo Solutions" />
               <div class="logo-text">
                 @if (step === 'email') {
-<h1 class="heading">Forgot Password</h1>
+<h1 class="heading">{{ 'Forgot Password' | t }}</h1>
 }
                 @if (step === 'sent') {
-<h1 class="heading">Check Your Email</h1>
+<h1 class="heading">{{ 'Check Your Email' | t }}</h1>
 }
                 @if (step === 'email') {
-<p class="sub-heading">Enter your email to receive a password reset link</p>
+<p class="sub-heading">{{ 'Enter your email to receive a password reset link' | t }}</p>
 }
                 @if (step === 'sent') {
-<p class="sub-heading">We've sent a reset link to your email</p>
+<p class="sub-heading">{{ 'We’ve sent a reset link to your email' | t }}</p>
 }
               </div>
             </div>
@@ -54,21 +56,21 @@ type Step = 'email' | 'sent';
             @if (step === 'email') {
 <form (ngSubmit)="submitEmail()" class="frm">
               <div class="field">
-                <label class="lbl" for="reset-email">Email Address</label>
+                <label class="lbl" for="reset-email">{{ 'Email Address' | t }}</label>
                 <div class="input-wrap">
                   <svg class="field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M22 7l-10 7L2 7"/></svg>
                   <input id="reset-email" type="email" [(ngModel)]="email" name="email"
                          [disabled]="isLoading" autocomplete="email"
-                         placeholder="you&#64;company.com" required />
+                         [placeholder]="'you@company.com' | t" required />
                 </div>
               </div>
 
               <button class="standard-action btn-primary" type="submit" [disabled]="isLoading">
                 @if (!isLoading) {
-Send Reset Link
+{{ 'Send Reset Link' | t }}
 }
                 @if (isLoading) {
-<span class="ld-row"><span class="spinner"></span> Sending&hellip;</span>
+<span class="ld-row"><span class="spinner"></span> {{ 'Sending…' | t }}</span>
 }
               </button>
             </form>
@@ -85,18 +87,17 @@ Send Reset Link
                 </svg>
               </div>
               <p class="sent-text">
-                If an account exists for <strong>{{ email }}</strong>, you'll receive a password reset link shortly.
-                Check your inbox and spam folder.
+                {{ 'If an account exists for' | t }} <strong>{{ email }}</strong>{{ ', you’ll receive a password reset link shortly. Check your inbox and spam folder.' | t }}
               </p>
-              <p class="sent-hint">The link will expire in 1 hour.</p>
+              <p class="sent-hint">{{ 'The link will expire in 1 hour.' | t }}</p>
 
               <div class="resend-row">
-                <span>Didn't receive the email?</span>
-                <button type="button" class="compact-action accent-btn" (click)="resendEmail()" [disabled]="isLoading" title="Resend" aria-label="Resend" data-action-label="Resend" data-action-icon="send"><ui-icon name="send" [size]="20" /></button>
+                <span>{{ 'Didn’t receive the email?' | t }}</span>
+                <button type="button" class="compact-action accent-btn" (click)="resendEmail()" [disabled]="isLoading" [title]="'Resend' | t" [attr.aria-label]="'Resend' | t" data-action-label="Resend" data-action-icon="send"><ui-icon name="send" [size]="20" /></button>
               </div>
 
               <button class="standard-action btn-primary" type="button" (click)="goToLogin()" style="margin-top: 20px;">
-                Back to Sign In
+                {{ 'Back to Sign In' | t }}
               </button>
             </div>
 }
@@ -106,7 +107,7 @@ Send Reset Link
 <div class="back-row">
               <button type="button" class="standard-action back-link" (click)="goToLogin()">
                 <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M9 3L5 7l4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
-                Back to Sign In
+                {{ 'Back to Sign In' | t }}
               </button>
             </div>
 }
@@ -114,7 +115,7 @@ Send Reset Link
             <!-- Footer -->
             <div class="card-footer">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg>
-              <span>Your session is encrypted and secured.</span>
+              <span>{{ 'Your session is encrypted and secured.' | t }}</span>
             </div>
           </div>
 
@@ -328,6 +329,7 @@ Send Reset Link
   `],
 })
 export class EssForgotPasswordComponent implements OnDestroy {
+  protected readonly i18n = injectI18n();
   step: Step = 'email';
   email = '';
   isLoading = false;
@@ -341,7 +343,7 @@ export class EssForgotPasswordComponent implements OnDestroy {
   submitEmail(): void {
     this.error = '';
     if (!this.email.trim()) {
-      this.error = 'Please enter your email address';
+      this.error = this.i18n.t('Please enter your email address');
       return;
     }
 
@@ -352,7 +354,7 @@ export class EssForgotPasswordComponent implements OnDestroy {
       .subscribe({
         next: () => { this.step = 'sent'; },
         error: (e) => {
-          this.error = e?.error?.message || 'Failed to send reset email. Please try again.';
+          this.error = e?.error?.message || this.i18n.t('Failed to send reset email. Please try again.');
         },
       });
   }

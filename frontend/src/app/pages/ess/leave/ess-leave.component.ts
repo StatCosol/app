@@ -1,3 +1,5 @@
+import { I18N_PIPES } from '../../../core/i18n/i18n.pipes';
+import { injectI18n } from '../../../core/i18n/i18n.service';
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
 import { Component, OnInit, OnDestroy, ChangeDetectorRef, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
@@ -25,7 +27,7 @@ import {
 @Component({
   selector: 'app-ess-leave',
   standalone: true,
-  imports: [IconComponent,
+  imports: [...I18N_PIPES, IconComponent,
     CommonModule,
     FormsModule,
     PageHeaderComponent,
@@ -43,6 +45,7 @@ import {
   templateUrl: './ess-leave.component.html',
 })
 export class EssLeaveComponent implements OnInit, OnDestroy {
+  protected readonly i18n = injectI18n();
   loading = false;
   loadError = false;
   balances: LeaveBalance[] = [];
@@ -120,10 +123,10 @@ export class EssLeaveComponent implements OnInit, OnDestroy {
   }
 
   submitLeave(): void {
-    if (!this.applyForm.leaveType) { this.applyError = 'Leave type is required'; return; }
-    if (!this.applyForm.fromDate) { this.applyError = 'From date is required'; return; }
-    if (!this.applyForm.toDate) { this.applyError = 'To date is required'; return; }
-    if (this.applyForm.toDate < this.applyForm.fromDate) { this.applyError = 'To date must be on or after from date'; return; }
+    if (!this.applyForm.leaveType) { this.applyError = this.i18n.t('Leave type is required'); return; }
+    if (!this.applyForm.fromDate) { this.applyError = this.i18n.t('From date is required'); return; }
+    if (!this.applyForm.toDate) { this.applyError = this.i18n.t('To date is required'); return; }
+    if (this.applyForm.toDate < this.applyForm.fromDate) { this.applyError = this.i18n.t('To date must be on or after from date'); return; }
     this.submitting = true;
     this.applyError = '';
     this.api.applyLeave(this.applyForm)
@@ -139,13 +142,13 @@ export class EssLeaveComponent implements OnInit, OnDestroy {
         },
         error: (e) => {
           this.submitting = false;
-          this.applyError = e?.error?.message || 'Failed to submit leave application';
+          this.applyError = e?.error?.message || this.i18n.t('Failed to submit leave application');
         },
       });
   }
 
   async cancelApplication(app: LeaveApplication): Promise<void> {
-    if (!(await this.dialog.confirm('Cancel Leave', 'Are you sure you want to cancel this leave application?', { variant: 'danger', confirmText: 'Cancel Leave' }))) return;
+    if (!(await this.dialog.confirm(this.i18n.t('Cancel Leave'), this.i18n.t('Are you sure you want to cancel this leave application?'), { variant: 'danger', confirmText: this.i18n.t('Cancel Leave') }))) return;
     this.api.cancelLeave((app as any).id)
     .pipe(
       takeUntil(this.destroy$),
@@ -154,7 +157,7 @@ export class EssLeaveComponent implements OnInit, OnDestroy {
     .subscribe({
       next: () => this.loadAll(),
       error: () => {
-        this.toast.error('Failed to cancel leave application.');
+        this.toast.error(this.i18n.t('Failed to cancel leave application.'));
       },
     });
   }

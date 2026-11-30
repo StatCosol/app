@@ -8,6 +8,7 @@ import { takeUntil, filter } from 'rxjs/operators';
 import { AuthService } from '../../../core/auth.service';
 import { EssApiService } from '../ess-api.service';
 import { I18N_PIPES } from '../../../core/i18n/i18n.pipes';
+import { markT } from '../../../core/i18n/i18n.service';
 import { LanguageSwitcherComponent } from '../../../core/i18n/language-switcher.component';
 import { InstallAppBannerComponent } from '../../../core/pwa/install-app-banner.component';
 
@@ -465,18 +466,18 @@ export class EssLayoutComponent implements OnInit, OnDestroy {
     // Build navItems with sanitized SVG icons
     const s = (key: string) => this.sanitizer.bypassSecurityTrustHtml(this.iconSvgs[key]);
     this.navItems = [
-      { label: 'Dashboard',   route: '/ess/dashboard',   icon: s('dashboard') },
-      { label: 'My Profile',  route: '/ess/profile',     icon: s('profile') },
-      { label: 'My PF',       route: '/ess/pf',          icon: s('pf') },
-      { label: 'My ESI',      route: '/ess/esi',         icon: s('esi') },
-      { label: 'Nominations', route: '/ess/nominations', icon: s('nominations') },
-      { label: 'Leave',       route: '/ess/leave',       icon: s('leave') },
-      { label: 'Attendance',  route: '/ess/attendance',   icon: s('attendance') },
-      { label: 'Documents',   route: '/ess/documents',   icon: s('documents') },
-      { label: 'Payslips',    route: '/ess/payslips',    icon: s('payslips') },
-      { label: 'Helpdesk',    route: '/ess/helpdesk',    icon: s('helpdesk') },
-      { label: 'Notifications', route: '/ess/notifications', icon: s('notifications') },
-      { label: 'Appraisals',  route: '/ess/appraisals',  icon: s('appraisals') },
+      { label: markT('Dashboard'),   route: '/ess/dashboard',   icon: s('dashboard') },
+      { label: markT('My Profile'),  route: '/ess/profile',     icon: s('profile') },
+      { label: markT('My PF'),       route: '/ess/pf',          icon: s('pf') },
+      { label: markT('My ESI'),      route: '/ess/esi',         icon: s('esi') },
+      { label: markT('Nominations'), route: '/ess/nominations', icon: s('nominations') },
+      { label: markT('Leave'),       route: '/ess/leave',       icon: s('leave') },
+      { label: markT('Attendance'),  route: '/ess/attendance',   icon: s('attendance') },
+      { label: markT('Documents'),   route: '/ess/documents',   icon: s('documents') },
+      { label: markT('Payslips'),    route: '/ess/payslips',    icon: s('payslips') },
+      { label: markT('Helpdesk'),    route: '/ess/helpdesk',    icon: s('helpdesk') },
+      { label: markT('Notifications'), route: '/ess/notifications', icon: s('notifications') },
+      { label: markT('Appraisals'),  route: '/ess/appraisals',  icon: s('appraisals') },
     ];
   }
 

@@ -1,4 +1,4 @@
-import { Injectable, computed, signal } from '@angular/core';
+import { Injectable, computed, inject, signal } from '@angular/core';
 
 /**
  * Runtime translation for ESS and the contractor/branch daily screens.
@@ -161,5 +161,29 @@ export class I18nService {
     if (Number.isNaN(d.getTime())) return '';
     const options = DATE_PRESETS[pattern] ?? DATE_PRESETS['date'];
     return new Intl.DateTimeFormat(this.locale(), options).format(d);
+  }
+}
+
+/**
+ * Marks an English string for the catalogues without translating it yet
+ * (e.g. menu labels built in a constructor and translated in the template
+ * with `| t`). The coverage test collects every markT('...') call.
+ */
+export function markT<T extends string>(text: T): T {
+  return text;
+}
+
+let detachedInstance: I18nService | undefined;
+
+/**
+ * inject(I18nService) that also works when a component is constructed by hand
+ * (plain `new Component(...)` in regression specs): falls back to one detached
+ * English-only instance instead of throwing NG0203.
+ */
+export function injectI18n(): I18nService {
+  try {
+    return inject(I18nService);
+  } catch {
+    return (detachedInstance ??= new I18nService());
   }
 }

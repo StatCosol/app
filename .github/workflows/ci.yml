@@ -247,6 +247,8 @@ jobs:
         run: npm run lint
       - name: Navigation compatibility regressions
         run: node --test navigation-contract.test.cjs
+      - name: Translation coverage and installable-app guard rails
+        run: node --test i18n-pwa.test.cjs
       - name: Portal option and menu inventory
         run: node puppeteer-tests/option-inventory.cjs
       - name: ESS native session bridge regressions

@@ -1,3 +1,5 @@
+import { I18N_PIPES } from '../../../core/i18n/i18n.pipes';
+import { injectI18n } from '../../../core/i18n/i18n.service';
 import { Component, OnInit, OnDestroy, ChangeDetectorRef, ChangeDetectionStrategy } from '@angular/core';
 
 import { forkJoin, Subject } from 'rxjs';
@@ -8,38 +10,38 @@ import { PageHeaderComponent } from '../../../shared/ui';
 @Component({
   selector: 'app-ess-esi',
   standalone: true,
-  imports: [PageHeaderComponent],
+  imports: [...I18N_PIPES, PageHeaderComponent],
   template: `
     <div class="max-w-5xl mx-auto space-y-6">
-      <ui-page-header title="My ESI Details" subtitle="ESI identity and monthly contributions"></ui-page-header>
+      <ui-page-header [title]="'My ESI Details' | t" [subtitle]="'ESI identity and monthly contributions' | t"></ui-page-header>
 
       @if (loading) {
-<div class="text-gray-500 text-sm">Loading...</div>
+<div class="text-gray-500 text-sm">{{ 'Loading...' | t }}</div>
 }
 
       <!-- ESI Identity Card -->
       @if (!loading && statutory) {
 <div class="info-card">
-        <h2 class="card-title">ESI Information</h2>
+        <h2 class="card-title">{{ 'ESI Information' | t }}</h2>
         <div class="info-grid">
           <div class="info-item">
-            <span class="info-label">ESIC IP Number</span>
+            <span class="info-label">{{ 'ESIC IP Number' | t }}</span>
             <span class="info-value highlight">{{ statutory.esi.ipNumber || 'Not assigned' }}</span>
           </div>
           <div class="info-item">
-            <span class="info-label">Dispensary</span>
+            <span class="info-label">{{ 'Dispensary' | t }}</span>
             <span class="info-value highlight">{{ statutory.esi.dispensary || 'Not assigned' }}</span>
           </div>
           <div class="info-item">
-            <span class="info-label">ESI Join Date</span>
+            <span class="info-label">{{ 'ESI Join Date' | t }}</span>
             <span class="info-value">{{ statutory.esi.joinDate || '-' }}</span>
           </div>
           <div class="info-item">
-            <span class="info-label">ESI Exit Date</span>
+            <span class="info-label">{{ 'ESI Exit Date' | t }}</span>
             <span class="info-value">{{ statutory.esi.exitDate || 'Active' }}</span>
           </div>
           <div class="info-item">
-            <span class="info-label">ESI Applicable</span>
+            <span class="info-label">{{ 'ESI Applicable' | t }}</span>
             <span class="info-value">
               <span class="status-badge" [class.active]="statutory.esi.applicable">
                 {{ statutory.esi.applicable ? 'Yes' : 'No' }}
@@ -47,7 +49,7 @@ import { PageHeaderComponent } from '../../../shared/ui';
             </span>
           </div>
           <div class="info-item">
-            <span class="info-label">ESI Registered</span>
+            <span class="info-label">{{ 'ESI Registered' | t }}</span>
             <span class="info-value">
               <span class="status-badge" [class.active]="statutory.esi.registered">
                 {{ statutory.esi.registered ? 'Yes' : 'No' }}
@@ -56,7 +58,7 @@ import { PageHeaderComponent } from '../../../shared/ui';
           </div>
           @if (statutory.esi.wages) {
 <div class="info-item">
-            <span class="info-label">ESI Wages</span>
+            <span class="info-label">{{ 'ESI Wages' | t }}</span>
             <span class="info-value">₹{{ statutory.esi.wages }}</span>
           </div>
 }
@@ -67,11 +69,11 @@ import { PageHeaderComponent } from '../../../shared/ui';
       <!-- Monthly ESI Contributions -->
       @if (!loading) {
 <div class="info-card">
-        <h2 class="card-title">Monthly ESI Contributions</h2>
+        <h2 class="card-title">{{ 'Monthly ESI Contributions' | t }}</h2>
 
         @if (!esiContributions.length) {
 <div class="text-gray-500 text-sm py-4">
-          No contribution data found for the selected period.
+          {{ 'No contribution data found for the selected period.' | t }}
         </div>
 }
 
@@ -80,11 +82,11 @@ import { PageHeaderComponent } from '../../../shared/ui';
           <table class="data-table">
             <thead>
               <tr>
-                <th>Period</th>
-                <th class="text-right">Gross Wages</th>
-                <th class="text-right">Employee ESI (0.75%)</th>
-                <th class="text-right">Employer ESI (3.25%)</th>
-                <th class="text-right">Total</th>
+                <th>{{ 'Period' | t }}</th>
+                <th class="text-right">{{ 'Gross Wages' | t }}</th>
+                <th class="text-right">{{ 'Employee ESI (0.75%)' | t }}</th>
+                <th class="text-right">{{ 'Employer ESI (3.25%)' | t }}</th>
+                <th class="text-right">{{ 'Total' | t }}</th>
               </tr>
             </thead>
             <tbody>
@@ -100,7 +102,7 @@ import { PageHeaderComponent } from '../../../shared/ui';
             </tbody>
             <tfoot>
               <tr class="font-bold border-t-2 border-gray-300">
-                <td>Total</td>
+                <td>{{ 'Total' | t }}</td>
                 <td class="text-right">₹{{ sumField('grossEarnings') }}</td>
                 <td class="text-right">₹{{ sumField('esiEmployee') }}</td>
                 <td class="text-right">₹{{ sumField('esiEmployer') }}</td>
@@ -176,6 +178,7 @@ import { PageHeaderComponent } from '../../../shared/ui';
   `],
 })
 export class EssEsiComponent implements OnInit, OnDestroy {
+  protected readonly i18n = injectI18n();
   loading = false;
   private readonly destroy$ = new Subject<void>();
   statutory: StatutoryDetails | null = null;
