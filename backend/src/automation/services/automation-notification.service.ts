@@ -1,9 +1,11 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { DataSource, EntityManager } from 'typeorm';
 import { NotificationEntity } from '../../notifications/entities/notification.entity';
 import { NotificationMessageEntity } from '../../notifications/entities/notification-message.entity';
 import { operationalDate } from '../../common/operational-date';
+import { WhatsAppNotifierService } from '../../whatsapp/whatsapp-notifier.service';
+import { WhatsAppAlert } from '../../whatsapp/whatsapp.config';
 
 interface Delivery {
   event: string;
@@ -24,7 +26,62 @@ interface Delivery {
 
 @Injectable()
 export class AutomationNotificationService {
-  constructor(private readonly dataSource: DataSource) {}
+  private readonly log = new Logger(AutomationNotificationService.name);
+
+  constructor(
+    private readonly dataSource: DataSource,
+    @Optional() private readonly whatsapp?: WhatsAppNotifierService,
+  ) {}
+
+  private scopeOf(p: Delivery) {
+    return [
+      p.event,
+      p.sourceId,
+      p.clientId || null,
+      p.branchId || null,
+      p.role,
+      p.daily === false ? null : operationalDate(),
+    ];
+  }
+
+  /**
+   * WhatsApp copy of an in-app/email alert, never instead of it. De-duplicated
+   * through the same delivery receipts, under its own channel and a slower
+   * cadence than the daily in-app ticket: "once" per event and recipient, or
+   * "weekly" for things that stay open (overdue, NC).
+   */
+  private async alsoWhatsApp(
+    p: Delivery,
+    alert: Exclude<WhatsAppAlert, 'TEST'>,
+    params: string[],
+    cadence: 'once' | 'weekly' = 'once',
+  ) {
+    if (!this.whatsapp || !p.userId) return;
+    try {
+      const day = Date.parse(operationalDate() + 'T00:00:00Z') / 86400000;
+      await this.whatsapp.notify({
+        alert,
+        userIds: [p.userId],
+        clientId: p.clientId,
+        params,
+        dedup: [
+          p.event,
+          p.sourceId,
+          p.clientId || null,
+          p.role,
+          cadence === 'weekly' ? 'w' + Math.floor(day / 7) : null,
+        ],
+      });
+    } catch (e) {
+      this.log.warn(
+        `WhatsApp ${alert} skipped: ${e instanceof Error ? e.message : String(e)}`,
+      );
+    }
+  }
+
+  private static day(d: Date | string | null | undefined) {
+    return d ? new Date(d).toDateString() : 'soon';
+  }
 
   async sendControlSummary(run: any, recipients: string[]) {
     let failures = 0;
@@ -65,14 +122,7 @@ export class AutomationNotificationService {
     p: Delivery,
     transactionManager?: EntityManager,
   ): Promise<boolean> {
-    const scope = [
-      p.event,
-      p.sourceId,
-      p.clientId || null,
-      p.branchId || null,
-      p.role,
-      p.daily === false ? null : operationalDate(),
-    ];
+    const scope = this.scopeOf(p);
     const deliver = async (manager: EntityManager) => {
       const claim = async (channel: string, recipient: string | null) => {
         const key = createHash('sha256')
@@ -152,8 +202,10 @@ export class AutomationNotificationService {
     branchId?: string | null;
     subject: string;
     message: string;
+    documentName?: string | null;
+    auditCode?: string | null;
   }) {
-    return this.deliver({
+    const d: Delivery = {
       event: 'audit-nc',
       sourceId: p.ncId,
       userId: p.userId,
@@ -165,8 +217,49 @@ export class AutomationNotificationService {
       message: p.message,
       entityType: 'AUDIT_NC',
       center: false,
-    });
+    };
+    const sent = await this.deliver(d);
+    await this.alsoWhatsApp(
+      d,
+      'AUDIT_NC',
+      [p.documentName || 'a document', p.auditCode || p.subject],
+      'weekly',
+    );
+    return sent;
   }
+  /**
+   * WhatsApp to the auditee asked to correct an NC document. The in-app task
+   * comes from the task engine; this adds the phone nudge, at most weekly per
+   * NC and recipient (the first request and later reminders share the bucket).
+   */
+  async sendNcCorrectionRequest(p: {
+    ncId: string;
+    userId: string | null | undefined;
+    role: string;
+    clientId: string;
+    branchId?: string | null;
+    documentName?: string | null;
+    auditCode: string;
+  }) {
+    await this.alsoWhatsApp(
+      {
+        event: 'audit-nc-request',
+        sourceId: p.ncId,
+        userId: p.userId,
+        role: p.role,
+        clientId: p.clientId,
+        branchId: p.branchId,
+        module: 'AUDITS',
+        title: '',
+        message: '',
+        entityType: 'AUDIT_NC',
+      },
+      'AUDIT_NC',
+      [p.documentName || 'a document', p.auditCode],
+      'weekly',
+    );
+  }
+
   async sendTaskDueReminder(task: {
     id: string;
     title: string;
@@ -176,7 +269,7 @@ export class AutomationNotificationService {
     clientId?: string | null;
     branchId?: string | null;
   }) {
-    return this.deliver({
+    const d: Delivery = {
       event: 'task-due',
       sourceId: task.id,
       userId: task.assignedUserId,
@@ -189,7 +282,13 @@ export class AutomationNotificationService {
       priority: 'HIGH',
       entityType: 'TASK',
       dueDate: task.dueDate,
-    });
+    };
+    const sent = await this.deliver(d);
+    await this.alsoWhatsApp(d, 'COMPLIANCE_DUE', [
+      task.title,
+      AutomationNotificationService.day(task.dueDate),
+    ]);
+    return sent;
   }
 
   async sendOverdueEscalation(task: {
@@ -213,7 +312,7 @@ export class AutomationNotificationService {
       ['COMPLIANCE_RETURN', 'RENEWAL_FILING'].includes(
         task.referenceType || '',
       ) && !!task.referenceId;
-    return this.deliver({
+    const d: Delivery = {
       event: filing ? 'return-overdue' : 'task-overdue',
       sourceId: filing ? task.referenceId! : task.id,
       userId: rows[0]?.assigned_to_user_id,
@@ -226,7 +325,15 @@ export class AutomationNotificationService {
       priority: 'CRITICAL',
       entityType: filing ? 'COMPLIANCE_RETURN' : 'TASK',
       dueDate: task.dueDate,
-    });
+    };
+    const sent = await this.deliver(d);
+    await this.alsoWhatsApp(
+      d,
+      'COMPLIANCE_OVERDUE',
+      [task.title, AutomationNotificationService.day(task.dueDate)],
+      'weekly',
+    );
+    return sent;
   }
 
   async sendScheduleNotice(p: {
@@ -261,7 +368,7 @@ export class AutomationNotificationService {
     clientId?: string;
     branchId?: string;
   }) {
-    return this.deliver({
+    const d: Delivery = {
       event: 'document-expiry:' + p.expiryDate,
       sourceId: p.documentId,
       userId: p.userId,
@@ -274,7 +381,13 @@ export class AutomationNotificationService {
       priority: 'HIGH',
       entityType: 'DOCUMENT',
       dueDate: p.expiryDate,
-    });
+    };
+    const sent = await this.deliver(d);
+    await this.alsoWhatsApp(d, 'DOCUMENT_EXPIRY', [
+      p.documentName,
+      p.expiryDate,
+    ]);
+    return sent;
   }
 
   async sendAuditReportReady(
@@ -321,7 +434,7 @@ export class AutomationNotificationService {
     clientId?: string;
     branchId?: string;
   }) {
-    return this.deliver({
+    const d: Delivery = {
       event: 'return-overdue',
       sourceId: p.filingId,
       userId: p.userId,
@@ -333,6 +446,14 @@ export class AutomationNotificationService {
       message: `Filing "${p.returnType}" for ${p.periodLabel} at ${p.branchName} is ${p.daysOverdue} day(s) overdue. Please follow up immediately.`,
       priority: 'CRITICAL',
       entityType: 'COMPLIANCE_RETURN',
-    });
+    };
+    const sent = await this.deliver(d);
+    await this.alsoWhatsApp(
+      d,
+      'COMPLIANCE_OVERDUE',
+      [`${p.returnType} (${p.periodLabel})`, `${p.daysOverdue} day(s) ago`],
+      'weekly',
+    );
+    return sent;
   }
 }
