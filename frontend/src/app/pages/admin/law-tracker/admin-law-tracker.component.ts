@@ -103,7 +103,7 @@ type Tab = 'queue' | 'requests' | 'sources';
                       <td>@if (editable()) {<input class="lt-in" [(ngModel)]="r.scheduledEmployment" placeholder="schedule" /><input class="lt-in" [(ngModel)]="r.zone" placeholder="zone" />} @else {{{ r.scheduledEmployment || '—' }} / {{ r.zone || '—' }}}</td>
                       <td>{{ r.current ? (r.current.monthlyWage | number:'1.2-2') + ' from ' + r.current.effectiveFrom : 'none' }}</td>
                       <td>@if (editable()) {<input type="number" class="lt-in w-24" [(ngModel)]="r.monthlyWage" />} @else {{{ r.monthlyWage | number:'1.2-2' }}}
-                        @if (r.change != null) { <span class="text-xs">({{ r.change > 0 ? '+' : '' }}{{ r.change }})</span> }</td>
+                        @if (r.change !== null) { <span class="text-xs">({{ r.change > 0 ? '+' : '' }}{{ r.change }})</span> }</td>
                       <td>@if (editable()) {<input type="date" class="lt-in" [(ngModel)]="r.effectiveFrom" />} @else {{{ r.effectiveFrom }}}</td>
                       @if (editable()) {<td><button type="button" class="text-xs" (click)="removeRow($index)">Remove</button></td>}
                     </tr>
