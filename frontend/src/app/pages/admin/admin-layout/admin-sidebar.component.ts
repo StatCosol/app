@@ -598,6 +598,7 @@ export class AdminSidebarComponent implements OnDestroy {
         items: [
           { label: 'Masters', route: '/admin/masters', icon: this.svg('M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.066 2.573c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.573 1.066c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.066-2.573c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z') },
           { label: 'Minimum Wages', route: '/admin/minimum-wages', icon: this.svg('M9 5h6M9 9h6M9 13h6M5 3h14v18H5z') },
+          { label: 'Law Change Tracker', route: '/admin/law-tracker', icon: this.svg('M12 6v6l4 2M12 3a9 9 0 100 18 9 9 0 000-18z') },
           { label: 'Applicability Engine', route: '/admin/applicability', exact: true, icon: this.svg('M9 3v2m6-2v2M9 19v2m6-2v2M5 9H3m2 6H3m18-6h-2m2 6h-2M7 19h10a2 2 0 002-2V7a2 2 0 00-2-2H7a2 2 0 00-2 2v10a2 2 0 002 2zM9 9h6v6H9V9z') },
           { label: 'Engine Config', route: '/admin/applicability/config', icon: this.svg('M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4') },
         ],

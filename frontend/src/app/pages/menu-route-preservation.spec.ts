@@ -61,6 +61,7 @@ const BEFORE: Record<string, string[]> = {
     '/admin/governance/unassigned',
     '/admin/heatmap',
     '/admin/helpdesk',
+    '/admin/law-tracker',
     '/admin/mail-templates',
     '/admin/masters',
     '/admin/minimum-wages',
