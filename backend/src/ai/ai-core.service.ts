@@ -56,6 +56,7 @@ export class AiCoreService {
   private openaiClient: OpenAI | null = null;
   private cachedConfig: AiConfigurationEntity | null = null;
   private readonly encryptionKey: Buffer;
+  private keyErrorLogged = false;
 
   constructor(
     @InjectRepository(AiConfigurationEntity)
@@ -116,29 +117,77 @@ export class AiCoreService {
     try {
       apiKey = decrypt(config.apiKeyEncrypted, this.encryptionKey);
     } catch {
-      // Fallback: key may have been stored as plaintext before encryption was added
-      apiKey = config.apiKeyEncrypted;
+      // A key saved before encryption existed is plaintext ("sk-..."):
+      // encrypt it once and use it. Anything else is ciphertext we cannot
+      // read (wrong/rotated AI_ENCRYPTION_KEY) and must never be sent to
+      // OpenAI as if it were a key.
+      if (/^sk-[A-Za-z0-9_-]{16,}$/.test(config.apiKeyEncrypted)) {
+        apiKey = config.apiKeyEncrypted;
+        await this.reencryptLegacyKey(config, apiKey);
+      } else {
+        if (!this.keyErrorLogged) {
+          this.logger.error(
+            'Stored AI API key cannot be decrypted (AI_ENCRYPTION_KEY changed or missing?). ' +
+              'AI features are unavailable until the key is saved again in AI settings.',
+          );
+          this.keyErrorLogged = true;
+        }
+        return null;
+      }
     }
+    this.keyErrorLogged = false;
     this.openaiClient = new OpenAI({ apiKey });
     return this.openaiClient;
   }
 
+  private async reencryptLegacyKey(
+    config: AiConfigurationEntity,
+    plaintext: string,
+  ): Promise<void> {
+    try {
+      config.apiKeyEncrypted = encrypt(plaintext, this.encryptionKey);
+      await this.configRepo.save(config);
+      this.logger.warn('Legacy plaintext AI API key was encrypted at rest.');
+    } catch (e) {
+      // Still usable this run; it will be retried on the next restart.
+      this.logger.warn(
+        `Could not encrypt legacy AI API key: ${e instanceof Error ? e.message : String(e)}`,
+      );
+    }
+  }
+
+  /**
+   * One JSON-mode completion. `images` (data: URLs) are sent as vision input
+   * alongside the user prompt.
+   */
   async complete(
     systemPrompt: string,
     userPrompt: string,
+    opts: { images?: string[]; maxTokens?: number } = {},
   ): Promise<AiCompletionResult | null> {
     const client = await this.getClient();
     const config = await this.getConfig();
     if (!client || !config) return null;
 
+    const userContent: OpenAI.Chat.Completions.ChatCompletionUserMessageParam['content'] =
+      opts.images?.length
+        ? [
+            { type: 'text', text: userPrompt },
+            ...opts.images.map((url) => ({
+              type: 'image_url' as const,
+              image_url: { url, detail: 'high' as const },
+            })),
+          ]
+        : userPrompt;
+
     try {
       const response = await client.chat.completions.create({
         model: config.modelName,
         temperature: Number(config.temperature) || 0.3,
-        max_tokens: config.maxTokens || 2000,
+        max_tokens: opts.maxTokens || config.maxTokens || 2000,
         messages: [
           { role: 'system', content: systemPrompt },
-          { role: 'user', content: userPrompt },
+          { role: 'user', content: userContent },
         ],
         response_format: { type: 'json_object' },
       });
@@ -163,8 +212,9 @@ export class AiCoreService {
     systemPrompt: string,
     userPrompt: string,
     context?: { clientId?: string; userId?: string; module?: string },
+    opts: { images?: string[]; maxTokens?: number } = {},
   ): Promise<AiCompletionResult | null> {
-    const result = await this.complete(systemPrompt, userPrompt);
+    const result = await this.complete(systemPrompt, userPrompt, opts);
     if (result) {
       this.costTracking
         .logUsage({
@@ -236,6 +286,8 @@ export class AiCoreService {
   /** Returns true if AI is configured and ready */
   async isReady(): Promise<boolean> {
     const config = await this.getConfig();
-    return !!(config?.apiKeyEncrypted && config.isActive);
+    if (!(config?.apiKeyEncrypted && config.isActive)) return false;
+    // An undecryptable key is "not configured", not an error for callers.
+    return !!(await this.getClient());
   }
 }
