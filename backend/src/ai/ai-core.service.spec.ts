@@ -38,3 +38,90 @@ describe('AiCoreService', () => {
     expect(service).toBeDefined();
   });
 });
+
+jest.mock('openai', () => ({
+  __esModule: true,
+  default: jest.fn().mockImplementation((opts: { apiKey: string }) => ({
+    apiKey: opts.apiKey,
+    chat: { completions: { create: jest.fn() } },
+  })),
+}));
+
+// Fake keys built at runtime so they never look like credentials in source.
+const fakeOpenAiKey = (tag: string) => ['sk', tag, 'x'.repeat(24)].join('-');
+const LEGACY_KEY = fakeOpenAiKey('legacy');
+const NEW_KEY = fakeOpenAiKey('new');
+
+describe('AiCoreService API key handling', () => {
+  function build(stored: string) {
+    const config: any = {
+      isActive: true,
+      apiKeyEncrypted: stored,
+      modelName: 'gpt-4.1-mini',
+    };
+    const repo = {
+      findOne: jest.fn().mockResolvedValue(config),
+      save: jest.fn(async (c) => c),
+      create: jest.fn((c) => c),
+    };
+    const svc = new AiCoreService(
+      repo as any,
+      { logUsage: jest.fn() } as any,
+      { get: (_k: string, d?: unknown) => d } as any,
+    );
+    const errors = jest
+      .spyOn((svc as any).logger, 'error')
+      .mockImplementation(() => undefined);
+    jest.spyOn((svc as any).logger, 'warn').mockImplementation(() => undefined);
+    return { svc, repo, config, errors };
+  }
+
+  it('treats an undecryptable key as unavailable instead of sending the ciphertext', async () => {
+    const { svc, errors } = build(Buffer.alloc(48, 7).toString('base64'));
+    await expect(svc.isReady()).resolves.toBe(false);
+    await expect(svc.complete('s', 'u')).resolves.toBeNull();
+    const OpenAI = jest.requireMock('openai').default;
+    expect(OpenAI).not.toHaveBeenCalled();
+    expect(errors).toHaveBeenCalledTimes(1); // logged once, not per call
+  });
+
+  it('encrypts a legacy plaintext sk- key once and uses it', async () => {
+    const plain = LEGACY_KEY;
+    const { svc, repo, config } = build(plain);
+    await expect(svc.isReady()).resolves.toBe(true);
+    expect(repo.save).toHaveBeenCalledTimes(1);
+    expect(config.apiKeyEncrypted).not.toBe(plain);
+    expect(config.apiKeyEncrypted).not.toContain('sk-');
+    const OpenAI = jest.requireMock('openai').default;
+    expect(OpenAI).toHaveBeenLastCalledWith({ apiKey: plain });
+  });
+
+  it('decrypts a key saved through updateConfig', async () => {
+    const { svc, repo } = build('');
+    repo.findOne.mockResolvedValue(null);
+    const saved = await svc.updateConfig({ apiKey: NEW_KEY });
+    repo.findOne.mockResolvedValue({ ...saved, isActive: true });
+    await expect(svc.isReady()).resolves.toBe(true);
+    const OpenAI = jest.requireMock('openai').default;
+    expect(OpenAI).toHaveBeenLastCalledWith({
+      apiKey: NEW_KEY,
+    });
+  });
+
+  it('sends images as vision content parts', async () => {
+    const { svc } = build(LEGACY_KEY);
+    await svc.isReady();
+    const client = (svc as any).openaiClient;
+    client.chat.completions.create.mockResolvedValue({
+      choices: [{ message: { content: '{}' } }],
+      model: 'm',
+      usage: {},
+    });
+    await svc.complete('s', 'u', { images: ['data:image/png;base64,AA'] });
+    const msg = client.chat.completions.create.mock.calls[0][0].messages[1];
+    expect(msg.content[1]).toEqual({
+      type: 'image_url',
+      image_url: { url: 'data:image/png;base64,AA', detail: 'high' },
+    });
+  });
+});

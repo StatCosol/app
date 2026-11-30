@@ -1576,6 +1576,27 @@ async function bootstrap() {
     logger.warn(`Schema patch contractor wage breakup skipped: ${e?.message}`);
   }
 
+  // AI document check reads the file: store what it read
+  // (migrations/20261201_ai_document_check_extraction.sql).
+  try {
+    await ds.query(`ALTER TABLE ai_document_checks
+      ADD COLUMN IF NOT EXISTS source VARCHAR(20) NOT NULL DEFAULT 'CONTRACTOR',
+      ADD COLUMN IF NOT EXISTS extracted_fields JSONB NULL,
+      ADD COLUMN IF NOT EXISTS extraction_mode VARCHAR(20) NULL,
+      ADD COLUMN IF NOT EXISTS summary TEXT NULL,
+      ADD COLUMN IF NOT EXISTS file_sha256 VARCHAR(64) NULL,
+      ADD COLUMN IF NOT EXISTS ai_model VARCHAR(100) NULL,
+      ADD COLUMN IF NOT EXISTS created_by UUID NULL`);
+    await ds.query(`CREATE INDEX IF NOT EXISTS idx_ai_doc_checks_source_doc
+      ON ai_document_checks (source, document_id, created_at DESC)`);
+    await ds.query(`CREATE INDEX IF NOT EXISTS idx_ai_doc_checks_pending_sha
+      ON ai_document_checks (file_sha256, created_by)
+      WHERE document_id IS NULL`);
+    logger.log('Schema patch: ai_document_checks extraction columns OK');
+  } catch (e: any) {
+    logger.warn(`Schema patch ai_document_checks skipped: ${e?.message}`);
+  }
+
   // Corrections re-uploaded before verification tasks existed: give the
   // assigned auditor a "Verify corrected audit document" task and close the
   // vendor's finished one. Idempotent: only NCs with no open auditor task.
