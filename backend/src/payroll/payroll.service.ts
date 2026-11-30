@@ -6,7 +6,9 @@ import {
   BadRequestException,
   ForbiddenException,
   Logger,
+  Optional,
 } from '@nestjs/common';
+import { WhatsAppNotifierService } from '../whatsapp/whatsapp-notifier.service';
 import { Response } from 'express';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -132,6 +134,7 @@ export class PayrollService {
     private readonly runsService: PayrollRunsService,
     private readonly payslipsService: PayrollPayslipsService,
     private readonly clientConfigService: PayrollClientConfigService,
+    @Optional() private readonly whatsapp?: WhatsAppNotifierService,
   ) {}
 
   ymLabel(year: number, month: number) {
@@ -1438,8 +1441,32 @@ export class PayrollService {
     const saved = await this.runRepo.save(run);
 
     await this.payslipsService.archiveRunPayslips(user, runId);
+    await this.notifyPayslipsAvailable(saved);
 
     return saved;
+  }
+
+  /** WhatsApp "payslip available" to ESS users of this run (opt-in only). */
+  private async notifyPayslipsAvailable(run: PayrollRunEntity) {
+    if (!this.whatsapp) return;
+    try {
+      const users: Array<{ id: string }> = await this.runRepo.manager.query(
+        `SELECT DISTINCT u.id FROM payroll_payslip_archives a
+           JOIN employees e ON e.client_id = a.client_id AND e.employee_code = a.employee_code
+           JOIN users u ON u.employee_id = e.id
+          WHERE a.run_id = $1`,
+        [run.id],
+      );
+      await this.whatsapp.notify({
+        alert: 'PAYSLIP_AVAILABLE',
+        userIds: users.map((u) => u.id),
+        clientId: run.clientId,
+        params: [this.ymLabel(run.periodYear, run.periodMonth)],
+        dedup: ['payslip-available', run.id],
+      });
+    } catch {
+      // Never block approval on a notification.
+    }
   }
 
   // ====================

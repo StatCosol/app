@@ -3,7 +3,9 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
+import { WhatsAppNotifierService } from '../whatsapp/whatsapp-notifier.service';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, DataSource } from 'typeorm';
 import { EmployeeEntity } from '../employees/entities/employee.entity';
@@ -92,7 +94,49 @@ export class EssService {
     private readonly discrepancyRepo: Repository<EssDiscrepancyNoteEntity>,
     private readonly attendanceService: AttendanceService,
     private readonly ds: DataSource,
+    @Optional() private readonly whatsapp?: WhatsAppNotifierService,
   ) {}
+
+  /**
+   * WhatsApp "approval request" to the people who can approve this leave:
+   * client users with access to the branch and that branch's desk users.
+   * After commit, so a rejected application never texts anyone.
+   */
+  private async notifyLeaveApprovers(p: {
+    applicationId: string;
+    clientId: string;
+    branchId: string | null;
+    employeeName: string;
+    totalDays: number;
+  }) {
+    if (!this.whatsapp) return;
+    try {
+      const users: Array<{ id: string }> = await this.ds.query(
+        `SELECT DISTINCT u.id FROM users u JOIN roles rl ON rl.id=u.role_id
+          WHERE u.is_active=true AND u.deleted_at IS NULL AND u.client_id=$1 AND (
+            (rl.code='CLIENT' AND (
+              u.user_type='MASTER'
+              OR NOT EXISTS (SELECT 1 FROM user_branches ub WHERE ub.user_id=u.id)
+              OR EXISTS (SELECT 1 FROM user_branches ub WHERE ub.user_id=u.id AND ub.branch_id=$2)))
+            OR (rl.code='BRANCH_DESK' AND EXISTS (
+              SELECT 1 FROM user_branches ub WHERE ub.user_id=u.id AND ub.branch_id=$2)))`,
+        [p.clientId, p.branchId],
+      );
+      await this.whatsapp.notify({
+        alert: 'APPROVAL_REQUEST',
+        userIds: users.map((u) => u.id),
+        clientId: p.clientId,
+        params: [
+          `Leave request from ${p.employeeName} (${p.totalDays} day(s))`,
+        ],
+        link: (role) =>
+          role === 'CLIENT' ? 'client/approvals/leaves' : 'branch/dashboard',
+        dedup: ['leave-approval', p.applicationId],
+      });
+    } catch {
+      // Notification failure never affects the application.
+    }
+  }
 
   // ── Helpers ──────────────────────────────────────────────
   private ensureEmployee(user: EssUser): string {
@@ -1504,7 +1548,7 @@ export class EssService {
     // `available` value and both pass the check even though their combined
     // totalDays exceeds the balance.
     const yr = from.getFullYear();
-    return await this.ds.transaction(async (mgr) => {
+    const result = await this.ds.transaction(async (mgr) => {
       const bal = await mgr
         .createQueryBuilder(LeaveBalanceEntity, 'lb')
         .setLock('pessimistic_write')
@@ -1547,6 +1591,14 @@ export class EssService {
       const saved = await mgr.save(LeaveApplicationEntity, app);
       return { id: saved.id, status: saved.status, totalDays };
     });
+    await this.notifyLeaveApprovers({
+      applicationId: result.id,
+      clientId: emp.clientId,
+      branchId: emp.branchId ?? null,
+      employeeName: emp.name || 'an employee',
+      totalDays,
+    });
+    return result;
   }
 
   async cancelLeave(user: EssUser, leaveId: string) {
