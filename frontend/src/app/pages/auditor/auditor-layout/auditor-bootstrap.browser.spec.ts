@@ -15,6 +15,8 @@ class Destination {}
 
 it.each([390, 768, 1280])('handles first navigation with production event scheduling at %s px', async width => {
   await page.viewport(width, 900);
+  // Each width is a fresh first visit: menu groups opened in an earlier run are remembered per browser.
+  localStorage.removeItem('statco.nav.openGroups.auditor');
   const host = document.createElement('app-test-auditor-root'); document.body.append(host);
   const app = await bootstrapApplication(Root, { providers: [
     provideZoneChangeDetection({ eventCoalescing: true }),
