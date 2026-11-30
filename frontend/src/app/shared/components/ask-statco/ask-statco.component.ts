@@ -209,7 +209,8 @@ export class AskStatcoComponent {
   shortcut(event: KeyboardEvent): void {
     if (event.altKey && !event.ctrlKey && !event.metaKey && event.key === '/' && this.visible()) {
       event.preventDefault();
-      this.open() ? this.focusInput() : this.show();
+      if (this.open()) this.focusInput();
+      else this.show();
     }
   }
 

@@ -216,9 +216,16 @@ function int(value: unknown, fallback: number, min: number, max: number) {
   if (!Number.isFinite(n)) return fallback;
   return Math.min(max, Math.max(min, Math.trunc(n)));
 }
-const day = (value: unknown) => (value ? String(value).slice(0, 10) : null);
+/** Text from a DB cell; objects (never expected here) become null, not "[object Object]". */
+const scalar = (value: unknown): string | null => {
+  if (value instanceof Date) return value.toISOString();
+  if (['string', 'number', 'bigint', 'boolean'].includes(typeof value))
+    return String(value as string | number | bigint | boolean);
+  return null;
+};
+const day = (value: unknown) => scalar(value)?.slice(0, 10) || null;
 const clip = (value: unknown, max = 160) =>
-  value == null ? null : String(value).replace(/\s+/g, ' ').trim().slice(0, max);
+  scalar(value)?.replace(/\s+/g, ' ').trim().slice(0, max) ?? null;
 
 /**
  * Read-only lookups behind Ask StatCo. Each one:
@@ -239,7 +246,9 @@ export class AssistantToolsService {
     const tool = ASSISTANT_TOOLS.find((t) => t.name === name);
     if (!tool) return { error: `Unknown lookup ${name}` };
     if (!tool.roles.includes(scope.role) || scope.kind === 'NONE')
-      return { unavailable: 'This information is not available for your role.' };
+      return {
+        unavailable: 'This information is not available for your role.',
+      };
     const args = rawArgs && typeof rawArgs === 'object' ? rawArgs : {};
     switch (name) {
       case 'my_work':
@@ -302,7 +311,9 @@ export class AssistantToolsService {
         }),
       );
     if (args.overdue_only === true)
-      where.push(`t.due_date IS NOT NULL AND t.due_date::date < ${add(today)}::date`);
+      where.push(
+        `t.due_date IS NOT NULL AND t.due_date::date < ${add(today)}::date`,
+      );
     const rows: any[] = await this.db.query(
       `SELECT t.id, t.module, t.title, t.priority, t.status, t.due_date::text AS due_date,
               c.client_name, b.branchname, COUNT(*) OVER() AS total
@@ -431,7 +442,10 @@ export class AssistantToolsService {
         ref: refs.add({
           kind: 'REGISTRATION',
           id: String(r.id),
-          label: clip(`${r.type}${r.branchname ? ' – ' + r.branchname : ''}`, 90)!,
+          label: clip(
+            `${r.type}${r.branchname ? ' – ' + r.branchname : ''}`,
+            90,
+          )!,
           detail: `Expires ${day(r.expiry_date)}`,
         }),
         type: clip(r.type, 80),
@@ -453,7 +467,10 @@ export class AssistantToolsService {
       parts.push(`a.contractor_user_id = $${params.length}::uuid`);
     } else {
       parts.push(
-        scopePredicate(scope, params, { client: 'a.client_id', branch: 'a.branch_id' }),
+        scopePredicate(scope, params, {
+          client: 'a.client_id',
+          branch: 'a.branch_id',
+        }),
       );
     }
     if (scope.role === 'AUDITOR') {
@@ -489,7 +506,13 @@ export class AssistantToolsService {
         LIMIT ${ROW_LIMIT}`,
       params,
     );
-    const finalStates = ['SUBMITTED', 'CORRECTION_PENDING', 'REVERIFICATION_PENDING', 'CLOSED', 'COMPLETED'];
+    const finalStates = [
+      'SUBMITTED',
+      'CORRECTION_PENDING',
+      'REVERIFICATION_PENDING',
+      'CLOSED',
+      'COMPLETED',
+    ];
     return {
       total: Number(rows[0]?.total ?? 0),
       items: rows.map((r) => ({
@@ -497,7 +520,9 @@ export class AssistantToolsService {
           kind: 'AUDIT',
           id: String(r.id),
           label: clip(
-            [r.audit_code || r.audit_type, r.period_code, r.branchname].filter(Boolean).join(' · '),
+            [r.audit_code || r.audit_type, r.period_code, r.branchname]
+              .filter(Boolean)
+              .join(' · '),
             90,
           )!,
           detail: r.status,
@@ -623,7 +648,9 @@ export class AssistantToolsService {
       period: { month, year },
       basis:
         'Approved compliance tasks ÷ applicable tasks (not-applicable excluded) whose due date falls in the month.',
-      scorePercent: applicable ? Math.round((approved / applicable) * 100) : null,
+      scorePercent: applicable
+        ? Math.round((approved / applicable) * 100)
+        : null,
       applicable,
       approved,
       submittedAwaitingReview: Number(counts?.submitted ?? 0),
@@ -654,13 +681,18 @@ export class AssistantToolsService {
     args: ToolArgs,
     refs: CitationCollector,
   ) {
-    const words = String(args.text ?? '')
+    const words = (typeof args.text === 'string' ? args.text : '')
       .toLowerCase()
       .replace(/[^a-z0-9 /-]/g, ' ')
       .split(/\s+/)
-      .filter((w) => w.length >= 2 && !['the', 'of', 'for', 'and', 'my', 'our'].includes(w))
+      .filter(
+        (w) =>
+          w.length >= 2 &&
+          !['the', 'of', 'for', 'and', 'my', 'our'].includes(w),
+      )
       .slice(0, 5);
-    if (!words.length) return { items: [], note: 'Give a document name or type to search for.' };
+    if (!words.length)
+      return { items: [], note: 'Give a document name or type to search for.' };
     // Each word must match somewhere; LIKE wildcards cannot be injected (stripped above).
     const match = (cols: string[], params: unknown[]) =>
       words
@@ -672,8 +704,14 @@ export class AssistantToolsService {
         .join(' AND ');
 
     const regParams: unknown[] = [];
-    const regScope = scopePredicate(scope, regParams, { client: 'r.client_id', branch: 'r.branch_id' });
-    const regMatch = match(['r.type', 'r.registration_number', 'r.authority', 'b.branchname'], regParams);
+    const regScope = scopePredicate(scope, regParams, {
+      client: 'r.client_id',
+      branch: 'r.branch_id',
+    });
+    const regMatch = match(
+      ['r.type', 'r.registration_number', 'r.authority', 'b.branchname'],
+      regParams,
+    );
     const regs: any[] = await this.db.query(
       `SELECT r.id, r.type, r.registration_number, r.expiry_date::text AS expiry_date, b.branchname
          FROM branch_registrations r
@@ -683,8 +721,14 @@ export class AssistantToolsService {
       regParams,
     );
     const docParams: unknown[] = [];
-    const docScope = scopePredicate(scope, docParams, { client: 'd.client_id', branch: 'd.branch_id' });
-    const docMatch = match(['d.doc_type', 'd.category', 'd.file_name', 'b.branchname'], docParams);
+    const docScope = scopePredicate(scope, docParams, {
+      client: 'd.client_id',
+      branch: 'd.branch_id',
+    });
+    const docMatch = match(
+      ['d.doc_type', 'd.category', 'd.file_name', 'b.branchname'],
+      docParams,
+    );
     const docs: any[] = await this.db.query(
       `SELECT d.id, d.doc_type, d.category, d.file_name, d.status, d.period_year, d.period_month, b.branchname
          FROM branch_documents d
@@ -698,7 +742,10 @@ export class AssistantToolsService {
         ref: refs.add({
           kind: 'REGISTRATION',
           id: String(r.id),
-          label: clip(`${r.type}${r.branchname ? ' – ' + r.branchname : ''}`, 90)!,
+          label: clip(
+            `${r.type}${r.branchname ? ' – ' + r.branchname : ''}`,
+            90,
+          )!,
           detail: r.expiry_date ? `Expires ${day(r.expiry_date)}` : undefined,
         }),
         type: clip(r.type, 80),
@@ -732,7 +779,12 @@ export class AssistantToolsService {
     refs: CitationCollector,
   ) {
     const params: unknown[] = [];
-    const where = [scopePredicate(scope, params, { client: 'r.client_id', branch: 'r.branch_id' })];
+    const where = [
+      scopePredicate(scope, params, {
+        client: 'r.client_id',
+        branch: 'r.branch_id',
+      }),
+    ];
     if (args.year !== undefined) {
       params.push(int(args.year, 0, 2000, 2100));
       where.push(`r.period_year = $${params.length}`);
@@ -785,7 +837,8 @@ export class AssistantToolsService {
 
   async myLeave(scope: AssistantScope, refs: CitationCollector) {
     const emp = this.employeeScope(scope);
-    if (!emp) return { unavailable: 'Only available in Employee Self Service.' };
+    if (!emp)
+      return { unavailable: 'Only available in Employee Self Service.' };
     const year = Number(operationalDate().slice(0, 4));
     const balances: any[] = await this.db.query(
       `SELECT leave_type, opening, accrued, used, available
@@ -834,7 +887,8 @@ export class AssistantToolsService {
     refs: CitationCollector,
   ) {
     const emp = this.employeeScope(scope);
-    if (!emp) return { unavailable: 'Only available in Employee Self Service.' };
+    if (!emp)
+      return { unavailable: 'Only available in Employee Self Service.' };
     const today = operationalDate();
     const from = addCalendarDays(today, -int(args.days, 30, 1, 62));
     const rows: any[] = await this.db.query(
@@ -870,7 +924,8 @@ export class AssistantToolsService {
 
   async myPayslips(scope: AssistantScope, refs: CitationCollector) {
     const emp = this.employeeScope(scope);
-    if (!emp) return { unavailable: 'Only available in Employee Self Service.' };
+    if (!emp)
+      return { unavailable: 'Only available in Employee Self Service.' };
     // Same match ESS uses: the employee's own company + employee code.
     const rows: any[] = await this.db.query(
       `SELECT p.id, p.period_year, p.period_month, p.generated_at
@@ -884,9 +939,17 @@ export class AssistantToolsService {
       items: rows.map((r) => {
         const period = `${r.period_year}-${String(r.period_month).padStart(2, '0')}`;
         return {
-          ref: refs.add({ kind: 'PAYSLIP', id: String(r.id), label: `Payslip ${period}` }),
+          ref: refs.add({
+            kind: 'PAYSLIP',
+            id: String(r.id),
+            label: `Payslip ${period}`,
+          }),
           period,
-          generatedOn: day(r.generated_at instanceof Date ? r.generated_at.toISOString() : r.generated_at),
+          generatedOn: day(
+            r.generated_at instanceof Date
+              ? r.generated_at.toISOString()
+              : r.generated_at,
+          ),
         };
       }),
     };

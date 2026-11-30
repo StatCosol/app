@@ -85,7 +85,11 @@ describe('Ask StatCo scope resolution', () => {
     const { service } = make();
     await expect(
       service.resolve(user({ roleCode: 'EMPLOYEE', employeeId: EMP })),
-    ).resolves.toMatchObject({ kind: 'EMPLOYEE', employeeId: EMP, clientId: A });
+    ).resolves.toMatchObject({
+      kind: 'EMPLOYEE',
+      employeeId: EMP,
+      clientId: A,
+    });
     expect(
       (await service.resolve(user({ roleCode: 'EMPLOYEE', employeeId: null })))
         .kind,
@@ -114,9 +118,9 @@ describe('Ask StatCo scope resolution', () => {
   it('fails closed when scope lookup throws or the role is unknown', async () => {
     const broken = make();
     broken.access.getScope.mockRejectedValue(new Error('boom'));
-    expect(
-      (await broken.service.resolve(user({ roleCode: 'CRM' }))).kind,
-    ).toBe('NONE');
+    expect((await broken.service.resolve(user({ roleCode: 'CRM' }))).kind).toBe(
+      'NONE',
+    );
     expect(
       (await make().service.resolve(user({ roleCode: 'SALES' }))).kind,
     ).toBe('NONE');
@@ -127,9 +131,13 @@ describe('scopePredicate', () => {
   const base = { role: 'CLIENT' as const, userId: USER };
   it('binds the single company', () => {
     const params: unknown[] = [];
-    const sql = scopePredicate({ ...base, kind: 'CLIENT', clientId: A }, params, {
-      client: 't.client_id',
-    });
+    const sql = scopePredicate(
+      { ...base, kind: 'CLIENT', clientId: A },
+      params,
+      {
+        client: 't.client_id',
+      },
+    );
     expect(sql).toBe('t.client_id = $1::uuid');
     expect(params).toEqual([A]);
   });
@@ -143,7 +151,10 @@ describe('scopePredicate', () => {
     };
     const params: unknown[] = [];
     expect(
-      scopePredicate(scope, params, { client: 'x.client_id', branch: 'x.branch_id' }),
+      scopePredicate(scope, params, {
+        client: 'x.client_id',
+        branch: 'x.branch_id',
+      }),
     ).toBe('(x.client_id = $1::uuid AND x.branch_id = ANY($2::uuid[]))');
     expect(params).toEqual([A, [BR1]]);
     expect(scopePredicate(scope, [], { client: 'x.client_id' })).toBe('FALSE');

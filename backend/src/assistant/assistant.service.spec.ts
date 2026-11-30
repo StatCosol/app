@@ -2,7 +2,10 @@ import { HttpException } from '@nestjs/common';
 import 'reflect-metadata';
 import { ValidationPipe } from '@nestjs/common';
 import { AssistantRateLimiter } from './assistant-rate-limiter';
-import { AssistantService, AI_NOT_CONFIGURED_MESSAGE } from './assistant.service';
+import {
+  AssistantService,
+  AI_NOT_CONFIGURED_MESSAGE,
+} from './assistant.service';
 import { AskAssistantDto } from './dto/ask-assistant.dto';
 import { CitationCollector } from './assistant-tools.service';
 
@@ -30,15 +33,26 @@ function make(opts: { ready?: boolean; disabled?: string } = {}) {
   };
   const scopes = { resolve: jest.fn().mockResolvedValue(scope) };
   const tools = {
-    run: jest.fn(async (_name: string, _args: unknown, _scope: unknown, refs: CitationCollector) => ({
-      total: 1,
-      items: [
-        {
-          ref: refs.add({ kind: 'COMPLIANCE_TASK', id: '42', label: 'PF return' }),
-          title: 'PF return',
-        },
-      ],
-    })),
+    run: jest.fn(
+      async (
+        _name: string,
+        _args: unknown,
+        _scope: unknown,
+        refs: CitationCollector,
+      ) => ({
+        total: 1,
+        items: [
+          {
+            ref: refs.add({
+              kind: 'COMPLIANCE_TASK',
+              id: '42',
+              label: 'PF return',
+            }),
+            title: 'PF return',
+          },
+        ],
+      }),
+    ),
   };
   const config = { get: jest.fn(() => opts.disabled ?? '') };
   const service = new AssistantService(
@@ -56,7 +70,11 @@ const toolCall = (name: string, args: object) => ({
     role: 'assistant',
     content: null,
     tool_calls: [
-      { id: 'c1', type: 'function', function: { name, arguments: JSON.stringify(args) } },
+      {
+        id: 'c1',
+        type: 'function',
+        function: { name, arguments: JSON.stringify(args) },
+      },
     ],
   },
   model: 'gpt-4.1-mini',
@@ -90,7 +108,9 @@ describe('Ask StatCo service', () => {
 
   it('honours the ASK_STATCO_DISABLED kill switch', async () => {
     const { service, ai } = make({ disabled: 'true' });
-    expect((await service.ask(user, { question: 'hi there' })).status).toBe('DISABLED');
+    expect((await service.ask(user, { question: 'hi there' })).status).toBe(
+      'DISABLED',
+    );
     expect(ai.isReady).not.toHaveBeenCalled();
   });
 
@@ -99,7 +119,9 @@ describe('Ask StatCo service', () => {
     ai.chatWithTools
       .mockResolvedValueOnce(toolCall('compliance_due', { clientId: B }))
       .mockResolvedValueOnce(
-        final('One task is overdue.\n- PF return [R1] see https://evil.example/x [R9]'),
+        final(
+          'One task is overdue.\n- PF return [R1] see https://evil.example/x [R9]',
+        ),
       );
     const out = await service.ask(user, { question: 'What is overdue?' });
     expect(tools.run).toHaveBeenCalledWith(
@@ -120,7 +142,10 @@ describe('Ask StatCo service', () => {
         module: 'ASSISTANT',
         createdBy: USER,
         tenantId: A,
-        payload: expect.objectContaining({ question: 'What is overdue?', role: 'CLIENT' }),
+        payload: expect.objectContaining({
+          question: 'What is overdue?',
+          role: 'CLIENT',
+        }),
       }),
     );
     expect(log.completeRequest).toHaveBeenCalledWith(
@@ -138,7 +163,9 @@ describe('Ask StatCo service', () => {
     const { service, ai } = make();
     ai.chatWithTools.mockResolvedValueOnce(final('Hello'));
     await service.ask(user, { question: 'hello' });
-    const offered = ai.chatWithTools.mock.calls[0][1].map((t: any) => t.function.name);
+    const offered = ai.chatWithTools.mock.calls[0][1].map(
+      (t: any) => t.function.name,
+    );
     expect(offered).toContain('compliance_due');
     expect(offered).not.toContain('my_payslips');
     expect(offered).not.toContain('payroll_runs');
@@ -159,15 +186,23 @@ describe('Ask StatCo service', () => {
     const out = await service.ask(user, { question: 'What is overdue?' });
     expect(out.status).toBe('ERROR');
     expect(out.answer).toMatch(/try again/i);
-    expect(log.completeRequest).toHaveBeenCalledWith('log-1', expect.objectContaining({ status: 'ERROR' }), expect.anything());
+    expect(log.completeRequest).toHaveBeenCalledWith(
+      'log-1',
+      expect.objectContaining({ status: 'ERROR' }),
+      expect.anything(),
+    );
   });
 
   it('rate-limits each user with a 429 and a readable message', async () => {
     const { service, ai } = make();
     ai.chatWithTools.mockResolvedValue(final('ok'));
     for (let i = 0; i < 10; i++)
-      expect((await service.ask(user, { question: `q${i}` })).status).toBe('OK');
-    const err = await service.ask(user, { question: 'one more' }).catch((e) => e);
+      expect((await service.ask(user, { question: `q${i}` })).status).toBe(
+        'OK',
+      );
+    const err = await service
+      .ask(user, { question: 'one more' })
+      .catch((e) => e);
     expect(err).toBeInstanceOf(HttpException);
     expect(err.getStatus()).toBe(429);
     expect(err.getResponse().message).toMatch(/try again in about \d+ minute/);
@@ -188,7 +223,8 @@ describe('AssistantRateLimiter', () => {
   });
   it('enforces the daily cap', () => {
     const limiter = new AssistantRateLimiter(100, 1000, 3, 10_000);
-    for (let t = 0; t < 3; t++) expect(limiter.take('u', t * 2000).allowed).toBe(true);
+    for (let t = 0; t < 3; t++)
+      expect(limiter.take('u', t * 2000).allowed).toBe(true);
     expect(limiter.take('u', 7000).allowed).toBe(false);
     expect(limiter.take('u', 10_001).allowed).toBe(true);
   });
@@ -204,7 +240,10 @@ describe('AskAssistantDto under the global pipe', () => {
   const meta = { type: 'body' as const, metatype: AskAssistantDto };
   it('keeps history turns intact', async () => {
     const out = await pipe.transform(
-      { question: 'and next month?', history: [{ role: 'user', content: 'What is due?' }] },
+      {
+        question: 'and next month?',
+        history: [{ role: 'user', content: 'What is due?' }],
+      },
       meta,
     );
     expect(out.history).toEqual([{ role: 'user', content: 'What is due?' }]);

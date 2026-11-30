@@ -45,7 +45,12 @@ const flat = (params: unknown[]) =>
     .map(String)
     .filter((p) => !/^%.*%$/.test(p));
 
-const clientA: AssistantScope = { kind: 'CLIENT', role: 'CLIENT', userId: USER, clientId: A };
+const clientA: AssistantScope = {
+  kind: 'CLIENT',
+  role: 'CLIENT',
+  userId: USER,
+  clientId: A,
+};
 const branchA: AssistantScope = {
   kind: 'BRANCHES',
   role: 'BRANCH',
@@ -110,11 +115,22 @@ describe('Ask StatCo lookups are scope-filtered', () => {
 
   it('ESS cannot run company lookups, and company users cannot run ESS lookups (no query issued)', async () => {
     const { service, db } = harness();
-    for (const name of ['compliance_due', 'audit_status', 'payroll_runs', 'my_work', 'find_document'])
+    for (const name of [
+      'compliance_due',
+      'audit_status',
+      'payroll_runs',
+      'my_work',
+      'find_document',
+    ])
       expect(
         await service.run(name, {}, employee, new CitationCollector()),
       ).toHaveProperty('unavailable');
-    for (const name of ['my_leave', 'my_attendance', 'my_payslips', 'payroll_runs'])
+    for (const name of [
+      'my_leave',
+      'my_attendance',
+      'my_payslips',
+      'payroll_runs',
+    ])
       expect(
         await service.run(name, {}, clientA, new CitationCollector()),
       ).toHaveProperty('unavailable');
@@ -155,17 +171,27 @@ describe('Ask StatCo lookups are scope-filtered', () => {
       { kind: 'CLIENTS', role: 'AUDITOR', userId: USER, clientIds: [A] },
       new CitationCollector(),
     );
-    expect(auditor.calls[0].sql).toMatch(/a\.assigned_auditor_id = \$\d+::uuid/);
+    expect(auditor.calls[0].sql).toMatch(
+      /a\.assigned_auditor_id = \$\d+::uuid/,
+    );
     expect(auditor.calls[0].params).toContain(USER);
 
     const contractor = harness();
     await contractor.service.run(
       'audit_status',
       { open_only: false },
-      { kind: 'CONTRACTOR', role: 'CONTRACTOR', userId: USER, clientId: A, contractorUserId: USER },
+      {
+        kind: 'CONTRACTOR',
+        role: 'CONTRACTOR',
+        userId: USER,
+        clientId: A,
+        contractorUserId: USER,
+      },
       new CitationCollector(),
     );
-    expect(contractor.calls[0].sql).toMatch(/a\.contractor_user_id = \$1::uuid/);
+    expect(contractor.calls[0].sql).toMatch(
+      /a\.contractor_user_id = \$1::uuid/,
+    );
     expect(contractor.calls[0].params).toEqual([USER]);
     // Unpublished findings stay hidden from people outside StatCo.
     expect(contractor.calls[0].sql).toMatch(/published_at IS NOT NULL/);
@@ -199,7 +225,14 @@ describe('Ask StatCo lookups are scope-filtered', () => {
   it('tags returned rows with citation refs the UI can open', async () => {
     const db = {
       query: jest.fn(async () => [
-        { id: 7, title: 'PF challan', status: 'OVERDUE', due_date: '2026-11-15', branchname: 'Pune', total: 1 },
+        {
+          id: 7,
+          title: 'PF challan',
+          status: 'OVERDUE',
+          due_date: '2026-11-15',
+          branchname: 'Pune',
+          total: 1,
+        },
       ]),
     };
     const refs = new CitationCollector();
@@ -210,6 +243,10 @@ describe('Ask StatCo lookups are scope-filtered', () => {
       refs,
     );
     expect(out.items[0].ref).toBe('R1');
-    expect(refs.all()[0]).toMatchObject({ ref: 'R1', kind: 'COMPLIANCE_TASK', id: '7' });
+    expect(refs.all()[0]).toMatchObject({
+      ref: 'R1',
+      kind: 'COMPLIANCE_TASK',
+      id: '7',
+    });
   });
 });

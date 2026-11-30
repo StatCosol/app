@@ -47,7 +47,8 @@ export function assistantRole(user: ReqUser): AssistantRole {
   const code = String(user?.roleCode || '').toUpperCase();
   if (
     code === 'BRANCH_DESK' ||
-    (code === 'CLIENT' && String(user.userType || '').toUpperCase() === 'BRANCH')
+    (code === 'CLIENT' &&
+      String(user.userType || '').toUpperCase() === 'BRANCH')
   )
     return 'BRANCH';
   if (
