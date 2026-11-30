@@ -180,6 +180,8 @@ jobs:
           node scripts/verify-periodic-filing-test-isolation.cjs
       - name: Patched dependency runtime smoke
         run: node scripts/security-dependency-smoke.cjs
+      - name: Jest dependency discovery and coverage guards
+        run: node scripts/verify-jest-glob.cjs
       - name: Billing transaction PostgreSQL regressions
         env:
           AUDITXPERT_TEST_PORT: 5432
