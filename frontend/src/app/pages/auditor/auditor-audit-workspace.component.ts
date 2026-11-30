@@ -1,4 +1,6 @@
 import { AuditFieldworkComponent } from '../../shared/audit-fieldwork/audit-fieldwork.component';
+import { AuditCopilotPanelComponent } from './copilot/audit-copilot-panel.component';
+import { AuditCopilotService, CopilotObservationDraft } from '../../core/audit-copilot.service';
 import { AuditFilePreviewComponent, AuditFilePreview } from '../../shared/files/components/audit-file-preview.component';
 import { ActionIconPipe } from '../../shared/ui/action-icon.pipe';
 import { IconComponent } from '../../shared/ui/icon/icon.component';
@@ -83,7 +85,7 @@ interface WorkspaceTabItem {
 @Component({
   standalone: true,
   selector: 'app-auditor-audit-workspace',
-  imports: [AuditFieldworkComponent, AuditFilePreviewComponent, ActionIconPipe, IconComponent, CommonModule, FormsModule, AuditContextComponent],
+  imports: [AuditFieldworkComponent, AuditCopilotPanelComponent, AuditFilePreviewComponent, ActionIconPipe, IconComponent, CommonModule, FormsModule, AuditContextComponent],
   templateUrl: './auditor-audit-workspace.component.html',
   styleUrls: ['./auditor-audit-workspace.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -126,6 +128,11 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
   reportHeld = false;
   reportUpdatedAt: string | null = null;
   aiDraft: AiAuditObservation | null = null;
+  // AI co-pilot: the observation draft stays a suggestion until Add Observation.
+  copilotItemId = '';
+  copilotDraft: CopilotObservationDraft | null = null;
+  copilotDrafting = false;
+  fieldworkVersion = 0;
 
   // ─── Document Review (AuditXpert) ──────────────
   branchDocuments: any[] = [];
@@ -289,6 +296,7 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
     private readonly dialog: ConfirmDialogService,
     private readonly cdr: ChangeDetectorRef,
     private readonly protectedFiles: ProtectedFileService,
+    private readonly copilotApi: AuditCopilotService,
   ) {}
 
   ngOnInit(): void {
@@ -488,6 +496,65 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
     return (this.canReviewDocuments || (this.audit?.status === 'SUBMITTED' && this.reportStatus === 'DRAFT')) && (!this.reportStatus || this.reportStatus === 'DRAFT') && !!this.auditId && this.observationForm.observation.trim().length >= 5;
   }
 
+  /** Same rule as the server: open audit, or a submitted one whose report is an unheld draft. */
+  get copilotAvailable(): boolean {
+    return (this.canReviewDocuments || (this.statusKey(this.audit?.status) === 'SUBMITTED' && this.reportStatus === 'DRAFT')) && (!this.reportStatus || this.reportStatus === 'DRAFT') && !this.reportHeld && !!this.auditId;
+  }
+
+  get nonCompliedItems(): any[] {
+    return this.checklistItems.filter((item) => item.status === 'NON_COMPLIED');
+  }
+
+  onCopilotApplied(): void {
+    this.fieldworkVersion++;
+    this.loadChecklist();
+  }
+
+  draftObservationWithCopilot(): void {
+    if (!this.auditId || !this.copilotItemId || this.copilotDrafting) return;
+    this.copilotDrafting = true;
+    this.copilotApi
+      .draftObservation(this.auditId, this.copilotItemId)
+      .pipe(takeUntil(this.scopeChanged$), takeUntil(this.destroy$), finalize(() => { this.copilotDrafting = false; this.cdr.markForCheck(); }))
+      .subscribe({
+        next: (draft) => {
+          this.copilotDraft = draft;
+          this.aiDraft = null;
+          this.observationForm = {
+            ...this.observationForm,
+            // Same layout as the existing AI draft: title in Observation, wording in Elaboration.
+            observation: (draft.observationTitle || draft.observation || '').trim(),
+            elaboration: draft.observation?.trim() || '',
+            consequences: draft.consequences?.trim() || '',
+            clause: draft.clause?.trim() || '',
+            complianceRequirements: draft.reference?.trim() || draft.clause?.trim() || '',
+            recommendation: draft.recommendation?.trim() || '',
+            risk: this.normalizeRisk(draft.risk),
+          };
+          this.toast.success('Co-pilot draft placed in the form. Review it before adding.');
+        },
+        error: (err) => this.toast.error(err?.error?.message || 'Could not draft the observation'),
+      });
+  }
+
+  discardCopilotDraft(): void {
+    const draft = this.copilotDraft;
+    if (!draft || !this.auditId) return;
+    this.copilotDraft = null;
+    this.copilotApi.decide(this.auditId, draft.id, { decision: 'REJECT' }).subscribe({ error: () => undefined });
+  }
+
+  /** Records what the auditor actually saved against the co-pilot draft. */
+  private recordCopilotObservation(saved: { elaboration: string; risk: string; clause: string; recommendation: string }): void {
+    const draft = this.copilotDraft;
+    this.copilotDraft = null;
+    this.copilotItemId = '';
+    if (!draft || !this.auditId) return;
+    this.copilotApi
+      .decide(this.auditId, draft.id, { decision: 'ACCEPT', text: saved.elaboration, risk: saved.risk, clause: saved.clause, recommendation: saved.recommendation })
+      .subscribe({ error: () => undefined });
+  }
+
   get canGenerateAiDraft(): boolean {
     return this.canReviewDocuments && (!this.reportStatus || this.reportStatus === 'DRAFT') && !!this.auditId && !!this.audit?.clientId && this.observationForm.observation.trim().length >= 10;
   }
@@ -654,7 +721,7 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
     if (tab === 'info') this.loadAuditInfo();
     if (tab === 'history') this.loadSubmissionHistory();
     if (tab === 'corrected') this.loadNonCompliances();
-    if (tab === 'checklist') this.loadChecklist();
+    if (tab === 'checklist' || (tab === 'findings' && !this.checklistItems.length)) this.loadChecklist();
     if (tab === 'documents') this.loadAuditDocuments();
     this.cdr.markForCheck();
   }
@@ -890,6 +957,12 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
   submitObservation(): void {
     if (!this.canSubmitObservation || this.busy || !this.auditId) return;
     this.busy = true;
+    const saved = {
+      elaboration: this.observationForm.elaboration.trim(),
+      risk: this.observationForm.risk,
+      clause: this.observationForm.clause.trim(),
+      recommendation: this.observationForm.recommendation.trim(),
+    };
     this.observationsApi
       .create({
         auditId: this.auditId,
@@ -912,6 +985,7 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
       .subscribe({
         next: () => {
           this.toast.success('Observation added');
+          this.recordCopilotObservation(saved);
           this.observationForm = {
             categoryId: '',
             observation: '',

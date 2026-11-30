@@ -786,6 +786,25 @@
           </label>
         </div>
 
+        <div class="copilot-draft">
+          <label>
+            Draft from a non-complied checklist point (AI co-pilot)
+            <select id="aaw-copilot-item" name="copilotItem" [(ngModel)]="copilotItemId" [disabled]="!copilotAvailable">
+              <option value="">Select a non-complied point</option>
+              @for (item of nonCompliedItems; track item.id) { <option [value]="item.id">{{ item.itemLabel }}</option> }
+            </select>
+          </label>
+          <button type="button" class="btn btn-secondary" [disabled]="!copilotItemId || copilotDrafting || busy || !copilotAvailable" (click)="draftObservationWithCopilot()">{{ copilotDrafting ? 'Drafting…' : 'Draft observation' }}</button>
+          @if (copilotDraft) {
+            <p class="minor">
+              {{ copilotDraft.source === 'REMARK_MASTER' ? 'Approved standard remark' + (copilotDraft.similarity ? ' (' + copilotDraft.similarity + '% match)' : '') : copilotDraft.source === 'LIBRARY' ? 'Remark library' : copilotDraft.source === 'AI' ? 'AI-generated (' + copilotDraft.model + ')' : 'Rule-based draft' }}
+              · suggested risk {{ copilotDraft.risk }}@if (copilotDraft.reference) { · reference: {{ copilotDraft.reference }} }.
+              Edit below, then Add Observation — or <button type="button" class="link" (click)="discardCopilotDraft()">discard the draft</button>.
+            </p>
+          }
+          @if (!nonCompliedItems.length) { <p class="minor">Mark a checklist point Non-complied to draft its observation.</p> }
+        </div>
+
         @if (aiDraft) {
 <div class="guardrail-card">
           <div class="guardrail-row">
@@ -1027,7 +1046,8 @@
 </div>
 
 <ng-template #auditChecklist>
- @if(auditId){<app-audit-fieldwork [auditId]="auditId" [auditor]="true" (changed)="loadChecklist()" />}
+ @if(auditId){<app-audit-copilot-panel [auditId]="auditId" [canEdit]="copilotAvailable" (applied)="onCopilotApplied()" />
+ @for (v of [fieldworkVersion]; track v) {<app-audit-fieldwork [auditId]="auditId" [auditor]="true" (changed)="loadChecklist()" />}}
 </ng-template>
 
 @if (preview; as file) { <app-audit-file-preview [request]="file" (closed)="preview = null" /> }

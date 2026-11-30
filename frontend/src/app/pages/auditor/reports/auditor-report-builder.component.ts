@@ -11,8 +11,8 @@ import {
 
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterModule } from '@angular/router';
-import { Subject, forkJoin } from 'rxjs';
-import { finalize, switchMap, takeUntil } from 'rxjs/operators';
+import { Observable, Subject, forkJoin, of } from 'rxjs';
+import { catchError, finalize, switchMap, takeUntil } from 'rxjs/operators';
 
 import {
   AuditorReportDraft,
@@ -20,6 +20,7 @@ import {
   AuditsService,
 } from '../../../core/audits.service';
 import { AuditorObservationsService } from '../../../core/auditor-observations.service';
+import { AuditCopilotService, CopilotSummaryDraft } from '../../../core/audit-copilot.service';
 import { ToastService } from '../../../shared/toast/toast.service';
 import { AuditContextComponent } from '../audit-context.component';
 
@@ -44,6 +45,10 @@ export class AuditorReportBuilderComponent implements OnInit, OnDestroy {
   observations: any[] = [];
   draft: AuditorReportDraft | null = null;
   private savedFingerprint: string | null = null;
+  // AI co-pilot summary: a suggestion until the report is saved with it.
+  summaryDraft: CopilotSummaryDraft | null = null;
+  summaryDrafting = false;
+  private insertedSummaryId: string | null = null;
 
   private reportPayload() {
     const draft = this.draft!;
@@ -76,6 +81,7 @@ export class AuditorReportBuilderComponent implements OnInit, OnDestroy {
     private readonly observationsApi: AuditorObservationsService,
     private readonly toast: ToastService,
     private readonly cdr: ChangeDetectorRef,
+    private readonly copilotApi: AuditCopilotService,
   ) {}
 
   ngOnInit(): void {
@@ -246,6 +252,44 @@ export class AuditorReportBuilderComponent implements OnInit, OnDestroy {
     this.draft.recommendations = recommendations;
   }
 
+  draftSummaryWithCopilot(): void {
+    if (!this.auditId || !this.canEdit || this.summaryDrafting) return;
+    this.summaryDrafting = true;
+    this.copilotApi
+      .draftSummary(this.auditId)
+      .pipe(takeUntil(this.destroy$), finalize(() => { this.summaryDrafting = false; this.cdr.markForCheck(); }))
+      .subscribe({
+        next: (draft) => (this.summaryDraft = draft),
+        error: (err) => this.toast.error(err?.error?.message || 'Could not draft the summary'),
+      });
+  }
+
+  useSummaryDraft(): void {
+    if (!this.draft || !this.summaryDraft) return;
+    this.draft.executiveSummary = this.summaryDraft.text;
+    this.insertedSummaryId = this.summaryDraft.id;
+    this.summaryDraft = null;
+  }
+
+  discardSummaryDraft(): void {
+    const draft = this.summaryDraft;
+    this.summaryDraft = null;
+    if (draft) this.copilotApi.decide(this.auditId, draft.id, { decision: 'REJECT' }).subscribe({ error: () => undefined });
+  }
+
+  /** After the report is saved: what went in, compared with the draft. */
+  private summaryDecision(text: string): Observable<unknown> {
+    const id = this.insertedSummaryId;
+    if (!id) return of(null);
+    this.insertedSummaryId = null;
+    // Tracking only: a failure here must never block the report.
+    return this.copilotApi.decide(this.auditId, id, { decision: 'ACCEPT', text }).pipe(catchError(() => of(null)));
+  }
+
+  private recordSummaryDecision(): void {
+    if (this.draft) this.summaryDecision(this.draft.executiveSummary).subscribe();
+  }
+
   saveDraft(): void {
     if (!this.draft || this.saving || !this.canEdit) return;
     this.saving = true;
@@ -269,6 +313,7 @@ export class AuditorReportBuilderComponent implements OnInit, OnDestroy {
       .subscribe({
         next: (draft) => {
           this.draft = this.normalizeReport(draft, this.observations);
+          this.recordSummaryDecision();
           this.rememberSavedDraft();
           this.toast.success('Report draft saved');
         },
@@ -287,6 +332,8 @@ export class AuditorReportBuilderComponent implements OnInit, OnDestroy {
     this.auditsApi
       .auditorSaveReport(this.auditId, payload)
       .pipe(
+        // Recorded before finalizing: a finalized report is no longer co-pilot editable.
+        switchMap(() => this.summaryDecision(payload.executiveSummary)),
         switchMap(() => this.auditsApi.auditorFinalizeReport(this.auditId)),
         takeUntil(this.destroy$),
         finalize(() => {

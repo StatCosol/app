@@ -24,6 +24,7 @@ import {
   actualAuditSql,
 } from './common/actual-records';
 import { Logger as PinoLogger } from 'nestjs-pino';
+import { AUDIT_COPILOT_SUGGESTIONS_DDL } from './audits/copilot/audit-copilot-suggestion.entity';
 
 async function bootstrap() {
   const logger = new Logger('Bootstrap');
@@ -1618,6 +1619,16 @@ async function bootstrap() {
   } catch (e: any) {
     logger.warn(
       `Schema patch auditor verification tasks skipped: ${e?.message}`,
+    );
+  }
+
+  // Auditor AI co-pilot suggestion log (migrations/20261201_audit_copilot_suggestions.sql).
+  try {
+    for (const sql of AUDIT_COPILOT_SUGGESTIONS_DDL) await ds.query(sql);
+    logger.log('Schema patch: audit co-pilot suggestions OK');
+  } catch (e: any) {
+    logger.warn(
+      `Schema patch audit co-pilot suggestions skipped: ${e?.message}`,
     );
   }
 
