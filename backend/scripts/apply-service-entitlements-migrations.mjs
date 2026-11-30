@@ -11,6 +11,7 @@ const migrationsDir = join(__dirname, '..', 'migrations');
 loadEnv({ path: join(__dirname, '..', '.env') });
 
 const serviceMigrationFiles = new Set([
+  '20261201_ai_document_check_extraction.sql',
   '20261130_minimum_wage_classification.sql',
   '20261129_notification_message_parent_compatibility.sql',
   '20261129_minimum_wage_applications.sql',
