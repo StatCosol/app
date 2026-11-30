@@ -24,6 +24,7 @@ import {
   actualAuditSql,
 } from './common/actual-records';
 import { Logger as PinoLogger } from 'nestjs-pino';
+import { AUTOMATION_RULES_SCHEMA_SQL } from './automation/rules/rule-schema';
 
 async function bootstrap() {
   const logger = new Logger('Bootstrap');
@@ -1619,6 +1620,14 @@ async function bootstrap() {
     logger.warn(
       `Schema patch auditor verification tasks skipped: ${e?.message}`,
     );
+  }
+
+  // No-code automation rules (migrations/20261201_automation_rules.sql).
+  try {
+    await ds.query(AUTOMATION_RULES_SCHEMA_SQL);
+    logger.log('Schema patch: automation rules OK');
+  } catch (e: any) {
+    logger.warn(`Schema patch automation rules skipped: ${e?.message}`);
   }
 
   // ── Production env-var validation (fail-fast) ───────────────

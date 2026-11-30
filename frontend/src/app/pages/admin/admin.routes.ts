@@ -90,6 +90,7 @@ export const ADMIN_ROUTES: Routes = [
     children: [
       { path: 'minimum-wages', loadComponent: () => import('../crm/minimum-wages/crm-minimum-wages.component').then(m => m.CrmMinimumWagesComponent) },
       { path: 'audit-follow-ups', loadComponent: () => import('./audit-follow-ups/audit-follow-ups.component').then(m => m.AuditFollowUpsComponent) },
+      { path: 'automation-rules', loadComponent: () => import('../../shared/automation-rules/automation-rules.component').then(m => m.AutomationRulesComponent) },
       { path: 'automation', loadComponent: () => import('../../shared/automation-control/automation-control.component').then(m => m.AutomationControlComponent) },
       { path: 'my-work', loadComponent: () => import('../../shared/my-work/my-work.component').then(m => m.MyWorkComponent) },
       { path: 'dashboard', loadComponent: AdminDashboardComponent },

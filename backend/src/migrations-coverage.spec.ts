@@ -40,6 +40,9 @@ const GUARD_FROM = '20260901';
  * applies the change.
  */
 const APPLIED_ANOTHER_WAY: Record<string, string> = {
+  '20261201_automation_rules.sql':
+    'Boot patch in main.ts runs AUTOMATION_RULES_SCHEMA_SQL (idempotent CREATE ... IF NOT EXISTS). ' +
+    'The file is the record and the path for a fresh database; rule-schema.spec.ts keeps both identical.',
   '20260912_critical_workflow_query_indexes.sql':
     'Manual DBA maintenance migration: apply this file using psql --single-transaction ' +
     '-v ON_ERROR_STOP=1 -f during an agreed window. The generic db:migrate:sql runner ' +
