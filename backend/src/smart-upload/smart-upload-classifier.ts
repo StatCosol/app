@@ -75,7 +75,8 @@ const MONTHS = [
 
 function asInt(v: unknown): number | null {
   if (v === null || v === undefined || v === '') return null;
-  const n = typeof v === 'number' ? v : Number(String(v).trim());
+  const n =
+    typeof v === 'number' ? v : typeof v === 'string' ? Number(v.trim()) : NaN;
   return Number.isInteger(n) ? n : null;
 }
 
@@ -306,7 +307,8 @@ export function suggestFromFilename(
   let bestScore = 0;
   for (const item of opts.items) {
     const codeCompact = item.code.toLowerCase().replace(/[^a-z0-9]/g, '');
-    let score = codeCompact.length >= 3 && compact.includes(codeCompact) ? 2 : 0;
+    let score =
+      codeCompact.length >= 3 && compact.includes(codeCompact) ? 2 : 0;
     const nameTokens = tokens(item.name).filter((t) => t.length >= 3);
     if (nameTokens.length) {
       const hit = nameTokens.filter((t) => fileTokens.has(t)).length;

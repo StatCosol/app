@@ -260,9 +260,7 @@ describe('SmartUploadStagingService', () => {
       mode: 'BRANCH',
       clientId: CLIENT,
     });
-    expect(() => staging.load(b.id, 'someone-else')).toThrow(
-      NotFoundException,
-    );
+    expect(() => staging.load(b.id, 'someone-else')).toThrow(NotFoundException);
     expect(staging.load(b.id, 'u1').id).toBe(b.id);
     expect(() =>
       staging.load(b.id, 'u1', new Date(Date.now() + STAGING_TTL_MS + 1)),
@@ -326,10 +324,22 @@ describe('SmartUploadService', () => {
         if (sql.includes('FROM client_branches b')) {
           // Branch user is mapped to B1 only; CRM sees the whole client.
           if (sql.includes('user_branches'))
-            return [{ id: B1, name: 'Chennai Plant', stateCode: 'TN', type: 'FACTORY' }];
+            return [
+              {
+                id: B1,
+                name: 'Chennai Plant',
+                stateCode: 'TN',
+                type: 'FACTORY',
+              },
+            ];
           return [
             { id: B1, name: 'Chennai Plant', stateCode: 'TN', type: 'FACTORY' },
-            { id: B2, name: 'Hyderabad Office', stateCode: 'TS', type: 'OFFICE' },
+            {
+              id: B2,
+              name: 'Hyderabad Office',
+              stateCode: 'TS',
+              type: 'OFFICE',
+            },
           ];
         }
         return [];

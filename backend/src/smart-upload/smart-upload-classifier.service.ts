@@ -167,7 +167,10 @@ export class SmartUploadClassifierService {
           role: 'user',
           content: [
             { type: 'text', text: user },
-            { type: 'image_url', image_url: { url: imageDataUrl, detail: 'low' } },
+            {
+              type: 'image_url',
+              image_url: { url: imageDataUrl, detail: 'low' },
+            },
           ],
         },
       ],

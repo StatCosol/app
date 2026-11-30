@@ -21,7 +21,10 @@ export interface ExtractedContent {
 }
 
 function cap(text: string): string | null {
-  const clean = text.replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+  const clean = text
+    .replace(/[ \t]+/g, ' ')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
   if (!clean) return null;
   return clean.length > MAX_EXTRACT_CHARS
     ? clean.slice(0, MAX_EXTRACT_CHARS) + ' …[truncated]'
@@ -38,6 +41,25 @@ async function pdfText(buffer: Buffer): Promise<string | null> {
   }
 }
 
+/** Plain text of an exceljs cell value (primitives, rich text, formulas, dates). */
+function cellText(v: unknown): string {
+  if (typeof v === 'string') return v;
+  if (typeof v === 'number' || typeof v === 'boolean') return `${v}`;
+  if (v instanceof Date) return v.toISOString().slice(0, 10);
+  if (v && typeof v === 'object') {
+    const o = v as { text?: unknown; result?: unknown; richText?: unknown };
+    if (Array.isArray(o.richText))
+      return o.richText
+        .map((r: { text?: unknown }) =>
+          typeof r?.text === 'string' ? r.text : '',
+        )
+        .join('');
+    if (o.text !== undefined) return cellText(o.text);
+    if (o.result !== undefined) return cellText(o.result);
+  }
+  return '';
+}
+
 async function sheetText(buffer: Buffer): Promise<string | null> {
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(buffer as unknown as ArrayBuffer);
@@ -49,14 +71,7 @@ async function sheetText(buffer: Buffer): Promise<string | null> {
       if (n++ >= 25) return;
       const values = (row.values as unknown[])
         .slice(1)
-        .map((v) => {
-          if (v === null || v === undefined) return '';
-          if (typeof v === 'object') {
-            const o = v as { text?: unknown; result?: unknown };
-            return String(o.text ?? o.result ?? '');
-          }
-          return String(v);
-        })
+        .map(cellText)
         .filter(Boolean);
       if (values.length) lines.push(values.join(' | '));
     });

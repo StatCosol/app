@@ -239,8 +239,9 @@ export class SmartUploadService {
     }
     const byCode = new Map<string, AllowedItem>();
     for (const ids of groups.values()) {
-      const masters =
-        await this.branchCompliance.getApplicableItemsForBranch(ids[0]);
+      const masters = await this.branchCompliance.getApplicableItemsForBranch(
+        ids[0],
+      );
       for (const m of masters) {
         if (m.uploadRequired === false) continue;
         if (!FREQUENCIES.has(m.frequency)) continue;
@@ -294,11 +295,7 @@ export class SmartUploadService {
 
   // ─── Stage + classify ────────────────────────────────────
 
-  async stage(
-    user: ReqUser,
-    files: IncomingFile[],
-    dto: StageSmartUploadDto,
-  ) {
+  async stage(user: ReqUser, files: IncomingFile[], dto: StageSmartUploadDto) {
     try {
       if (!files?.length)
         throw new BadRequestException('Add at least one file');
@@ -318,12 +315,7 @@ export class SmartUploadService {
             throw new BadRequestException(
               'Only PDF, PNG, JPEG and Excel files can be sorted',
             );
-          validateUploadedFile(
-            name,
-            this.head(f),
-            SMART_UPLOAD_EXTS,
-            true,
-          );
+          validateUploadedFile(name, this.head(f), SMART_UPLOAD_EXTS, true);
           this.staging.addFile(batch, {
             originalName: name,
             mimetype: f.mimetype,
@@ -414,9 +406,7 @@ export class SmartUploadService {
           originalName: file.originalName,
           status: 'FAILED',
           error:
-            file.status === 'FILED'
-              ? 'Already filed'
-              : 'File cannot be filed',
+            file.status === 'FILED' ? 'Already filed' : 'File cannot be filed',
         });
         continue;
       }
@@ -431,7 +421,13 @@ export class SmartUploadService {
         continue;
       }
       try {
-        const documentId = await this.fileOne(user, batch, file, decision, opts);
+        const documentId = await this.fileOne(
+          user,
+          batch,
+          file,
+          decision,
+          opts,
+        );
         this.staging.discardFile(batch, file);
         file.status = 'FILED';
         file.documentId = documentId;
@@ -515,7 +511,8 @@ export class SmartUploadService {
         remarks: d.remarks?.trim() || undefined,
       };
       if (item.frequency === 'MONTHLY') upload.periodMonth = d.periodMonth;
-      if (item.frequency === 'QUARTERLY') upload.periodQuarter = d.periodQuarter;
+      if (item.frequency === 'QUARTERLY')
+        upload.periodQuarter = d.periodQuarter;
       if (item.frequency === 'HALF_YEARLY') upload.periodHalf = d.periodHalf;
       const payload = {
         originalname: file.originalName,
