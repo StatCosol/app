@@ -1,12 +1,21 @@
 {
   "dependencies": {
-    "archiver": "^7.0.1",
+    "archiver": "8.0.0",
     "bcryptjs": "^3.0.3",
     "pdfkit": "^0.17.2"
   },
   "devDependencies": {
-    "@types/archiver": "^7.0.0",
+    "@types/archiver": "8.0.0",
     "@types/pdfkit": "^0.17.4",
     "typescript": "^5.9.3"
+  },
+  "overrides": {
+    "archiver": {
+      "readdir-glob": "4.0.0"
+    }
+  },
+  "scripts": {
+    "test:archives": "node scripts/test-root-archives.mjs",
+    "test:archive-types": "tsc --noEmit --strict --module nodenext --target es2022 scripts/archive-types.spec.mts"
   }
 }
