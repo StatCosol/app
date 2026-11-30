@@ -438,9 +438,10 @@
               <div>
                 <div class="lv-title">OT Validation</div>
                 <div class="lv-hint">
-                  Compare OT hours from the uploaded attendance sheet against branch/client desk
-                  attendance and ESS self-attendance. OT rule: paid hours beyond 9, min 45 min, at
-                  2× normal hourly rate (gross/26/8).
+                  Compare available OT hours from the attendance sheet, branch/client desk and ESS.
+                  Sources without records are unavailable, not zero. The daily attendance
+                  comparison counts time beyond 9 hours when it reaches 45 minutes.
+                  Payroll amounts follow the configured payroll rules.
                 </div>
               </div>
               <ui-button
@@ -465,7 +466,8 @@
 
             @if (otValidationLoaded && !otValidationError && otValidationRows.length === 0) {
               <div class="lv-empty">
-                All employees match — attendance OT equals branch and ESS daily OT.
+                No differences found between available OT sources. Sources without records have not
+                been compared.
               </div>
             }
 
@@ -537,9 +539,9 @@
                       <tr [class.lv-warn]="!row.resolved" [class.lv-resolved]="row.resolved">
                         <td>{{ row.empCode }}</td>
                         <td>{{ row.employeeName }}</td>
-                        <td class="num">{{ row.attendanceSheetOt | number: '1.0-2' }}</td>
-                        <td class="num">{{ row.branchClientOt | number: '1.0-2' }}</td>
-                        <td class="num">{{ row.essOt | number: '1.0-2' }}</td>
+                        <td class="num">{{ row.sheetAvailable === false ? 'Unavailable' : (row.attendanceSheetOt | number: '1.0-2') }}</td>
+                        <td class="num">{{ row.branchAvailable === false ? 'Unavailable' : (row.branchClientOt | number: '1.0-2') }}</td>
+                        <td class="num">{{ row.essAvailable === false ? 'Unavailable' : (row.essOt | number: '1.0-2') }}</td>
                         <td class="num lv-diff-pos">{{ row.maxDiff | number: '1.0-2' }}</td>
                         <td>
                           <select [name]="'otSource-' + row.empCode"
@@ -547,11 +549,11 @@
                             class="lv-select"
                             [disabled]="!!row.resolving || !!row.resolved || !canChangePayrollInputs()"
                           >
-                            <option value="BRANCH">
+                            <option value="BRANCH" [disabled]="row.branchAvailable === false">
                               Branch/Client ({{ row.branchClientOt | number: '1.0-2' }})
                             </option>
-                            <option value="ESS">ESS ({{ row.essOt | number: '1.0-2' }})</option>
-                            <option value="SHEET">
+                            <option value="ESS" [disabled]="row.essAvailable === false">ESS ({{ row.essOt | number: '1.0-2' }})</option>
+                            <option value="SHEET" [disabled]="row.sheetAvailable === false">
                               Sheet ({{ row.attendanceSheetOt | number: '1.0-2' }})
                             </option>
                           </select>

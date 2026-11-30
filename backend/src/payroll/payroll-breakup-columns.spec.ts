@@ -252,4 +252,18 @@ describe('payroll breakup upload — column alignment', () => {
     );
     expect(byCode).toEqual({ BASIC: 20000, HRA: 8000, CONVEYANCE: 1200 });
   });
+  it('marks an explicit OT component as available when a breakup replaces attendance input', async () => {
+    const { svc, insertedValues } = makeService(['OT_HOURS']);
+    const path = await writeSheet([['E001', 0]], ['Employee Code', 'OT Hours']);
+    await svc.uploadBreakup('run-1', { path } as any);
+    expect(insertedValues).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ componentCode: 'OT_HOURS', amount: '0' }),
+        expect.objectContaining({
+          componentCode: 'OT_HOURS_PRESENT',
+          amount: '1',
+        }),
+      ]),
+    );
+  });
 });
