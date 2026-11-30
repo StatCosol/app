@@ -1,0 +1,10 @@
+import { ZipArchive, TarArchive } from 'archiver';
+const zip = new ZipArchive({ zlib: { level: 9 } });
+zip.append(Buffer.from('synthetic'), { name: 'test.txt' });
+zip.file('synthetic.txt', { name: 'renamed.txt' });
+zip.directory('synthetic', 'nested');
+zip.glob('**/*.txt', { cwd: 'synthetic', ignore: ['ignored.txt'] }, { prefix: 'matched' });
+const zipDone: Promise<void> = zip.finalize();
+const tarDone: Promise<void> = new TarArchive({ gzip: true }).finalize();
+void zipDone;
+void tarDone;

@@ -325,4 +325,23 @@ it('prevents a prior-month editor from writing the same employee in another run'
     controller.expectOne('/api/v1/payroll/runs/2/approval-status').flush({});
     expect(fixture.componentInstance.selectedRun?.id).toBe('2');
   });
+  it('selects an available OT source and renders unavailable sources distinctly', () => {
+    const { fixture, component } = processedFixture();
+    component.loadOtValidation();
+    controller.expectOne('/api/v1/payroll/runs/test-run/ot-validation').flush({ rows: [{
+      empCode: 'TEST-OT', employeeName: 'Test', employeeId: 'test-employee',
+      attendanceSheetOt: 2, branchClientOt: 0, essOt: 1, maxDiff: 1, status: 'MISMATCH',
+      sheetAvailable: true, branchAvailable: false, essAvailable: true,
+    }] });
+    expect(component.otValidationRows[0].resolveSource).toBe('ESS');
+    fixture.detectChanges();
+    const tableRow = Array.from(fixture.nativeElement.querySelectorAll('tr')).find((r: any) => r.textContent.includes('TEST-OT')) as HTMLElement;
+    expect(tableRow).toBeTruthy();
+    const source = tableRow.querySelector('select')!;
+    expect(source).toBeTruthy();
+    expect(source.querySelector<HTMLOptionElement>('option[value="BRANCH"]')!.disabled).toBe(true);
+    expect(source.querySelector<HTMLOptionElement>('option[value="ESS"]')!.disabled).toBe(false);
+    expect(source.closest('tr')!.textContent).toContain('Unavailable');
+  });
+
 });

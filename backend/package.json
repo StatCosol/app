@@ -178,6 +178,33 @@
     },
     "typeorm": {
       "glob": "^14.0.6"
+    },
+    "@jest/reporters": {
+      "glob": "14.0.6",
+      "test-exclude": {
+        "glob": "7.2.3"
+      },
+      "rimraf": {
+        "glob": "7.2.3"
+      }
+    },
+    "jest-config": {
+      "glob": "14.0.6",
+      "test-exclude": {
+        "glob": "7.2.3"
+      },
+      "rimraf": {
+        "glob": "7.2.3"
+      }
+    },
+    "jest-runtime": {
+      "glob": "14.0.6",
+      "test-exclude": {
+        "glob": "7.2.3"
+      },
+      "rimraf": {
+        "glob": "7.2.3"
+      }
     }
   }
 }
