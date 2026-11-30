@@ -24,6 +24,7 @@ import {
   actualAuditSql,
 } from './common/actual-records';
 import { Logger as PinoLogger } from 'nestjs-pino';
+import { PREDICTIVE_RISK_DDL } from './predictive-risk/predictive-risk.schema';
 
 async function bootstrap() {
   const logger = new Logger('Bootstrap');
@@ -1619,6 +1620,14 @@ async function bootstrap() {
     logger.warn(
       `Schema patch auditor verification tasks skipped: ${e?.message}`,
     );
+  }
+
+  // Predictive "at risk next month" storage (migration 20261201_predictive_risk.sql).
+  try {
+    await ds.query(PREDICTIVE_RISK_DDL);
+    logger.log('Schema patch: predictive risk tables OK');
+  } catch (e: any) {
+    logger.warn(`Schema patch predictive risk skipped: ${e?.message}`);
   }
 
   // ── Production env-var validation (fail-fast) ───────────────
