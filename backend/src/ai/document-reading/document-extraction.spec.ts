@@ -13,7 +13,10 @@ function reply(over: Record<string, unknown> = {}, fields = {}) {
   return JSON.stringify({
     fields: {
       documentType: { value: 'Form VI Licence (CLRA)', confidence: 0.95 },
-      entityName: { value: 'M/s. ABC Manpower Services Pvt Ltd', confidence: 0.9 },
+      entityName: {
+        value: 'M/s. ABC Manpower Services Pvt Ltd',
+        confidence: 0.9,
+      },
       registrationNumber: { value: 'CLRA/HYD/2025/123', confidence: 0.9 },
       issueDate: { value: '01/04/2025', confidence: 0.9 },
       validFrom: { value: '2025-04-01', confidence: 0.9 },
@@ -170,14 +173,18 @@ describe('compareExtraction', () => {
       expected,
       NOW,
     );
-    expect(issues).toEqual([expect.objectContaining({ code: 'AI_NO_SIGNATURE', severity: 'LOW' })]);
+    expect(issues).toEqual([
+      expect.objectContaining({ code: 'AI_NO_SIGNATURE', severity: 'LOW' }),
+    ]);
     expect(resultFor(issues)).toBe('PASS');
   });
 });
 
 describe('helpers', () => {
   it('namesMatch ignores legal suffixes and punctuation', () => {
-    expect(namesMatch('ABC Manpower', 'M/s. ABC Manpower Services Pvt. Ltd.')).toBe(true);
+    expect(
+      namesMatch('ABC Manpower', 'M/s. ABC Manpower Services Pvt. Ltd.'),
+    ).toBe(true);
     expect(namesMatch('ABC Manpower', 'XYZ Securities')).toBe(false);
   });
   it('normaliseDate', () => {

@@ -33,10 +33,7 @@ export class BranchDocumentsService {
 
   /* ── helpers ─────────────────────────────── */
 
-  async ensureBranchBelongsToClient(
-    branchId: string,
-    clientId: string,
-  ) {
+  async ensureBranchBelongsToClient(branchId: string, clientId: string) {
     const branch = await this.branchRepo.findOne({
       where: { id: branchId, isDeleted: false },
     });

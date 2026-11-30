@@ -72,7 +72,9 @@ function setup(opts: { ready?: boolean; reply?: string | null } = {}) {
   );
   service.readers = {
     pdfText: jest.fn().mockResolvedValue({
-      text: 'FORM VI licence ABC Manpower Services valid upto 31/03/2027 '.repeat(4),
+      text: 'FORM VI licence ABC Manpower Services valid upto 31/03/2027 '.repeat(
+        4,
+      ),
       total: 1,
     }),
     ocr: jest.fn(),
@@ -196,13 +198,19 @@ describe('AiDocumentCheckService', () => {
     expect(aiCore.completeWithTracking).toHaveBeenCalledTimes(1);
     expect(after?.documentId).toBe(DOC_ID);
     expect(repo.findOne.mock.calls[0][0].where).toEqual(
-      expect.objectContaining({ createdBy: 'u1', fileSha256: expect.any(String) }),
+      expect.objectContaining({
+        createdBy: 'u1',
+        fileSha256: expect.any(String),
+      }),
     );
   });
 
   it('flags a document for a different establishment', async () => {
     const { service } = setup({
-      reply: AI_REPLY.replace('ABC Manpower Services Pvt Ltd', 'XYZ Securities'),
+      reply: AI_REPLY.replace(
+        'ABC Manpower Services Pvt Ltd',
+        'XYZ Securities',
+      ),
     });
     const out = await service.checkDocument(DOC_ID);
     expect(out.issues.map((i) => i.code)).toContain('AI_NAME_MISMATCH');
@@ -212,12 +220,16 @@ describe('AiDocumentCheckService', () => {
   it('loads branch documents from branch_documents', async () => {
     const { service, dataSource } = setup();
     await service.checkDocument(DOC_ID, undefined, 'BRANCH');
-    expect(dataSource.query.mock.calls[0][0]).toContain('FROM branch_documents');
+    expect(dataSource.query.mock.calls[0][0]).toContain(
+      'FROM branch_documents',
+    );
   });
 
   it('treats a non-uuid id as not found without querying', async () => {
     const { service, dataSource } = setup();
-    await expect(service.checkDocument('nope')).rejects.toThrow(NotFoundException);
+    await expect(service.checkDocument('nope')).rejects.toThrow(
+      NotFoundException,
+    );
     expect(dataSource.query).not.toHaveBeenCalled();
   });
 });
@@ -242,10 +254,14 @@ describe('AI document check scope', () => {
 
   it('refuses another client’s branch document before reading it', async () => {
     const access = {
-      assertDocumentInScope: jest.fn().mockRejectedValue(new ForbiddenException()),
+      assertDocumentInScope: jest
+        .fn()
+        .mockRejectedValue(new ForbiddenException()),
     };
     const docs = {
-      documentOwner: jest.fn().mockResolvedValue({ clientId: 'other', branchId: 'b9' }),
+      documentOwner: jest
+        .fn()
+        .mockResolvedValue({ clientId: 'other', branchId: 'b9' }),
       checkDocument: jest.fn(),
       latestCheck: jest.fn(),
     };
@@ -267,18 +283,23 @@ describe('AI document check scope', () => {
     await expect(c.latestDocumentCheck(DOC_ID, user)).rejects.toThrow(
       NotFoundException,
     );
-    await expect(c.latestDocumentCheck(DOC_ID, user, 'EMPLOYEE')).rejects.toThrow(
-      'source must be CONTRACTOR or BRANCH',
-    );
+    await expect(
+      c.latestDocumentCheck(DOC_ID, user, 'EMPLOYEE'),
+    ).rejects.toThrow('source must be CONTRACTOR or BRANCH');
   });
 
   it('returns the latest check inside scope', async () => {
     const access = { assertDocumentInScope: jest.fn() };
     const docs = {
-      documentOwner: jest.fn().mockResolvedValue({ clientId: 'c1', branchId: 'b1' }),
+      documentOwner: jest
+        .fn()
+        .mockResolvedValue({ clientId: 'c1', branchId: 'b1' }),
       latestCheck: jest.fn().mockResolvedValue({ id: 'check-1' }),
     };
-    const res = await controller(access, docs).latestDocumentCheck(DOC_ID, user);
+    const res = await controller(access, docs).latestDocumentCheck(
+      DOC_ID,
+      user,
+    );
     expect(access.assertDocumentInScope).toHaveBeenCalledWith(user, {
       clientId: 'c1',
       branchId: 'b1',

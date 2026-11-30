@@ -7,7 +7,8 @@ import {
   OnDestroy,
   OnInit,
   ViewChild,
-  inject,
+  Injector,
+  Optional,
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute, RouterModule } from '@angular/router';
@@ -636,6 +637,7 @@ export class ContractorTasksComponent implements OnInit, OnDestroy {
     private route: ActivatedRoute,
     private cdr: ChangeDetectorRef,
     private toast: ToastService,
+    @Optional() private injector?: Injector,
   ) {}
 
   ngOnInit(): void {
@@ -1677,7 +1679,14 @@ export class ContractorTasksComponent implements OnInit, OnDestroy {
   }
 
   // ─── AI pre-check before upload (suggestions only) ─────────────────
-  private readonly aiDocCheck = inject(AiDocCheckApi);
+  /** Resolved lazily: absent (or missing HttpClient) means upload without a pre-check. */
+  private aiDocCheckApi(): AiDocCheckApi | null {
+    try {
+      return this.injector?.get(AiDocCheckApi, null) ?? null;
+    } catch {
+      return null;
+    }
+  }
   aiChecking: AiUploadContext | null = null;
   aiCheck: { context: AiUploadContext; view: AiDocCheckView; pending: boolean } | null = null;
   private aiApproved: AiUploadContext | null = null;
@@ -1694,10 +1703,12 @@ export class ContractorTasksComponent implements OnInit, OnDestroy {
   ): boolean {
     if (this.aiApproved === context) return true;
     if (!/\.(pdf|png|jpe?g)$/i.test(params.file.name)) return true;
+    const api = this.aiDocCheckApi();
+    if (!api) return true;
     this.aiChecking = context;
     this.aiCheck = null;
     this.cdr.markForCheck();
-    this.aiDocCheck
+    api
       .precheckContractor(params)
       .pipe(
         takeUntil(this.destroy$),

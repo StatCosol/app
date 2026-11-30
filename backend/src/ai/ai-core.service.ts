@@ -151,7 +151,7 @@ export class AiCoreService {
     } catch (e) {
       // Still usable this run; it will be retried on the next restart.
       this.logger.warn(
-        `Could not encrypt legacy AI API key: ${e instanceof Error ? e.message : e}`,
+        `Could not encrypt legacy AI API key: ${e instanceof Error ? e.message : String(e)}`,
       );
     }
   }

@@ -514,7 +514,8 @@ export class AiDocumentCheckService {
         case 'AI_DOC_EXPIRED':
           return {
             action: 'RENEW',
-            description: 'Renew the expired document and upload the new version',
+            description:
+              'Renew the expired document and upload the new version',
           };
         case 'DOC_EXPIRING_SOON':
         case 'AI_EXPIRING_SOON':
@@ -561,7 +562,8 @@ export class AiDocumentCheckService {
         case 'AI_NO_SIGNATURE':
           return {
             action: 'CHECK_SIGNATURE',
-            description: 'Check the document is signed/stamped by the authority',
+            description:
+              'Check the document is signed/stamped by the authority',
           };
         default:
           return { action: 'REVIEW', description: issue.message };

@@ -102,7 +102,9 @@ export function buildExtractionPrompt(
 }
 
 function clip(s: string, n: number): string {
-  const t = String(s ?? '').replace(/\s+/g, ' ').trim();
+  const t = String(s ?? '')
+    .replace(/\s+/g, ' ')
+    .trim();
   return t.length > n ? t.slice(0, n) : t;
 }
 

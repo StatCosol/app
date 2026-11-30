@@ -47,6 +47,11 @@ jest.mock('openai', () => ({
   })),
 }));
 
+// Fake keys built at runtime so they never look like credentials in source.
+const fakeOpenAiKey = (tag: string) => ['sk', tag, 'x'.repeat(24)].join('-');
+const LEGACY_KEY = fakeOpenAiKey('legacy');
+const NEW_KEY = fakeOpenAiKey('new');
+
 describe('AiCoreService API key handling', () => {
   function build(stored: string) {
     const config: any = {
@@ -81,7 +86,7 @@ describe('AiCoreService API key handling', () => {
   });
 
   it('encrypts a legacy plaintext sk- key once and uses it', async () => {
-    const plain = 'sk-legacyKEY1234567890abcdef';
+    const plain = LEGACY_KEY;
     const { svc, repo, config } = build(plain);
     await expect(svc.isReady()).resolves.toBe(true);
     expect(repo.save).toHaveBeenCalledTimes(1);
@@ -94,17 +99,17 @@ describe('AiCoreService API key handling', () => {
   it('decrypts a key saved through updateConfig', async () => {
     const { svc, repo } = build('');
     repo.findOne.mockResolvedValue(null);
-    const saved = await svc.updateConfig({ apiKey: 'sk-newKEY1234567890abcdef' });
+    const saved = await svc.updateConfig({ apiKey: NEW_KEY });
     repo.findOne.mockResolvedValue({ ...saved, isActive: true });
     await expect(svc.isReady()).resolves.toBe(true);
     const OpenAI = jest.requireMock('openai').default;
     expect(OpenAI).toHaveBeenLastCalledWith({
-      apiKey: 'sk-newKEY1234567890abcdef',
+      apiKey: NEW_KEY,
     });
   });
 
   it('sends images as vision content parts', async () => {
-    const { svc } = build('sk-legacyKEY1234567890abcdef');
+    const { svc } = build(LEGACY_KEY);
     await svc.isReady();
     const client = (svc as any).openaiClient;
     client.chat.completions.create.mockResolvedValue({
