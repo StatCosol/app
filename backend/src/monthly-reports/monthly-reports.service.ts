@@ -36,7 +36,8 @@ export type ReportStatus = 'DRAFT' | 'APPROVED' | 'SENT';
  * Other modules (e.g. predictive compliance risk) can contribute a section by
  * providing this token. Their rows become part of the frozen facts.
  */
-export const MONTHLY_REPORT_SECTION_PROVIDERS = 'MONTHLY_REPORT_SECTION_PROVIDERS';
+export const MONTHLY_REPORT_SECTION_PROVIDERS =
+  'MONTHLY_REPORT_SECTION_PROVIDERS';
 export interface MonthlyReportSectionProvider {
   section(args: {
     kind: ReportKind;
@@ -92,7 +93,9 @@ export class MonthlyReportsService {
     private readonly email: EmailService,
     @Optional()
     @Inject(MONTHLY_REPORT_SECTION_PROVIDERS)
-    private readonly sectionProviders: MonthlyReportSectionProvider[] | null = null,
+    private readonly sectionProviders:
+      | MonthlyReportSectionProvider[]
+      | null = null,
   ) {}
 
   private get q(): QueryFn {
@@ -101,7 +104,11 @@ export class MonthlyReportsService {
 
   /* ---------------------------- generation ---------------------------- */
 
-  async computeFacts(kind: ReportKind, clientId: string | null, period: string): Promise<MonthFacts> {
+  async computeFacts(
+    kind: ReportKind,
+    clientId: string | null,
+    period: string,
+  ): Promise<MonthFacts> {
     let facts: MonthFacts;
     if (kind === 'CLIENT') {
       const [client] = await this.ds.query(
@@ -144,7 +151,9 @@ export class MonthlyReportsService {
         }
       }
     } catch (e) {
-      this.log.warn(`AI narrative unavailable, using template: ${(e as Error).message}`);
+      this.log.warn(
+        `AI narrative unavailable, using template: ${(e as Error).message}`,
+      );
       aiJson = null;
     }
     const guarded = guardNarrative(aiJson, facts);
@@ -160,17 +169,28 @@ export class MonthlyReportsService {
    * Create or refresh the DRAFT for one report. A SENT report is history and
    * is never overwritten; an APPROVED one returns to DRAFT for re-review.
    */
-  async generate(kind: ReportKind, clientId: string | null, period: string, actor: string, userId?: string) {
+  async generate(
+    kind: ReportKind,
+    clientId: string | null,
+    period: string,
+    actor: string,
+    userId?: string,
+  ) {
     const p = parsePeriod(period);
     const facts = await this.computeFacts(kind, clientId, period);
     const text = await this.writeNarrative(facts, userId);
-    const where = kind === 'CLIENT' ? `kind = 'CLIENT' AND client_id = $1 AND period_month = $2` : `kind = 'CEO' AND period_month = $2`;
+    const where =
+      kind === 'CLIENT'
+        ? `kind = 'CLIENT' AND client_id = $1 AND period_month = $2`
+        : `kind = 'CEO' AND period_month = $2`;
     const [existing] = await this.ds.query(
       `SELECT id, status FROM monthly_reports WHERE ${where}`,
       [clientId, p.start],
     );
     if (existing?.status === 'SENT')
-      throw new ConflictException('This report has already been sent and is kept as history.');
+      throw new ConflictException(
+        'This report has already been sent and is kept as history.',
+      );
     const params = [
       kind,
       clientId,
@@ -221,7 +241,9 @@ export class MonthlyReportsService {
         created++;
       } catch (e) {
         failed++;
-        this.log.error(`Monthly report draft failed for client ${c.id}: ${(e as Error).message}`);
+        this.log.error(
+          `Monthly report draft failed for client ${c.id}: ${(e as Error).message}`,
+        );
       }
     }
     const [ceo] = await this.ds.query(
@@ -244,7 +266,11 @@ export class MonthlyReportsService {
   }
 
   /** Who may review (edit/approve/send/regenerate) a report. */
-  private async assertReviewer(user: ReqUser, kind: ReportKind, clientId: string | null) {
+  private async assertReviewer(
+    user: ReqUser,
+    kind: ReportKind,
+    clientId: string | null,
+  ) {
     if (user.roleCode === 'ADMIN') return;
     if (kind === 'CEO' && user.roleCode === 'CCO') return;
     if (kind === 'CLIENT' && user.roleCode === 'CRM' && clientId) {
@@ -263,7 +289,12 @@ export class MonthlyReportsService {
       throw new NotFoundException('Report not found');
     }
     if (user.roleCode === 'CLIENT') {
-      if (published && user.userType !== 'BRANCH' && user.clientId === row.clientId) return;
+      if (
+        published &&
+        user.userType !== 'BRANCH' &&
+        user.clientId === row.clientId
+      )
+        return;
       throw new NotFoundException('Report not found');
     }
     if (user.roleCode === 'ADMIN') return;
@@ -288,16 +319,28 @@ export class MonthlyReportsService {
   async pdf(user: ReqUser, id: string) {
     const row = await this.byId(id);
     await this.assertReader(user, row);
-    const buf = await renderMonthlyReportPdf({ facts: row.facts, narrative: row.narrative, status: row.status, approvedAt: row.approvedAt });
-    const name = row.kind === 'CEO' ? 'ceo' : (row.clientName || 'client').replace(/[^A-Za-z0-9]+/g, '-');
+    const buf = await renderMonthlyReportPdf({
+      facts: row.facts,
+      narrative: row.narrative,
+      status: row.status,
+      approvedAt: row.approvedAt,
+    });
+    const name =
+      row.kind === 'CEO'
+        ? 'ceo'
+        : (row.clientName || 'client').replace(/[^A-Za-z0-9]+/g, '-');
     return { buf, filename: `monthly-report-${name}-${row.period}.pdf` };
   }
 
   /** Staff list. CRM: assigned clients only. CCO/ADMIN: everything they review. CEO: published. */
-  async listForStaff(user: ReqUser, query: { kind?: string; period?: string; clientId?: string }) {
+  async listForStaff(
+    user: ReqUser,
+    query: { kind?: string; period?: string; clientId?: string },
+  ) {
     const params: unknown[] = [];
     const where: string[] = [];
-    const kind = query.kind === 'CEO' ? 'CEO' : query.kind === 'CLIENT' ? 'CLIENT' : null;
+    const kind =
+      query.kind === 'CEO' ? 'CEO' : query.kind === 'CLIENT' ? 'CLIENT' : null;
     if (kind) {
       params.push(kind);
       where.push(`r.kind = $${params.length}`);
@@ -313,10 +356,14 @@ export class MonthlyReportsService {
     if (user.roleCode === 'CRM') {
       const scope = await this.access.getScope(user);
       params.push(scope.clientIds ?? []);
-      where.push(`r.kind = 'CLIENT' AND r.client_id = ANY($${params.length}::uuid[])`);
+      where.push(
+        `r.kind = 'CLIENT' AND r.client_id = ANY($${params.length}::uuid[])`,
+      );
     } else if (user.roleCode === 'CCO') {
       params.push(await this.access.getCcoClientIds(user.userId ?? user.id));
-      where.push(`(r.kind = 'CEO' OR r.client_id = ANY($${params.length}::uuid[]))`);
+      where.push(
+        `(r.kind = 'CEO' OR r.client_id = ANY($${params.length}::uuid[]))`,
+      );
     } else if (user.roleCode === 'CEO') {
       where.push(`r.status <> 'DRAFT'`);
     } else if (user.roleCode !== 'ADMIN') {
@@ -336,7 +383,11 @@ export class MonthlyReportsService {
 
   /** Client portal history: approved/sent reports of the user's own client only. */
   async listForClient(user: ReqUser) {
-    if (user.roleCode !== 'CLIENT' || !user.clientId || user.userType === 'BRANCH')
+    if (
+      user.roleCode !== 'CLIENT' ||
+      !user.clientId ||
+      user.userType === 'BRANCH'
+    )
       throw new ForbiddenException();
     const rows: MonthlyReportRow[] = await this.ds.query(
       `${SELECT} WHERE r.kind = 'CLIENT' AND r.client_id = $1 AND r.status IN ('APPROVED','SENT')
@@ -355,22 +406,46 @@ export class MonthlyReportsService {
   async regenerate(user: ReqUser, id: string) {
     const row = await this.byId(id);
     await this.assertReviewer(user, row.kind, row.clientId);
-    return this.generate(row.kind, row.clientId, row.period, `USER:${user.id}`.slice(0, 60), user.id);
+    return this.generate(
+      row.kind,
+      row.clientId,
+      row.period,
+      `USER:${user.id}`.slice(0, 60),
+      user.id,
+    );
   }
 
-  async generateFor(user: ReqUser, kind: ReportKind, clientId: string | null, period: string) {
+  async generateFor(
+    user: ReqUser,
+    kind: ReportKind,
+    clientId: string | null,
+    period: string,
+  ) {
     await this.assertReviewer(user, kind, kind === 'CLIENT' ? clientId : null);
-    if (kind === 'CLIENT' && !clientId) throw new BadRequestException('clientId is required');
-    return this.generate(kind, kind === 'CLIENT' ? clientId : null, period, `USER:${user.id}`.slice(0, 60), user.id);
+    if (kind === 'CLIENT' && !clientId)
+      throw new BadRequestException('clientId is required');
+    return this.generate(
+      kind,
+      kind === 'CLIENT' ? clientId : null,
+      period,
+      `USER:${user.id}`.slice(0, 60),
+      user.id,
+    );
   }
 
   async updateNarrative(user: ReqUser, id: string, text: Narrative) {
     const row = await this.byId(id);
     await this.assertReviewer(user, row.kind, row.clientId);
-    if (row.status !== 'DRAFT') throw new ConflictException('Only a draft can be edited. Regenerate to start a new draft.');
+    if (row.status !== 'DRAFT')
+      throw new ConflictException(
+        'Only a draft can be edited. Regenerate to start a new draft.',
+      );
     const allowed = allowedNumbers(row.facts);
     const warnings = NARRATIVE_KEYS.flatMap((k) =>
-      unsupportedNumbers(text[k], allowed).map((num) => ({ key: k, number: num })),
+      unsupportedNumbers(text[k], allowed).map((num) => ({
+        key: k,
+        number: num,
+      })),
     );
     await this.ds.query(
       `UPDATE monthly_reports SET narrative=$2::jsonb, narrative_source='EDITED', edited_by=$3, edited_at=now(), updated_at=now()
@@ -388,11 +463,14 @@ export class MonthlyReportsService {
         WHERE id=$1 AND status='DRAFT' RETURNING id`,
       [id, user.id],
     );
-    if (!res.length) throw new ConflictException('Only a draft can be approved.');
+    if (!res.length)
+      throw new ConflictException('Only a draft can be approved.');
     return this.get(user, id);
   }
 
-  async recipients(row: MonthlyReportRow): Promise<{ to: string[]; reason?: string }> {
+  async recipients(
+    row: MonthlyReportRow,
+  ): Promise<{ to: string[]; reason?: string }> {
     if (row.kind === 'CEO') {
       const rows: Array<{ email: string }> = await this.ds.query(
         `SELECT DISTINCT LOWER(u.email) AS email FROM users u JOIN roles r ON r.id = u.role_id
@@ -406,7 +484,11 @@ export class MonthlyReportsService {
       [row.clientId],
     );
     if (policy && policy.enabled === false)
-      return { to: [], reason: 'Monthly report emails are switched off in this client’s communication settings.' };
+      return {
+        to: [],
+        reason:
+          'Monthly report emails are switched off in this client’s communication settings.',
+      };
     const rows: Array<{ email: string }> = await this.ds.query(
       `SELECT DISTINCT LOWER(TRIM(email)) AS email FROM client_department_contacts
         WHERE client_id=$1 AND department='COMPLIANCE' AND is_active=true AND COALESCE(TRIM(email),'') <> ''`,
@@ -414,7 +496,11 @@ export class MonthlyReportsService {
     );
     return rows.length
       ? { to: rows.map((r) => r.email) }
-      : { to: [], reason: 'No active compliance contacts are configured for this client.' };
+      : {
+          to: [],
+          reason:
+            'No active compliance contacts are configured for this client.',
+        };
   }
 
   /** Explicit, reviewer-initiated send. Nothing is ever emailed before approval. */
@@ -422,16 +508,41 @@ export class MonthlyReportsService {
     const row = await this.byId(id);
     await this.assertReviewer(user, row.kind, row.clientId);
     if (row.status !== 'APPROVED')
-      throw new ConflictException(row.status === 'SENT' ? 'This report was already sent.' : 'Approve the report before sending it.');
+      throw new ConflictException(
+        row.status === 'SENT'
+          ? 'This report was already sent.'
+          : 'Approve the report before sending it.',
+      );
     const { to, reason } = await this.recipients(row);
     if (!to.length) throw new BadRequestException(reason || 'No recipients.');
-    const pdf = await renderMonthlyReportPdf({ facts: row.facts, narrative: row.narrative, status: row.status });
-    const who = row.kind === 'CLIENT' ? row.facts.kind === 'CLIENT' ? row.facts.clientName : '' : 'StatCo portfolio';
-    const esc = (s: string) => s.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch] as string);
+    const pdf = await renderMonthlyReportPdf({
+      facts: row.facts,
+      narrative: row.narrative,
+      status: row.status,
+    });
+    const who =
+      row.kind === 'CLIENT'
+        ? row.facts.kind === 'CLIENT'
+          ? row.facts.clientName
+          : ''
+        : 'StatCo portfolio';
+    const esc = (s: string) =>
+      s.replace(
+        /[&<>"]/g,
+        (ch) =>
+          ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[
+            ch
+          ] as string,
+      );
     const body =
       NARRATIVE_KEYS.map((k) => `<p>${esc(row.narrative[k])}</p>`).join('') +
-      `<table style="border-collapse:collapse;font-size:13px">${factRows(row.facts)
-        .map(([a, b]) => `<tr><td style="padding:4px 12px 4px 0;color:#555">${esc(a)}</td><td style="padding:4px 0"><b>${esc(b)}</b></td></tr>`)
+      `<table style="border-collapse:collapse;font-size:13px">${factRows(
+        row.facts,
+      )
+        .map(
+          ([a, b]) =>
+            `<tr><td style="padding:4px 12px 4px 0;color:#555">${esc(a)}</td><td style="padding:4px 0"><b>${esc(b)}</b></td></tr>`,
+        )
         .join('')}</table><p>The full report is attached as a PDF.</p>`;
     const result = await this.email.send(
       to,
@@ -439,7 +550,15 @@ export class MonthlyReportsService {
       `Monthly compliance report · ${row.facts.periodLabel}`,
       body,
       undefined,
-      { attachments: [{ filename: `monthly-report-${row.period}.pdf`, content: pdf, contentType: 'application/pdf' }] },
+      {
+        attachments: [
+          {
+            filename: `monthly-report-${row.period}.pdf`,
+            content: pdf,
+            contentType: 'application/pdf',
+          },
+        ],
+      },
     );
     const ok = 'ok' in result && result.ok;
     const skipped = 'skipped' in result;
@@ -449,7 +568,17 @@ export class MonthlyReportsService {
          sent_at = CASE WHEN $2 = 'SENT' THEN now() ELSE sent_at END, sent_by=$3, sent_to=$4,
          send_status=$2, send_error=$5, updated_at=now()
        WHERE id=$1 AND status='APPROVED'`,
-      [id, sendStatus, user.id, to.join(','), ok ? null : skipped ? 'Email is disabled on this server (EMAIL_ENABLED is not true).' : (result as { error?: string }).error ?? 'Unknown error'],
+      [
+        id,
+        sendStatus,
+        user.id,
+        to.join(','),
+        ok
+          ? null
+          : skipped
+            ? 'Email is disabled on this server (EMAIL_ENABLED is not true).'
+            : ((result as { error?: string }).error ?? 'Unknown error'),
+      ],
     );
     return this.get(user, id);
   }

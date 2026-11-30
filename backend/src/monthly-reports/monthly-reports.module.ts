@@ -2,7 +2,10 @@ import { Module } from '@nestjs/common';
 import { AccessModule } from '../access/access.module';
 import { AiModule } from '../ai/ai.module';
 import { EmailModule } from '../email/email.module';
-import { ClientMonthlyReportsController, MonthlyReportsController } from './monthly-reports.controller';
+import {
+  ClientMonthlyReportsController,
+  MonthlyReportsController,
+} from './monthly-reports.controller';
 import { MonthlyReportsCron } from './monthly-reports.cron';
 import { MonthlyReportsService } from './monthly-reports.service';
 

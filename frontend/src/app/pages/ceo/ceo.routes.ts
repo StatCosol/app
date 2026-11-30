@@ -15,6 +15,8 @@ const CeoOversightComponent = () =>
   import('./oversight/ceo-cco-oversight.component').then(
     (m) => m.CeoCcoOversightComponent,
   );
+const MonthlyReportsPageComponent = () =>
+  import('../../shared/monthly-reports/monthly-reports-page.component').then((m) => m.MonthlyReportsPageComponent);
 const CeoExecutiveReportsPageComponent = () =>
   import('./ceo-executive-reports-page.component').then(
     (m) => m.CeoExecutiveReportsPageComponent,
@@ -49,6 +51,7 @@ export const CEO_ROUTES: Routes = [
       { path: 'followups', loadComponent: () => import('./sales/ceo-sales-followups.component').then(m => m.CeoSalesFollowupsComponent) },
       { path: 'receivables', loadComponent: () => import('./receivables/ceo-receivables.component').then(m => m.CeoReceivablesComponent) },
       { path: 'registers', loadComponent: CeoRegistersComponent },
+      { path: 'monthly-reports', loadComponent: MonthlyReportsPageComponent, data: { kind: 'CEO' } },
       { path: 'reports', loadComponent: CeoExecutiveReportsPageComponent },
       { path: 'notifications', loadComponent: CeoNotificationsComponent },
       { path: 'news', loadComponent: NewsDetailComponent },

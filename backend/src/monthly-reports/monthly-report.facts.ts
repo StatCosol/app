@@ -393,18 +393,35 @@ async function loadRaw(
 ): Promise<RawFacts> {
   const p = parsePeriod(period);
   const base = [clientIds, p.start, p.end];
-  const [items, trend, corrections, audits, expiries, returns, helpdesk, payroll] =
-    await Promise.all([
-      q(ITEMS_SQL, base),
-      q(TREND_SQL, [clientIds, p.start]),
-      q(CORRECTIONS_SQL, [clientIds, p.end]),
-      q(AUDITS_DONE_SQL, base),
-      q(EXPIRIES_SQL, [clientIds, p.end]),
-      q(RETURNS_SQL, [clientIds, p.year, p.month]),
-      q(HELPDESK_SQL, base),
-      q(PAYROLL_SQL, base),
-    ]);
-  return { items, trend, corrections, audits, expiries, returns, helpdesk, payroll };
+  const [
+    items,
+    trend,
+    corrections,
+    audits,
+    expiries,
+    returns,
+    helpdesk,
+    payroll,
+  ] = await Promise.all([
+    q(ITEMS_SQL, base),
+    q(TREND_SQL, [clientIds, p.start]),
+    q(CORRECTIONS_SQL, [clientIds, p.end]),
+    q(AUDITS_DONE_SQL, base),
+    q(EXPIRIES_SQL, [clientIds, p.end]),
+    q(RETURNS_SQL, [clientIds, p.year, p.month]),
+    q(HELPDESK_SQL, base),
+    q(PAYROLL_SQL, base),
+  ]);
+  return {
+    items,
+    trend,
+    corrections,
+    audits,
+    expiries,
+    returns,
+    helpdesk,
+    payroll,
+  };
 }
 
 function sumItems(rows: any[]): ItemCounts {
@@ -438,7 +455,13 @@ function helpdeskFrom(rows: any[]): HelpdeskCounts {
   const withSla = rows.reduce((s, r) => s + n(r.with_sla), 0);
   const metSla = rows.reduce((s, r) => s + n(r.met_sla), 0);
   const openBreached = rows.reduce((s, r) => s + n(r.open_breached), 0);
-  return { tickets, withSla, metSla, slaPercent: pct(metSla, withSla), openBreached };
+  return {
+    tickets,
+    withSla,
+    metSla,
+    slaPercent: pct(metSla, withSla),
+    openBreached,
+  };
 }
 
 function payrollFrom(rows: any[]): PayrollCounts {
@@ -545,7 +568,9 @@ export async function computeCeoFacts(
   const perClient = clients.map((c) => {
     const it = sumItems(by(raw.items, c.id));
     const s = pct(it.onTime, it.total);
-    const prevRows = by<any>(raw.trend, c.id).filter((r) => r.period === prevKey);
+    const prevRows = by<any>(raw.trend, c.id).filter(
+      (r) => r.period === prevKey,
+    );
     const prev = pct(
       prevRows.reduce((a, r) => a + n(r.on_time), 0),
       prevRows.reduce((a, r) => a + n(r.total), 0),
@@ -563,7 +588,11 @@ export async function computeCeoFacts(
   });
   const ranked = perClient
     .filter((c) => c.score !== null)
-    .sort((a, b) => (b.score as number) - (a.score as number) || a.clientName.localeCompare(b.clientName));
+    .sort(
+      (a, b) =>
+        (b.score as number) - (a.score as number) ||
+        a.clientName.localeCompare(b.clientName),
+    );
   const toRank = (c: (typeof perClient)[number]): ClientRanking => ({
     clientId: c.clientId,
     clientName: c.clientName,
@@ -572,15 +601,19 @@ export async function computeCeoFacts(
     missed: c.missed,
   });
 
-  const crmMap = new Map<string, { id: string | null; name: string; clientIds: string[] }>();
+  const crmMap = new Map<
+    string,
+    { id: string | null; name: string; clientIds: string[] }
+  >();
   for (const c of clients) {
     const row = crmRows.find((r) => r.client_id === c.id);
     const key = row?.crm_id ?? 'unassigned';
-    const entry: { id: string | null; name: string; clientIds: string[] } = crmMap.get(key) ?? {
-      id: row?.crm_id ?? null,
-      name: row?.crm_name ?? 'Unassigned',
-      clientIds: [],
-    };
+    const entry: { id: string | null; name: string; clientIds: string[] } =
+      crmMap.get(key) ?? {
+        id: row?.crm_id ?? null,
+        name: row?.crm_name ?? 'Unassigned',
+        clientIds: [],
+      };
     entry.clientIds.push(c.id);
     crmMap.set(key, entry);
   }
@@ -607,7 +640,10 @@ export async function computeCeoFacts(
         helpdeskSlaPercent: pct(met, withSla),
       };
     })
-    .sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || a.crmName.localeCompare(b.crmName));
+    .sort(
+      (a, b) =>
+        (b.score ?? -1) - (a.score ?? -1) || a.crmName.localeCompare(b.crmName),
+    );
 
   return {
     kind: 'CEO',
@@ -627,7 +663,10 @@ export async function computeCeoFacts(
     payroll: payrollFrom(raw.payroll),
     topClients: ranked.slice(0, 5).map(toRank),
     // Never repeat a top-five client in the bottom list.
-    bottomClients: ranked.slice(Math.max(5, ranked.length - 5)).reverse().map(toRank),
+    bottomClients: ranked
+      .slice(Math.max(5, ranked.length - 5))
+      .reverse()
+      .map(toRank),
     crmPerformance,
     trend,
     sections: [],

@@ -1,7 +1,9 @@
 import { ClientMonthFacts } from './monthly-report.facts';
 
 /** Shared spec fixture (not used at runtime). */
-export function sampleFacts(over: Partial<ClientMonthFacts> = {}): ClientMonthFacts {
+export function sampleFacts(
+  over: Partial<ClientMonthFacts> = {},
+): ClientMonthFacts {
   return {
     kind: 'CLIENT',
     clientId: 'c1',
@@ -18,7 +20,13 @@ export function sampleFacts(over: Partial<ClientMonthFacts> = {}): ClientMonthFa
     audits: { completed: 2, keyFindings: [] },
     expiries: { windowDays: 60, next60Days: 3, items: [] },
     returns: { due: 12, filed: 11, filedOnTime: 10 },
-    helpdesk: { tickets: 9, withSla: 8, metSla: 7, slaPercent: 87.5, openBreached: 1 },
+    helpdesk: {
+      tickets: 9,
+      withSla: 8,
+      metSla: 7,
+      slaPercent: 87.5,
+      openBreached: 1,
+    },
     payroll: { runs: 1, onTime: 1, onTimePercent: 100 },
     trend: [],
     sections: [],

@@ -1,4 +1,15 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, Res, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+  Res,
+  UseGuards,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { Response } from 'express';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
@@ -7,7 +18,11 @@ import { Roles } from '../auth/roles.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { ReqUser } from '../access/access-scope.service';
 import { MonthlyReportsService } from './monthly-reports.service';
-import { GenerateMonthlyReportDto, ListMonthlyReportsDto, UpdateMonthlyReportTextDto } from './monthly-reports.dto';
+import {
+  GenerateMonthlyReportDto,
+  ListMonthlyReportsDto,
+  UpdateMonthlyReportTextDto,
+} from './monthly-reports.dto';
 
 /** Staff review workflow: CRM (client reports), CCO (CEO report), ADMIN; CEO reads published. */
 @ApiTags('Monthly reports')
@@ -25,8 +40,16 @@ export class MonthlyReportsController {
 
   @Post('generate')
   @Roles('ADMIN', 'CRM', 'CCO')
-  generate(@CurrentUser() user: ReqUser, @Body() dto: GenerateMonthlyReportDto) {
-    return this.svc.generateFor(user, dto.kind, dto.clientId ?? null, dto.period);
+  generate(
+    @CurrentUser() user: ReqUser,
+    @Body() dto: GenerateMonthlyReportDto,
+  ) {
+    return this.svc.generateFor(
+      user,
+      dto.kind,
+      dto.clientId ?? null,
+      dto.period,
+    );
   }
 
   @Get(':id')
@@ -35,7 +58,11 @@ export class MonthlyReportsController {
   }
 
   @Get(':id/pdf')
-  async pdf(@CurrentUser() user: ReqUser, @Param('id', ParseUUIDPipe) id: string, @Res() res: Response) {
+  async pdf(
+    @CurrentUser() user: ReqUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Res() res: Response,
+  ) {
     const { buf, filename } = await this.svc.pdf(user, id);
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
@@ -44,19 +71,29 @@ export class MonthlyReportsController {
 
   @Patch(':id/text')
   @Roles('ADMIN', 'CRM', 'CCO')
-  updateText(@CurrentUser() user: ReqUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateMonthlyReportTextDto) {
+  updateText(
+    @CurrentUser() user: ReqUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateMonthlyReportTextDto,
+  ) {
     return this.svc.updateNarrative(user, id, dto);
   }
 
   @Post(':id/regenerate')
   @Roles('ADMIN', 'CRM', 'CCO')
-  regenerate(@CurrentUser() user: ReqUser, @Param('id', ParseUUIDPipe) id: string) {
+  regenerate(
+    @CurrentUser() user: ReqUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
     return this.svc.regenerate(user, id);
   }
 
   @Post(':id/approve')
   @Roles('ADMIN', 'CRM', 'CCO')
-  approve(@CurrentUser() user: ReqUser, @Param('id', ParseUUIDPipe) id: string) {
+  approve(
+    @CurrentUser() user: ReqUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
     return this.svc.approve(user, id);
   }
 
@@ -87,7 +124,11 @@ export class ClientMonthlyReportsController {
   }
 
   @Get(':id/pdf')
-  async pdf(@CurrentUser() user: ReqUser, @Param('id', ParseUUIDPipe) id: string, @Res() res: Response) {
+  async pdf(
+    @CurrentUser() user: ReqUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Res() res: Response,
+  ) {
     const { buf, filename } = await this.svc.pdf(user, id);
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);

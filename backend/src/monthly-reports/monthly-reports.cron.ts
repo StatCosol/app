@@ -23,9 +23,14 @@ export class MonthlyReportsCron {
       const r = await this.locks.runExclusive('monthly-reports:drafts', () =>
         this.reports.generateAllDrafts(period),
       );
-      if (r) this.log.log(`[monthly-reports] ${period} drafts created=${r.created} failed=${r.failed}`);
+      if (r)
+        this.log.log(
+          `[monthly-reports] ${period} drafts created=${r.created} failed=${r.failed}`,
+        );
     } catch (e) {
-      this.log.error(`[monthly-reports] draft generation failed: ${(e as Error).message}`);
+      this.log.error(
+        `[monthly-reports] draft generation failed: ${(e as Error).message}`,
+      );
     }
   }
 }
