@@ -1,4 +1,6 @@
-import { ChangeDetectionStrategy, ChangeDetectorRef, Component, OnDestroy, OnInit } from '@angular/core';
+import { ChangeDetectionStrategy, ChangeDetectorRef, Component, OnDestroy, OnInit, inject } from '@angular/core';
+import { AiDocCheckApi, AiDocCheckView, needsUploaderAttention, toAiDocCheckView } from '../../../shared/ai-doc-check/ai-doc-check.api';
+import { AiDocCheckResultComponent } from '../../../shared/ai-doc-check/ai-doc-check-result.component';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
@@ -56,6 +58,7 @@ interface MonthTrendRow {
   standalone: true,
   selector: 'app-branch-detail',
   imports: [
+    AiDocCheckResultComponent,
     CommonModule,
     FormsModule,
     RouterModule,
@@ -279,12 +282,75 @@ export class BranchDetailComponent implements OnInit, OnDestroy {
   onUploadFileSelect(event: Event): void {
     const input = event.target as HTMLInputElement;
     this.selectedUploadFile = input?.files?.[0] || null;
+    this.aiCheck = null;
+    this.aiApproved = false;
+  }
+
+  // AI reads the file before upload; suggestions only, never blocks on its own.
+  private readonly aiDocCheck = inject(AiDocCheckApi);
+  aiChecking = false;
+  aiCheck: { view: AiDocCheckView; pending: boolean } | null = null;
+  private aiApproved = false;
+
+  uploadAnyway(): void {
+    if (!this.aiCheck) return;
+    this.aiCheck = { ...this.aiCheck, pending: false };
+    this.aiApproved = true;
+    this.uploadDocument();
+  }
+
+  chooseAnotherFile(): void {
+    this.aiCheck = null;
+    this.aiApproved = false;
+    this.selectedUploadFile = null;
+    this.cdr.markForCheck();
   }
 
   uploadDocument(): void {
     if (!this.selectedUploadFile || !this.uploadDocType.trim()) {
       this.uploadError = 'Document type and file are required.';
       this.cdr.markForCheck();
+      return;
+    }
+
+    if (!this.aiApproved && /\.(pdf|png|jpe?g)$/i.test(this.selectedUploadFile.name)) {
+      const monthly = this.uploadCategory === 'COMPLIANCE_MONTHLY';
+      this.aiChecking = true;
+      this.aiCheck = null;
+      this.uploadError = '';
+      this.cdr.markForCheck();
+      this.aiDocCheck
+        .precheckBranch(this.branchId, {
+          file: this.selectedUploadFile,
+          docType: this.uploadDocType.trim(),
+          category: this.uploadCategory,
+          periodYear: monthly ? this.uploadYear : undefined,
+          periodMonth: monthly ? this.uploadMonth : undefined,
+        })
+        .pipe(
+          takeUntil(this.destroy$),
+          finalize(() => {
+            this.aiChecking = false;
+            this.cdr.markForCheck();
+          }),
+        )
+        .subscribe({
+          next: (res) => {
+            const view = toAiDocCheckView(res);
+            if (view && needsUploaderAttention(res)) {
+              this.aiCheck = { view, pending: true };
+              return;
+            }
+            this.aiCheck = view?.contentRead ? { view, pending: false } : null;
+            this.aiApproved = true;
+            this.uploadDocument();
+          },
+          error: () => {
+            // Master users and AI outages fall through to the normal upload.
+            this.aiApproved = true;
+            this.uploadDocument();
+          },
+        });
       return;
     }
 
@@ -300,6 +366,7 @@ export class BranchDetailComponent implements OnInit, OnDestroy {
       .pipe(
         takeUntil(this.destroy$),
         finalize(() => {
+          this.aiApproved = false;
           this.uploadBusy = false;
           this.cdr.markForCheck();
         }),
