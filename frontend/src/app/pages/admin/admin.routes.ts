@@ -19,6 +19,8 @@ const AdminHelpdeskCenterPageComponent = () =>
   );
 const AdminDigestComponent = () =>
   import('./digest/admin-digest.component').then((m) => m.AdminDigestComponent);
+const AdminWhatsAppComponent = () =>
+  import('./whatsapp/admin-whatsapp.component').then((m) => m.AdminWhatsAppComponent);
 const AdminPayrollAssignmentsComponent = () =>
   import('./payroll-assignments/admin-payroll-assignments.component').then(
     (m) => m.AdminPayrollAssignmentsComponent,
@@ -107,6 +109,7 @@ export const ADMIN_ROUTES: Routes = [
       { path: 'approvals', loadComponent: AdminApprovalsComponent },
       { path: 'notifications', loadComponent: AdminHelpdeskCenterPageComponent },
       { path: 'digest', loadComponent: AdminDigestComponent },
+      { path: 'whatsapp', loadComponent: AdminWhatsAppComponent },
       { path: 'ai-hub', loadComponent: AiDashboardComponent },
       { path: 'ai-risk', loadComponent: AiRiskComponent },
       { path: 'ai-audit', loadComponent: AiAuditComponent },
