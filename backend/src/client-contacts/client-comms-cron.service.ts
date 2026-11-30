@@ -43,6 +43,9 @@ interface MinimumWageRevisionItem {
   stateCode: string;
   skillCategory: string;
   scheduledEmployment: string | null;
+  zone: string | null;
+  occupation: string | null;
+  rateType: string;
   monthlyWage: number;
   dailyWage: number | null;
   effectiveFrom: string;
@@ -869,25 +872,45 @@ export class ClientCommsCronService {
       state_code: string;
       skill_category: string;
       scheduled_employment: string | null;
+      zone: string | null;
+      occupation: string | null;
+      rate_type: string;
       monthly_wage: string | number;
       daily_wage: string | number | null;
       effective_from: string;
       effective_to: string | null;
       source: string | null;
     }> = await this.ds.query(
-      `SELECT state_code, skill_category, scheduled_employment, monthly_wage,
-              daily_wage, effective_from, effective_to, source
-       FROM minimum_wages
-       WHERE effective_from >= ($1::date - INTERVAL '180 days')
-         AND (effective_to IS NULL OR effective_to >= CURRENT_DATE)
-       ORDER BY effective_from DESC, state_code ASC, skill_category ASC
-       LIMIT 160`,
-      [weekStart],
+      `WITH published AS (
+         SELECT DISTINCT ON (source_rate_id) snapshot
+           FROM minimum_wage_publications
+          ORDER BY source_rate_id, published_at DESC, id DESC
+       )
+       SELECT snapshot->>'state_code' AS state_code,
+              snapshot->>'skill_category' AS skill_category,
+              snapshot->>'scheduled_employment' AS scheduled_employment,
+              snapshot->>'zone' AS zone, snapshot->>'occupation' AS occupation,
+              snapshot->>'rate_type' AS rate_type,
+              snapshot->>'monthly_wage' AS monthly_wage,
+              snapshot->>'daily_wage' AS daily_wage,
+              snapshot->>'effective_from' AS effective_from,
+              snapshot->>'effective_to' AS effective_to, snapshot->>'source' AS source
+       FROM published
+       WHERE snapshot->>'rate_type' = 'TOTAL'
+         AND NULLIF(BTRIM(snapshot->>'zone'),'') IS NOT NULL
+         AND NULLIF(BTRIM(snapshot->>'occupation'),'') IS NOT NULL
+         AND (snapshot->>'effective_from')::date >= ($1::date - INTERVAL '180 days')
+         AND (NULLIF(snapshot->>'effective_to','') IS NULL OR (snapshot->>'effective_to')::date >= $2::date)
+       ORDER BY effective_from DESC, state_code ASC, skill_category ASC, zone, occupation`,
+      [weekStart, operationalDate()],
     );
     return rows.map((r) => ({
       stateCode: r.state_code,
       skillCategory: r.skill_category,
       scheduledEmployment: r.scheduled_employment,
+      zone: r.zone,
+      occupation: r.occupation,
+      rateType: r.rate_type,
       monthlyWage: Number(r.monthly_wage),
       dailyWage: r.daily_wage == null ? null : Number(r.daily_wage),
       effectiveFrom: r.effective_from,
@@ -1159,13 +1182,26 @@ export class ClientCommsCronService {
     if (!items.length) return '';
     const rows = items
       .map((item) => {
+        const basis =
+          item.rateType === 'TOTAL'
+            ? 'Verified total including applicable VDA'
+            : item.rateType === 'BASIC_ONLY'
+              ? 'Basic only — VDA not included'
+              : 'Rate basis unverified';
+        const amountLabel =
+          item.rateType === 'TOTAL'
+            ? 'Monthly total'
+            : item.rateType === 'BASIC_ONLY'
+              ? 'Monthly basic only'
+              : 'Recorded monthly amount';
+
         const schedule = item.scheduledEmployment
           ? ` / ${this.escapeHtml(item.scheduledEmployment)}`
           : ' / Default';
         const daily =
           item.dailyWage == null
             ? ''
-            : `<div style="min-width:150px;background:#f8fafc;border-radius:14px;padding:12px"><div style="font-size:12px;color:#64748b;margin-bottom:2px">Daily wage</div><div style="font-size:16px;font-weight:800;color:#0f172a">Rs. ${this.formatAmount(item.dailyWage)}</div></div>`;
+            : `<div style="min-width:150px;background:#f8fafc;border-radius:14px;padding:12px"><div style="font-size:12px;color:#64748b;margin-bottom:2px">Daily amount (${this.escapeHtml(item.rateType || 'unverified')})</div><div style="font-size:16px;font-weight:800;color:#0f172a">Rs. ${this.formatAmount(item.dailyWage)}</div></div>`;
         const source = item.source
           ? `<div style="font-size:12px;color:#64748b;margin-top:12px">Source: ${this.escapeHtml(
               item.source,
@@ -1176,9 +1212,10 @@ export class ClientCommsCronService {
           <div style="font-size:17px;line-height:1.3;color:#0f172a;font-weight:900;margin-bottom:12px">${this.escapeHtml(
             item.stateCode,
           )} - ${this.escapeHtml(item.skillCategory)}${schedule}</div>
+          <div style="font-size:13px;margin-bottom:12px">Zone: ${this.escapeHtml(item.zone || 'Unverified')} · Occupation: ${this.escapeHtml(item.occupation || 'Unverified')} · ${this.escapeHtml(basis)}</div>
           <div style="display:flex;gap:14px;flex-wrap:wrap">
             <div style="min-width:150px;background:#f8fafc;border-radius:14px;padding:12px">
-              <div style="font-size:12px;color:#64748b;margin-bottom:2px">Monthly wage</div>
+              <div style="font-size:12px;color:#64748b;margin-bottom:2px">${amountLabel}</div>
               <div style="font-size:18px;font-weight:900;color:#0f172a">Rs. ${this.formatAmount(
                 item.monthlyWage,
               )}</div>
@@ -1196,7 +1233,7 @@ export class ClientCommsCronService {
     return `<div style="margin:24px 0 8px">
       <div style="font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:#16a34a;font-weight:800;margin-bottom:8px">All India tracker</div>
       <div style="font-size:22px;line-height:1.25;color:#0f172a;font-weight:900;margin-bottom:8px">State-wise minimum wage revisions</div>
-      <div style="font-size:13px;line-height:1.6;color:#475569;margin-bottom:14px">Latest active entries from the minimum-wage master. Verify applicability by state, skill category and scheduled employment.</div>
+      <div style="font-size:13px;line-height:1.6;color:#475569;margin-bottom:14px">Admin-published totals. Verify applicability by state, skill, scheduled employment, zone and occupation. Publication alone does not apply a rate to your payroll.</div>
       ${rows}
     </div>`;
   }
