@@ -20,7 +20,9 @@ export class PredictiveRiskCronService {
         `Predictive risk ${r.asOf} → ${r.targetMonth}: ${r.stored} predictions stored`,
       );
     } catch (err) {
-      this.logger.error(`Predictive risk job failed: ${(err as Error).message}`);
+      this.logger.error(
+        `Predictive risk job failed: ${(err as Error).message}`,
+      );
     } finally {
       this.running = false;
     }

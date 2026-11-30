@@ -162,7 +162,9 @@ export class PredictiveRiskService {
    * only from the computed reasons/actions. AI off, failing or returning junk
    * leaves the deterministic sentence in place.
    */
-  async aiSentences(predictions: Prediction[]): Promise<Map<Prediction, string>> {
+  async aiSentences(
+    predictions: Prediction[],
+  ): Promise<Map<Prediction, string>> {
     const out = new Map<Prediction, string>();
     const candidates = predictions
       .filter((p) => p.band !== 'LOW')
@@ -219,14 +221,16 @@ export class PredictiveRiskService {
       subjectType?: SubjectType;
       limit?: number;
     },
-  ): Promise<{ asOfDate: string | null; targetMonth: string | null; items: AtRiskItem[] }> {
+  ): Promise<{
+    asOfDate: string | null;
+    targetMonth: string | null;
+    items: AtRiskItem[];
+  }> {
     const scope = await this.scope.resolve(user, q.clientId);
     if (!(await this.tableReady()))
       return { asOfDate: null, targetMonth: null, items: [] };
     const params: unknown[] = [];
-    const where: string[] = [
-      `p.as_of_date >= ($1::date - ${FRESH_DAYS})`,
-    ];
+    const where: string[] = [`p.as_of_date >= ($1::date - ${FRESH_DAYS})`];
     params.push(operationalDate());
     const push = (v: unknown) => {
       params.push(v);
@@ -240,7 +244,9 @@ export class PredictiveRiskService {
       where.push(`p.branch_id = ANY(${push(scope.branchIds ?? [])}::uuid[])`);
     if (q.clientId) where.push(`p.client_id = ${push(q.clientId)}::uuid`);
     if (q.subjectType) where.push(`p.subject_type = ${push(q.subjectType)}`);
-    const bands = q.bands?.length ? q.bands : (['HIGH', 'MEDIUM'] as RiskBand[]);
+    const bands = q.bands?.length
+      ? q.bands
+      : (['HIGH', 'MEDIUM'] as RiskBand[]);
     const limit = Math.min(Math.max(q.limit ?? 20, 1), 100);
     const rows: any[] = await this.ds.query(
       `WITH latest AS (
@@ -340,8 +346,14 @@ export class PredictiveRiskService {
       (a) => a.key === actionKey,
     );
     if (!action)
-      throw new BadRequestException('That action is not part of this prediction');
-    const sourceKey = taskSourceKey(row.subject_key, row.target_month, action.key);
+      throw new BadRequestException(
+        'That action is not part of this prediction',
+      );
+    const sourceKey = taskSourceKey(
+      row.subject_key,
+      row.target_month,
+      action.key,
+    );
     return this.ds.transaction(async (m) => {
       // Serialise concurrent clicks on the same action.
       await m.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [sourceKey]);
@@ -365,7 +377,10 @@ export class PredictiveRiskService {
           PREDICTIVE_TASK_MODULE,
           row.id,
           sourceKey,
-          `[At risk ${row.target_month}] ${subject}: ${action.text}`.slice(0, 500),
+          `[At risk ${row.target_month}] ${subject}: ${action.text}`.slice(
+            0,
+            500,
+          ),
           action.priority,
           action.dueDate,
         ],

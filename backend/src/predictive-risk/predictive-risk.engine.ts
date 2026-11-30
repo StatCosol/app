@@ -73,7 +73,11 @@ export interface Example {
 export const asOfForMonth = (month: string) =>
   addCalendarDays(monthStart(month), -1);
 
-const windowFor = (asOf: string, target: string, branchIds?: string[] | null) => ({
+const windowFor = (
+  asOf: string,
+  target: string,
+  branchIds?: string[] | null,
+) => ({
   asOf,
   targetStart: monthStart(target),
   targetEnd: monthEnd(target),
@@ -160,7 +164,11 @@ export async function computePredictions(
     branchIds?: string[] | null;
     tables?: TableSet;
   } = {},
-): Promise<{ predictions: Prediction[]; calibration: CalibrationSet; targetMonth: string }> {
+): Promise<{
+  predictions: Prediction[];
+  calibration: CalibrationSet;
+  targetMonth: string;
+}> {
   const tables = opts.tables ?? (await existingTables(query));
   const targetMonth = nextMonth(asOf);
   const w = windowFor(asOf, targetMonth, opts.branchIds);
@@ -200,12 +208,22 @@ export async function computePredictions(
       reasons: r.reasons,
       actions: r.actions,
       features: f,
-      summary: plainSummary(s.branchName, band, targetMonth, r.reasons, r.actions),
+      summary: plainSummary(
+        s.branchName,
+        band,
+        targetMonth,
+        r.reasons,
+        r.actions,
+      ),
       modelVersion: PREDICTIVE_RISK_MODEL_VERSION,
     });
   }
 
-  const contractors: ContractorSubject[] = await loadContractorSubjects(query, w, tables);
+  const contractors: ContractorSubject[] = await loadContractorSubjects(
+    query,
+    w,
+    tables,
+  );
   const cf = await loadContractorFeatures(query, w, tables);
   for (const s of contractors) {
     const f = cf.get(contractorKey(s.branchId, s.contractorUserId));
@@ -295,7 +313,8 @@ export async function runBacktest(
   const count = Math.min(Math.max(opts.months ?? 6, 1), 24);
   const calMonths = opts.calibrationMonths ?? 12;
   let last = opts.lastMonth ?? previousMonth(opts.today.slice(0, 7));
-  if (monthEnd(last) >= opts.today) last = previousMonth(opts.today.slice(0, 7));
+  if (monthEnd(last) >= opts.today)
+    last = previousMonth(opts.today.slice(0, 7));
   const evalMonths: string[] = [];
   for (let i = 0, m = last; i < count; i++, m = previousMonth(m))
     evalMonths.unshift(m);
@@ -335,36 +354,33 @@ export async function runBacktest(
       });
     }
   }
-  const summary: BacktestSummary[] = (['BRANCH', 'CONTRACTOR'] as SubjectType[]).map(
-    (type) => {
-      const rows = perMonth.filter((p) => p.subjectType === type);
-      const sum = (pick: (p: BacktestMonth) => BacktestCounts) =>
-        rows.reduce(
-          (acc, p) => {
-            const c = pick(p);
-            return {
-              tp: acc.tp + c.tp,
-              fp: acc.fp + c.fp,
-              fn: acc.fn + c.fn,
-              tn: acc.tn + c.tn,
-            };
-          },
-          zero(),
-        );
-      const high = sum((p) => p.high);
-      const hm = sum((p) => p.highOrMedium);
-      const total = rows.reduce((s, p) => s + p.rows, 0);
-      const missed = rows.reduce((s, p) => s + p.missed, 0);
-      return {
-        subjectType: type,
-        rows: total,
-        missed,
-        baseRate: total ? missed / total : null,
-        high: { ...high, ...metrics(high) },
-        highOrMedium: { ...hm, ...metrics(hm) },
-      };
-    },
-  );
+  const summary: BacktestSummary[] = (
+    ['BRANCH', 'CONTRACTOR'] as SubjectType[]
+  ).map((type) => {
+    const rows = perMonth.filter((p) => p.subjectType === type);
+    const sum = (pick: (p: BacktestMonth) => BacktestCounts) =>
+      rows.reduce((acc, p) => {
+        const c = pick(p);
+        return {
+          tp: acc.tp + c.tp,
+          fp: acc.fp + c.fp,
+          fn: acc.fn + c.fn,
+          tn: acc.tn + c.tn,
+        };
+      }, zero());
+    const high = sum((p) => p.high);
+    const hm = sum((p) => p.highOrMedium);
+    const total = rows.reduce((s, p) => s + p.rows, 0);
+    const missed = rows.reduce((s, p) => s + p.missed, 0);
+    return {
+      subjectType: type,
+      rows: total,
+      missed,
+      baseRate: total ? missed / total : null,
+      high: { ...high, ...metrics(high) },
+      highOrMedium: { ...hm, ...metrics(hm) },
+    };
+  });
   return {
     modelVersion: PREDICTIVE_RISK_MODEL_VERSION,
     months: evalMonths,
@@ -373,7 +389,8 @@ export async function runBacktest(
   };
 }
 
-const fmt = (v: number | null) => (v === null ? 'n/a' : `${(v * 100).toFixed(1)}%`);
+const fmt = (v: number | null) =>
+  v === null ? 'n/a' : `${(v * 100).toFixed(1)}%`;
 export function formatBacktest(r: BacktestReport): string {
   const lines = [
     `Predictive risk backtest (${r.modelVersion}) — months ${r.months[0]} … ${r.months[r.months.length - 1]}`,
@@ -385,7 +402,11 @@ export function formatBacktest(r: BacktestReport): string {
     lines.push(
       `| ${s.subjectType} | ${s.rows} | ${s.missed} (${fmt(s.baseRate)}) | ${fmt(s.high.precision)} | ${fmt(s.high.recall)} | ${fmt(s.highOrMedium.precision)} | ${fmt(s.highOrMedium.recall)} |`,
     );
-  lines.push('', '| Month | Subject | Rows | Missed | Calibrated | HIGH tp/fp/fn | H+M tp/fp/fn |', '|---|---|---|---|---|---|---|');
+  lines.push(
+    '',
+    '| Month | Subject | Rows | Missed | Calibrated | HIGH tp/fp/fn | H+M tp/fp/fn |',
+    '|---|---|---|---|---|---|---|',
+  );
   for (const p of r.perMonth)
     lines.push(
       `| ${p.month} | ${p.subjectType} | ${p.rows} | ${p.missed} | ${p.calibrated ? 'yes' : 'no (prior)'} | ${p.high.tp}/${p.high.fp}/${p.high.fn} | ${p.highOrMedium.tp}/${p.highOrMedium.fp}/${p.highOrMedium.fn} |`,

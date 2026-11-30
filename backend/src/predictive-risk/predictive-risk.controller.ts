@@ -30,7 +30,9 @@ import { RiskBand } from './predictive-risk.model';
 export class PredictiveRiskController {
   constructor(private readonly service: PredictiveRiskService) {}
 
-  @ApiOperation({ summary: 'Subjects likely to miss compliance next month (scoped)' })
+  @ApiOperation({
+    summary: 'Subjects likely to miss compliance next month (scoped)',
+  })
   @Get('at-risk')
   atRisk(@Query() q: AtRiskQueryDto, @CurrentUser() user: ReqUser) {
     return this.service.listAtRisk(user, {
@@ -41,7 +43,9 @@ export class PredictiveRiskController {
     });
   }
 
-  @ApiOperation({ summary: 'Create a task from a recommended action (idempotent)' })
+  @ApiOperation({
+    summary: 'Create a task from a recommended action (idempotent)',
+  })
   @Post('predictions/:id/tasks')
   createTask(
     @Param('id', ParseUUIDPipe) id: string,
@@ -51,14 +55,16 @@ export class PredictiveRiskController {
     return this.service.createTask(user, id, body.actionKey);
   }
 
-  @ApiOperation({ summary: 'Recompute today\'s predictions now (Admin/CEO)' })
+  @ApiOperation({ summary: "Recompute today's predictions now (Admin/CEO)" })
   @Post('run-now')
   @Roles('ADMIN', 'CEO')
   runNow() {
     return this.service.runDaily();
   }
 
-  @ApiOperation({ summary: 'Walk-forward backtest precision/recall (Admin/CEO)' })
+  @ApiOperation({
+    summary: 'Walk-forward backtest precision/recall (Admin/CEO)',
+  })
   @Get('backtest')
   @Roles('ADMIN', 'CEO')
   backtest(@Query() q: BacktestQueryDto) {

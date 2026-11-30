@@ -11,7 +11,10 @@ import {
   scoreBranch,
   scoreContractor,
 } from './predictive-risk.model';
-import { PredictiveRiskService, taskSourceKey } from './predictive-risk.service';
+import {
+  PredictiveRiskService,
+  taskSourceKey,
+} from './predictive-risk.service';
 import { asOfForMonth } from './predictive-risk.engine';
 
 const base = (): BranchFeatures => ({
@@ -70,7 +73,15 @@ describe('predictive risk model', () => {
   });
 
   it('does not penalise a branch with no history for lateness', () => {
-    const f = { ...base(), due3: 0, onTime3: 0, due6: 0, onTime6: 0, due12: 0, onTime12: 0 };
+    const f = {
+      ...base(),
+      due3: 0,
+      onTime3: 0,
+      due6: 0,
+      onTime6: 0,
+      due12: 0,
+      onTime12: 0,
+    };
     const r = scoreBranch(f, '2026-11-30', '2026-12');
     expect(r.limitedHistory).toBe(true);
     expect(r.score).toBe(0);
@@ -80,7 +91,13 @@ describe('predictive risk model', () => {
     const r = scoreContractor(
       {
         expiring: [
-          { kind: 'CONTRACTOR_DOCUMENT', name: 'Labour licence', reference: null, expiryDate: '2026-12-10', daysLeft: 10 },
+          {
+            kind: 'CONTRACTOR_DOCUMENT',
+            name: 'Labour licence',
+            reference: null,
+            expiryDate: '2026-12-10',
+            daysLeft: 10,
+          },
         ],
         openCorrections: 2,
         corrections6: 2,
@@ -110,16 +127,28 @@ describe('predictive risk model', () => {
     const cal = fitCalibration('BRANCH', ex);
     expect(cal.calibrated).toBe(true);
     const ps = cal.buckets.map((b) => b.probability);
-    for (let i = 1; i < ps.length; i++) expect(ps[i]).toBeGreaterThanOrEqual(ps[i - 1]);
+    for (let i = 1; i < ps.length; i++)
+      expect(ps[i]).toBeGreaterThanOrEqual(ps[i - 1]);
     expect(bandFor(probabilityFor(85, cal))).toBe('HIGH');
     expect(bandFor(probabilityFor(5, cal))).toBe('LOW');
   });
 
   it('writes a deterministic sentence without AI', () => {
     expect(
-      plainSummary('Pune', 'HIGH', '2026-12', [{ key: 'X', points: 9, text: 'Only 30% of items were done on time' }], [
-        { key: 'A', text: 'Collect documents early', dueDate: '2026-12-05', priority: 'HIGH' },
-      ]),
+      plainSummary(
+        'Pune',
+        'HIGH',
+        '2026-12',
+        [{ key: 'X', points: 9, text: 'Only 30% of items were done on time' }],
+        [
+          {
+            key: 'A',
+            text: 'Collect documents early',
+            dueDate: '2026-12-05',
+            priority: 'HIGH',
+          },
+        ],
+      ),
     ).toBe(
       'Pune is likely to miss compliance items in 2026-12 — mainly because only 30% of items were done on time. First step: Collect documents early.',
     );
@@ -135,12 +164,15 @@ describe('predictive risk model', () => {
   });
 
   it('compiles named placeholders to typed positional params, leaving casts alone', () => {
-    const c = compile('SELECT :asOf, :t1, :asOf::date, x::text WHERE :branchIds IS NULL', {
-      asOf: '2026-11-30',
-      targetStart: '2026-12-01',
-      targetEnd: '2026-12-31',
-      branchIds: [],
-    });
+    const c = compile(
+      'SELECT :asOf, :t1, :asOf::date, x::text WHERE :branchIds IS NULL',
+      {
+        asOf: '2026-11-30',
+        targetStart: '2026-12-01',
+        targetEnd: '2026-12-31',
+        branchIds: [],
+      },
+    );
     expect(c.sql).toBe(
       'SELECT $1::date, $2::date, $1::date::date, x::text WHERE $3::uuid[] IS NULL',
     );
@@ -149,13 +181,19 @@ describe('predictive risk model', () => {
 });
 
 describe('PredictiveRiskService', () => {
-  const make = (opts: { scope?: any; aiReady?: boolean; rows?: any[] } = {}) => {
+  const make = (
+    opts: { scope?: any; aiReady?: boolean; rows?: any[] } = {},
+  ) => {
     const queries: { sql: string; params: unknown[] }[] = [];
     const ds: any = {
       query: jest.fn(async (sql: string, params: unknown[] = []) => {
         queries.push({ sql, params });
-        if (sql.includes('to_regclass')) return [{ r: 'predictive_risk_predictions' }];
-        if (sql.includes('FROM predictive_risk_predictions p') && sql.includes('WHERE p.id'))
+        if (sql.includes('to_regclass'))
+          return [{ r: 'predictive_risk_predictions' }];
+        if (
+          sql.includes('FROM predictive_risk_predictions p') &&
+          sql.includes('WHERE p.id')
+        )
           return opts.rows ?? [];
         return [];
       }),
@@ -169,7 +207,13 @@ describe('PredictiveRiskService', () => {
       isReady: jest.fn(async () => opts.aiReady ?? false),
       completeWithTracking: jest.fn(),
     };
-    return { svc: new PredictiveRiskService(ds, scope, ai), ds, scope, ai, queries };
+    return {
+      svc: new PredictiveRiskService(ds, scope, ai),
+      ds,
+      scope,
+      ai,
+      queries,
+    };
   };
   const user: any = { id: 'u', userId: 'u', roleCode: 'CRM', clientId: null };
 
@@ -182,7 +226,9 @@ describe('PredictiveRiskService', () => {
   });
 
   it('restricts a branch user to own branches', async () => {
-    const t = make({ scope: { level: 'branches', clientId: 'c1', branchIds: ['b1'] } });
+    const t = make({
+      scope: { level: 'branches', clientId: 'c1', branchIds: ['b1'] },
+    });
     await t.svc.listAtRisk({ ...user, roleCode: 'CLIENT' }, {});
     const list = t.queries.find((q) => q.sql.includes('DISTINCT ON'))!;
     expect(list.sql).toContain('p.client_id = $2::uuid');
@@ -193,19 +239,25 @@ describe('PredictiveRiskService', () => {
   it('propagates scope refusal for another company', async () => {
     const t = make();
     t.scope.resolve.mockRejectedValueOnce(new ForbiddenException());
-    await expect(t.svc.listAtRisk(user, { clientId: 'other' })).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      t.svc.listAtRisk(user, { clientId: 'other' }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
   });
 
   it('works with AI off: no AI calls, deterministic sentence kept', async () => {
     const t = make({ aiReady: false });
-    const out = await t.svc.aiSentences([{ band: 'HIGH', probability: 0.8 } as any]);
+    const out = await t.svc.aiSentences([
+      { band: 'HIGH', probability: 0.8 } as any,
+    ]);
     expect(out.size).toBe(0);
     expect(t.ai.completeWithTracking).not.toHaveBeenCalled();
   });
 
   it('ignores malformed AI output', async () => {
     const t = make({ aiReady: true });
-    t.ai.completeWithTracking.mockResolvedValue({ content: '{"sentence":"line1\\nline2"}' });
+    t.ai.completeWithTracking.mockResolvedValue({
+      content: '{"sentence":"line1\\nline2"}',
+    });
     const out = await t.svc.aiSentences([
       { band: 'HIGH', probability: 0.8, reasons: [], actions: [] } as any,
     ]);
@@ -222,7 +274,14 @@ describe('PredictiveRiskService', () => {
       target_month: '2026-12',
       band: 'HIGH',
       branch_name: 'Pune',
-      actions: [{ key: 'EARLY_UPLOADS', text: 'Upload early', dueDate: '2026-12-05', priority: 'HIGH' }],
+      actions: [
+        {
+          key: 'EARLY_UPLOADS',
+          text: 'Upload early',
+          dueDate: '2026-12-05',
+          priority: 'HIGH',
+        },
+      ],
     };
     const t = make({ rows: [row] });
     t.ds.query.mockImplementation(async (sql: string) => {
@@ -232,9 +291,16 @@ describe('PredictiveRiskService', () => {
       if (sql.includes('INSERT INTO sla_tasks')) return [{ id: 't1' }];
       return [];
     });
-    await expect(t.svc.createTask(user, 'p1', 'EARLY_UPLOADS')).resolves.toEqual({ created: true, taskId: 't1' });
-    expect(t.scope.assertRecord).toHaveBeenCalledWith(user, { clientId: 'c1', branchId: 'b1' });
-    const insert = t.ds.query.mock.calls.find((c: any[]) => c[0].includes('INSERT INTO sla_tasks'));
+    await expect(
+      t.svc.createTask(user, 'p1', 'EARLY_UPLOADS'),
+    ).resolves.toEqual({ created: true, taskId: 't1' });
+    expect(t.scope.assertRecord).toHaveBeenCalledWith(user, {
+      clientId: 'c1',
+      branchId: 'b1',
+    });
+    const insert = t.ds.query.mock.calls.find((c: any[]) =>
+      c[0].includes('INSERT INTO sla_tasks'),
+    );
     expect(insert[1][4]).toBe(taskSourceKey('b1', '2026-12', 'EARLY_UPLOADS'));
 
     t.ds.query.mockImplementation(async (sql: string) => {
@@ -244,7 +310,11 @@ describe('PredictiveRiskService', () => {
       if (sql.includes('pg_advisory_xact_lock')) return [];
       throw new Error('must not insert twice');
     });
-    await expect(t.svc.createTask(user, 'p1', 'EARLY_UPLOADS')).resolves.toEqual({ created: false, taskId: 't1' });
-    await expect(t.svc.createTask(user, 'p1', 'NOPE')).rejects.toThrow('not part of this prediction');
+    await expect(
+      t.svc.createTask(user, 'p1', 'EARLY_UPLOADS'),
+    ).resolves.toEqual({ created: false, taskId: 't1' });
+    await expect(t.svc.createTask(user, 'p1', 'NOPE')).rejects.toThrow(
+      'not part of this prediction',
+    );
   });
 });

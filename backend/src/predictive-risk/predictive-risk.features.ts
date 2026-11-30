@@ -60,8 +60,7 @@ export interface Outcome {
   missed: number;
 }
 
-const TEST_PREFIX =
-  "'^(TEST[ _-]ONLY|SYNTHETIC[ _-]TEST[ _-]ONLY)([ .:_-]|$)'";
+const TEST_PREFIX = "'^(TEST[ _-]ONLY|SYNTHETIC[ _-]TEST[ _-]ONLY)([ .:_-]|$)'";
 const notTest = (col: string) => `COALESCE(${col}, '') !~* ${TEST_PREFIX}`;
 /** IST calendar date of a timestamp column (session time zone must be UTC). */
 export const ist = (col: string) =>

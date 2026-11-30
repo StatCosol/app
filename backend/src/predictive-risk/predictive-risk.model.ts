@@ -152,15 +152,11 @@ export function monthEnd(month: string): string {
 }
 export function nextMonth(date: string): string {
   const [y, m] = date.split('-').map(Number);
-  return m === 12
-    ? `${y + 1}-01`
-    : `${y}-${String(m + 1).padStart(2, '0')}`;
+  return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`;
 }
 export function previousMonth(month: string): string {
   const [y, m] = month.split('-').map(Number);
-  return m === 1
-    ? `${y - 1}-12`
-    : `${y}-${String(m - 1).padStart(2, '0')}`;
+  return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`;
 }
 
 export function scoreBranch(
@@ -220,8 +216,7 @@ export function scoreBranch(
   const soon = f.expiring.filter((e) => e.daysLeft <= 21).length;
   reasons.push({
     key: 'EXPIRIES',
-    points:
-      w.expiries * clamp01(f.expiring.length / 3 + (soon > 0 ? 0.5 : 0)),
+    points: w.expiries * clamp01(f.expiring.length / 3 + (soon > 0 ? 0.5 : 0)),
     text:
       f.expiring.length > 0
         ? `${f.expiring[0].name} expires in ${plural(f.expiring[0].daysLeft, 'day')}${f.expiring.length > 1 ? ` (+${f.expiring.length - 1} more within 60 days)` : ''}`
@@ -275,7 +270,10 @@ export function scoreBranch(
     actions.push({
       key: 'CLOSE_CORRECTIONS',
       text: `Close ${plural(f.openCorrections, 'open correction')} before ${targetMonth} starts`,
-      dueDate: maxDate(addCalendarDays(firstOfTarget, -1), addCalendarDays(asOf, 1)),
+      dueDate: maxDate(
+        addCalendarDays(firstOfTarget, -1),
+        addCalendarDays(asOf, 1),
+      ),
       priority: f.openCorrections >= 3 ? 'HIGH' : 'MEDIUM',
     });
   if (!limitedHistory && lateness >= 0.2)
@@ -474,7 +472,10 @@ export function fitCalibration(
   return { subjectType, rows: examples.length, calibrated, buckets };
 }
 
-export function probabilityFor(score: number, calibration?: Calibration): number {
+export function probabilityFor(
+  score: number,
+  calibration?: Calibration,
+): number {
   if (!calibration) return priorProbability(score);
   return calibration.buckets[bucketIndex(score)].probability;
 }
@@ -499,7 +500,10 @@ export function plainSummary(
   const why = reasons.length
     ? ` — mainly because ${reasons[0].text.charAt(0).toLowerCase()}${reasons[0].text.slice(1)}`
     : '';
-  const next = actions.length && band !== 'LOW' ? `. First step: ${actions[0].text}.` : '.';
+  const next =
+    actions.length && band !== 'LOW'
+      ? `. First step: ${actions[0].text}.`
+      : '.';
   return `${name} ${label} ${verb} compliance items in ${targetMonth}${why}${next}`;
 }
 
