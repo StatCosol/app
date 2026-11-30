@@ -101,7 +101,7 @@ import {
           </ui-stat-card>
           <ui-stat-card
             label="Avg Risk Score"
-            [value]="(summary?.avg_score | number:'1.0-0') || '0'"
+            [value]="($safeNavigationMigration(summary?.avg_score) | number:'1.0-0') || '0'"
             color="primary">
           </ui-stat-card>
         </div>

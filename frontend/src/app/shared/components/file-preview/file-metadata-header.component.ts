@@ -1,4 +1,4 @@
-import { Component, Input } from '@angular/core';
+import { Component, Input, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { SharedFilePreviewData } from './file-preview.model';
 
@@ -6,6 +6,7 @@ import { SharedFilePreviewData } from './file-preview.model';
   selector: 'ui-file-metadata-header',
   standalone: true,
   imports: [CommonModule],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <div class="border-b border-gray-200 p-4">
       <div class="flex items-start justify-between gap-4">
@@ -19,16 +20,16 @@ import { SharedFilePreviewData } from './file-preview.model';
 <span>Status: {{ file?.status }}</span>
 }
             @if (file?.uploadedAt) {
-<span>Uploaded: {{ file?.uploadedAt | date:'d MMM y, h:mm a' }}</span>
+<span>Uploaded: {{ $safeNavigationMigration(file?.uploadedAt) | date:'d MMM y, h:mm a' }}</span>
 }
             @if (file?.uploaderName) {
 <span>By: {{ file?.uploaderName }}</span>
 }
-            @if (file?.fileSize !== null && file?.fileSize !== undefined) {
-<span>Size: {{ formatSize(file?.fileSize) }}</span>
+            @if ($safeNavigationMigration(file?.fileSize) !== null && $safeNavigationMigration(file?.fileSize) !== undefined) {
+<span>Size: {{ formatSize($safeNavigationMigration(file?.fileSize)) }}</span>
 }
             @if (file?.dueDate) {
-<span>Due: {{ file?.dueDate | date:'d MMM y' }}</span>
+<span>Due: {{ $safeNavigationMigration(file?.dueDate) | date:'d MMM y' }}</span>
 }
           </div>
         </div>

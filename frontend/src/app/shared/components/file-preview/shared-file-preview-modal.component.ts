@@ -7,6 +7,7 @@ import {
   OnChanges,
   Output,
   SimpleChanges,
+  ChangeDetectionStrategy
 } from '@angular/core';
 
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
@@ -65,6 +66,7 @@ import { RejectionReasonBoxComponent } from './rejection-reason-box.component';
     </div>
 }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [`
     .file-preview-panel { max-height:calc(100dvh - 2rem); display:flex; flex-direction:column; min-width:0; }
     .file-preview-body { overflow:auto; min-height:0; }

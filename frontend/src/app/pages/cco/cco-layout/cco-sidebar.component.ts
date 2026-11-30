@@ -1,6 +1,6 @@
 import { activeNavigationItem, collapsedNavigationItems } from '../../../shared/navigation/active-navigation-item';
 import { ResponsiveNavigationDirective } from '../../../shared/directives/responsive-navigation.directive';
-import { Component, Input, Output, EventEmitter, OnChanges, OnDestroy, SimpleChanges } from '@angular/core';
+import { Component, Input, Output, EventEmitter, OnChanges, OnDestroy, SimpleChanges, ChangeDetectionStrategy } from '@angular/core';
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 
 import { Router, RouterModule, NavigationEnd } from '@angular/router';
@@ -147,6 +147,7 @@ interface SidebarItem {
 }
     </aside>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [`
     :host { display: contents; }
 

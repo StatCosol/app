@@ -12,7 +12,7 @@ import { StatcoWordmarkComponent } from '../../../shared/components/statco-wordm
   selector: 'app-cco-layout',
   standalone: true,
   host: { class: 'workspace-ui' },
-  changeDetection: ChangeDetectionStrategy.Default,
+  changeDetection: ChangeDetectionStrategy.Eager,
   imports: [PortalPagePurposeComponent, WorkspaceToolsComponent, RouterOutlet, CcoSidebarComponent, NewsTickerComponent, StatcoWordmarkComponent],
   template: `
     <div class="cco-shell">

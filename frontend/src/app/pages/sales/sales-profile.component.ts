@@ -1,4 +1,4 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, OnInit, ChangeDetectionStrategy } from '@angular/core';
 
 import { AuthService } from '../../core/auth.service';
 import { PageHeaderComponent } from '../../shared/ui';
@@ -7,6 +7,7 @@ import { PageHeaderComponent } from '../../shared/ui';
   selector: 'app-sales-profile',
   standalone: true,
   imports: [PageHeaderComponent],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <div class="max-w-2xl mx-auto space-y-5">
       <ui-page-header title="My Profile" subtitle="Your sales workspace identity"></ui-page-header>

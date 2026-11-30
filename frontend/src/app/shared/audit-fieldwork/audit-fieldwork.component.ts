@@ -6,6 +6,7 @@ import {
   OnChanges,
   OnDestroy,
   ChangeDetectorRef,
+  ChangeDetectionStrategy
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -59,6 +60,7 @@ interface Draft {
   selector: 'app-audit-fieldwork',
   imports: [CommonModule, FormsModule, AuditFilePreviewComponent],
   templateUrl: './audit-fieldwork.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['./audit-fieldwork.component.scss'],
 })
 export class AuditFieldworkComponent implements OnChanges, OnDestroy {

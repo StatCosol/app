@@ -1,6 +1,6 @@
 import { IconComponent } from '../ui/icon/icon.component';
 import { HttpClient } from '@angular/common/http';
-import { Component, OnDestroy, OnInit, signal } from '@angular/core';
+import { Component, OnDestroy, OnInit, signal, ChangeDetectionStrategy } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Subscription } from 'rxjs';
 import { ContractorPayrollWorkflowComponent } from './contractor-payroll-workflow.component';
@@ -9,6 +9,7 @@ import { ContractorPayrollWorkflowComponent } from './contractor-payroll-workflo
   standalone: true,
   selector: 'app-contractor-payroll-oversight',
   imports: [IconComponent, FormsModule, ContractorPayrollWorkflowComponent],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <details class="border rounded-lg p-4 my-4">
       <summary>Contractor payroll — approved packs and controlled reopening</summary>

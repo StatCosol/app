@@ -1,4 +1,4 @@
-import { Component, Input } from '@angular/core';
+import { Component, Input, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { TimelineEvent } from './timeline.model';
 import { ActorBadgeComponent } from './actor-badge.component';
@@ -8,6 +8,7 @@ import { StatusChangeRowComponent } from './status-change-row.component';
   selector: 'ui-timeline-event-card',
   standalone: true,
   imports: [CommonModule, ActorBadgeComponent, StatusChangeRowComponent],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <div class="border border-gray-200 rounded-lg p-3 bg-white">
       <div class="flex items-start justify-between gap-2">

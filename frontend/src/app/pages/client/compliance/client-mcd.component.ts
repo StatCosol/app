@@ -1,5 +1,5 @@
 import { AuthService } from '../../../core/auth.service';
-import { inject, Component, ChangeDetectorRef, OnDestroy } from '@angular/core';
+import { inject, Component, ChangeDetectorRef, OnDestroy, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
@@ -29,6 +29,7 @@ import { ClientReuploadInboxComponent } from './client-reupload-inbox.component'
     ClientReuploadInboxComponent,
   ],
   templateUrl: './client-mcd.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['../shared/client-theme.scss', './client-mcd.component.scss'],
 })
 export class ClientMcdComponent implements OnDestroy {

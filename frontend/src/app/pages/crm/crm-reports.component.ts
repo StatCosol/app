@@ -1,4 +1,4 @@
-import { ChangeDetectorRef, Component, OnInit, OnDestroy } from '@angular/core';
+import { ChangeDetectorRef, Component, OnInit, OnDestroy, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { forkJoin, Observable, of, Subject } from 'rxjs';
@@ -14,6 +14,7 @@ import { PageHeaderComponent, LoadingSpinnerComponent, StatusBadgeComponent, Act
   standalone: true,
   imports: [CommonModule, FormsModule, PageHeaderComponent, LoadingSpinnerComponent, StatusBadgeComponent, ActionButtonComponent, KpiTileComponent],
   templateUrl: './crm-reports.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['./crm-reports.component.scss'],
 })
 export class CrmReportsComponent implements OnInit, OnDestroy {

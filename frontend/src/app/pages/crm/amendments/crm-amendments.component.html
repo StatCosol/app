@@ -267,7 +267,7 @@
                 <span>Filed Date</span
                 ><strong>{{
                   selectedDetail?.filedDate
-                    ? (selectedDetail?.filedDate | date: 'dd MMM yyyy')
+                    ? ($safeNavigationMigration(selectedDetail?.filedDate) | date: 'dd MMM yyyy')
                     : '-'
                 }}</strong>
               </div>
@@ -375,11 +375,11 @@
                 <a [href]="item.evidenceUrl" target="_blank" class="compact-action evidence-link" title="Open Evidence" aria-label="Open Evidence" data-action-label="Open Evidence" data-action-icon="eye"><ui-icon name="eye" [size]="20" /></a>
               }
               @if (selectedDetail?.ackFilePath) {
-                <a [href]="selectedDetail?.ackFilePath" target="_blank" class="compact-action evidence-link"
+                <a [href]="$safeNavigationMigration(selectedDetail?.ackFilePath)" target="_blank" class="compact-action evidence-link"
                    title="Open Ack" aria-label="Open Ack" data-action-label="Open Ack" data-action-icon="eye"><ui-icon name="eye" [size]="20" /></a>
               }
               @if (selectedDetail?.challanFilePath) {
-                <a [href]="selectedDetail?.challanFilePath" target="_blank" class="compact-action evidence-link"
+                <a [href]="$safeNavigationMigration(selectedDetail?.challanFilePath)" target="_blank" class="compact-action evidence-link"
                    title="Open Challan" aria-label="Open Challan" data-action-label="Open Challan" data-action-icon="eye"><ui-icon name="eye" [size]="20" /></a>
               }
             </div>

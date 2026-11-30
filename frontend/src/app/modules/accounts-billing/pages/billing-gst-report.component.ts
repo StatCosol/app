@@ -1,6 +1,6 @@
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
 import { CommonModule } from '@angular/common';
-import { ChangeDetectorRef, Component, NgZone, OnInit } from '@angular/core';
+import { ChangeDetectorRef, Component, NgZone, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import {
   BillingClient,
@@ -21,6 +21,7 @@ interface ReportOption {
   selector: 'app-billing-gst-report',
   standalone: true,
   imports: [IconComponent, CommonModule, FormsModule],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <div class="p-6 space-y-6">
       <div class="flex items-start justify-between gap-4 flex-wrap">

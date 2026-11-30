@@ -1,5 +1,5 @@
 import { CrmScopeFilterComponent } from '../../../shared/ui/crm-scope-filter/crm-scope-filter.component';
-import { Component, OnInit, OnDestroy, ChangeDetectorRef } from '@angular/core';
+import { Component, OnInit, OnDestroy, ChangeDetectorRef, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
@@ -33,6 +33,7 @@ import { ToastService } from '../../../shared/toast/toast.service';
     DataTableComponent,
     TableCellDirective,
   ],
+  changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './crm-compliance-tasks.component.html',
 })
 export class CrmComplianceTasksComponent implements OnInit, OnDestroy {

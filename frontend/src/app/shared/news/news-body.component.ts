@@ -1,8 +1,9 @@
-import { Component, Input } from '@angular/core';
+import { Component, Input, ChangeDetectionStrategy } from '@angular/core';
 
 @Component({
   selector: 'app-news-body',
   standalone: true,
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `<div class="whitespace-pre-wrap break-words">@for (part of parts; track $index) {@if (part.url) {<a [href]="part.url" target="_blank" rel="noopener noreferrer" class="text-brand-600 underline">{{ part.text }}</a>} @else {<span>{{ part.text }}</span>}}</div>`,
 })
 export class NewsBodyComponent {

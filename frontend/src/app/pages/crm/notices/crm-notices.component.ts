@@ -1,5 +1,5 @@
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
-import { Component, OnInit, OnDestroy } from '@angular/core';
+import { Component, OnInit, OnDestroy, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Subject, Subscription, of, finalize, catchError, takeUntil, timeout } from 'rxjs';
@@ -24,6 +24,7 @@ import { CrmClientsApi } from '../../../core/api/crm-clients.api';
     EmptyStateComponent,
   ],
   templateUrl: './crm-notices.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['./crm-notices.component.scss'],
 })
 export class CrmNoticesComponent implements OnInit, OnDestroy {

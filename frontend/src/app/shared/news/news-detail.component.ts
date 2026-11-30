@@ -1,6 +1,6 @@
 import { NewsBodyComponent } from './news-body.component';
 import { IconComponent } from '../ui/icon/icon.component';
-import { Component, OnInit, OnDestroy, ChangeDetectorRef } from '@angular/core';
+import { Component, OnInit, OnDestroy, ChangeDetectorRef, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule, DatePipe, Location } from '@angular/common';
 import { ActivatedRoute, Router } from '@angular/router';
 import { Subject, EMPTY, of, combineLatest, takeUntil, finalize, timeout, switchMap, catchError, startWith } from 'rxjs';
@@ -300,6 +300,7 @@ import { ProtectedFileService } from '../files/services/protected-file.service';
     </div>
 }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [`
     /* ── Page ── */
     .news-page {

@@ -1,5 +1,5 @@
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
-import { Component, OnInit, OnDestroy, ChangeDetectorRef, inject } from '@angular/core';
+import { Component, OnInit, OnDestroy, ChangeDetectorRef, inject, ChangeDetectionStrategy } from '@angular/core';
 
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -41,6 +41,7 @@ const _DEFAULT_PACKAGE_ID_KEY = 'DEFAULT_INDIA';
     LoadingSpinnerComponent,
     ModalComponent
 ],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <div class="p-6 max-w-7xl mx-auto space-y-6">
       <ui-page-header title="Compliance Applicability" subtitle="Configure branch facts and manage applicable compliances">

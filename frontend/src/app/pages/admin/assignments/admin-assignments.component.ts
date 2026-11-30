@@ -1,4 +1,4 @@
-import { ChangeDetectorRef, Component, OnDestroy, OnInit, inject } from '@angular/core';
+import { ChangeDetectorRef, Component, OnDestroy, OnInit, inject, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { forkJoin, of, Subject } from 'rxjs';
@@ -36,6 +36,7 @@ type NamedOption = { id: string; name: string; meta?: Record<string, any> };
     LoadingSpinnerComponent
   ],
   templateUrl: './admin-assignments.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['./admin-assignments.component.scss']
 })
 export class AdminAssignmentsComponent implements OnInit, OnDestroy {

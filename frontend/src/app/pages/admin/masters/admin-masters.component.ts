@@ -1,5 +1,5 @@
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
-import { Component, OnInit, OnDestroy, ChangeDetectorRef } from '@angular/core';
+import { Component, OnInit, OnDestroy, ChangeDetectorRef, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Subject } from 'rxjs';
@@ -14,6 +14,7 @@ import { PageHeaderComponent, FormInputComponent, FormSelectComponent, SelectOpt
   selector: 'app-admin-masters',
   imports: [IconComponent, CommonModule, FormsModule, PageHeaderComponent, FormInputComponent, FormSelectComponent, ActionButtonComponent, DataTableComponent, TableCellDirective, StatusBadgeComponent, LoadingSpinnerComponent, EmptyStateComponent],
   templateUrl: './admin-masters.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['./admin-masters.component.scss'],
 })
 export class AdminMastersComponent implements OnInit, OnDestroy {
