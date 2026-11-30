@@ -1,6 +1,7 @@
 import '@angular/compiler';
 import { TestBed } from '@angular/core/testing';
 import { of } from 'rxjs';
+import { page } from 'vitest/browser';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { CrmMinimumWagesComponent } from './crm-minimum-wages.component';
 import { CrmMinimumWagesService } from '../../../core/crm-minimum-wages.service';
@@ -50,6 +51,25 @@ describe('Minimum wages read-only CRM page', () => {
     expect(api.update).not.toHaveBeenCalled();
     expect(api.remove).not.toHaveBeenCalled();
     expect(confirm).not.toHaveBeenCalled();
+  });
+  it('requires explicit total, zone and occupation before publication',async()=>{
+    const {component,api}=await setup('ADMIN');
+    component.publish(row);expect(api.publish).not.toHaveBeenCalled();
+    component.publish({...row,zone:'III',occupation:'Welder',rateType:'BASIC_ONLY'});expect(api.publish).not.toHaveBeenCalled();
+    component.publish({...row,zone:'III',occupation:'Welder',rateType:'TOTAL'});expect(api.publish).toHaveBeenCalledWith('test-rate');
+  });
+  it('preserves classification when editing a rate',async()=>{
+    const {component,api}=await setup('ADMIN');
+    component.openEdit({...row,zone:'III',occupation:'Welder',rateType:'TOTAL'});component.form.monthlyWage=12000;component.save();
+    expect(api.update).toHaveBeenCalledWith('test-rate',expect.objectContaining({zone:'III',occupation:'Welder',rateType:'TOTAL'}));
+  });
+  it.each([390,768,1440])('keeps classification controls usable at %s px',async width=>{
+    await page.viewport(width,900);const {fixture,host}=await setup('ADMIN');(host.querySelector('button[aria-label="Add Wage"]') as HTMLButtonElement).click();fixture.detectChanges();await fixture.whenStable();
+    for(const label of ['Wage zone','Wage occupation','Wage rate basis']) {
+      const control=host.querySelector('[aria-label="'+label+'"]') as HTMLElement;
+      expect(control).toBeTruthy();const rect=control.getBoundingClientRect();expect(rect.width).toBeGreaterThan(0);expect(rect.right).toBeLessThanOrEqual(width);
+    }
+    await page.screenshot({path:'../../../../../../docs/reviews/2026-11-30/wage-classification-'+width+'.png'});
   });
   it('retains Admin editing controls and saves through the existing API', async () => {
     const { host, component, api } = await setup('ADMIN');

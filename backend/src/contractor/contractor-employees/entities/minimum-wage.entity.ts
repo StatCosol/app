@@ -6,6 +6,7 @@ import {
   UpdateDateColumn,
   Index,
 } from 'typeorm';
+import { MinimumWageRateType } from '../../../common/minimum-wage-classification';
 
 export type MinimumWageSkill =
   | 'UNSKILLED'
@@ -42,6 +43,23 @@ export class MinimumWageEntity {
     nullable: true,
   })
   scheduledEmployment: string | null;
+
+  @Column({ type: 'varchar', length: 80, nullable: true })
+  zone: string | null;
+
+  @Column({ type: 'varchar', length: 160, nullable: true })
+  occupation: string | null;
+
+  @Column({
+    name: 'rate_type',
+    type: 'varchar',
+    length: 20,
+    default: 'UNSPECIFIED',
+  })
+  rateType: MinimumWageRateType;
+
+  @Column({ name: 'publication_required', type: 'boolean', default: true })
+  publicationRequired: boolean;
 
   @Column({
     name: 'monthly_wage',

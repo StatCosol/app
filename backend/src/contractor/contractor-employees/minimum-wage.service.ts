@@ -42,6 +42,8 @@ export class MinimumWageService {
     scheduledEmployment?: string | null,
     clientId?: string | null,
     branchId?: string | null,
+    zone?: string | null,
+    occupation?: string | null,
   ): Promise<MinimumWageLookupResult> {
     if (!stateCode || !skillCategory) {
       return { ok: true, reason: 'state or skill missing' };
@@ -63,6 +65,8 @@ export class MinimumWageService {
         skillCategory: skill,
         onDate: dateStr,
         scheduledEmployment: sched,
+        zone,
+        occupation,
       },
     );
     if (applied)
@@ -83,6 +87,21 @@ export class MinimumWageService {
         stateCode: String(stateCode).toUpperCase(),
       })
       .andWhere('mw.skill_category = :skill', { skill })
+      .andWhere(
+        "(mw.zone IS NULL OR UPPER(mw.zone)='ALL' OR LOWER(mw.zone)=LOWER(:zone))",
+        { zone: zone?.trim() || null },
+      )
+      .andWhere(
+        "(mw.occupation IS NULL OR UPPER(mw.occupation)='ALL' OR LOWER(mw.occupation)=LOWER(:occupation))",
+        { occupation: occupation?.trim() || null },
+      )
+      .andWhere(
+        "mw.rate_type = 'UNSPECIFIED' AND mw.zone IS NULL AND mw.occupation IS NULL",
+      )
+      .andWhere('mw.publication_required = false')
+      .andWhere(
+        "COALESCE(mw.notes,'') !~* 'BASIC_ONLY|VDA.{0,20}(unverified|pending)|unverified.{0,20}VDA'",
+      )
       .andWhere('mw.effective_from <= :dateStr', { dateStr })
       .andWhere('(mw.effective_to IS NULL OR mw.effective_to >= :dateStr)', {
         dateStr,
@@ -98,7 +117,16 @@ export class MinimumWageService {
     qb.orderBy(
       'CASE WHEN mw.scheduled_employment IS NULL THEN 1 ELSE 0 END',
       'ASC',
-    ).addOrderBy('mw.effective_from', 'DESC');
+    )
+      .addOrderBy(
+        "CASE WHEN mw.zone IS NULL OR UPPER(mw.zone)='ALL' THEN 1 ELSE 0 END",
+        'ASC',
+      )
+      .addOrderBy(
+        "CASE WHEN mw.occupation IS NULL OR UPPER(mw.occupation)='ALL' THEN 1 ELSE 0 END",
+        'ASC',
+      )
+      .addOrderBy('mw.effective_from', 'DESC');
 
     const row = await qb.getOne();
 
@@ -127,6 +155,8 @@ export class MinimumWageService {
     monthlySalary?: number | null;
     onDate?: string;
     scheduledEmployment?: string | null;
+    zone?: string | null;
+    occupation?: string | null;
   }): Promise<MinimumWageLookupResult> {
     const {
       stateCode,
@@ -144,6 +174,8 @@ export class MinimumWageService {
       scheduledEmployment,
       params.clientId,
       params.branchId,
+      params.zone,
+      params.occupation,
     );
     if (lookup.minimumMonthlyWage == null) return lookup;
 
@@ -171,6 +203,8 @@ export class MinimumWageService {
     monthlySalary?: number | null;
     onDate?: string;
     scheduledEmployment?: string | null;
+    zone?: string | null;
+    occupation?: string | null;
   }): Promise<string | null> {
     try {
       await this.validateSalary(params);
