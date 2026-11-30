@@ -570,6 +570,7 @@ export class AdminSidebarComponent implements OnDestroy {
         expanded: false,
         items: [
           { label: 'Minimum Wages', route: '/admin/minimum-wages', icon: this.svg('M9 5h6M9 9h6M9 13h6M5 3h14v18H5z') },
+          { label: 'Law Change Tracker', route: '/admin/law-tracker', icon: this.svg('M12 6v6l4 2M12 3a9 9 0 100 18 9 9 0 000-18z') },
           { label: 'Users', route: '/admin/users', icon: this.svg('M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z') },
           { label: 'Clients', route: '/admin/clients', icon: this.svg('M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4') },
           { label: 'Service Packages', route: '/admin/service-packages', icon: this.svg('M12 3l8 4v5c0 5-3.5 9.74-8 11-4.5-1.26-8-6-8-11V7l8-4zm-3 9l2 2 4-4') },
