@@ -1,0 +1,39 @@
+name: Root archive tooling
+on:
+  pull_request:
+    paths:
+      - package.json
+      - package-lock.json
+      - scripts/test-root-archives.mjs
+      - scripts/archive-types.spec.mts
+      - .github/workflows/root-tooling.yml
+  push:
+    branches: [main]
+    paths:
+      - package.json
+      - package-lock.json
+      - scripts/test-root-archives.mjs
+      - scripts/archive-types.spec.mts
+      - .github/workflows/root-tooling.yml
+permissions:
+  contents: read
+jobs:
+  archives:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        npm: [10, 11]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm install --global npm@${{ matrix.npm }}
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run test:archives
+      - run: npm run test:archive-types
+      - run: npm audit --omit=dev --audit-level=high
+      - run: git diff --exit-code -- package-lock.json
