@@ -124,9 +124,10 @@ interface FormState extends UpsertWagePayload {
       <ng-template uiTableCell="dailyWage" let-row>{{ row.dailyWage !== null && row.dailyWage !== undefined ? '₹' + (row.dailyWage | number:'1.2-2') : '—' }}</ng-template>
       <ng-template uiTableCell="effectiveTo" let-row>{{ row.effectiveTo || '—' }}</ng-template>
       <ng-template uiTableCell="scheduledEmployment" let-row>{{ row.scheduledEmployment || 'Default' }}</ng-template>
+      <ng-template uiTableCell="classification" let-row>{{ row.zone || 'Zone unverified' }} · {{ row.occupation || 'Occupation unverified' }} · {{ row.rateType || 'UNSPECIFIED' }}<span class="block text-xs">{{ row.publicationRequired === false ? 'Legacy automatic rate' : 'Prepared rate — publication and CRM application required' }}</span></ng-template>
       <ng-template uiTableCell="actions" let-row>
         <div class="flex gap-2">
-          <button class="compact-action text-brand-600 text-sm" (click)="publish(row)" [disabled]="publishing" aria-label="Publish rate">Publish</button>
+          <button class="compact-action text-brand-600 text-sm" (click)="publish(row)" [disabled]="publishing || !canPublish(row)" title="Verify total rate, zone and occupation before publishing" aria-label="Publish rate">Publish</button>
           <button class="compact-action text-brand-600 hover:underline text-sm" (click)="openEdit(row)" title="Edit" aria-label="Edit" data-action-label="Edit" data-action-icon="pencil"><ui-icon name="pencil" [size]="20" /></button>
           <button class="compact-action text-red-600 hover:underline text-sm" (click)="remove(row)" title="Delete" aria-label="Delete" data-action-label="Delete" data-action-icon="trash"><ui-icon name="trash" [size]="20" /></button>
         </div>
@@ -139,7 +140,7 @@ interface FormState extends UpsertWagePayload {
 <div
       class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
       (click)="cancelForm()">
-      <div class="bg-white rounded-lg shadow-xl max-w-2xl w-full p-6"
+      <div class="bg-white rounded-lg shadow-xl max-w-2xl w-full p-6 max-h-[90vh] overflow-y-auto"
         (click)="$event.stopPropagation()">
         <h3 class="text-lg font-semibold mb-4">{{ form.id ? 'Edit' : 'Add' }} Minimum Wage</h3>
         <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -162,6 +163,21 @@ interface FormState extends UpsertWagePayload {
               placeholder="leave blank for default / wildcard"
               class="w-full rounded-lg border-gray-300" />
           </div>
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">Zone</label>
+            <input type="text" maxlength="80" aria-label="Wage zone" [(ngModel)]="form.zone" class="w-full rounded-lg border-gray-300" />
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">Occupation / category</label>
+            <input type="text" maxlength="160" aria-label="Wage occupation" [(ngModel)]="form.occupation" class="w-full rounded-lg border-gray-300" />
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">Rate basis</label>
+            <select aria-label="Wage rate basis" [(ngModel)]="form.rateType" class="w-full rounded-lg border-gray-300">
+              <option value="UNSPECIFIED">Unverified</option><option value="BASIC_ONLY">Basic only</option><option value="TOTAL">Total minimum wage including applicable VDA</option>
+            </select>
+          </div>
+          <p class="text-sm md:col-span-2">Publishing requires a verified total, zone and occupation. Enter ALL only where the notification explicitly applies to all zones or occupations.</p>
           <div>
             <label class="block text-sm font-medium text-gray-700 mb-1">Monthly Wage *</label>
             <input type="number" min="0" step="0.01" [(ngModel)]="form.monthlyWage"
@@ -227,6 +243,7 @@ export class CrmMinimumWagesComponent implements OnInit, OnDestroy {
     { key: 'stateCode', header: 'State', width: '8%' },
     { key: 'skillCategory', header: 'Skill', width: '14%' },
     { key: 'scheduledEmployment', header: 'Schedule', width: '20%' },
+    { key: 'classification', header: 'Zone / Occupation / Basis' },
     { key: 'monthlyWage', header: 'Monthly', width: '12%' },
     { key: 'dailyWage', header: 'Daily', width: '10%' },
     { key: 'effectiveFrom', header: 'From', width: '10%' },
@@ -247,8 +264,12 @@ export class CrmMinimumWagesComponent implements OnInit, OnDestroy {
     return this.auth.getRoleCode() === 'ADMIN';
   }
 
+  canPublish(row: MinimumWageRow): boolean {
+    return row.rateType === 'TOTAL' && !!row.zone?.trim() && !!row.occupation?.trim();
+  }
+
   publish(row: MinimumWageRow): void {
-    if (!this.canManageRates || this.publishing) return;
+    if (!this.canManageRates || this.publishing || !this.canPublish(row)) return;
     this.publishing = true;
     this.api.publish(row.id).pipe(takeUntil(this.destroy$), finalize(() => {
       this.publishing = false; this.cdr.markForCheck();
@@ -323,6 +344,7 @@ export class CrmMinimumWagesComponent implements OnInit, OnDestroy {
       stateCode: row.stateCode,
       skillCategory: row.skillCategory,
       scheduledEmployment: row.scheduledEmployment ?? '',
+      zone: row.zone ?? '', occupation: row.occupation ?? '', rateType: row.rateType ?? 'UNSPECIFIED',
       monthlyWage: row.monthlyWage,
       dailyWage: row.dailyWage ?? null,
       effectiveFrom: row.effectiveFrom,
@@ -349,6 +371,7 @@ export class CrmMinimumWagesComponent implements OnInit, OnDestroy {
       stateCode: f.stateCode.trim().toUpperCase(),
       skillCategory: f.skillCategory,
       scheduledEmployment: f.scheduledEmployment?.toString().trim() || null,
+      zone: f.zone?.trim() || null, occupation: f.occupation?.trim() || null, rateType: f.rateType ?? 'UNSPECIFIED',
       monthlyWage: Number(f.monthlyWage),
       dailyWage: f.dailyWage != null && f.dailyWage !== ('' as any) ? Number(f.dailyWage) : null,
       effectiveFrom: f.effectiveFrom,
@@ -404,6 +427,7 @@ export class CrmMinimumWagesComponent implements OnInit, OnDestroy {
       'stateCode',
       'skillCategory',
       'scheduledEmployment',
+      'zone', 'occupation', 'rateType',
       'monthlyWage',
       'dailyWage',
       'effectiveFrom',
@@ -413,14 +437,15 @@ export class CrmMinimumWagesComponent implements OnInit, OnDestroy {
     ];
     const sample = [
       {
-        stateCode: 'KA',
+        stateCode: 'ZZ',
         skillCategory: 'UNSKILLED',
         scheduledEmployment: 'Shops & Establishments',
+        zone: '', occupation: '', rateType: 'UNSPECIFIED',
         monthlyWage: 17500,
         dailyWage: 673,
         effectiveFrom: '2026-04-01',
         effectiveTo: '',
-        source: 'Karnataka Govt notification dated 01-Apr-2026',
+        source: 'EXAMPLE ONLY - replace with verified official source',
         notes: '',
       },
     ];
@@ -477,6 +502,8 @@ export class CrmMinimumWagesComponent implements OnInit, OnDestroy {
         stateCode: String(r.stateCode || '').trim().toUpperCase(),
         skillCategory: skill,
         scheduledEmployment: r.scheduledEmployment ? String(r.scheduledEmployment).trim() : null,
+        zone: r.zone ? String(r.zone).trim() : null, occupation: r.occupation ? String(r.occupation).trim() : null,
+        rateType: r.rateType ? String(r.rateType).trim().toUpperCase() as UpsertWagePayload['rateType'] : 'UNSPECIFIED',
         monthlyWage: Number(r.monthlyWage),
         dailyWage: r.dailyWage !== '' && r.dailyWage != null ? Number(r.dailyWage) : null,
         effectiveFrom: this.normaliseDate(r.effectiveFrom),
@@ -529,9 +556,10 @@ export class CrmMinimumWagesComponent implements OnInit, OnDestroy {
       stateCode: '',
       skillCategory: 'UNSKILLED',
       scheduledEmployment: '',
+      zone: '', occupation: '', rateType: 'UNSPECIFIED',
       monthlyWage: 0,
       dailyWage: null,
-      effectiveFrom: new Date().toISOString().slice(0, 10),
+      effectiveFrom: new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }),
       effectiveTo: '',
       source: '',
       notes: '',
