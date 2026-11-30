@@ -109,8 +109,8 @@ export function guardNarrative(
   const rejected: Array<{ key: string; numbers: string[] }> = [];
   let usedAi = false;
   for (const key of NARRATIVE_KEYS) {
-    const text =
-      typeof ai?.[key] === 'string' ? (ai[key] as string).trim() : '';
+    const raw = ai?.[key];
+    const text = typeof raw === 'string' ? raw.trim() : '';
     if (!text) continue;
     const bad = unsupportedNumbers(text, allowed);
     if (bad.length) rejected.push({ key, numbers: bad });

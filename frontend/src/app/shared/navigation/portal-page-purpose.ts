@@ -167,6 +167,19 @@ add('crm', {
   'clients/:clientId/unit-documents': ['Manage this client’s unit records', 'Review certificates, registrations and other unit documents by branch. Confirm the document category and branch before uploading or replacing a record.'],
   'clients/:clientId/safety': ['Review this client’s safety evidence', 'Check safety requirements, submitted records and open actions for the selected client and branch. Review evidence before recording the available verification decision.'],
 });
+add('client', {
+  'monthly-reports': ['Approved monthly compliance reports', 'Read the monthly summary your StatCo team approved for your company: what changed, what is at risk and what to do next. Download the PDF to share it internally.'],
+});
+add('crm', {
+  'monthly-reports': ['Review monthly client reports', 'Check each draft against the facts table, edit the three paragraphs if needed, then approve. Only approved reports are visible to the client, and nothing is emailed until you choose Send.'],
+});
+add('cco', {
+  'monthly-reports': ['Review the CEO monthly report', 'Check the portfolio summary, top and bottom clients and CRM performance against the facts, edit the text if needed, then approve. The CEO sees only approved reports.'],
+});
+add('ceo', {
+  'monthly-reports': ['Approved monthly portfolio report', 'Read the month in three paragraphs with portfolio facts, top and bottom clients and CRM performance. Reports appear here after the CCO approves them.'],
+});
+
 export function portalPagePurpose(url: string): PagePurpose | undefined {
   const detail = detailPagePurpose(url);
   if (detail) return detail;
