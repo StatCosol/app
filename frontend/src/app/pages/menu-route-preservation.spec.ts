@@ -73,6 +73,7 @@ const BEFORE: Record<string, string[]> = {
     '/admin/service-packages',
     '/admin/sla',
     '/admin/users',
+    '/admin/whatsapp',
   ],
   auditor: [
     '/auditor/ai-audit',
