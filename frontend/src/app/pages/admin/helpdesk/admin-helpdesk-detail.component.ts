@@ -1,5 +1,5 @@
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
-import { ChangeDetectorRef, Component, OnDestroy, OnInit } from '@angular/core';
+import { ChangeDetectorRef, Component, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute, RouterModule } from '@angular/router';
 import { FormsModule } from '@angular/forms';
@@ -13,6 +13,7 @@ import { HelpdeskAttachmentsComponent } from '../../../shared/helpdesk/helpdesk-
   selector: 'app-admin-helpdesk-detail',
   standalone: true,
   imports: [IconComponent, CommonModule, RouterModule, FormsModule, PageHeaderComponent, HelpdeskAttachmentsComponent],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     @if (ticket) {
 <div class="space-y-6">

@@ -1,4 +1,4 @@
-import { Component, Input } from '@angular/core';
+import { Component, Input, ChangeDetectionStrategy } from '@angular/core';
 
 import { TimelineEvent } from './timeline.model';
 import { TimelineEventCardComponent } from './timeline-event-card.component';
@@ -7,6 +7,7 @@ import { TimelineEventCardComponent } from './timeline-event-card.component';
   selector: 'ui-shared-timeline',
   standalone: true,
   imports: [TimelineEventCardComponent],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <div class="space-y-2">
       @if (!events.length) {

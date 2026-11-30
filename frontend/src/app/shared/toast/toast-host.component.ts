@@ -1,6 +1,6 @@
 import { IconComponent } from '../ui/icon/icon.component';
 import { CommonModule } from '@angular/common';
-import { Component } from '@angular/core';
+import { Component, ChangeDetectionStrategy } from '@angular/core';
 import { ToastService } from './toast.service';
 
 @Component({
@@ -27,6 +27,7 @@ import { ToastService } from './toast.service';
 }
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [
     `
       .toast-host {

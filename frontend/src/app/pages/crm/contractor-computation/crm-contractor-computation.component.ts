@@ -1,7 +1,7 @@
 import { ContractorPayrollWorkflowComponent } from '../../../shared/contractor-payroll/contractor-payroll-workflow.component';
 
 import { HttpClient } from '@angular/common/http';
-import { Component, OnDestroy, OnInit } from '@angular/core';
+import { Component, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
 import { Subject, Subscription } from 'rxjs';
@@ -134,6 +134,7 @@ import {
 }
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [
     `
       .page { max-width: 1280px; margin: 0 auto; padding: 1.5rem; }

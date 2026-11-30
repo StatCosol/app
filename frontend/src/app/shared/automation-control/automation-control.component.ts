@@ -1,5 +1,5 @@
 import { IconComponent } from '../ui/icon/icon.component';
-import { Component, OnDestroy, OnInit, signal } from '@angular/core';
+import { Component, OnDestroy, OnInit, signal, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
@@ -63,6 +63,7 @@ interface Run {
   standalone: true,
   imports: [IconComponent, CommonModule, FormsModule, RouterLink],
   templateUrl: './automation-control.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './automation-control.component.scss',
 })
 export class AutomationControlComponent implements OnInit, OnDestroy {

@@ -1,4 +1,4 @@
-import { Component } from '@angular/core';
+import { Component, ChangeDetectionStrategy } from '@angular/core';
 
 import { BranchMcdComponent } from '../branch-mcd/branch-mcd.component';
 import { BranchReuploadInboxComponent } from './branch-reupload-inbox.component';
@@ -8,6 +8,7 @@ import { PageHeaderComponent } from '../../../shared/ui';
   standalone: true,
   selector: 'app-branch-monthly-compliance-page',
   imports: [BranchMcdComponent, BranchReuploadInboxComponent, PageHeaderComponent],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <div class="max-w-7xl mx-auto px-4 sm:px-6 pt-4">
       <ui-page-header

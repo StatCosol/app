@@ -1,4 +1,4 @@
-import { Component, OnInit, OnDestroy } from '@angular/core';
+import { Component, OnInit, OnDestroy, ChangeDetectionStrategy } from '@angular/core';
 import { Subject, takeUntil } from 'rxjs';
 import { ClientBranchesService } from '../../../core/client-branches.service';
 import { BranchInternsComponent } from '../../branch/branch-interns/branch-interns.component';
@@ -6,6 +6,7 @@ import { BranchInternsComponent } from '../../branch/branch-interns/branch-inter
   standalone: true,
   selector: 'app-client-interns',
   imports: [BranchInternsComponent],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     @if (error) {
       <p role="alert" class="p-4 text-red-700">

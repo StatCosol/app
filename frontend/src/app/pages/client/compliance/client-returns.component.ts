@@ -1,5 +1,5 @@
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
-import { Component, ChangeDetectorRef, OnDestroy } from '@angular/core';
+import { Component, ChangeDetectorRef, OnDestroy, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -34,6 +34,7 @@ type Filing = {
   selector: 'app-client-returns',
   imports: [IconComponent, CommonModule, FormsModule, PageHeaderComponent, EmptyStateComponent, LoadingSpinnerComponent, StatusBadgeComponent],
   templateUrl: './client-returns.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['../shared/client-theme.scss', './client-returns.component.scss'],
 })
 export class ClientReturnsComponent implements OnDestroy {

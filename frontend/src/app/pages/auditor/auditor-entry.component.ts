@@ -1,5 +1,5 @@
 import { IconComponent } from '../../shared/ui/icon/icon.component';
-import { ChangeDetectorRef, Component, OnDestroy, OnInit } from '@angular/core';
+import { ChangeDetectorRef, Component, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterModule } from '@angular/router';
 import { Subject, finalize, takeUntil } from 'rxjs';
@@ -9,6 +9,7 @@ import { AuditsService } from '../../core/audits.service';
   standalone: true,
   imports: [IconComponent, FormsModule, RouterModule],
   templateUrl: './auditor-entry.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['./auditor-audit-workspace.component.scss'],
 })
 export class AuditorEntryComponent implements OnInit, OnDestroy {

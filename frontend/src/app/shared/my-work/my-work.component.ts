@@ -1,5 +1,5 @@
 import { IconComponent } from '../ui/icon/icon.component';
-import { Component, OnDestroy, OnInit, signal } from '@angular/core';
+import { Component, OnDestroy, OnInit, signal, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
@@ -14,6 +14,7 @@ import { WorkItem, WorkResult } from './my-work.models';
   standalone: true,
   imports: [IconComponent, CommonModule, FormsModule, RouterModule],
   templateUrl: './my-work.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './my-work.component.scss',
 })
 export class MyWorkComponent implements OnInit, OnDestroy {

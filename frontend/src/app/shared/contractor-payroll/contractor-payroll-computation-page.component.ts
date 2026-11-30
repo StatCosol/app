@@ -3,7 +3,7 @@ import { ContractorAttendanceApprovalComponent } from './contractor-attendance-a
 import { ContractorPayrollWorkflowComponent } from './contractor-payroll-workflow.component';
 import { CommonModule } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
-import { ChangeDetectorRef, Component, NgZone, OnDestroy, OnInit } from '@angular/core';
+import { ChangeDetectorRef, Component, NgZone, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
 import { EMPTY, Observable, of, Subject } from 'rxjs';
@@ -159,6 +159,7 @@ interface LoadResult {
       }
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [`
     .page { padding: 24px; max-width: 1500px; margin: 0 auto; color: #0f172a; }
     .hero { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; margin-bottom: 18px; }

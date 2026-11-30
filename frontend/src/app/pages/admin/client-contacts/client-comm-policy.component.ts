@@ -1,4 +1,4 @@
-import { Component, Input, OnChanges, OnDestroy, inject, signal } from '@angular/core';
+import { Component, Input, OnChanges, OnDestroy, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
 import { Subscription } from 'rxjs';
@@ -7,6 +7,7 @@ import { environment } from '../../../../environments/environment';
 interface Policy { commType: string; requestDay: number; deadlineDay: number; enabled: boolean; version: number; }
 @Component({
   selector: 'app-client-comm-policy', standalone: true, imports: [FormsModule],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `<section class="bg-white border rounded-xl p-4 space-y-3" aria-label="Client reminder schedule">
     <h2 class="font-semibold">Monthly reminder schedule</h2>
     <p class="text-sm text-gray-600">Requests cover the previous month. Days are in Indian time. These dates control request emails; they do not change statutory or payroll deadlines. No past requests are sent when settings change.</p>

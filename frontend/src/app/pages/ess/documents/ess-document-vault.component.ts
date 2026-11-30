@@ -1,6 +1,6 @@
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
 import { downloadBlob } from "../../../shared/utils/download-blob";
-import { ChangeDetectorRef, Component, OnDestroy, OnInit } from '@angular/core';
+import { ChangeDetectorRef, Component, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Subject } from 'rxjs';
@@ -235,6 +235,7 @@ import { PageHeaderComponent } from '../../../shared/ui';
       (download)="downloadFromPreview()"
     ></ui-file-preview-modal>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [
     `
       .card { background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; }

@@ -1,4 +1,4 @@
-import { Component, OnInit, OnDestroy, ChangeDetectorRef } from '@angular/core';
+import { Component, OnInit, OnDestroy, ChangeDetectorRef, ChangeDetectionStrategy } from '@angular/core';
 
 import { Subject } from 'rxjs';
 import { takeUntil, finalize, timeout } from 'rxjs/operators';
@@ -9,6 +9,7 @@ import { CeoApiService } from '../../../core/api/ceo.api';
   selector: 'app-ceo-cco-oversight',
   standalone: true,
   imports: [PageHeaderComponent, EmptyStateComponent, LoadingSpinnerComponent],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <div class="max-w-7xl mx-auto px-4 sm:px-6 py-6">
       <ui-page-header

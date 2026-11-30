@@ -1,4 +1,4 @@
-import { Component, Input, Output, EventEmitter, OnChanges, SimpleChanges } from '@angular/core';
+import { Component, Input, Output, EventEmitter, OnChanges, SimpleChanges, ChangeDetectionStrategy } from '@angular/core';
 
 import { FormsModule } from '@angular/forms';
 import { TableColumn, TableQuery } from '../../models/table.model';
@@ -8,6 +8,7 @@ import { ColumnChooserComponent } from '../column-chooser/column-chooser.compone
   selector: 'app-table-toolbar',
   standalone: true,
   imports: [FormsModule, ColumnChooserComponent],
+  changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './table-toolbar.component.html',
 })
 export class TableToolbarComponent<T = any> implements OnChanges {

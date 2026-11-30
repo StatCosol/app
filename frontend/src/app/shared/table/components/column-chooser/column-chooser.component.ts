@@ -1,4 +1,4 @@
-import { Component, Input, Output, EventEmitter, HostListener, ElementRef } from '@angular/core';
+import { Component, Input, Output, EventEmitter, HostListener, ElementRef, ChangeDetectionStrategy } from '@angular/core';
 
 import { FormsModule } from '@angular/forms';
 import { TableColumn } from '../../models/table.model';
@@ -7,6 +7,7 @@ import { TableColumn } from '../../models/table.model';
   selector: 'app-column-chooser',
   standalone: true,
   imports: [FormsModule],
+  changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './column-chooser.component.html',
 })
 export class ColumnChooserComponent<T = any> {
