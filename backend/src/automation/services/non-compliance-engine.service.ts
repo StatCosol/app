@@ -70,6 +70,18 @@ export class NonComplianceEngineService {
       },
       manager,
     );
+    // Outside a caller's transaction only: a rolled-back raise must not have
+    // texted anyone. Transactional re-raises are covered by the weekly reminder.
+    if (!manager)
+      await this.notificationsService.sendNcCorrectionRequest({
+        ncId: nc.id,
+        userId: nc.requestedToUserId,
+        role: nc.requestedToRole || 'BRANCH',
+        clientId: audit.clientId,
+        branchId: audit.branchId,
+        documentName: nc.documentName,
+        auditCode: audit.auditCode || audit.id.slice(0, 8),
+      });
   }
 
   /** Close every open task (vendor or auditor) attached to this NC. */
@@ -281,9 +293,22 @@ export class NonComplianceEngineService {
             branchId: audit.branchId,
             subject,
             message,
+            documentName: nc.documentName,
+            auditCode,
           })
         )
           sent++;
+        // The auditee who has to fix it hears about it too (WhatsApp, weekly).
+        if (nc.requestedToUserId)
+          await this.notificationsService.sendNcCorrectionRequest({
+            ncId: nc.id,
+            userId: nc.requestedToUserId,
+            role: nc.requestedToRole || 'BRANCH',
+            clientId: audit.clientId,
+            branchId: audit.branchId,
+            documentName: nc.documentName,
+            auditCode,
+          });
       } catch (err) {
         failures++;
         this.logger.error(
