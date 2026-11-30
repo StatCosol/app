@@ -67,6 +67,7 @@ import { TaskCenterModule } from './task-center/task-center.module';
 import { NoticesModule } from './notices/notices.module';
 import { PerformanceAppraisalModule } from './performance-appraisal/performance-appraisal.module';
 import { AccountsBillingModule } from './accounts-billing/accounts-billing.module';
+import { GlobalSearchModule } from './search/global-search.module';
 import { ClientContactsModule } from './client-contacts/client-contacts.module';
 import { SalesModule } from './sales/sales.module';
 import { MobileAttendanceModule } from './mobile-attendance/mobile-attendance.module';
@@ -225,6 +226,7 @@ function positiveIntEnv(raw: string | undefined, fallback: number): number {
     NoticesModule,
     PerformanceAppraisalModule,
     AccountsBillingModule,
+    GlobalSearchModule,
     ClientContactsModule,
     SalesModule,
     MobileAttendanceModule,

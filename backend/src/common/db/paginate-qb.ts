@@ -2,6 +2,24 @@ import { ObjectLiteral, SelectQueryBuilder } from 'typeorm';
 import { Page } from '../types/page.type';
 
 /**
+ * Escape LIKE/ILIKE wildcards (`%`, `_`) and the escape character itself so
+ * user text is matched literally (PostgreSQL's default escape is backslash).
+ */
+export function escapeLike(text: string): string {
+  return text.replace(/[\\%_]/g, '\\$&');
+}
+
+/** `%text%` pattern: a literal "contains" match for ILIKE. */
+export function likeContains(text: string): string {
+  return `%${escapeLike(text.trim())}%`;
+}
+
+/** `text%` pattern: a literal "starts with" match for ILIKE. */
+export function likePrefix(text: string): string {
+  return `${escapeLike(text.trim())}%`;
+}
+
+/**
  * Add ILIKE search across whitelisted columns.
  * If `search` is falsy or `columns` is empty, the QB is returned unchanged.
  */
@@ -12,7 +30,7 @@ export function applySearch<T extends ObjectLiteral>(
 ): SelectQueryBuilder<T> {
   if (!search?.trim() || !columns.length) return qb;
   // Search is literal text: escape LIKE wildcards and its escape character.
-  const param = `%${search.trim().replace(/[\\%_]/g, '\\$&')}%`;
+  const param = likeContains(search);
   const clauses = columns.map((c) => `${c} ILIKE :__q`).join(' OR ');
   qb.andWhere(`(${clauses})`, { __q: param });
   return qb;
