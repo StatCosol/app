@@ -17,6 +17,7 @@ import {
   ClientContextStripComponent,
 } from '../../../shared/ui';
 import { ProtectedFileService } from '../../../shared/files/services/protected-file.service';
+import { AiDocCheckPanelComponent } from '../../../shared/ai-doc-check/ai-doc-check-panel.component';
 
 @Component({
   standalone: true,
@@ -30,6 +31,7 @@ import { ProtectedFileService } from '../../../shared/files/services/protected-f
     StatusBadgeComponent,
     FormSelectComponent,
     ClientContextStripComponent,
+    AiDocCheckPanelComponent,
   ],
   template: `
     <ui-page-header
@@ -154,6 +156,7 @@ import { ProtectedFileService } from '../../../shared/files/services/protected-f
       <div class="modal-card" (click)="$event.stopPropagation()">
         <h3 class="modal-title">{{ reviewAction === 'REJECTED' ? 'Reject' : 'Approve' }} Document</h3>
         <p class="text-sm text-gray-600 mb-3">{{ reviewingDoc.name || reviewingDoc.fileName }}</p>
+        <app-ai-doc-check-panel [documentId]="reviewingDoc.id" source="CONTRACTOR" />
         @if (reviewAction === 'REJECTED') {
 <div class="mb-3">
           <label class="text-sm font-medium text-gray-700" for="cd-review-notes">Reason for rejection</label>

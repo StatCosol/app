@@ -10,7 +10,9 @@ import {
   ConflictException,
   Injectable,
   Logger,
+  Optional,
 } from '@nestjs/common';
+import { AiDocumentCheckService } from '../ai/ai-document-check.service';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ContractorDocumentEntity } from './entities/contractor-document.entity';
@@ -60,7 +62,55 @@ export class ContractorDocumentsService {
     private readonly observationRepo: Repository<AuditObservationEntity>,
     private readonly riskCache: AiRiskCacheInvalidatorService,
     private readonly reconciliation?: PayrollDocumentReconciliationService,
+    @Optional() private readonly aiDocCheck?: AiDocumentCheckService,
   ) {}
+
+  /**
+   * AI reads the saved file in the background for the reviewer. It never
+   * blocks or fails the upload, and never changes the document.
+   */
+  private queueAiCheck(documentId: string, userId: string) {
+    this.aiDocCheck
+      ?.checkAfterUpload('CONTRACTOR', documentId, userId)
+      .catch((e) =>
+        this.logger.warn(`AI document check skipped: ${e?.message}`),
+      );
+  }
+
+  /**
+   * Read a file BEFORE it is uploaded so the contractor sees what AI found
+   * and can choose to upload anyway. Same branch-mapping rule as upload.
+   */
+  async precheckUpload(
+    user: ReqUser,
+    dto: { branchId: string; docType: string; title?: string; month?: string },
+    file: Express.Multer.File,
+  ) {
+    if (!user?.id || !user?.clientId)
+      throw new BadRequestException('Contractor is not linked to a client');
+    if (!file?.buffer) throw new BadRequestException('file is required');
+    const link = await this.branchContractorRepo.findOne({
+      where: {
+        clientId: user.clientId,
+        branchId: dto.branchId,
+        contractorUserId: user.id,
+      },
+    });
+    if (!link)
+      throw new BadRequestException('Contractor is not mapped to this branch');
+    if (!this.aiDocCheck) return { aiAvailable: false, result: 'PENDING' };
+    return this.aiDocCheck.precheckUpload({
+      source: 'CONTRACTOR',
+      buffer: file.buffer,
+      createdBy: user.id,
+      clientId: user.clientId,
+      branchId: dto.branchId,
+      contractorUserId: user.id,
+      docType: dto.docType,
+      title: dto.title ?? null,
+      periodMonth: dto.month ?? null,
+    });
+  }
 
   private toUploadsRelativePath(filePath: string): string {
     const uploadsRoot = path.resolve(process.cwd(), 'uploads');
@@ -259,6 +309,7 @@ export class ContractorDocumentsService {
       .catch((e) =>
         this.logger.warn('riskCache invalidation failed', e?.message),
       );
+    this.queueAiCheck(saved.id, user.id);
     return {
       id: saved.id,
       contractorUserId: saved.contractorUserId,
@@ -579,6 +630,7 @@ export class ContractorDocumentsService {
       .catch((e) =>
         this.logger.warn('riskCache invalidation failed', e?.message),
       );
+    this.queueAiCheck(saved.id, user.id);
     return {
       id: saved.id,
       contractorUserId: saved.contractorUserId,

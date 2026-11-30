@@ -349,6 +349,10 @@
                 <td>
                   <div class="strong">{{ doc.fileName }}</div>
                   <div class="minor">by {{ doc.uploadedByName || 'Branch User' }}</div>
+                  <button type="button" class="standard-action link" (click)="aiOpen[doc.id] = !aiOpen[doc.id]" [attr.aria-expanded]="!!aiOpen[doc.id]">{{ aiOpen[doc.id] ? 'Hide AI check' : 'AI check' }}</button>
+                  @if (aiOpen[doc.id]) {
+                    <app-ai-doc-check-panel [documentId]="doc.id" source="BRANCH" />
+                  }
                 </td>
                 <td>{{ doc.branchName || '-' }}</td>
                 <td>{{ doc.category || '-' }}</td>
@@ -448,6 +452,10 @@
     <div><dt>Branch / unit</dt><dd>{{ doc.branchName || '-' }}</dd></div>
     <div><dt>Document type</dt><dd>{{ formatLabel(doc.docType) }}</dd></div>
    </dl>
+   <button type="button" class="standard-action link" (click)="aiOpen[doc.id] = !aiOpen[doc.id]" [attr.aria-expanded]="!!aiOpen[doc.id]">{{ aiOpen[doc.id] ? 'Hide AI check' : 'AI check' }}</button>
+   @if (aiOpen[doc.id]) {
+     <app-ai-doc-check-panel [documentId]="doc.id" source="CONTRACTOR" />
+   }
    <div class="document-review__decision"><label>Auditor remarks
                   <textarea
                     rows="3"
