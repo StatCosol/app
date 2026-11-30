@@ -43,9 +43,19 @@ const rule = (over: Partial<StoredRule> = {}): StoredRule => ({
 });
 
 const ruleRow = (r: StoredRule) => ({
-  id: r.id, client_id: r.clientId, name: r.name, description: r.description, trigger: r.trigger,
-  conditions: r.conditions, steps: r.steps, run_at: r.runAt, max_actions_per_run: r.maxActionsPerRun,
-  enabled: r.enabled, owner_role: r.ownerRole, template_key: r.templateKey, version: r.version,
+  id: r.id,
+  client_id: r.clientId,
+  name: r.name,
+  description: r.description,
+  trigger: r.trigger,
+  conditions: r.conditions,
+  steps: r.steps,
+  run_at: r.runAt,
+  max_actions_per_run: r.maxActionsPerRun,
+  enabled: r.enabled,
+  owner_role: r.ownerRole,
+  template_key: r.templateKey,
+  version: r.version,
 });
 
 /** Minimal in-memory stand-in for the tables the engine touches. */
@@ -59,10 +69,16 @@ function fakeDb(subjects: RuleSubject[], r: StoredRule) {
     if (/^\s*(INSERT|UPDATE|DELETE|WITH changed)/i.test(sql)) writes.push(sql);
     if (sql.includes('pg_try_advisory_lock')) return [{ locked: true }];
     if (sql.includes('pg_advisory_unlock')) return [];
-    if (sql.includes('FROM automation_rules r LEFT JOIN clients')) return [ruleRow(r)];
-    if (sql.includes('SELECT * FROM automation_runs WHERE request_key')) return runs.filter((x) => x.request_key === params[0]);
+    if (sql.includes('FROM automation_rules r LEFT JOIN clients'))
+      return [ruleRow(r)];
+    if (sql.includes('SELECT * FROM automation_runs WHERE request_key'))
+      return runs.filter((x) => x.request_key === params[0]);
     if (sql.includes('INSERT INTO automation_runs')) {
-      const run = { id: 'run-' + (runs.length + 1), request_key: params[2], status: 'RUNNING' };
+      const run = {
+        id: 'run-' + (runs.length + 1),
+        request_key: params[2],
+        status: 'RUNNING',
+      };
       runs.push(run);
       return [run];
     }
@@ -73,11 +89,18 @@ function fakeDb(subjects: RuleSubject[], r: StoredRule) {
     }
     if (sql.includes('FROM (')) return subjects;
     if (sql.includes('INSERT INTO automation_rule_subjects'))
-      for (const k of params[1] as string[]) if (!firstSeen.has(k)) firstSeen.set(k, params[2]);
+      for (const k of params[1] as string[])
+        if (!firstSeen.has(k)) firstSeen.set(k, params[2]);
     if (sql.includes('FROM automation_rule_subjects WHERE'))
-      return [...firstSeen].map(([subject_key, first]) => ({ subject_key, first }));
+      return [...firstSeen].map(([subject_key, first]) => ({
+        subject_key,
+        first,
+      }));
     if (sql.includes('FROM automation_rule_firings WHERE'))
-      return [...firings].map((k) => ({ step_index: Number(k.split('|')[0]), subject_key: k.split('|')[1] }));
+      return [...firings].map((k) => ({
+        step_index: Number(k.split('|')[0]),
+        subject_key: k.split('|')[1],
+      }));
     if (sql.includes('INSERT INTO automation_rule_firings')) {
       const k = `${params[1]}|${params[2]}`;
       if (firings.has(k)) return [];
@@ -92,18 +115,38 @@ function fakeDb(subjects: RuleSubject[], r: StoredRule) {
       transactions++;
       return fn({ query });
     }),
-    createQueryRunner: () => ({ connect: jest.fn(), release: jest.fn(), query }),
+    createQueryRunner: () => ({
+      connect: jest.fn(),
+      release: jest.fn(),
+      query,
+    }),
   };
-  return { ds, firstSeen, firings, runs, writes, transactions: () => transactions };
+  return {
+    ds,
+    firstSeen,
+    firings,
+    runs,
+    writes,
+    transactions: () => transactions,
+  };
 }
 
 function engine(db: ReturnType<typeof fakeDb>) {
   const actions: any = {
-    apply: jest.fn(async (_m: any, _r: any, _s: number, _a: number, action: any) => ({
-      outcome: { type: action.type, recipientRole: action.recipientRole, recipients: [{ id: 'u1', name: 'U' }] },
-      after: [],
+    apply: jest.fn(
+      async (_m: any, _r: any, _s: number, _a: number, action: any) => ({
+        outcome: {
+          type: action.type,
+          recipientRole: action.recipientRole,
+          recipients: [{ id: 'u1', name: 'U' }],
+        },
+        after: [],
+      }),
+    ),
+    describe: jest.fn(async (_r: any, action: any) => ({
+      type: action.type,
+      recipients: [{ id: 'u1', name: 'U' }],
     })),
-    describe: jest.fn(async (_r: any, action: any) => ({ type: action.type, recipients: [{ id: 'u1', name: 'U' }] })),
   };
   return { svc: new RuleEngineService(db.ds, actions), actions };
 }
@@ -113,10 +156,22 @@ describe('RuleEngineService', () => {
     const r = rule();
     const db = fakeDb([subject('a'), subject('b')], r);
     const { svc, actions } = engine(db);
-    const first = await svc.execute(RULE, 'MANUAL', 'rule:x:request:1', 'actor', '2026-12-01');
+    const first = await svc.execute(
+      RULE,
+      'MANUAL',
+      'rule:x:request:1',
+      'actor',
+      '2026-12-01',
+    );
     expect(first.status).toBe('SUCCEEDED');
     expect(first.result.stepsFired).toBe(2); // only step 0 is due on day 0
-    const second = await svc.execute(RULE, 'MANUAL', 'rule:x:request:2', 'actor', '2026-12-01');
+    const second = await svc.execute(
+      RULE,
+      'MANUAL',
+      'rule:x:request:2',
+      'actor',
+      '2026-12-01',
+    );
     expect(second.result.stepsFired).toBe(0);
     expect(second.result.alreadyFired).toBe(2);
     expect(actions.apply).toHaveBeenCalledTimes(2);
@@ -125,8 +180,20 @@ describe('RuleEngineService', () => {
   it('returns the earlier run for a repeated request id instead of running again', async () => {
     const db = fakeDb([subject('a')], rule());
     const { svc, actions } = engine(db);
-    const a = await svc.execute(RULE, 'MANUAL', 'rule:x:request:same', null, '2026-12-01');
-    const b = await svc.execute(RULE, 'MANUAL', 'rule:x:request:same', null, '2026-12-01');
+    const a = await svc.execute(
+      RULE,
+      'MANUAL',
+      'rule:x:request:same',
+      null,
+      '2026-12-01',
+    );
+    const b = await svc.execute(
+      RULE,
+      'MANUAL',
+      'rule:x:request:same',
+      null,
+      '2026-12-01',
+    );
     expect(b.id).toBe(a.id);
     expect(actions.apply).toHaveBeenCalledTimes(1);
   });
@@ -135,7 +202,9 @@ describe('RuleEngineService', () => {
     const db = fakeDb([subject('a')], rule());
     const { svc, actions } = engine(db);
     db.firings.add('0|a');
-    expect(await svc.fireStep(rule(), 0, subject('a'), 'run', '2026-12-01')).toBeNull();
+    expect(
+      await svc.fireStep(rule(), 0, subject('a'), 'run', '2026-12-01'),
+    ).toBeNull();
     expect(actions.apply).not.toHaveBeenCalled();
   });
 
@@ -178,7 +247,12 @@ describe('RuleEngineService', () => {
     const preview = await svc.dryRun(r, '2026-12-01');
     expect(preview.matched).toBe(2);
     expect(preview.wouldFire).toHaveLength(2);
-    expect(preview.upcoming.map((u) => u.on)).toEqual(['2026-12-04', '2026-12-08', '2026-12-04', '2026-12-08']);
+    expect(preview.upcoming.map((u) => u.on)).toEqual([
+      '2026-12-04',
+      '2026-12-08',
+      '2026-12-04',
+      '2026-12-08',
+    ]);
     expect(db.writes).toEqual([]);
     expect(db.transactions()).toBe(0);
     expect(actions.apply).not.toHaveBeenCalled();
@@ -189,20 +263,28 @@ describe('RuleEngineService', () => {
     const db = fakeDb([subject('a')], r);
     const { svc } = engine(db);
     await svc.dryRun({ ...r, id: undefined });
-    expect(db.ds.query.mock.calls.some(([sql]: [string]) => sql.includes('automation_rule_firings'))).toBe(false);
+    expect(
+      db.ds.query.mock.calls.some(([sql]: [string]) =>
+        sql.includes('automation_rule_firings'),
+      ),
+    ).toBe(false);
   });
 
   it('refuses to execute a disabled rule', async () => {
     const db = fakeDb([subject('a')], rule({ enabled: false }));
     const { svc } = engine(db);
-    await expect(svc.execute(RULE, 'MANUAL', 'k', null)).rejects.toBeInstanceOf(ConflictException);
+    await expect(svc.execute(RULE, 'MANUAL', 'k', null)).rejects.toBeInstanceOf(
+      ConflictException,
+    );
   });
 
   it('records every execution in the Control Centre run history', async () => {
     const db = fakeDb([subject('a')], rule());
     const { svc } = engine(db);
     await svc.execute(RULE, 'MANUAL', 'k', 'actor', '2026-12-01');
-    const insert = db.ds.query.mock.calls.find(([sql]: [string]) => sql.includes('INSERT INTO automation_runs'));
+    const insert = db.ds.query.mock.calls.find(([sql]: [string]) =>
+      sql.includes('INSERT INTO automation_runs'),
+    );
     expect(insert[1].slice(0, 4)).toEqual([RULE, 'custom_rule', 'k', 'MANUAL']);
   });
 

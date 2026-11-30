@@ -35,8 +35,17 @@ export const RULE_TEMPLATES: RuleTemplate[] = [
         {
           afterDays: 0,
           actions: [
-            { type: 'CREATE_TASK', recipientRole: 'BRANCH_USERS', dueInDays: 21, priority: 'HIGH' },
-            { type: 'NOTIFY', recipientRole: 'BRANCH_USERS', channels: ['IN_APP'] },
+            {
+              type: 'CREATE_TASK',
+              recipientRole: 'BRANCH_USERS',
+              dueInDays: 21,
+              priority: 'HIGH',
+            },
+            {
+              type: 'NOTIFY',
+              recipientRole: 'BRANCH_USERS',
+              channels: ['IN_APP'],
+            },
           ],
         },
       ],
@@ -57,7 +66,12 @@ export const RULE_TEMPLATES: RuleTemplate[] = [
       trigger: { type: 'TASK_OVERDUE', days: 0 },
       conditions: {},
       steps: [
-        { afterDays: 0, actions: [{ type: 'ESCALATE', recipientRole: 'CRM', channels: ['IN_APP'] }] },
+        {
+          afterDays: 0,
+          actions: [
+            { type: 'ESCALATE', recipientRole: 'CRM', channels: ['IN_APP'] },
+          ],
+        },
       ],
       runAt: '09:00',
       maxActionsPerRun: 200,
@@ -66,7 +80,8 @@ export const RULE_TEMPLATES: RuleTemplate[] = [
   {
     key: 'mirror-nc-reminders',
     name: 'Remind auditor about open findings (same as built-in Audit corrections)',
-    description: 'Remind the assigned auditor while an audit non-compliance is open.',
+    description:
+      'Remind the assigned auditor while an audit non-compliance is open.',
     mirrors: 'nc_reminders',
     overlapNote:
       'Mirrors the Control Centre "Audit corrections" job, which reminds daily; this rule reminds once per finding. Running both duplicates the first reminder.',
@@ -76,7 +91,12 @@ export const RULE_TEMPLATES: RuleTemplate[] = [
       trigger: { type: 'AUDIT_NC_OPEN', days: 0 },
       conditions: {},
       steps: [
-        { afterDays: 0, actions: [{ type: 'NOTIFY', recipientRole: 'AUDITOR', channels: ['IN_APP'] }] },
+        {
+          afterDays: 0,
+          actions: [
+            { type: 'NOTIFY', recipientRole: 'AUDITOR', channels: ['IN_APP'] },
+          ],
+        },
       ],
       runAt: '09:00',
       maxActionsPerRun: 200,
@@ -85,7 +105,8 @@ export const RULE_TEMPLATES: RuleTemplate[] = [
   {
     key: 'mirror-overdue-filings',
     name: 'Tell CRM about overdue filings (same as built-in Overdue filing alerts)',
-    description: 'Notify the CRM when a return is overdue; escalate to administrators after 7 days.',
+    description:
+      'Notify the CRM when a return is overdue; escalate to administrators after 7 days.',
     mirrors: 'filing_overdue',
     overlapNote:
       'Mirrors the Control Centre "Overdue filing alerts" job. Turn that job off for the company first, or the CRM is alerted twice.',
@@ -95,8 +116,18 @@ export const RULE_TEMPLATES: RuleTemplate[] = [
       trigger: { type: 'COMPLIANCE_OVERDUE', days: 0 },
       conditions: {},
       steps: [
-        { afterDays: 0, actions: [{ type: 'NOTIFY', recipientRole: 'CRM', channels: ['IN_APP'] }] },
-        { afterDays: 7, actions: [{ type: 'ESCALATE', recipientRole: 'ADMIN', channels: ['IN_APP'] }] },
+        {
+          afterDays: 0,
+          actions: [
+            { type: 'NOTIFY', recipientRole: 'CRM', channels: ['IN_APP'] },
+          ],
+        },
+        {
+          afterDays: 7,
+          actions: [
+            { type: 'ESCALATE', recipientRole: 'ADMIN', channels: ['IN_APP'] },
+          ],
+        },
       ],
       runAt: '09:30',
       maxActionsPerRun: 200,
@@ -115,8 +146,26 @@ export const RULE_TEMPLATES: RuleTemplate[] = [
       trigger: { type: 'PAYROLL_NOT_RELEASED', dayOfMonth: 7 },
       conditions: {},
       steps: [
-        { afterDays: 0, actions: [{ type: 'NOTIFY', recipientRole: 'CLIENT_ADMIN', channels: ['IN_APP', 'EMAIL'] }] },
-        { afterDays: 3, actions: [{ type: 'ESCALATE', recipientRole: 'CRM', channels: ['IN_APP', 'EMAIL'] }] },
+        {
+          afterDays: 0,
+          actions: [
+            {
+              type: 'NOTIFY',
+              recipientRole: 'CLIENT_ADMIN',
+              channels: ['IN_APP', 'EMAIL'],
+            },
+          ],
+        },
+        {
+          afterDays: 3,
+          actions: [
+            {
+              type: 'ESCALATE',
+              recipientRole: 'CRM',
+              channels: ['IN_APP', 'EMAIL'],
+            },
+          ],
+        },
       ],
       runAt: '10:00',
       maxActionsPerRun: 100,
@@ -135,9 +184,36 @@ export const RULE_TEMPLATES: RuleTemplate[] = [
       trigger: { type: 'UPLOAD_MISSING', dayOfMonth: 10 },
       conditions: {},
       steps: [
-        { afterDays: 0, actions: [{ type: 'NOTIFY', recipientRole: 'BRANCH_USERS', channels: ['IN_APP'] }] },
-        { afterDays: 3, actions: [{ type: 'NOTIFY', recipientRole: 'BRANCH_USERS', channels: ['IN_APP', 'EMAIL'] }] },
-        { afterDays: 7, actions: [{ type: 'ESCALATE', recipientRole: 'CLIENT_ADMIN', channels: ['IN_APP', 'EMAIL'] }] },
+        {
+          afterDays: 0,
+          actions: [
+            {
+              type: 'NOTIFY',
+              recipientRole: 'BRANCH_USERS',
+              channels: ['IN_APP'],
+            },
+          ],
+        },
+        {
+          afterDays: 3,
+          actions: [
+            {
+              type: 'NOTIFY',
+              recipientRole: 'BRANCH_USERS',
+              channels: ['IN_APP', 'EMAIL'],
+            },
+          ],
+        },
+        {
+          afterDays: 7,
+          actions: [
+            {
+              type: 'ESCALATE',
+              recipientRole: 'CLIENT_ADMIN',
+              channels: ['IN_APP', 'EMAIL'],
+            },
+          ],
+        },
       ],
       runAt: '09:00',
       maxActionsPerRun: 200,
@@ -159,8 +235,17 @@ export const RULE_TEMPLATES: RuleTemplate[] = [
         {
           afterDays: 0,
           actions: [
-            { type: 'CREATE_TASK', recipientRole: 'BRANCH_USERS', dueInDays: 7, priority: 'HIGH' },
-            { type: 'ESCALATE', recipientRole: 'CLIENT_ADMIN', channels: ['IN_APP', 'EMAIL'] },
+            {
+              type: 'CREATE_TASK',
+              recipientRole: 'BRANCH_USERS',
+              dueInDays: 7,
+              priority: 'HIGH',
+            },
+            {
+              type: 'ESCALATE',
+              recipientRole: 'CLIENT_ADMIN',
+              channels: ['IN_APP', 'EMAIL'],
+            },
           ],
         },
       ],

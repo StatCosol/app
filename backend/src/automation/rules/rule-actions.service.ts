@@ -68,7 +68,15 @@ const ACTIVE = `u.is_active = true AND u.deleted_at IS NULL`;
 
 function esc(s: string): string {
   return s.replace(/[&<>"']/g, (c) =>
-    c === '&' ? '&amp;' : c === '<' ? '&lt;' : c === '>' ? '&gt;' : c === '"' ? '&quot;' : '&#39;',
+    c === '&'
+      ? '&amp;'
+      : c === '<'
+        ? '&lt;'
+        : c === '>'
+          ? '&gt;'
+          : c === '"'
+            ? '&quot;'
+            : '&#39;',
   );
 }
 
@@ -78,7 +86,9 @@ export function ruleReferenceId(...parts: (string | number)[]): string {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
 
-function taskRole(r: Recipient): 'CRM' | 'AUDITOR' | 'CLIENT' | 'BRANCH' | 'CONTRACTOR' | 'ADMIN' {
+function taskRole(
+  r: Recipient,
+): 'CRM' | 'AUDITOR' | 'CLIENT' | 'BRANCH' | 'CONTRACTOR' | 'ADMIN' {
   switch (r.role_code) {
     case 'CRM':
     case 'AUDITOR':
@@ -125,14 +135,15 @@ export class RuleActionsService {
     subject: RuleSubject,
     q: Pick<DataSource, 'query'> = this.ds,
   ): Promise<Recipient[]> {
-    const role = action.recipientRole || (action.recipientUserId ? 'USER' : 'OWNER');
+    const role =
+      action.recipientRole || (action.recipientUserId ? 'USER' : 'OWNER');
     let rows: Recipient[] = [];
     const one = async (id: string | null | undefined) =>
       id
-        ? ((await q.query(
+        ? await q.query(
             `SELECT ${USER_COLS} FROM users u JOIN roles r ON r.id = u.role_id WHERE u.id = $1 AND ${ACTIVE}`,
             [id],
-          )) as Recipient[])
+          )
         : [];
     switch (role) {
       case 'OWNER':
@@ -185,10 +196,13 @@ export class RuleActionsService {
   }
 
   private text(rule: RuleLike, action: RuleAction, subject: RuleSubject) {
-    const where = [subject.client_name, subject.branch_name].filter(Boolean).join(' / ');
+    const where = [subject.client_name, subject.branch_name]
+      .filter(Boolean)
+      .join(' / ');
     const due = subject.due_date ? ` (date: ${subject.due_date})` : '';
     const escalate = action.type === 'ESCALATE';
-    const title = `${escalate ? 'Escalation' : 'Reminder'}: ${subject.title}`.slice(0, 250);
+    const title =
+      `${escalate ? 'Escalation' : 'Reminder'}: ${subject.title}`.slice(0, 250);
     const message =
       `${escalate ? 'Escalated by' : 'Sent by'} automation rule "${rule.name}".\n` +
       `${TRIGGER_CATALOG[rule.trigger.type].label}: ${subject.title}${due}\n` +
@@ -198,7 +212,11 @@ export class RuleActionsService {
   }
 
   /** What the action would do, without writing anything. */
-  async describe(rule: RuleLike, action: RuleAction, subject: RuleSubject): Promise<ActionOutcome> {
+  async describe(
+    rule: RuleLike,
+    action: RuleAction,
+    subject: RuleSubject,
+  ): Promise<ActionOutcome> {
     const people = await this.recipients(rule, action, subject);
     const out: ActionOutcome = {
       type: action.type,
@@ -216,14 +234,24 @@ export class RuleActionsService {
     return out;
   }
 
-  private assignment(action: RuleAction, subject: RuleSubject, people: Recipient[]) {
-    const role = action.recipientRole || (action.recipientUserId ? 'USER' : 'OWNER');
+  private assignment(
+    action: RuleAction,
+    subject: RuleSubject,
+    people: Recipient[],
+  ) {
+    const role =
+      action.recipientRole || (action.recipientUserId ? 'USER' : 'OWNER');
     // Shared queues: the whole company or branch sees the task.
-    if (role === 'CLIENT_ADMIN') return { role: 'CLIENT' as const, userId: null };
+    if (role === 'CLIENT_ADMIN')
+      return { role: 'CLIENT' as const, userId: null };
     if (role === 'BRANCH_USERS')
-      return subject.branch_id ? { role: 'BRANCH' as const, userId: null } : null;
+      return subject.branch_id
+        ? { role: 'BRANCH' as const, userId: null }
+        : null;
     if (role === 'ADMIN') return { role: 'ADMIN' as const, userId: null };
-    return people[0] ? { role: taskRole(people[0]), userId: people[0].id } : null;
+    return people[0]
+      ? { role: taskRole(people[0]), userId: people[0].id }
+      : null;
   }
 
   /**
@@ -264,14 +292,21 @@ export class RuleActionsService {
             `${TRIGGER_CATALOG[rule.trigger.type].label}: ${subject.title}` +
             (subject.due_date ? ` — ${subject.due_date}` : '') +
             (action.message ? `\n\n${action.message}` : ''),
-          referenceId: ruleReferenceId(rule.id, stepIndex, actionIndex, subject.subject_key),
+          referenceId: ruleReferenceId(
+            rule.id,
+            stepIndex,
+            actionIndex,
+            subject.subject_key,
+          ),
           referenceType: 'AUTOMATION_RULE',
           priority: action.priority || 'MEDIUM',
           assignedRole: assignment.role,
           assignedUserId: assignment.userId,
           clientId: subject.client_id,
           branchId: subject.branch_id,
-          dueDate: new Date(`${addCalendarDays(today, action.dueInDays ?? 7)}T00:00:00Z`),
+          dueDate: new Date(
+            `${addCalendarDays(today, action.dueInDays ?? 7)}T00:00:00Z`,
+          ),
         },
         manager,
       );
@@ -300,7 +335,8 @@ export class RuleActionsService {
             assignedToRole: person.role_code,
             clientId: subject.client_id,
             branchId: subject.branch_id,
-            queryType: rule.trigger.type === 'AUDIT_NC_OPEN' ? 'AUDIT' : 'COMPLIANCE',
+            queryType:
+              rule.trigger.type === 'AUDIT_NC_OPEN' ? 'AUDIT' : 'COMPLIANCE',
             subject: title,
             status: 'OPEN',
             priority: escalate ? 1 : 2,

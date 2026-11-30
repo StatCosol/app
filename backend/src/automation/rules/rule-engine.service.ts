@@ -84,14 +84,23 @@ export class RuleEngineService {
   ) {}
 
   /** Records the trigger + conditions match today, within the rule's scope. */
-  async evaluate(rule: EvaluableRule, today = operationalDate()): Promise<RuleSubject[]> {
-    const q = buildTriggerQuery(rule.trigger, rule.conditions || {}, rule.clientId, today);
+  async evaluate(
+    rule: EvaluableRule,
+    today = operationalDate(),
+  ): Promise<RuleSubject[]> {
+    const q = buildTriggerQuery(
+      rule.trigger,
+      rule.conditions || {},
+      rule.clientId,
+      today,
+    );
     if (!q) return [];
     return this.ds.query(q.sql, q.params);
   }
 
   private async history(ruleId: string | undefined) {
-    if (!ruleId) return { firstSeen: new Map<string, string>(), fired: new Set<string>() };
+    if (!ruleId)
+      return { firstSeen: new Map<string, string>(), fired: new Set<string>() };
     const [seen, fired] = await Promise.all([
       this.ds.query(
         'SELECT subject_key, first_matched_on::text AS first FROM automation_rule_subjects WHERE rule_id = $1',
@@ -103,8 +112,12 @@ export class RuleEngineService {
       ),
     ]);
     return {
-      firstSeen: new Map<string, string>(seen.map((r: any) => [r.subject_key, r.first])),
-      fired: new Set<string>(fired.map((r: any) => `${r.step_index}|${r.subject_key}`)),
+      firstSeen: new Map<string, string>(
+        seen.map((r: any) => [r.subject_key, r.first]),
+      ),
+      fired: new Set<string>(
+        fired.map((r: any) => `${r.step_index}|${r.subject_key}`),
+      ),
     };
   }
 
@@ -117,7 +130,8 @@ export class RuleEngineService {
     const { firstSeen, fired } = await this.history(rule.id);
     const limit = Math.min(rule.maxActionsPerRun || 100, MAX_ACTIONS_PER_RUN);
     const planned: PlannedFiring[] = [];
-    const upcoming: { subjectTitle: string; stepIndex: number; on: string }[] = [];
+    const upcoming: { subjectTitle: string; stepIndex: number; on: string }[] =
+      [];
     let actionCount = 0,
       limited = false;
     for (const s of subjects) {
@@ -127,7 +141,11 @@ export class RuleEngineService {
         if (fired.has(`${i}|${s.subject_key}`)) continue;
         if (step.afterDays > age) {
           if (upcoming.length < 50)
-            upcoming.push({ subjectTitle: s.title, stepIndex: i, on: addCalendarDays(first, step.afterDays) });
+            upcoming.push({
+              subjectTitle: s.title,
+              stepIndex: i,
+              on: addCalendarDays(first, step.afterDays),
+            });
           continue;
         }
         if (actionCount + step.actions.length > limit) {
@@ -144,7 +162,9 @@ export class RuleEngineService {
             dueDate: s.due_date,
             stepIndex: i,
             afterDays: step.afterDays,
-            actions: await Promise.all(step.actions.map((a) => this.actions.describe(rule, a, s))),
+            actions: await Promise.all(
+              step.actions.map((a) => this.actions.describe(rule, a, s)),
+            ),
           });
       }
     }
@@ -198,9 +218,15 @@ export class RuleEngineService {
       );
       if (!row) throw new NotFoundException('Rule not found');
       const rule = toRule(row);
-      const [existing] = await runner.query('SELECT * FROM automation_runs WHERE request_key = $1', [requestKey]);
+      const [existing] = await runner.query(
+        'SELECT * FROM automation_runs WHERE request_key = $1',
+        [requestKey],
+      );
       if (existing) return existing;
-      if (!rule.enabled) throw new ConflictException('Enable the rule before running it. Use the preview to test a disabled rule.');
+      if (!rule.enabled)
+        throw new ConflictException(
+          'Enable the rule before running it. Use the preview to test a disabled rule.',
+        );
       // Holding the rule lock proves no earlier worker for this rule is still alive.
       await runner.query(
         `UPDATE automation_runs SET status = 'INTERRUPTED', finished_at = now(),
@@ -217,18 +243,35 @@ export class RuleEngineService {
           requestKey,
           trigger,
           actorId,
-          JSON.stringify({ ruleId: rule.id, name: rule.name, version: rule.version, scope: { clientId: rule.clientId || undefined }, trigger: rule.trigger, conditions: rule.conditions, steps: rule.steps }),
+          JSON.stringify({
+            ruleId: rule.id,
+            name: rule.name,
+            version: rule.version,
+            scope: { clientId: rule.clientId || undefined },
+            trigger: rule.trigger,
+            conditions: rule.conditions,
+            steps: rule.steps,
+          }),
         ],
       );
       try {
         const result = await this.fire(rule, run.id, today);
         [run] = await runner.query(
           `WITH changed AS (UPDATE automation_runs SET status = $2, result = $3::jsonb, finished_at = now() WHERE id = $1 RETURNING *) SELECT * FROM changed`,
-          [run.id, result.failures ? 'PARTIAL' : 'SUCCEEDED', JSON.stringify(result)],
+          [
+            run.id,
+            result.failures ? 'PARTIAL' : 'SUCCEEDED',
+            JSON.stringify(result),
+          ],
         );
-        await runner.query('UPDATE automation_rules SET last_run_at = now() WHERE id = $1', [rule.id]);
+        await runner.query(
+          'UPDATE automation_rules SET last_run_at = now() WHERE id = $1',
+          [rule.id],
+        );
       } catch (error) {
-        this.logger.error(`Rule ${rule.id} run ${run.id} failed: ${error instanceof Error ? error.message : String(error)}`);
+        this.logger.error(
+          `Rule ${rule.id} run ${run.id} failed: ${error instanceof Error ? error.message : String(error)}`,
+        );
         [run] = await runner.query(
           `WITH changed AS (UPDATE automation_runs SET status = 'FAILED', finished_at = now(),
              error_message = 'Execution failed. Steps that already fired are not repeated; inspect server logs.'
@@ -239,7 +282,11 @@ export class RuleEngineService {
       return run;
     } finally {
       try {
-        if (locked) await runner.query('SELECT pg_advisory_unlock(hashtextextended($1,0))', [lockKey]);
+        if (locked)
+          await runner.query(
+            'SELECT pg_advisory_unlock(hashtextextended($1,0))',
+            [lockKey],
+          );
       } finally {
         await runner.release();
       }
@@ -302,7 +349,9 @@ export class RuleEngineService {
           result.failures += outcome.deliveryFailures;
         } catch (error) {
           result.failures++;
-          this.logger.warn(`Rule ${rule.id} step ${i} on ${s.subject_key}: ${error instanceof Error ? error.message : String(error)}`);
+          this.logger.warn(
+            `Rule ${rule.id} step ${i} on ${s.subject_key}: ${error instanceof Error ? error.message : String(error)}`,
+          );
         }
       }
     }
@@ -313,25 +362,55 @@ export class RuleEngineService {
    * Claim (rule, step, subject) and perform its actions in one transaction.
    * Returns null when another run already fired it.
    */
-  async fireStep(rule: StoredRule, stepIndex: number, s: RuleSubject, runId: string, today: string) {
+  async fireStep(
+    rule: StoredRule,
+    stepIndex: number,
+    s: RuleSubject,
+    runId: string,
+    today: string,
+  ) {
     const after: AfterCommit[] = [];
-    const outcomes = await this.ds.transaction('READ COMMITTED', async (manager) => {
-      const [claim] = await manager.query(
-        `INSERT INTO automation_rule_firings (rule_id, step_index, subject_key, subject_type, subject_id, client_id, branch_id, run_id)
+    const outcomes = await this.ds.transaction(
+      'READ COMMITTED',
+      async (manager) => {
+        const [claim] = await manager.query(
+          `INSERT INTO automation_rule_firings (rule_id, step_index, subject_key, subject_type, subject_id, client_id, branch_id, run_id)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
          ON CONFLICT (rule_id, step_index, subject_key) DO NOTHING RETURNING id`,
-        [rule.id, stepIndex, s.subject_key, s.subject_type, s.subject_id, s.client_id, s.branch_id, runId],
-      );
-      if (!claim) return null;
-      const results: ActionOutcome[] = [];
-      for (const [a, action] of rule.steps[stepIndex].actions.entries()) {
-        const done = await this.actions.apply(manager, rule, stepIndex, a, action, s, claim.id, today);
-        results.push(done.outcome);
-        after.push(...done.after);
-      }
-      await manager.query('UPDATE automation_rule_firings SET outcome = $2::jsonb WHERE id = $1', [claim.id, JSON.stringify(results)]);
-      return results;
-    });
+          [
+            rule.id,
+            stepIndex,
+            s.subject_key,
+            s.subject_type,
+            s.subject_id,
+            s.client_id,
+            s.branch_id,
+            runId,
+          ],
+        );
+        if (!claim) return null;
+        const results: ActionOutcome[] = [];
+        for (const [a, action] of rule.steps[stepIndex].actions.entries()) {
+          const done = await this.actions.apply(
+            manager,
+            rule,
+            stepIndex,
+            a,
+            action,
+            s,
+            claim.id,
+            today,
+          );
+          results.push(done.outcome);
+          after.push(...done.after);
+        }
+        await manager.query(
+          'UPDATE automation_rule_firings SET outcome = $2::jsonb WHERE id = $1',
+          [claim.id, JSON.stringify(results)],
+        );
+        return results;
+      },
+    );
     if (!outcomes) return null;
     // External channels run after commit. A failed e-mail is counted, not retried:
     // the in-app record already exists and retrying would duplicate it.
@@ -341,7 +420,9 @@ export class RuleEngineService {
         await send();
       } catch (error) {
         deliveryFailures++;
-        this.logger.warn(`Rule ${rule.id} delivery failed: ${error instanceof Error ? error.message : String(error)}`);
+        this.logger.warn(
+          `Rule ${rule.id} delivery failed: ${error instanceof Error ? error.message : String(error)}`,
+        );
       }
     return { outcomes, deliveryFailures };
   }
@@ -360,10 +441,18 @@ export class RuleEngineService {
     );
     for (const { id } of due)
       try {
-        await this.execute(id, 'SCHEDULED', `rule:${id}:schedule:${today}`, null, today);
+        await this.execute(
+          id,
+          'SCHEDULED',
+          `rule:${id}:schedule:${today}`,
+          null,
+          today,
+        );
       } catch (error) {
         if (!(error instanceof ConflictException))
-          this.logger.error(`Scheduled rule ${id}: ${error instanceof Error ? error.message : String(error)}`);
+          this.logger.error(
+            `Scheduled rule ${id}: ${error instanceof Error ? error.message : String(error)}`,
+          );
       }
   }
 }

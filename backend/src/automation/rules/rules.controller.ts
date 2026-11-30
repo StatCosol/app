@@ -39,7 +39,10 @@ export class RulesController {
 
   @Get('options')
   async options(@CurrentUser() user: ReqUser, @Query() q: RuleOptionsQueryDto) {
-    return this.rules.options(await this.rules.actor(user), q.clientId?.toLowerCase());
+    return this.rules.options(
+      await this.rules.actor(user),
+      q.clientId?.toLowerCase(),
+    );
   }
 
   @Get()
@@ -58,7 +61,10 @@ export class RulesController {
   }
 
   @Get(':id')
-  async get(@CurrentUser() user: ReqUser, @Param('id', ParseUUIDPipe) id: string) {
+  async get(
+    @CurrentUser() user: ReqUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
     return this.rules.get(await this.rules.actor(user), id);
   }
 
@@ -77,16 +83,27 @@ export class RulesController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: RuleEnabledDto,
   ) {
-    return this.rules.setEnabled(await this.rules.actor(user), id, dto.enabled, dto.version);
+    return this.rules.setEnabled(
+      await this.rules.actor(user),
+      id,
+      dto.enabled,
+      dto.version,
+    );
   }
 
   @Delete(':id')
-  async remove(@CurrentUser() user: ReqUser, @Param('id', ParseUUIDPipe) id: string) {
+  async remove(
+    @CurrentUser() user: ReqUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
     return this.rules.remove(await this.rules.actor(user), id);
   }
 
   @Post(':id/dry-run')
-  async dryRun(@CurrentUser() user: ReqUser, @Param('id', ParseUUIDPipe) id: string) {
+  async dryRun(
+    @CurrentUser() user: ReqUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
     return this.rules.dryRun(await this.rules.actor(user), id);
   }
 
@@ -100,7 +117,10 @@ export class RulesController {
   }
 
   @Get(':id/runs')
-  async runs(@CurrentUser() user: ReqUser, @Param('id', ParseUUIDPipe) id: string) {
+  async runs(
+    @CurrentUser() user: ReqUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
     return this.rules.runs(await this.rules.actor(user), id);
   }
 }
