@@ -1,10 +1,11 @@
-import { Component, EventEmitter, Input, Output } from '@angular/core';
+import { Component, EventEmitter, Input, Output, ChangeDetectionStrategy } from '@angular/core';
 
 
 @Component({
   selector: 'ui-detail-drawer-layout',
   standalone: true,
   imports: [],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     @if (open) {
 <div class="fixed inset-0 z-[1100] bg-slate-900/50" (click)="close.emit()">

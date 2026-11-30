@@ -1,4 +1,4 @@
-import { Component, Input, Output, EventEmitter, ViewChild, ElementRef, OnInit, OnDestroy, AfterViewInit, inject, ChangeDetectorRef } from '@angular/core';
+import { Component, Input, Output, EventEmitter, ViewChild, ElementRef, OnInit, OnDestroy, AfterViewInit, inject, ChangeDetectorRef, ChangeDetectionStrategy } from '@angular/core';
 import { DialogFocusDirective } from '../../directives/dialog-focus.directive';
 import { DOCUMENT } from '@angular/common';
 import { CommonModule } from '@angular/common';
@@ -57,6 +57,7 @@ export interface AuditFilePreview {
         </div>
       </section>
     </div>`,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [`
     :host{position:fixed;inset:0;z-index:2000}.backdrop{height:100%;background:#0f172aaa;display:flex;align-items:center;justify-content:center;padding:16px}
     section{background:white;border-radius:12px;width:min(1100px,100%);height:92dvh;display:flex;flex-direction:column;overflow:hidden;color:#16352d}

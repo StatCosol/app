@@ -1,4 +1,4 @@
-import { ChangeDetectorRef, Component, OnInit } from '@angular/core';
+import { ChangeDetectorRef, Component, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
 
 import { FormsModule } from '@angular/forms';
@@ -11,6 +11,7 @@ import { Invoice, INVOICE_STATUSES, INVOICE_TYPES } from '../models/billing.mode
   styles: ['tr.proforma-converted > td { background-color: #ecfdf5; } tr.proforma-converted:hover > td { background-color: #d1fae5; }'],
   standalone: true,
   imports: [IconComponent, FormsModule, RouterModule],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     @if (loadError) { <div role="alert" class="p-4 text-red-700">{{ loadError }} <button (click)="load()">Retry</button></div> }
     @if (loading) { <div role="status" class="p-4">Loading…</div> }

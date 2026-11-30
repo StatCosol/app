@@ -1,4 +1,4 @@
-import { ChangeDetectorRef, Component, OnDestroy, OnInit, inject } from '@angular/core';
+import { ChangeDetectorRef, Component, OnDestroy, OnInit, inject, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
@@ -36,6 +36,7 @@ interface OfficeData {
     ResponsiveNavigationDirective,
   ],
   templateUrl: './time-office.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './time-office.component.scss',
 })
 export class TimeOfficeComponent implements OnInit, OnDestroy {

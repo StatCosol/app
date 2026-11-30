@@ -1,4 +1,4 @@
-import { Component, ChangeDetectorRef, OnDestroy, OnInit } from '@angular/core';
+import { Component, ChangeDetectorRef, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { Router } from '@angular/router';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -13,6 +13,7 @@ import { PageHeaderComponent } from '../../../shared/ui';
   selector: 'app-client-contractors',
   imports: [CommonModule, FormsModule, PageHeaderComponent],
   templateUrl: './client-contractors.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['./client-contractors.component.scss'],
 })
 export class ClientContractorsComponent implements OnInit, OnDestroy {

@@ -1,4 +1,4 @@
-import { Component, Output, EventEmitter } from '@angular/core';
+import { Component, Output, EventEmitter, ChangeDetectionStrategy } from '@angular/core';
 
 import { FormsModule } from '@angular/forms';
 import { ThreadFilters } from '../../models/thread.model';
@@ -7,6 +7,7 @@ import { ThreadFilters } from '../../models/thread.model';
   selector: 'app-thread-filters',
   standalone: true,
   imports: [FormsModule],
+  changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './thread-filters.component.html',
 })
 export class ThreadFiltersComponent {

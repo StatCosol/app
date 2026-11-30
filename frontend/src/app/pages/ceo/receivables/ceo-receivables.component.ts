@@ -1,4 +1,4 @@
-import { Component, OnInit, ChangeDetectorRef } from '@angular/core';
+import { Component, OnInit, ChangeDetectorRef, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { CeoReceivables, SalesService } from '../../../modules/sales/sales.service';
 
@@ -6,6 +6,7 @@ import { CeoReceivables, SalesService } from '../../../modules/sales/sales.servi
   selector: 'app-ceo-receivables',
   standalone: true,
   imports: [CommonModule],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <div class="space-y-5">
       <div>

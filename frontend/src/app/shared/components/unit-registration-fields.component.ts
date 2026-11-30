@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { ChangeDetectorRef, Component, EventEmitter, Input, OnChanges, OnDestroy, Output } from '@angular/core';
+import { ChangeDetectorRef, Component, EventEmitter, Input, OnChanges, OnDestroy, Output, ChangeDetectionStrategy } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Subscription } from 'rxjs';
 import { CrmUnitDocumentsApi } from '../../core/api/crm-unit-documents.api';
@@ -32,6 +32,7 @@ export function appendRegistration(form: FormData, details: UnitRegistrationDeta
 
 @Component({
   selector: 'app-unit-registration-fields', standalone: true, imports: [CommonModule, FormsModule],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     @if (tracked) {
       <section class="rounded border bg-slate-50 p-3 my-3">

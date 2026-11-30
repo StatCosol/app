@@ -6,6 +6,7 @@ import {
   OnChanges,
   OnDestroy,
   Output,
+  ChangeDetectionStrategy
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Subscription } from 'rxjs';
@@ -15,6 +16,7 @@ import { PayrollRunsService, PayrollRunSummary } from '../../../pages/payroll/pa
   selector: 'ui-payroll-run-selector',
   standalone: true,
   imports: [FormsModule],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <select
       id="ap-detect-run-id"

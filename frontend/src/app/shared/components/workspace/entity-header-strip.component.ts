@@ -1,10 +1,11 @@
-import { Component, Input } from '@angular/core';
+import { Component, Input, ChangeDetectionStrategy } from '@angular/core';
 
 
 @Component({
   selector: 'ui-entity-header-strip',
   standalone: true,
   imports: [],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <div class="rounded-lg border border-gray-200 bg-gray-50 p-3">
       <div class="text-sm font-semibold text-gray-900">{{ title }}</div>

@@ -13,7 +13,7 @@ import { StatcoWordmarkComponent } from '../../../shared/components/statco-wordm
   selector: 'app-crm-layout',
   standalone: true,
   host: { class: 'workspace-ui' },
-  changeDetection: ChangeDetectionStrategy.Default,
+  changeDetection: ChangeDetectionStrategy.Eager,
   imports: [PortalPagePurposeComponent, WorkspaceToolsComponent, RouterOutlet, CrmSidebarComponent, NewsTickerComponent, StatcoWordmarkComponent],
   template: `
     <div class="crm-shell">

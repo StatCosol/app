@@ -101,20 +101,20 @@
         <div class="flex items-start justify-between">
           <div>
             <p class="text-xs uppercase tracking-wide text-gray-500 font-medium">Compliance Score</p>
-            <p class="text-3xl font-bold mt-2" [ngClass]="getScoreColor(overview?.accumulatedScore)">
+            <p class="text-3xl font-bold mt-2" [ngClass]="getScoreColor($safeNavigationMigration(overview?.accumulatedScore))">
               {{ overview?.accumulatedScore ?? 0 }}<span class="text-lg font-medium text-gray-400">/100</span>
             </p>
             <p class="text-xs text-gray-500 mt-1.5">Average across all contractors</p>
           </div>
-          <div class="w-10 h-10 rounded-xl flex items-center justify-center" [ngClass]="getScoreBg(overview?.accumulatedScore)">
-            <svg class="w-5 h-5" [ngClass]="getScoreIconColor(overview?.accumulatedScore)" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <div class="w-10 h-10 rounded-xl flex items-center justify-center" [ngClass]="getScoreBg($safeNavigationMigration(overview?.accumulatedScore))">
+            <svg class="w-5 h-5" [ngClass]="getScoreIconColor($safeNavigationMigration(overview?.accumulatedScore))" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/>
             </svg>
           </div>
         </div>
         <!-- Progress bar -->
         <div class="mt-3 w-full bg-gray-100 rounded-full h-2">
-          <div class="h-2 rounded-full transition-all duration-700" [ngClass]="getScoreBarColor(overview?.accumulatedScore)" [style.width.%]="overview?.accumulatedScore ?? 0"></div>
+          <div class="h-2 rounded-full transition-all duration-700" [ngClass]="getScoreBarColor($safeNavigationMigration(overview?.accumulatedScore))" [style.width.%]="overview?.accumulatedScore ?? 0"></div>
         </div>
       </div>
 
@@ -123,19 +123,19 @@
         <div class="flex items-start justify-between">
           <div>
             <p class="text-xs uppercase tracking-wide text-gray-500 font-medium">Document Upload</p>
-            <p class="text-3xl font-bold mt-2" [ngClass]="getScoreColor(overview?.uploadPercent)">
+            <p class="text-3xl font-bold mt-2" [ngClass]="getScoreColor($safeNavigationMigration(overview?.uploadPercent))">
               {{ overview?.uploadPercent ?? 0 }}<span class="text-lg font-medium text-gray-400">%</span>
             </p>
             <p class="text-xs text-gray-500 mt-1.5">Month to date completion</p>
           </div>
-          <div class="w-10 h-10 rounded-xl flex items-center justify-center" [ngClass]="getScoreBg(overview?.uploadPercent)">
-            <svg class="w-5 h-5" [ngClass]="getScoreIconColor(overview?.uploadPercent)" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <div class="w-10 h-10 rounded-xl flex items-center justify-center" [ngClass]="getScoreBg($safeNavigationMigration(overview?.uploadPercent))">
+            <svg class="w-5 h-5" [ngClass]="getScoreIconColor($safeNavigationMigration(overview?.uploadPercent))" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/>
             </svg>
           </div>
         </div>
         <div class="mt-3 w-full bg-gray-100 rounded-full h-2">
-          <div class="h-2 rounded-full transition-all duration-700" [ngClass]="getScoreBarColor(overview?.uploadPercent)" [style.width.%]="overview?.uploadPercent ?? 0"></div>
+          <div class="h-2 rounded-full transition-all duration-700" [ngClass]="getScoreBarColor($safeNavigationMigration(overview?.uploadPercent))" [style.width.%]="overview?.uploadPercent ?? 0"></div>
         </div>
       </div>
 
@@ -144,20 +144,20 @@
         <div class="flex items-start justify-between">
           <div>
             <p class="text-xs uppercase tracking-wide text-gray-500 font-medium">Avg Risk Points</p>
-            <p class="text-3xl font-bold mt-2" [ngClass]="getRiskColor(overview?.avgAuditRiskPoints)">
+            <p class="text-3xl font-bold mt-2" [ngClass]="getRiskColor($safeNavigationMigration(overview?.avgAuditRiskPoints))">
               {{ overview?.avgAuditRiskPoints ?? 0 }}
             </p>
             <p class="text-xs text-gray-500 mt-1.5">Lower is better</p>
           </div>
-          <div class="w-10 h-10 rounded-xl flex items-center justify-center" [ngClass]="getRiskBg(overview?.avgAuditRiskPoints)">
-            <svg class="w-5 h-5" [ngClass]="getRiskIconColor(overview?.avgAuditRiskPoints)" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <div class="w-10 h-10 rounded-xl flex items-center justify-center" [ngClass]="getRiskBg($safeNavigationMigration(overview?.avgAuditRiskPoints))">
+            <svg class="w-5 h-5" [ngClass]="getRiskIconColor($safeNavigationMigration(overview?.avgAuditRiskPoints))" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
             </svg>
           </div>
         </div>
         <div class="mt-3 flex items-center gap-1.5">
-          <span class="inline-block w-2 h-2 rounded-full" [ngClass]="getRiskDotColor(overview?.avgAuditRiskPoints)"></span>
-          <span class="text-xs font-medium" [ngClass]="getRiskColor(overview?.avgAuditRiskPoints)">
+          <span class="inline-block w-2 h-2 rounded-full" [ngClass]="getRiskDotColor($safeNavigationMigration(overview?.avgAuditRiskPoints))"></span>
+          <span class="text-xs font-medium" [ngClass]="getRiskColor($safeNavigationMigration(overview?.avgAuditRiskPoints))">
             {{ (overview?.avgAuditRiskPoints ?? 0) <= 2 ? 'Low Risk' : (overview?.avgAuditRiskPoints ?? 0) <= 5 ? 'Medium Risk' : 'High Risk' }}
           </span>
         </div>
@@ -305,15 +305,15 @@
       <div class="p-4 grid grid-cols-2 sm:grid-cols-4 gap-3">
         <div class="bg-gray-50 rounded-xl p-4">
           <p class="text-xs uppercase text-gray-500 font-medium">Branch Score</p>
-          <p class="text-2xl font-bold mt-1" [ngClass]="getScoreColor(branchView?.branchScore)">{{ branchView?.branchScore ?? 0 }}</p>
+          <p class="text-2xl font-bold mt-1" [ngClass]="getScoreColor($safeNavigationMigration(branchView?.branchScore))">{{ branchView?.branchScore ?? 0 }}</p>
         </div>
         <div class="bg-gray-50 rounded-xl p-4">
           <p class="text-xs uppercase text-gray-500 font-medium">Upload %</p>
-          <p class="text-2xl font-bold mt-1" [ngClass]="getScoreColor(branchView?.branchUploadPercent)">{{ uploadPercentDisplay(branchView?.branchUploadPercent) }}</p>
+          <p class="text-2xl font-bold mt-1" [ngClass]="getScoreColor($safeNavigationMigration(branchView?.branchUploadPercent))">{{ uploadPercentDisplay($safeNavigationMigration(branchView?.branchUploadPercent)) }}</p>
         </div>
         <div class="bg-gray-50 rounded-xl p-4">
           <p class="text-xs uppercase text-gray-500 font-medium">Audit Risk</p>
-          <p class="text-2xl font-bold mt-1" [ngClass]="getRiskColor(branchView?.branchAuditRiskPoints)">{{ branchView?.branchAuditRiskPoints ?? 0 }}</p>
+          <p class="text-2xl font-bold mt-1" [ngClass]="getRiskColor($safeNavigationMigration(branchView?.branchAuditRiskPoints))">{{ branchView?.branchAuditRiskPoints ?? 0 }}</p>
         </div>
         <div class="bg-gray-50 rounded-xl p-4">
           <p class="text-xs uppercase text-gray-500 font-medium">Contractors</p>
