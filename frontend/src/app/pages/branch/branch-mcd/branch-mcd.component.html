@@ -6,6 +6,8 @@
     </ui-page-header>
   }
 
+  <app-smart-upload [branchId]="branchId || null" (filed)="load()"></app-smart-upload>
+
   <div class="toolbar">
     <div class="toolbar-group">
       <label class="field-label" for="mcd-month">Month</label>

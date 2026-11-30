@@ -1,3 +1,4 @@
+import { SmartUploadComponent } from '../../../shared/smart-upload/smart-upload.component';
 import { uploadStatusSummary } from '../../../shared/compliance/upload-status-summary';
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
 import { Component, OnInit, OnDestroy, ChangeDetectorRef, ChangeDetectionStrategy } from '@angular/core';
@@ -48,7 +49,7 @@ interface ReviewerNoteEntry {
 @Component({
   selector: 'app-branch-periodic-uploads-page',
   standalone: true,
-  imports: [IconComponent,
+  imports: [IconComponent, SmartUploadComponent,
     CommonModule,
     FormsModule,
     StatusBadgeComponent,

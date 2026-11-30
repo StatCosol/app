@@ -10,6 +10,10 @@
   </div>
 }
 
+  @if (recordScope === 'ACTUAL') {
+    <app-smart-upload [branchId]="branchId || null" (filed)="load()"></app-smart-upload>
+  }
+
   <div class="filter-bar">
     <div class="filter-field">
       <label for="bpup-record-scope">Records</label>
