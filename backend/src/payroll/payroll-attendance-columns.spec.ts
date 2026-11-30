@@ -364,4 +364,63 @@ describe('payroll attendance upload — column handling', () => {
     expect(valueOf(upserts, 'OTHER_EARNINGS')).toBe(1500);
     expect(valueOf(upserts, 'OTHER_DEDUCTIONS')).toBe(250);
   });
+  it.each([0, '', undefined])(
+    'preserves uploaded OT presence through validation: %s',
+    async (input) => {
+      const { svc, runEmp, upserts } = makeService();
+      (runEmp as any).employeeId = 'master-employee';
+      (runEmp as any).otHours = 5;
+      const header = ['Employee Code', 'Working Days'];
+      const cells: Array<string | number> = ['E001', 30];
+      if (input !== undefined) {
+        header.push('OT Hours');
+        cells.push(input);
+      }
+      const path = await writeSheet(header, [cells]);
+      await svc.uploadAttendance('run-1', { path } as any, { draftOnly: true });
+      expect(valueOf(upserts, 'OT_HOURS')).toBe(0);
+      expect(valueOf(upserts, 'OT_HOURS_PRESENT')).toBe(input === 0 ? 1 : 0);
+      const query = (rows: any[]) => {
+        const q: any = {
+          where: () => q,
+          andWhere: () => q,
+          getMany: async () => rows,
+        };
+        return q;
+      };
+      svc.attendanceRepo = {
+        createQueryBuilder: () =>
+          query([
+            {
+              employeeId: 'master-employee',
+              selfMarked: true,
+              workedHours: 11,
+            },
+          ]),
+      };
+      svc.compValRepo.createQueryBuilder = jest
+        .fn()
+        .mockImplementationOnce(() =>
+          query(
+            upserts
+              .filter((x) => ['OT_HOURS', 'OT_HOURS_PRESENT'].includes(x.code))
+              .map((x) => ({
+                runEmployeeId: runEmp.id,
+                componentCode: x.code,
+                amount: x.amount,
+              })),
+          ),
+        )
+        .mockImplementationOnce(() => query([]));
+      const validation = await svc.otValidation('run-1');
+      if (input === 0)
+        expect(validation.rows[0]).toMatchObject({
+          attendanceSheetOt: 0,
+          sheetAvailable: true,
+          essOt: 2,
+          maxDiff: 2,
+        });
+      else expect(validation.rows).toEqual([]);
+    },
+  );
 });

@@ -196,6 +196,9 @@ export class PayrollRunsComponent implements OnInit, OnDestroy {
     attendanceSheetOt: number;
     branchClientOt: number;
     essOt: number;
+    sheetAvailable?: boolean;
+    branchAvailable?: boolean;
+    essAvailable?: boolean;
     maxDiff: number;
     status: 'OK' | 'MISMATCH';
     resolveSource?: 'BRANCH' | 'ESS' | 'SHEET';
@@ -916,7 +919,8 @@ export class PayrollRunsComponent implements OnInit, OnDestroy {
           this.otValidationRunId = runId;
           this.otValidationRows = (resp?.rows || []).map((r) => ({
             ...r,
-            resolveSource: 'BRANCH',
+            resolveSource: r.branchAvailable !== false ? 'BRANCH'
+              : r.essAvailable !== false ? 'ESS' : 'SHEET',
             resolving: false,
             resolved: false,
           }));
