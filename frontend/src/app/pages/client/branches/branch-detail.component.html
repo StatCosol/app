@@ -211,10 +211,19 @@
                   </div>
                 </div>
                 <div class="toolbar">
-                  <ui-button variant="primary" size="sm" (clicked)="uploadDocument()" [disabled]="uploadBusy" icon="upload" [iconOnly]="true" label="Upload">
-                    {{ uploadBusy ? 'Uploading...' : 'Upload' }}
+                  <ui-button variant="primary" size="sm" (clicked)="uploadDocument()" [disabled]="uploadBusy || aiChecking || !!aiCheck?.pending" icon="upload" [iconOnly]="true" label="Upload">
+                    {{ uploadBusy ? 'Uploading...' : aiChecking ? 'AI is reading…' : 'Upload' }}
                   </ui-button>
                 </div>
+                @if (aiCheck) {
+                  <app-ai-doc-check-result [view]="aiCheck.view" />
+                  @if (aiCheck.pending) {
+                    <div class="toolbar">
+                      <ui-button variant="primary" size="sm" (clicked)="uploadAnyway()" [disabled]="uploadBusy" label="Upload anyway">Upload anyway</ui-button>
+                      <ui-button variant="secondary" size="sm" (clicked)="chooseAnotherFile()" label="Choose another file">Choose another file</ui-button>
+                    </div>
+                  }
+                }
                 @if (uploadError) {
 <div class="error-line">{{ uploadError }}</div>
 }
