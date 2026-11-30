@@ -28,13 +28,15 @@ export class WhatsAppAdminService {
       webhookConfigured: !!c.appSecret && !!c.verifyToken,
       apiVersion: c.apiVersion,
       language: c.language,
-      templates: (Object.keys(WHATSAPP_ALERTS) as WhatsAppAlert[]).map((kind) => ({
-        alert: kind,
-        label: WHATSAPP_ALERTS[kind].label,
-        template: c.templates[kind],
-        params: WHATSAPP_ALERTS[kind].params,
-        hasLink: kind !== 'TEST',
-      })),
+      templates: (Object.keys(WHATSAPP_ALERTS) as WhatsAppAlert[]).map(
+        (kind) => ({
+          alert: kind,
+          label: WHATSAPP_ALERTS[kind].label,
+          template: c.templates[kind],
+          params: WHATSAPP_ALERTS[kind].params,
+          hasLink: kind !== 'TEST',
+        }),
+      ),
       enabledClients: counts?.enabled_clients ?? 0,
       optedOutNumbers: counts?.opted_out_numbers ?? 0,
       attemptsLast7Days: counts?.sent_7d ?? 0,
@@ -57,7 +59,11 @@ export class WhatsAppAdminService {
     );
   }
 
-  async setClientEnabled(clientId: string, enabled: boolean, adminUserId: string) {
+  async setClientEnabled(
+    clientId: string,
+    enabled: boolean,
+    adminUserId: string,
+  ) {
     const exists = await this.dataSource.query(
       `SELECT id FROM clients WHERE id=$1 AND deleted_at IS NULL`,
       [clientId],

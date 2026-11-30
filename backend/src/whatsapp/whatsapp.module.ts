@@ -11,7 +11,11 @@ import {
 /** Global so alert producers can inject the notifier without import churn. */
 @Global()
 @Module({
-  controllers: [WhatsAppAdminController, WhatsAppPreferenceController, WhatsAppWebhookController],
+  controllers: [
+    WhatsAppAdminController,
+    WhatsAppPreferenceController,
+    WhatsAppWebhookController,
+  ],
   providers: [WhatsAppService, WhatsAppNotifierService, WhatsAppAdminService],
   exports: [WhatsAppService, WhatsAppNotifierService],
 })

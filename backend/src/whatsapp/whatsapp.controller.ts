@@ -14,7 +14,12 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiExcludeEndpoint, ApiOperation, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiExcludeEndpoint,
+  ApiOperation,
+  ApiTags,
+} from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
@@ -59,7 +64,11 @@ export class WhatsAppAdminController {
     @Param('clientId', ParseUUIDPipe) clientId: string,
     @Body() dto: SetWhatsAppClientDto,
   ) {
-    return this.svc.setClientEnabled(clientId, dto.enabled, user.userId ?? user.id);
+    return this.svc.setClientEnabled(
+      clientId,
+      dto.enabled,
+      user.userId ?? user.id,
+    );
   }
 
   @ApiOperation({ summary: 'WhatsApp delivery log' })
@@ -91,7 +100,11 @@ export class WhatsAppPreferenceController {
 
   @Put()
   set(@CurrentUser() user: ReqUser, @Body() dto: SetWhatsAppPreferenceDto) {
-    return this.notifier.setPreference(user.userId ?? user.id, dto.optedIn, 'APP');
+    return this.notifier.setPreference(
+      user.userId ?? user.id,
+      dto.optedIn,
+      'APP',
+    );
   }
 }
 
@@ -121,7 +134,9 @@ export class WhatsAppWebhookController {
     const expected = this.channel.config.verifyToken;
     if (!expected || mode !== 'subscribe' || token !== expected)
       throw new ForbiddenException('Verification failed');
-    return String(challenge ?? '').replace(/[^\w.-]/g, '').slice(0, 200);
+    return String(challenge ?? '')
+      .replace(/[^\w.-]/g, '')
+      .slice(0, 200);
   }
 
   @ApiExcludeEndpoint()
@@ -131,7 +146,13 @@ export class WhatsAppWebhookController {
     @Req() req: { rawBody?: Buffer; body?: unknown },
     @Headers('x-hub-signature-256') signature: string | undefined,
   ) {
-    if (!verifyMetaSignature(req.rawBody, signature, this.channel.config.appSecret)) {
+    if (
+      !verifyMetaSignature(
+        req.rawBody,
+        signature,
+        this.channel.config.appSecret,
+      )
+    ) {
       this.log.warn('WhatsApp webhook rejected: bad or missing signature');
       throw new ForbiddenException('Invalid signature');
     }

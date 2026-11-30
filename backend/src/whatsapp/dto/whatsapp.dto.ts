@@ -1,4 +1,13 @@
-import { IsBoolean, IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
+import {
+  IsBoolean,
+  IsIn,
+  IsInt,
+  IsOptional,
+  IsString,
+  Max,
+  MaxLength,
+  Min,
+} from 'class-validator';
 import { Type } from 'class-transformer';
 
 export class SetWhatsAppClientDto {
@@ -11,7 +20,13 @@ export class SetWhatsAppPreferenceDto {
   optedIn!: boolean;
 }
 
-export const DELIVERY_STATUSES = ['SENDING', 'SENT', 'DELIVERED', 'READ', 'FAILED'] as const;
+export const DELIVERY_STATUSES = [
+  'SENDING',
+  'SENT',
+  'DELIVERED',
+  'READ',
+  'FAILED',
+] as const;
 
 export class WhatsAppDeliveryQueryDto {
   @IsOptional()

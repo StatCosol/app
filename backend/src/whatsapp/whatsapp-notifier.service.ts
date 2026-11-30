@@ -57,14 +57,24 @@ export function roleHome(role: string): string {
 export function defaultLink(alert: WhatsAppAlert, role: string): string {
   const home = roleHome(role);
   const byAlert: Partial<Record<WhatsAppAlert, Record<string, string>>> = {
-    DOCUMENT_EXPIRY: { client: 'client/renewals', crm: 'crm/renewals', contractor: 'contractor/tasks' },
+    DOCUMENT_EXPIRY: {
+      client: 'client/renewals',
+      crm: 'crm/renewals',
+      contractor: 'contractor/tasks',
+    },
     COMPLIANCE_DUE: { contractor: 'contractor/tasks' },
     COMPLIANCE_OVERDUE: { contractor: 'contractor/tasks' },
-    AUDIT_NC: { auditor: 'auditor/audits', client: 'client/audits', contractor: 'contractor/audit-documents' },
+    AUDIT_NC: {
+      auditor: 'auditor/audits',
+      client: 'client/audits',
+      contractor: 'contractor/audit-documents',
+    },
     APPROVAL_REQUEST: { client: 'client/approvals' },
     PAYSLIP_AVAILABLE: { ess: 'ess/payslips' },
   };
-  return byAlert[alert]?.[home] ?? (home === 'login' ? 'login' : `${home}/dashboard`);
+  return (
+    byAlert[alert]?.[home] ?? (home === 'login' ? 'login' : `${home}/dashboard`)
+  );
 }
 
 /** ESS employees must opt in; everyone else is on until they opt out. */
@@ -74,9 +84,30 @@ export function consentAllows(role: string, optedIn: boolean | null): boolean {
   return String(role).toUpperCase() !== 'EMPLOYEE';
 }
 
-const STOP_WORDS = new Set(['STOP', 'STOP ALL', 'UNSUBSCRIBE', 'CANCEL', 'OPT OUT', 'OPTOUT', 'END', 'QUIT']);
-const START_WORDS = new Set(['START', 'SUBSCRIBE', 'OPT IN', 'OPTIN', 'UNSTOP']);
-const STATUS_RANK: Record<string, number> = { SENDING: 0, FAILED: 1, SENT: 2, DELIVERED: 3, READ: 4 };
+const STOP_WORDS = new Set([
+  'STOP',
+  'STOP ALL',
+  'UNSUBSCRIBE',
+  'CANCEL',
+  'OPT OUT',
+  'OPTOUT',
+  'END',
+  'QUIT',
+]);
+const START_WORDS = new Set([
+  'START',
+  'SUBSCRIBE',
+  'OPT IN',
+  'OPTIN',
+  'UNSTOP',
+]);
+const STATUS_RANK: Record<string, number> = {
+  SENDING: 0,
+  FAILED: 1,
+  SENT: 2,
+  DELIVERED: 3,
+  READ: 4,
+};
 
 /**
  * Decides who gets a WhatsApp alert and records every attempt. Alongside the
@@ -98,7 +129,9 @@ export class WhatsAppNotifierService {
     if (!userIds.length) return result;
     // Off or unconfigured: one log line, no queries, no throw.
     if (!this.channel.isReady()) {
-      this.log.debug(`[WHATSAPP OFF] ${req.alert} for ${userIds.length} recipient(s) skipped`);
+      this.log.debug(
+        `[WHATSAPP OFF] ${req.alert} for ${userIds.length} recipient(s) skipped`,
+      );
       result.skipped = userIds.length;
       return result;
     }
@@ -111,11 +144,16 @@ export class WhatsAppNotifierService {
       const optedOutPhones = await this.phoneOptOuts(recipients);
       for (const r of recipients) {
         const phone = this.phoneOf(r);
-        if (!phone || !consentAllows(r.role, r.opted_in) || optedOutPhones.has(phone)) {
+        if (
+          !phone ||
+          !consentAllows(r.role, r.opted_in) ||
+          optedOutPhones.has(phone)
+        ) {
           result.skipped++;
           continue;
         }
-        const link = typeof req.link === 'function' ? req.link(r.role) : req.link;
+        const link =
+          typeof req.link === 'function' ? req.link(r.role) : req.link;
         const outcome = await this.sendOne({
           alert: req.alert,
           userId: r.id,
@@ -129,20 +167,32 @@ export class WhatsAppNotifierService {
       }
       result.skipped += userIds.length - recipients.length;
     } catch (e) {
-      this.log.error(`WhatsApp ${req.alert} notify failed: ${e instanceof Error ? e.message : String(e)}`);
+      this.log.error(
+        `WhatsApp ${req.alert} notify failed: ${e instanceof Error ? e.message : String(e)}`,
+      );
     }
     return result;
   }
 
   /** Admin's "send test message to my number". Explicit action, so no client/consent gate. */
-  async sendTest(userId: string): Promise<{ ok: boolean; status: string; error?: string; phone?: string }> {
+  async sendTest(
+    userId: string,
+  ): Promise<{ ok: boolean; status: string; error?: string; phone?: string }> {
     const s = this.channel.status();
     if (!s.enabled || !s.configured)
-      return { ok: false, status: 'NOT_CONFIGURED', error: 'WhatsApp is not enabled and configured.' };
+      return {
+        ok: false,
+        status: 'NOT_CONFIGURED',
+        error: 'WhatsApp is not enabled and configured.',
+      };
     const [r] = await this.loadRecipients([userId]);
     const phone = r ? this.phoneOf(r) : null;
     if (!phone)
-      return { ok: false, status: 'NO_PHONE', error: 'Your user profile has no valid mobile number.' };
+      return {
+        ok: false,
+        status: 'NO_PHONE',
+        error: 'Your user profile has no valid mobile number.',
+      };
     const outcome = await this.sendOne({
       alert: 'TEST',
       userId,
@@ -181,7 +231,9 @@ export class WhatsAppNotifierService {
       );
       if (!claimed.length) return 'skipped';
     }
-    const template = this.channel.config.templates[p.alert] || WHATSAPP_ALERTS[p.alert].template;
+    const template =
+      this.channel.config.templates[p.alert] ||
+      WHATSAPP_ALERTS[p.alert].template;
     const [logRow] = await this.dataSource.query(
       `INSERT INTO whatsapp_delivery_log (alert_type, template_name, user_id, client_id, phone_last4, delivery_key, status)
        VALUES ($1,$2,$3,$4,$5,$6,'SENDING') RETURNING id`,
@@ -208,7 +260,10 @@ export class WhatsAppNotifierService {
     // Release the claim on a transient failure so the next run retries;
     // a permanent one (bad template/number) stays claimed to avoid repeats.
     if (res.retryable && p.dedupKey)
-      await this.dataSource.query(`DELETE FROM automation_delivery_receipts WHERE delivery_key=$1`, [p.dedupKey]);
+      await this.dataSource.query(
+        `DELETE FROM automation_delivery_receipts WHERE delivery_key=$1`,
+        [p.dedupKey],
+      );
     return 'failed';
   }
 
@@ -244,7 +299,9 @@ export class WhatsAppNotifierService {
   }
 
   private async phoneOptOuts(recipients: RecipientRow[]): Promise<Set<string>> {
-    const phones = recipients.map((r) => this.phoneOf(r)).filter((x): x is string => !!x);
+    const phones = recipients
+      .map((r) => this.phoneOf(r))
+      .filter((x): x is string => !!x);
     if (!phones.length) return new Set();
     const rows: Array<{ phone_e164: string }> = await this.dataSource.query(
       `SELECT phone_e164 FROM whatsapp_phone_opt_outs WHERE phone_e164 = ANY($1::text[])`,
@@ -267,7 +324,11 @@ export class WhatsAppNotifierService {
     };
   }
 
-  async setPreference(userId: string, optedIn: boolean, source: 'APP' | 'WHATSAPP' | 'ADMIN' = 'APP') {
+  async setPreference(
+    userId: string,
+    optedIn: boolean,
+    source: 'APP' | 'WHATSAPP' | 'ADMIN' = 'APP',
+  ) {
     await this.dataSource.query(
       `INSERT INTO whatsapp_user_preferences (user_id, opted_in, source, updated_at)
        VALUES ($1,$2,$3,now())
@@ -278,30 +339,45 @@ export class WhatsAppNotifierService {
       // An explicit opt-in in the app lifts an earlier STOP for that number.
       const [r] = await this.loadRecipients([userId]);
       const phone = r ? this.phoneOf(r) : null;
-      if (phone) await this.dataSource.query(`DELETE FROM whatsapp_phone_opt_outs WHERE phone_e164=$1`, [phone]);
+      if (phone)
+        await this.dataSource.query(
+          `DELETE FROM whatsapp_phone_opt_outs WHERE phone_e164=$1`,
+          [phone],
+        );
     }
     return this.getPreference(userId);
   }
 
   // ── Inbound webhook (already signature-verified by the controller) ────
 
-  async handleWebhook(payload: unknown): Promise<{ statuses: number; optOuts: number; optIns: number }> {
+  async handleWebhook(
+    payload: unknown,
+  ): Promise<{ statuses: number; optOuts: number; optIns: number }> {
     const out = { statuses: 0, optOuts: 0, optIns: 0 };
     const entries = (payload as { entry?: unknown[] })?.entry;
     if (!Array.isArray(entries)) return out;
-    for (const entry of entries as Array<{ changes?: Array<{ value?: any }> }>) {
+    for (const entry of entries as Array<{
+      changes?: Array<{ value?: any }>;
+    }>) {
       for (const change of entry?.changes ?? []) {
         const value = change?.value ?? {};
         for (const st of Array.isArray(value.statuses) ? value.statuses : []) {
           if (await this.applyStatus(st)) out.statuses++;
         }
         for (const m of Array.isArray(value.messages) ? value.messages : []) {
-          const text = String(m?.text?.body ?? m?.button?.text ?? m?.interactive?.button_reply?.title ?? '')
+          const text = String(
+            m?.text?.body ??
+              m?.button?.text ??
+              m?.interactive?.button_reply?.title ??
+              '',
+          )
             .trim()
             .toUpperCase()
             .replace(/[^A-Z ]/g, '')
             .replace(/\s+/g, ' ');
-          const phone = normaliseE164(`+${String(m?.from ?? '').replace(/\D/g, '')}`);
+          const phone = normaliseE164(
+            `+${String(m?.from ?? '').replace(/\D/g, '')}`,
+          );
           if (!phone) continue;
           if (STOP_WORDS.has(text)) {
             await this.optOutPhone(phone);
@@ -320,9 +396,12 @@ export class WhatsAppNotifierService {
     const id = typeof st?.id === 'string' ? st.id : null;
     const status = String(st?.status ?? '').toUpperCase();
     if (!id || !(status in STATUS_RANK)) return false;
-    const err = Array.isArray(st.errors) && st.errors[0]
-      ? `${st.errors[0].code ?? ''} ${st.errors[0].title ?? st.errors[0].message ?? ''}`.trim().slice(0, 500)
-      : null;
+    const err =
+      Array.isArray(st.errors) && st.errors[0]
+        ? `${st.errors[0].code ?? ''} ${st.errors[0].title ?? st.errors[0].message ?? ''}`
+            .trim()
+            .slice(0, 500)
+        : null;
     // Webhooks arrive out of order; never move READ back to DELIVERED.
     const rows = await this.dataSource.query(
       `UPDATE whatsapp_delivery_log SET status=$2, error=COALESCE($3, error), updated_at=now()
@@ -337,18 +416,25 @@ export class WhatsAppNotifierService {
   /** Users whose mobile (or linked employee phone) is this number. */
   private async usersWithPhone(phone: string): Promise<string[]> {
     const last10 = phone.replace(/\D/g, '').slice(-10);
-    const rows: Array<{ id: string; mobile: string | null; employee_phone: string | null }> =
-      await this.dataSource.query(
-        `SELECT u.id, u.mobile, e.phone AS employee_phone
+    const rows: Array<{
+      id: string;
+      mobile: string | null;
+      employee_phone: string | null;
+    }> = await this.dataSource.query(
+      `SELECT u.id, u.mobile, e.phone AS employee_phone
            FROM users u LEFT JOIN employees e ON e.id = u.employee_id
           WHERE u.deleted_at IS NULL
             AND (regexp_replace(COALESCE(u.mobile,''), '\\D', '', 'g') LIKE '%' || $1
               OR regexp_replace(COALESCE(e.phone,''), '\\D', '', 'g') LIKE '%' || $1)`,
-        [last10],
-      );
+      [last10],
+    );
     const cc = this.channel.config.defaultCountryCode;
     return rows
-      .filter((r) => normaliseE164(r.mobile, cc) === phone || normaliseE164(r.employee_phone, cc) === phone)
+      .filter(
+        (r) =>
+          normaliseE164(r.mobile, cc) === phone ||
+          normaliseE164(r.employee_phone, cc) === phone,
+      )
       .map((r) => r.id);
   }
 
@@ -357,12 +443,17 @@ export class WhatsAppNotifierService {
       `INSERT INTO whatsapp_phone_opt_outs (phone_e164) VALUES ($1) ON CONFLICT (phone_e164) DO UPDATE SET opted_out_at=now()`,
       [phone],
     );
-    for (const id of await this.usersWithPhone(phone)) await this.setPreference(id, false, 'WHATSAPP');
+    for (const id of await this.usersWithPhone(phone))
+      await this.setPreference(id, false, 'WHATSAPP');
     this.log.log(`WhatsApp opt-out recorded for ${maskPhone(phone)}`);
   }
 
   private async optInPhone(phone: string) {
-    await this.dataSource.query(`DELETE FROM whatsapp_phone_opt_outs WHERE phone_e164=$1`, [phone]);
-    for (const id of await this.usersWithPhone(phone)) await this.setPreference(id, true, 'WHATSAPP');
+    await this.dataSource.query(
+      `DELETE FROM whatsapp_phone_opt_outs WHERE phone_e164=$1`,
+      [phone],
+    );
+    for (const id of await this.usersWithPhone(phone))
+      await this.setPreference(id, true, 'WHATSAPP');
   }
 }

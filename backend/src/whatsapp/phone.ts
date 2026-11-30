@@ -26,20 +26,28 @@ export function normaliseE164(
   const cc = defaultCountryCode.replace(/\D/g, '');
   if (cc === '91') {
     // Indian mobiles: 10 digits starting 6-9; trunk prefix 0 is common.
-    if (digits.length === 11 && digits.startsWith('0')) digits = digits.slice(1);
-    if (digits.length === 10) return /^[6-9]/.test(digits) ? `+91${digits}` : null;
-    if (digits.length === 12 && digits.startsWith('91') && /^[6-9]/.test(digits[2]))
+    if (digits.length === 11 && digits.startsWith('0'))
+      digits = digits.slice(1);
+    if (digits.length === 10)
+      return /^[6-9]/.test(digits) ? `+91${digits}` : null;
+    if (
+      digits.length === 12 &&
+      digits.startsWith('91') &&
+      /^[6-9]/.test(digits[2])
+    )
       return `+${digits}`;
     return null;
   }
   if (digits.startsWith('0')) digits = digits.slice(1);
-  if (digits.startsWith(cc) && digits.length > cc.length + 6) return valid(digits);
+  if (digits.startsWith(cc) && digits.length > cc.length + 6)
+    return valid(digits);
   return valid(cc + digits);
 }
 
 function valid(digits: string): string | null {
   // E.164: max 15 digits, no leading zero in the country code.
-  if (digits.length < 8 || digits.length > 15 || digits.startsWith('0')) return null;
+  if (digits.length < 8 || digits.length > 15 || digits.startsWith('0'))
+    return null;
   return `+${digits}`;
 }
 

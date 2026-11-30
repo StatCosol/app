@@ -126,8 +126,11 @@ export class EssService {
         alert: 'APPROVAL_REQUEST',
         userIds: users.map((u) => u.id),
         clientId: p.clientId,
-        params: [`Leave request from ${p.employeeName} (${p.totalDays} day(s))`],
-        link: (role) => (role === 'CLIENT' ? 'client/approvals/leaves' : 'branch/dashboard'),
+        params: [
+          `Leave request from ${p.employeeName} (${p.totalDays} day(s))`,
+        ],
+        link: (role) =>
+          role === 'CLIENT' ? 'client/approvals/leaves' : 'branch/dashboard',
         dedup: ['leave-approval', p.applicationId],
       });
     } catch {

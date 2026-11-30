@@ -73,7 +73,9 @@ export class AutomationNotificationService {
         ],
       });
     } catch (e) {
-      this.log.warn(`WhatsApp ${alert} skipped: ${e instanceof Error ? e.message : String(e)}`);
+      this.log.warn(
+        `WhatsApp ${alert} skipped: ${e instanceof Error ? e.message : String(e)}`,
+      );
     }
   }
 
@@ -381,7 +383,10 @@ export class AutomationNotificationService {
       dueDate: p.expiryDate,
     };
     const sent = await this.deliver(d);
-    await this.alsoWhatsApp(d, 'DOCUMENT_EXPIRY', [p.documentName, p.expiryDate]);
+    await this.alsoWhatsApp(d, 'DOCUMENT_EXPIRY', [
+      p.documentName,
+      p.expiryDate,
+    ]);
     return sent;
   }
 

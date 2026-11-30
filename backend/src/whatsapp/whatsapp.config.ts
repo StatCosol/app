@@ -65,7 +65,10 @@ export function readWhatsAppConfig(env: Env = process.env): WhatsAppConfig {
   const s = (k: string, d = '') => String(env[k] ?? d).trim();
   const templates = {} as Record<WhatsAppAlert, string>;
   for (const kind of Object.keys(WHATSAPP_ALERTS) as WhatsAppAlert[])
-    templates[kind] = s(`WHATSAPP_TEMPLATE_${kind}`, WHATSAPP_ALERTS[kind].template);
+    templates[kind] = s(
+      `WHATSAPP_TEMPLATE_${kind}`,
+      WHATSAPP_ALERTS[kind].template,
+    );
   return {
     enabled: s('WHATSAPP_ENABLED', 'false').toLowerCase() === 'true',
     phoneNumberId: s('WHATSAPP_PHONE_NUMBER_ID'),

@@ -15,7 +15,9 @@ export function verifyMetaSignature(
   if (!value || !value.startsWith('sha256=')) return false;
   const given = Buffer.from(value.slice(7), 'hex');
   const expected = createHmac('sha256', appSecret)
-    .update(typeof rawBody === 'string' ? Buffer.from(rawBody, 'utf8') : rawBody)
+    .update(
+      typeof rawBody === 'string' ? Buffer.from(rawBody, 'utf8') : rawBody,
+    )
     .digest();
   return given.length === expected.length && timingSafeEqual(given, expected);
 }

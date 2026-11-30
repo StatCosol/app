@@ -179,7 +179,9 @@ async function bootstrap() {
     bodyParser.json({
       limit: '2mb',
       verify: (req: any, _res, buf) => {
-        if (String(req.originalUrl || req.url || '').includes('/whatsapp/webhook'))
+        if (
+          String(req.originalUrl || req.url || '').includes('/whatsapp/webhook')
+        )
           req.rawBody = buf;
       },
     }),
@@ -308,7 +310,9 @@ async function bootstrap() {
       `);
       logger.log('Schema patch: whatsapp notification tables OK');
     } catch (e: any) {
-      logger.warn(`Schema patch whatsapp notification tables skipped: ${e?.message}`);
+      logger.warn(
+        `Schema patch whatsapp notification tables skipped: ${e?.message}`,
+      );
     }
 
     // FaceDesk short-day reviews: a branch user's decision on a day that worked

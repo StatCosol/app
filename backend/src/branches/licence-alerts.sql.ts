@@ -74,10 +74,7 @@ export const licenceRecipientUserIdsSql = () =>
   LICENCE_RECIPIENTS_SQL.replace(
     'SELECT DISTINCT lower(trim(u.email)) AS email FROM users u',
     'SELECT DISTINCT u.id FROM users u',
-  ).replace(
-    "AND u.email IS NOT NULL AND trim(u.email) <> ''",
-    '',
-  );
+  ).replace("AND u.email IS NOT NULL AND trim(u.email) <> ''", '');
 
 export const LICENCE_RECIPIENTS_SQL = `
  SELECT DISTINCT lower(trim(u.email)) AS email FROM users u JOIN roles rl ON rl.id=u.role_id

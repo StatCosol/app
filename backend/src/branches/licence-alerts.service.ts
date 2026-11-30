@@ -247,7 +247,9 @@ export class LicenceAlertsService {
         dedup: ['licence-renewal', key],
       });
     } catch (error) {
-      this.logger.warn(`Licence WhatsApp skipped: ${error instanceof Error ? error.message : String(error)}`);
+      this.logger.warn(
+        `Licence WhatsApp skipped: ${error instanceof Error ? error.message : String(error)}`,
+      );
     }
   }
 

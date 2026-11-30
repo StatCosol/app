@@ -17,7 +17,10 @@ import { maskPhone } from './phone';
 export const WHATSAPP_CONFIG = Symbol('WHATSAPP_CONFIG');
 
 /** Meta's limits on a template text parameter. */
-export function cleanTemplateParam(value: unknown, max = 120): string {
+export function cleanTemplateParam(
+  value: string | number | null | undefined,
+  max = 120,
+): string {
   const text = String(value ?? '')
     .replace(/[\r\n\t]+/g, ' ')
     .replace(/ {2,}/g, ' ')
@@ -77,21 +80,30 @@ export class WhatsAppService implements NotificationChannel {
         `[WHATSAPP ${s.enabled ? 'MISCONFIGURED' : 'DISABLED'}] template=${msg.template} to=${maskPhone(msg.to)}` +
           (s.missing.length ? ` missing=${s.missing.join(',')}` : ''),
       );
-      return { ok: false, error: s.enabled ? 'NOT_CONFIGURED' : 'DISABLED', retryable: false };
+      return {
+        ok: false,
+        error: s.enabled ? 'NOT_CONFIGURED' : 'DISABLED',
+        retryable: false,
+      };
     }
     const c = this.config;
     const components: Array<Record<string, unknown>> = [];
     if (msg.bodyParams.length)
       components.push({
         type: 'body',
-        parameters: msg.bodyParams.map((p) => ({ type: 'text', text: cleanTemplateParam(p) })),
+        parameters: msg.bodyParams.map((p) => ({
+          type: 'text',
+          text: cleanTemplateParam(p),
+        })),
       });
     if (msg.linkSuffix)
       components.push({
         type: 'button',
         sub_type: 'url',
         index: '0',
-        parameters: [{ type: 'text', text: msg.linkSuffix.replace(/^\/+/, '') }],
+        parameters: [
+          { type: 'text', text: msg.linkSuffix.replace(/^\/+/, '') },
+        ],
       });
 
     const url = `https://graph.facebook.com/${c.apiVersion}/${c.phoneNumberId}/messages`;
@@ -119,12 +131,17 @@ export class WhatsAppService implements NotificationChannel {
         messages?: Array<{ id?: string }>;
         error?: { message?: string; code?: number };
       };
-      if (res.ok) return { ok: true, providerMessageId: body.messages?.[0]?.id ?? null };
+      if (res.ok)
+        return { ok: true, providerMessageId: body.messages?.[0]?.id ?? null };
       const error = `HTTP ${res.status}${body.error?.code ? ` code ${body.error.code}` : ''}: ${body.error?.message ?? 'request failed'}`;
       this.log.warn(`WhatsApp send failed: ${error}`);
       // 429 / 5xx are worth another try next run; 4xx (bad template, bad
       // number, not opted in on Meta's side) will fail the same way again.
-      return { ok: false, error: error.slice(0, 500), retryable: res.status === 429 || res.status >= 500 };
+      return {
+        ok: false,
+        error: error.slice(0, 500),
+        retryable: res.status === 429 || res.status >= 500,
+      };
     } catch (e) {
       const error = e instanceof Error ? e.message : String(e);
       this.log.warn(`WhatsApp send error: ${error}`);
