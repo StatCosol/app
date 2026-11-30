@@ -7,6 +7,9 @@ import { Subject } from 'rxjs';
 import { takeUntil, filter } from 'rxjs/operators';
 import { AuthService } from '../../../core/auth.service';
 import { EssApiService } from '../ess-api.service';
+import { I18N_PIPES } from '../../../core/i18n/i18n.pipes';
+import { LanguageSwitcherComponent } from '../../../core/i18n/language-switcher.component';
+import { InstallAppBannerComponent } from '../../../core/pwa/install-app-banner.component';
 
 interface NavItem {
   label: string;
@@ -19,7 +22,7 @@ interface NavItem {
   standalone: true,
   host: { class: 'workspace-ui' },
   changeDetection: ChangeDetectionStrategy.Eager,
-  imports: [WorkspaceToolsComponent, RouterOutlet, RouterModule],
+  imports: [WorkspaceToolsComponent, RouterOutlet, RouterModule, ...I18N_PIPES, LanguageSwitcherComponent, InstallAppBannerComponent],
   template: `
     <div class="shell" [class.sb-collapsed]="sidebarCollapsed" [class.sb-mobile-open]="mobileOpen">
       <!-- ==== SIDEBAR ==== -->
@@ -29,7 +32,7 @@ interface NavItem {
 <div class="px-5 pt-6 pb-4 flex items-center gap-3" style="border-bottom: 1px solid rgba(255,255,255,.07)">
           <div>
             <span class="text-white font-bold text-xl tracking-tight">{{ companyName }}</span>
-            <span class="block text-white/70 text-[13px] font-medium">Employee Portal</span>
+            <span class="block text-white/70 text-[13px] font-medium">{{ 'Employee Portal' | t }}</span>
           </div>
         </div>
 }
@@ -53,16 +56,16 @@ interface NavItem {
               [routerLinkActiveOptions]="{ exact: item.route.endsWith('dashboard') }"
               (click)="closeMobileAfterNavigation()"
               class="sb-link"
-              [attr.data-tip]="item.label">
+              [attr.data-tip]="item.label | t">
             <span class="sb-icon" [innerHTML]="item.icon"></span>
-            <span class="sb-label">{{ item.label }}</span>
+            <span class="sb-label">{{ item.label | t }}</span>
           </a>
 }
         </nav>
 
         <!-- sidebar branding -->
         <div class="sb-branding">
-          <span class="sb-branding-text">Designed &amp; Developed by</span>
+          <span class="sb-branding-text">{{ 'Designed & Developed by' | t }}</span>
           <a href="https://www.statcosol.com" target="_blank" rel="noopener noreferrer" class="sb-branding-link">StatCo Solutions</a>
           <a href="https://www.statcosol.com" target="_blank" rel="noopener noreferrer" class="sb-branding-url">www.statcosol.com</a>
         </div>
@@ -78,7 +81,7 @@ interface NavItem {
         <!-- TOPBAR -->
         <header class="topbar">
           <!-- hamburger (mobile) -->
-          <button class="tb-hamburger mobile-only" (click)="mobileOpen=!mobileOpen">
+          <button class="tb-hamburger mobile-only" aria-label="Menu" (click)="mobileOpen=!mobileOpen">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5"/></svg>
           </button>
 
@@ -94,8 +97,8 @@ interface NavItem {
 
           <!-- greeting + date -->
           <div class="tb-greeting desktop-only">
-            <span class="tb-greeting-text">Welcome, {{ userName.split(' ')[0] }}</span>
-            <span class="tb-date">{{ today }}</span>
+            <span class="tb-greeting-text">{{ 'Welcome, {name}' | t: { name: userName.split(' ')[0] } }}</span>
+            <span class="tb-date">{{ today | ldate: 'EEE, d MMM y' }}</span>
           </div>
 
           <!-- helpline -->
@@ -110,6 +113,8 @@ interface NavItem {
             </div>
           </div>
 
+          <app-language-switcher></app-language-switcher>
+
           <!-- avatar dropdown -->
           <div class="tb-avatar-wrap" (click)="avatarOpen=!avatarOpen">
             <div class="tb-avatar">{{ initials }}</div>
@@ -123,12 +128,12 @@ interface NavItem {
               </div>
               <a class="dd-item" routerLink="/ess/profile" (click)="avatarOpen=false">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z"/></svg>
-                My Profile
+                {{ 'My Profile' | t }}
               </a>
               <div class="dd-sep"></div>
               <button class="dd-item dd-danger" (click)="logout()">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15m3 0l3-3m0 0l-3-3m3 3H9"/></svg>
-                Sign Out
+                {{ 'Sign Out' | t }}
               </button>
             </div>
 }
@@ -137,7 +142,7 @@ interface NavItem {
 
         <!-- PAGE CONTENT -->
         <main class="page-content">
-          <app-workspace-tools></app-workspace-tools><router-outlet></router-outlet>
+          <app-workspace-tools></app-workspace-tools><app-install-app-banner></app-install-app-banner><router-outlet></router-outlet>
         </main>
       </div>
     </div>
@@ -406,7 +411,7 @@ export class EssLayoutComponent implements OnInit, OnDestroy {
   mobileOpen = false;
   avatarOpen = false;
   pageTitle = 'Dashboard';
-  today = '';
+  today = new Date();
   private readonly destroy$ = new Subject<void>();
 
   private readonly pageTitles: Record<string, string> = {
@@ -453,10 +458,6 @@ export class EssLayoutComponent implements OnInit, OnDestroy {
     if (u?.clientLogoUrl) {
       this.companyLogoUrl = this.auth.authenticateUrl(u.clientLogoUrl);
     }
-
-    // Format today's date
-    const now = new Date();
-    this.today = now.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
 
     // Set page title from current URL
     this.updatePageTitle(this.router.url);
