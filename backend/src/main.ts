@@ -174,7 +174,19 @@ async function bootstrap() {
   });
 
   // Payload limits
-  app.use(bodyParser.json({ limit: '2mb' }));
+  // The WhatsApp webhook's HMAC signature covers the exact bytes Meta sent, so
+  // keep them for that one path; everywhere else parses as before.
+  app.use(
+    bodyParser.json({
+      limit: '2mb',
+      verify: (req: any, _res, buf) => {
+        if (
+          String(req.originalUrl || req.url || '').includes('/whatsapp/webhook')
+        )
+          req.rawBody = buf;
+      },
+    }),
+  );
   // eSSL/ZKTeco devices POST attendance logs as plain text (TSV) to /iclock/cdata
   app.use('/iclock', bodyParser.text({ type: '*/*', limit: '2mb' }));
 
@@ -251,6 +263,57 @@ async function bootstrap() {
       logger.log('Schema patch: ess_attendance_punches OK');
     } catch (e: any) {
       logger.warn(`Schema patch ess_attendance_punches skipped: ${e?.message}`);
+    }
+
+    // WhatsApp notification channel (ships OFF): per-client enablement, per-user
+    // consent, STOP opt-outs and the delivery log. Mirrors
+    // migrations/20261201_whatsapp_notifications.sql.
+    try {
+      await ds.query(`
+        CREATE TABLE IF NOT EXISTS whatsapp_client_settings (
+          client_id  uuid PRIMARY KEY,
+          enabled    boolean NOT NULL DEFAULT false,
+          updated_by uuid,
+          updated_at timestamptz NOT NULL DEFAULT now()
+        );
+        CREATE TABLE IF NOT EXISTS whatsapp_user_preferences (
+          user_id    uuid PRIMARY KEY,
+          opted_in   boolean NOT NULL,
+          source     varchar(20) NOT NULL DEFAULT 'APP',
+          updated_at timestamptz NOT NULL DEFAULT now()
+        );
+        CREATE TABLE IF NOT EXISTS whatsapp_phone_opt_outs (
+          phone_e164   varchar(16) PRIMARY KEY,
+          opted_out_at timestamptz NOT NULL DEFAULT now()
+        );
+        CREATE TABLE IF NOT EXISTS whatsapp_delivery_log (
+          id                  uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+          created_at          timestamptz NOT NULL DEFAULT now(),
+          updated_at          timestamptz NOT NULL DEFAULT now(),
+          alert_type          varchar(40) NOT NULL,
+          template_name       varchar(120) NOT NULL,
+          user_id             uuid,
+          client_id           uuid,
+          phone_last4         varchar(4),
+          delivery_key        varchar(64),
+          status              varchar(20) NOT NULL,
+          provider_message_id varchar(160),
+          error               text
+        );
+        CREATE INDEX IF NOT EXISTS idx_whatsapp_delivery_log_created
+          ON whatsapp_delivery_log (created_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_whatsapp_delivery_log_provider_id
+          ON whatsapp_delivery_log (provider_message_id) WHERE provider_message_id IS NOT NULL;
+        CREATE TABLE IF NOT EXISTS automation_delivery_receipts (
+          delivery_key text PRIMARY KEY,
+          created_at timestamptz NOT NULL DEFAULT now()
+        );
+      `);
+      logger.log('Schema patch: whatsapp notification tables OK');
+    } catch (e: any) {
+      logger.warn(
+        `Schema patch whatsapp notification tables skipped: ${e?.message}`,
+      );
     }
 
     // FaceDesk short-day reviews: a branch user's decision on a day that worked
