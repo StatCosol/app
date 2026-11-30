@@ -149,6 +149,7 @@ jobs:
           node scripts/test-payroll-reconciliation-db.js
           node scripts/validate-nomination-repair.cjs
           node scripts/validate-clra-scope.cjs
+          node scripts/validate-global-search-scope.cjs
           node scripts/validate-contractor-punch-list.cjs
           node scripts/validate-report-queries.cjs
       - name: Audit correction and report governance PostgreSQL regressions

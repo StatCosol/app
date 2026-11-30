@@ -86,7 +86,7 @@ describe('GlobalSearchService scope isolation', () => {
     );
     for (const c of calls) {
       expect(c.params).toContain(CLIENT_A);
-      expect(c.sql).not.toContain('TRUE AND');
+      expect(c.sql).not.toMatch(/AND TRUE\b/);
       expect(c.sql).not.toMatch(/invoices|billing_clients/);
     }
   });

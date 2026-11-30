@@ -449,7 +449,8 @@ export class GlobalSearchService {
           );
         return `SELECT t.id, left(t.description, 90) AS title,
                   concat_ws(' · ', t.category, t.status, c.client_name) AS subtitle, t.client_id,
-                  CASE WHEN t.category ILIKE ${m.prefix} THEN 1 ELSE 2 END AS rank
+                  CASE WHEN lower(t.category) = ${m.exact} THEN 0
+                       WHEN t.category ILIKE ${m.prefix} THEN 1 ELSE 2 END AS rank
              FROM helpdesk_tickets t
              JOIN clients c ON c.id = t.client_id
             WHERE t.is_test = FALSE
