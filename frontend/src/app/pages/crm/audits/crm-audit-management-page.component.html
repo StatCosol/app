@@ -400,7 +400,7 @@
 }
         @if (latestReportStatus?.updatedAt) {
 <div class="text-xs text-gray-500 mb-2">
-          Updated: {{ latestReportStatus?.updatedAt | date:'dd MMM yyyy, HH:mm' }}
+          Updated: {{ $safeNavigationMigration(latestReportStatus?.updatedAt) | date:'dd MMM yyyy, HH:mm' }}
         </div>
 }
         <div class="text-xs text-gray-500">

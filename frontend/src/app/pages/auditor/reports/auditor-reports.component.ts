@@ -2,7 +2,7 @@ import { downloadBlob } from '../../../shared/utils/download-blob';
 import { AuditFilePreviewComponent, AuditFilePreview } from '../../../shared/files/components/audit-file-preview.component';
 import { auditContext, auditOptionLabel } from '../audit-context';
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
-import { Component, OnInit, OnDestroy, ChangeDetectorRef } from '@angular/core';
+import { Component, OnInit, OnDestroy, ChangeDetectorRef, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute, RouterModule } from '@angular/router';
 import { FormsModule } from '@angular/forms';
@@ -29,6 +29,7 @@ import { AuditorReportPending } from '../auditor-dashboard.dto';
   ],
   templateUrl: './auditor-reports.component.html',
   // Keep whole words at phone width; "anywhere" squeezed columns to a few letters.
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [`:host ::ng-deep .reports-table td, :host ::ng-deep .reports-table th { overflow-wrap: break-word; word-break: normal; }`],
 })
 export class AuditorReportsComponent implements OnInit, OnDestroy {

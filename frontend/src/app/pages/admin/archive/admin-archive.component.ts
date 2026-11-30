@@ -1,4 +1,4 @@
-import { Component, OnInit, OnDestroy, ChangeDetectorRef } from '@angular/core';
+import { Component, OnInit, OnDestroy, ChangeDetectorRef, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
@@ -21,6 +21,7 @@ import { ToastService } from '../../../shared/toast/toast.service';
     DataTableComponent, TableCellDirective,
     ActionButtonComponent,
   ],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <div class="max-w-7xl mx-auto px-4 sm:px-6 py-6">
       <ui-page-header
@@ -236,27 +237,27 @@ import { ToastService } from '../../../shared/toast/toast.service';
                 @case ('payroll') {
 
                   <h3 class="text-sm font-semibold text-gray-700 mb-2">Payroll Runs</h3>
-                  <ng-container *ngTemplateOutlet="jsonTable; context: { $implicit: snapshotDetail.payrollSnapshot?.runs, empty: 'No payroll runs archived.' }"></ng-container>
+                  <ng-container *ngTemplateOutlet="jsonTable; context: { $implicit: $safeNavigationMigration(snapshotDetail.payrollSnapshot?.runs), empty: 'No payroll runs archived.' }"></ng-container>
                   <h3 class="text-sm font-semibold text-gray-700 mt-6 mb-2">Run Employees ({{ snapshotDetail.payrollSnapshot?.runEmployees?.length || 0 }})</h3>
-                  <ng-container *ngTemplateOutlet="jsonTable; context: { $implicit: snapshotDetail.payrollSnapshot?.runEmployees, empty: 'No payroll employees archived.' }"></ng-container>
+                  <ng-container *ngTemplateOutlet="jsonTable; context: { $implicit: $safeNavigationMigration(snapshotDetail.payrollSnapshot?.runEmployees), empty: 'No payroll employees archived.' }"></ng-container>
                 
 }
                 @case ('audits') {
 
                   <h3 class="text-sm font-semibold text-gray-700 mb-2">Audit Reports</h3>
-                  <ng-container *ngTemplateOutlet="jsonTable; context: { $implicit: snapshotDetail.auditReportsSnapshot?.reports, empty: 'No audit reports archived.' }"></ng-container>
+                  <ng-container *ngTemplateOutlet="jsonTable; context: { $implicit: $safeNavigationMigration(snapshotDetail.auditReportsSnapshot?.reports), empty: 'No audit reports archived.' }"></ng-container>
                   <h3 class="text-sm font-semibold text-gray-700 mt-6 mb-2">Non-Compliance Points</h3>
-                  <ng-container *ngTemplateOutlet="jsonTable; context: { $implicit: snapshotDetail.auditReportsSnapshot?.nonCompliances, empty: 'No non-compliance points archived.' }"></ng-container>
+                  <ng-container *ngTemplateOutlet="jsonTable; context: { $implicit: $safeNavigationMigration(snapshotDetail.auditReportsSnapshot?.nonCompliances), empty: 'No non-compliance points archived.' }"></ng-container>
                 
 }
                 @case ('contractors') {
 
                   <h3 class="text-sm font-semibold text-gray-700 mb-2">Contractor Accounts</h3>
-                  <ng-container *ngTemplateOutlet="jsonTable; context: { $implicit: snapshotDetail.contractorsSnapshot?.accounts, empty: 'No contractor accounts archived.' }"></ng-container>
+                  <ng-container *ngTemplateOutlet="jsonTable; context: { $implicit: $safeNavigationMigration(snapshotDetail.contractorsSnapshot?.accounts), empty: 'No contractor accounts archived.' }"></ng-container>
                   <h3 class="text-sm font-semibold text-gray-700 mt-6 mb-2">Contractor Employees (with deployment / termination dates)</h3>
-                  <ng-container *ngTemplateOutlet="jsonTable; context: { $implicit: snapshotDetail.contractorsSnapshot?.employees, empty: 'No contractor employees archived.' }"></ng-container>
+                  <ng-container *ngTemplateOutlet="jsonTable; context: { $implicit: $safeNavigationMigration(snapshotDetail.contractorsSnapshot?.employees), empty: 'No contractor employees archived.' }"></ng-container>
                   <h3 class="text-sm font-semibold text-gray-700 mt-6 mb-2">Per-Contractor NC Summary</h3>
-                  <ng-container *ngTemplateOutlet="jsonTable; context: { $implicit: snapshotDetail.contractorsSnapshot?.ncSummary, empty: 'No NC summary archived.' }"></ng-container>
+                  <ng-container *ngTemplateOutlet="jsonTable; context: { $implicit: $safeNavigationMigration(snapshotDetail.contractorsSnapshot?.ncSummary), empty: 'No NC summary archived.' }"></ng-container>
                 
 }
                 @case ('meta') {

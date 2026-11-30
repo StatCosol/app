@@ -193,7 +193,7 @@
                 [class.checklist-badge--review]="item.uploadedDocs[0]?.status === 'PENDING'"
                 [class.checklist-badge--rejected]="item.uploadedDocs[0]?.status === 'REJECTED'"
                 [class.checklist-badge--missing]="!item.uploaded">
-            {{ item.uploaded ? (item.uploadedDocs[0]?.status | titlecase) : 'Pending upload' }}
+            {{ item.uploaded ? ($safeNavigationMigration(item.uploadedDocs[0]?.status) | titlecase) : 'Pending upload' }}
           </span>
           @if (item.uploaded && item.uploadedDocs[0]) {
 <span class="checklist-row__filename">

@@ -1,5 +1,5 @@
 
-import { ChangeDetectorRef, Component, OnInit, OnDestroy } from '@angular/core';
+import { ChangeDetectorRef, Component, OnInit, OnDestroy, ChangeDetectionStrategy } from '@angular/core';
 import { ActivatedRoute, RouterModule } from '@angular/router';
 import { Subject } from 'rxjs';
 import { finalize, takeUntil, timeout } from 'rxjs/operators';
@@ -21,6 +21,7 @@ interface ClientTab {
     .tab-nav { scrollbar-width: none; -ms-overflow-style: none; }
     .tab-nav::-webkit-scrollbar { display: none; }
   `],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <main class="max-w-7xl mx-auto px-4 sm:px-6 py-6">
       <ui-page-header

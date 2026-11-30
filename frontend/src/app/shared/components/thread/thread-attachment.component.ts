@@ -1,4 +1,4 @@
-import { ChangeDetectorRef, Component, Input, OnChanges, OnDestroy } from '@angular/core';
+import { ChangeDetectorRef, Component, Input, OnChanges, OnDestroy, ChangeDetectionStrategy } from '@angular/core';
 import { finalize, Subscription, take } from 'rxjs';
 import { ProtectedFileService } from '../../files/services/protected-file.service';
 
@@ -6,6 +6,7 @@ import { ProtectedFileService } from '../../files/services/protected-file.servic
   selector: 'ui-thread-attachment',
   standalone: true,
   host: { class: 'block min-w-0 max-w-full' },
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <button
       type="button"

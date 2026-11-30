@@ -1129,7 +1129,7 @@
         <ui-button variant="primary" (clicked)="saveBranchCompliances()" [disabled]="isSavingCompliances" [loading]="isSavingCompliances">
           Save Compliances
         </ui-button>
-        <ui-button variant="secondary" [routerLink]="['/admin/clients', selectedClient?.id, 'branches']">
+        <ui-button variant="secondary" [routerLink]="['/admin/clients', $safeNavigationMigration(selectedClient?.id), 'branches']">
           Back to Branches
         </ui-button>
         <span class="text-sm text-gray-600">Selected: {{ selectedCount }} compliance(s)</span>

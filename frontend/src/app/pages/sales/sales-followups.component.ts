@@ -1,5 +1,5 @@
 import { IconComponent } from '../../shared/ui/icon/icon.component';
-import { Component, OnInit } from '@angular/core';
+import { Component, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { RouterModule } from '@angular/router';
 import { Lead, SalesService } from '../../modules/sales/sales.service';
@@ -9,6 +9,7 @@ import { PageHeaderComponent } from '../../shared/ui';
   selector: 'app-sales-followups',
   standalone: true,
   imports: [IconComponent, CommonModule, RouterModule, PageHeaderComponent],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <div class="space-y-5">
       <ui-page-header

@@ -1,5 +1,5 @@
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, OnInit, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { PageHeaderComponent } from '../../../shared/ui/page-header/page-header.component';
@@ -31,6 +31,7 @@ const TYPE_LABELS: Record<ClientCommType, string> = {
   selector: 'app-admin-mail-templates',
   standalone: true,
   imports: [IconComponent, CommonModule, FormsModule, PageHeaderComponent],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <ui-page-header
       title="Monthly Mail Templates"

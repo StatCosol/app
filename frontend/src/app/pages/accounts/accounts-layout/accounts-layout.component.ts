@@ -1,5 +1,5 @@
 import { WorkspaceToolsComponent } from '../../../shared/components/workspace-tools/workspace-tools.component';
-import { Component, OnInit, OnDestroy } from '@angular/core';
+import { Component, OnInit, OnDestroy, ChangeDetectionStrategy } from '@angular/core';
 
 import { RouterOutlet } from '@angular/router';
 import { Subject } from 'rxjs';
@@ -79,6 +79,7 @@ import { StatcoWordmarkComponent } from '../../../shared/components/statco-wordm
       </div>
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [`
     :host { display: block; width: 100%; }
     .accounts-shell { display: flex; min-height: 100vh; }

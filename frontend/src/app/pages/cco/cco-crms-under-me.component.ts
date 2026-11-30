@@ -1,6 +1,6 @@
 import { IconComponent } from '../../shared/ui/icon/icon.component';
 
-import { Component, OnInit, OnDestroy, ChangeDetectorRef } from '@angular/core';
+import { Component, OnInit, OnDestroy, ChangeDetectorRef, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
@@ -23,6 +23,7 @@ import {
     LoadingSpinnerComponent, ActionButtonComponent, DataTableComponent,
     TableCellDirective, FormSelectComponent, EmptyStateComponent,
   ],
+  changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './cco-crms-under-me.component.html',
 })
 export class CcoCrmsUnderMeComponent implements OnInit, OnDestroy {

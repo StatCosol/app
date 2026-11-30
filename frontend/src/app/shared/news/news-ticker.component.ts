@@ -1,4 +1,4 @@
-import { Component, OnInit, OnDestroy } from '@angular/core';
+import { Component, OnInit, OnDestroy, ChangeDetectionStrategy } from '@angular/core';
 
 import { Router } from '@angular/router';
 import { NewsService, NewsItem } from '../../shared/services/news.service';
@@ -47,6 +47,7 @@ import { Subject, takeUntil } from 'rxjs';
       </div>
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [`
     .news-ticker-bar {
       display: flex;

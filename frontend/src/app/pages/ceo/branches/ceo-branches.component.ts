@@ -1,5 +1,5 @@
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
-import { Component, OnInit, OnDestroy, ChangeDetectorRef } from '@angular/core';
+import { Component, OnInit, OnDestroy, ChangeDetectorRef, ChangeDetectionStrategy } from '@angular/core';
 
 import { FormsModule } from '@angular/forms';
 import { RouterModule } from '@angular/router';
@@ -31,6 +31,7 @@ type RiskBandFilter = 'ALL' | 'LOW' | 'MEDIUM' | 'HIGH';
     DataTableComponent,
     TableCellDirective
 ],
+  changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './ceo-branches.component.html',
 })
 export class CeoBranchesComponent implements OnInit, OnDestroy {

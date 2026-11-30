@@ -1,4 +1,4 @@
-import { Component, OnInit, OnDestroy, ChangeDetectorRef } from '@angular/core';
+import { Component, OnInit, OnDestroy, ChangeDetectorRef, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterModule } from '@angular/router';
@@ -19,6 +19,7 @@ import {
     PageHeaderComponent, StatCardComponent,
     LoadingSpinnerComponent, EmptyStateComponent, ActionButtonComponent,
   ],
+  changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './ceo-branch-detail.component.html',
 })
 export class CeoBranchDetailComponent implements OnInit, OnDestroy {

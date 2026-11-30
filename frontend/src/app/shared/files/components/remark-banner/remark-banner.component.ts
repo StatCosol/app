@@ -1,4 +1,4 @@
-import { Component, Input } from '@angular/core';
+import { Component, Input, ChangeDetectionStrategy } from '@angular/core';
 
 import { FileDecisionStatus } from '../../models/file.model';
 
@@ -6,6 +6,7 @@ import { FileDecisionStatus } from '../../models/file.model';
   selector: 'app-remark-banner',
   standalone: true,
   imports: [],
+  changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './remark-banner.component.html',
 })
 export class RemarkBannerComponent {

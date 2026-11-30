@@ -1,5 +1,5 @@
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
-import { ChangeDetectorRef, Component, NgZone, OnInit, inject } from '@angular/core';
+import { ChangeDetectorRef, Component, NgZone, OnInit, inject, ChangeDetectionStrategy } from '@angular/core';
 
 import { FormsModule } from '@angular/forms';
 import { finalize } from 'rxjs';
@@ -29,6 +29,7 @@ import { ToastService } from '../../../shared/toast/toast.service';
     EmptyStateComponent,
     StatusBadgeComponent
 ],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <div class="p-6 max-w-7xl mx-auto">
       <ui-page-header title="Applicability Engine Configuration"

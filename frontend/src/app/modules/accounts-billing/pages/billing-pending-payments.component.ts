@@ -1,5 +1,5 @@
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
-import { Component, OnInit } from '@angular/core';
+import { Component, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { AccountsBillingService } from '../services/accounts-billing.service';
@@ -10,6 +10,7 @@ import { ConfirmDialogService } from '../../../shared/ui/confirm-dialog/confirm-
   selector: 'app-billing-pending-payments',
   standalone: true,
   imports: [IconComponent, CommonModule, FormsModule],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <div class="p-6 space-y-6">
       <div class="flex items-start justify-between gap-4 flex-wrap">

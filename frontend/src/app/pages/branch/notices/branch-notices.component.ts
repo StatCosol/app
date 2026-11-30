@@ -1,4 +1,4 @@
-import { Component, OnInit, OnDestroy, ChangeDetectorRef } from '@angular/core';
+import { Component, OnInit, OnDestroy, ChangeDetectorRef, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Subject, Subscription, finalize, takeUntil, timeout } from 'rxjs';
@@ -11,6 +11,7 @@ import { NoticesService, Notice, NoticeKpis } from '../../../core/notices.servic
   standalone: true,
   selector: 'app-branch-notices',
   imports: [CommonModule, FormsModule, PageHeaderComponent, LoadingSpinnerComponent, EmptyStateComponent],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <div class="max-w-[1400px] mx-auto p-4">
       <ui-page-header title="Notices & Inspections" subtitle="Notices and inspection orders for your branch"></ui-page-header>

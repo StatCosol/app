@@ -1,6 +1,6 @@
 import { ComplianceDocumentRecordsComponent } from '../../../shared/compliance/compliance-document-records.component';
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
-import { ChangeDetectorRef, Component, OnInit, OnDestroy } from '@angular/core';
+import { ChangeDetectorRef, Component, OnInit, OnDestroy, ChangeDetectionStrategy } from '@angular/core';
 import { Subject, Subscription } from 'rxjs';
 import { takeUntil } from 'rxjs/operators';
 import { RouterLink } from '@angular/router';
@@ -18,6 +18,7 @@ import { DataTableComponent, PageHeaderComponent, TableCellDirective, TableColum
   selector: 'app-branch-compliance-docs',
   standalone: true,
   imports: [ComplianceDocumentRecordsComponent, RouterLink, IconComponent, CommonModule, FormsModule, DataTableComponent, TableCellDirective, PageHeaderComponent],
+  changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './branch-compliance-docs.component.html',
 })
 export class BranchComplianceDocsComponent implements OnInit, OnDestroy {
