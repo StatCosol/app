@@ -1,3 +1,4 @@
+import { AiDocCheckPanelComponent } from '../../shared/ai-doc-check/ai-doc-check-panel.component';
 import { AuditFieldworkComponent } from '../../shared/audit-fieldwork/audit-fieldwork.component';
 import { AuditFilePreviewComponent, AuditFilePreview } from '../../shared/files/components/audit-file-preview.component';
 import { ActionIconPipe } from '../../shared/ui/action-icon.pipe';
@@ -83,7 +84,7 @@ interface WorkspaceTabItem {
 @Component({
   standalone: true,
   selector: 'app-auditor-audit-workspace',
-  imports: [AuditFieldworkComponent, AuditFilePreviewComponent, ActionIconPipe, IconComponent, CommonModule, FormsModule, AuditContextComponent],
+  imports: [AuditFieldworkComponent, AuditFilePreviewComponent, ActionIconPipe, IconComponent, CommonModule, FormsModule, AuditContextComponent, AiDocCheckPanelComponent],
   templateUrl: './auditor-audit-workspace.component.html',
   styleUrls: ['./auditor-audit-workspace.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -105,6 +106,8 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
   assignedAudits: any[] = [];
 
   evidenceRows: AuditorDocRow[] = [];
+  /** Documents whose AI check panel is open (loaded on demand). */
+  aiOpen: Record<string, boolean> = {};
   evidenceSearch = '';
 
   observations: any[] = [];
