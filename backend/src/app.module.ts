@@ -26,6 +26,7 @@ import { AuditsModule } from './audits/audits.module';
 import { AuditLogsModule } from './audit-logs/audit-logs.module';
 import { envValidationSchema } from './config/env.validation';
 import { HealthModule } from './health/health.module';
+import { LawTrackerModule } from './law-tracker/law-tracker.module';
 import { APP_GUARD } from '@nestjs/core';
 import { RequestThrottlerGuard } from './common/guards/request-throttler.guard';
 import { JwtAuthGuard } from './auth/jwt-auth.guard';
@@ -232,6 +233,7 @@ function positiveIntEnv(raw: string | undefined, fallback: number): number {
     AccessModule,
     ListQueriesModule,
     ServiceEntitlementsModule,
+    LawTrackerModule,
   ],
   controllers: [],
   providers: [
