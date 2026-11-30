@@ -238,7 +238,7 @@ export class SmartUploadStagingService {
     return removed;
   }
 
-  @Cron(CronExpression.EVERY_HOUR)
+  @Cron(CronExpression.EVERY_HOUR, { timeZone: 'Asia/Kolkata' })
   sweep(): void {
     const removed = this.cleanupExpired();
     if (removed)
