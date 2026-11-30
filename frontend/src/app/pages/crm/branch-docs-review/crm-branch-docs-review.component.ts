@@ -1,5 +1,5 @@
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
-import { Component, OnInit, OnDestroy, ChangeDetectorRef } from '@angular/core';
+import { Component, OnInit, OnDestroy, ChangeDetectorRef, ChangeDetectionStrategy } from '@angular/core';
 
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
@@ -26,6 +26,7 @@ import { ProtectedFileService } from '../../../shared/files/services/protected-f
   standalone: true,
   imports: [IconComponent, FormsModule, ActionButtonComponent, StatusBadgeComponent, PageHeaderComponent, ModalComponent, DataTableComponent, TableCellDirective],
   templateUrl: './crm-branch-docs-review.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [`
     .page-container { max-width: 1400px; margin: 0 auto; padding: 0 1rem; }
     .filter-bar {

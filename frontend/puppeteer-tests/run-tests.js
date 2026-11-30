@@ -2,6 +2,7 @@ const express = require('express');
 const { rateLimit } = require('express-rate-limit');
 const path = require('path');
 const puppeteer = require('puppeteer');
+const { setTimeout: delay } = require('node:timers/promises');
 
 (async () => {
   const dist = path.join(__dirname, '..', 'dist', 'statco-frontend');
@@ -16,7 +17,7 @@ const puppeteer = require('puppeteer');
     try {
       const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox'] });
       const page = await browser.newPage();
-      page.setViewport({ width: 1280, height: 900 });
+      await page.setViewport({ width: 1280, height: 900 });
 
       const out = (name) => path.join(__dirname, name.replace(/[\\/:]/g, '_'));
       const results = [];
@@ -25,7 +26,7 @@ const puppeteer = require('puppeteer');
         const r = { url, checks: [] };
         try {
           await page.goto(url, { waitUntil: 'networkidle2', timeout: 30000 });
-          await page.waitForTimeout(800);
+          await delay(800);
           await page.screenshot({ path: out(url + '.png') });
         } catch (e) {
           r.error = String(e);
@@ -39,7 +40,7 @@ const puppeteer = require('puppeteer');
             await page.waitForSelector(s, { timeout: 3000 });
             const el = await page.$(s);
             await el.click({ delay: 100 });
-            await page.waitForTimeout(400);
+            await delay(400);
             const options = await page.$$eval('select option, .cdk-overlay-container mat-option, .mat-select-panel mat-option, .dropdown-menu li, .dropdown-item', els => els.map(e => e.textContent && e.textContent.trim()).filter(Boolean));
             check.opened = options.length > 0;
             check.options = options.length;

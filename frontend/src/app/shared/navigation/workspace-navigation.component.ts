@@ -1,4 +1,4 @@
-import { Component, inject } from '@angular/core';
+import { Component, inject, ChangeDetectionStrategy } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { AuthService } from '../../core/auth.service';
 import { workspaceNavigation } from './workspace-navigation';
@@ -16,6 +16,7 @@ import { workspaceNavigation } from './workspace-navigation';
    </nav>
   </section>
  }`,
+ changeDetection: ChangeDetectionStrategy.Eager,
  styles: [`:host{display:block;min-width:0}.workspace-navigation{margin-bottom:1rem;padding:1rem;border:1px solid #dce8de;border-radius:.75rem;background:white}h2{font-size:.95rem;font-weight:650;margin:0 0 .75rem;color:#244c40}nav{display:flex;flex-wrap:wrap;gap:.5rem}a{flex:1 1 180px;min-width:0;border:1px solid #dce8de;border-radius:.5rem;padding:.75rem;color:#334155;text-decoration:none;overflow-wrap:anywhere}a:hover{background:#f3f8f2}a[aria-current=page]{border-color:#176954;background:#edf7f2;box-shadow:inset 0 3px #176954}a:focus-visible{outline:3px solid #2563eb;outline-offset:2px}strong,span{display:block}strong{font-size:.875rem}span{font-size:.75rem;line-height:1.5;margin-top:.3rem}@media(max-width:480px){a{flex-basis:100%}}`],
 })
 export class WorkspaceNavigationComponent {

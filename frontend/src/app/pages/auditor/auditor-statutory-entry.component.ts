@@ -1,4 +1,4 @@
-import { Component, HostListener, OnInit, inject } from '@angular/core';
+import { Component, HostListener, OnInit, inject, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
@@ -51,6 +51,7 @@ interface Answer {
   selector: 'app-auditor-statutory-entry',
   imports: [CommonModule, FormsModule, RouterLink],
   templateUrl: './auditor-statutory-entry.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['./auditor-statutory-entry.component.scss'],
 })
 export class AuditorStatutoryEntryComponent implements OnInit {

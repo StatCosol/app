@@ -1,5 +1,5 @@
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
-import { ChangeDetectorRef, Component, Input, OnDestroy, OnInit } from '@angular/core';
+import { ChangeDetectorRef, Component, Input, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
@@ -30,6 +30,7 @@ interface TimelineEvent {
   standalone: true,
   imports: [IconComponent, CommonModule, FormsModule, PageHeaderComponent, StatusBadgeComponent, ModalComponent],
   templateUrl: './branch-mcd.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['./branch-mcd.component.scss'],
 })
 export class BranchMcdComponent implements OnInit, OnDestroy {

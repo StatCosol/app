@@ -11,7 +11,7 @@ import { StatcoWordmarkComponent } from '../../../shared/components/statco-wordm
   selector: 'app-ceo-layout',
   standalone: true,
   host: { class: 'workspace-ui' },
-  changeDetection: ChangeDetectionStrategy.Default,
+  changeDetection: ChangeDetectionStrategy.Eager,
   imports: [WorkspaceToolsComponent, RouterOutlet, CeoSidebarComponent, NewsTickerComponent, StatcoWordmarkComponent],
   template: `
     <div class="ceo-shell">

@@ -1,5 +1,5 @@
 import { ActionIconPipe } from '../../shared/ui/action-icon.pipe';
-import { ChangeDetectorRef, Component, OnDestroy, OnInit } from '@angular/core';
+import { ChangeDetectorRef, Component, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/core';
 
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -47,6 +47,7 @@ type AuditorScheduleAudit = {
     EmptyStateComponent
 ],
   templateUrl: './auditor-audits.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [`.client-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr)); gap:1rem; } .client-card { min-width:0; overflow-wrap:anywhere; }`],
 })
 export class AuditorAuditsComponent implements OnInit, OnDestroy {

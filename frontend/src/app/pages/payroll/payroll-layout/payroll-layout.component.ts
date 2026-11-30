@@ -13,7 +13,7 @@ import { StatcoWordmarkComponent } from '../../../shared/components/statco-wordm
   selector: 'app-payroll-layout',
   standalone: true,
   host: { class: 'workspace-ui' },
-  changeDetection: ChangeDetectionStrategy.Default,
+  changeDetection: ChangeDetectionStrategy.Eager,
   imports: [PortalPagePurposeComponent, WorkspaceToolsComponent, RouterOutlet, PayrollSidebarComponent, StatcoWordmarkComponent],
   template: `
     <div class="payroll-shell">

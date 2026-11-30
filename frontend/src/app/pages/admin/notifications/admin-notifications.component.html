@@ -154,7 +154,7 @@
                 [meta]="[
                   { label: 'Thread ID', value: thread.id },
                   { label: 'From', value: selectedTicket?.fromName || '-' },
-                  { label: 'Role', value: roleLabel(selectedTicket?.fromRole) },
+                  { label: 'Role', value: roleLabel($safeNavigationMigration(selectedTicket?.fromRole)) },
                   { label: 'Client', value: selectedTicket?.clientName || '-' }
                 ]">
               </ui-entity-header-strip>

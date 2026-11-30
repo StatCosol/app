@@ -1,5 +1,5 @@
 import { IconComponent } from '../../shared/ui/icon/icon.component';
-import { Component } from '@angular/core';
+import { Component, ChangeDetectionStrategy } from '@angular/core';
 
 import { ThreadLayoutComponent } from '../../shared/thread';
 import { ContractorThreadApiService } from '../../core/contractor-thread-api.service';
@@ -11,6 +11,7 @@ import { PageHeaderComponent } from '../../shared/ui';
   selector: 'app-contractor-support',
   standalone: true,
   imports: [IconComponent, ThreadLayoutComponent, CreateQueryComponent, PageHeaderComponent],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <div class="max-w-5xl mx-auto px-4 sm:px-6 py-6">
       <ui-page-header

@@ -11,7 +11,7 @@ import { StatcoWordmarkComponent } from '../../../shared/components/statco-wordm
   selector: 'app-admin-layout',
   standalone: true,
   host: { class: 'workspace-ui' },
-  changeDetection: ChangeDetectionStrategy.Default,
+  changeDetection: ChangeDetectionStrategy.Eager,
   imports: [WorkspaceToolsComponent, RouterOutlet, AdminSidebarComponent, NewsTickerComponent, StatcoWordmarkComponent],
   template: `
     <div class="admin-shell">

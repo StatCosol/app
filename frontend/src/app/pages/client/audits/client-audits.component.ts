@@ -2,7 +2,7 @@ import { AuditFieldworkComponent } from '../../../shared/audit-fieldwork/audit-f
 import { auditTypeLabel } from '../../auditor/audit-context';
 import { AuditFilePreviewComponent, AuditFilePreview } from '../../../shared/files/components/audit-file-preview.component';
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
-import { Component, ChangeDetectorRef, OnDestroy } from '@angular/core';
+import { Component, ChangeDetectorRef, OnDestroy, ChangeDetectionStrategy } from '@angular/core';
 
 import { FormsModule } from '@angular/forms';
 import { Subject, Subscription } from 'rxjs';
@@ -16,6 +16,7 @@ import { PageHeaderComponent, DataTableComponent, TableCellDirective, TableColum
   selector: 'app-client-audits',
   imports: [AuditFieldworkComponent, AuditFilePreviewComponent, TableCellDirective, IconComponent, FormsModule, PageHeaderComponent, DataTableComponent, FormSelectComponent, StatusBadgeComponent],
   templateUrl: './client-audits.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['../shared/client-theme.scss', './client-audits.component.scss'],
 })
 export class ClientAuditsComponent implements OnDestroy {

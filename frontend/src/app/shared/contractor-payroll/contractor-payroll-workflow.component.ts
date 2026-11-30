@@ -1,7 +1,7 @@
 import { IconComponent } from '../ui/icon/icon.component';
 import { CommonModule } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
-import { Component, Input, OnChanges, OnDestroy, signal } from '@angular/core';
+import { Component, Input, OnChanges, OnDestroy, signal, ChangeDetectionStrategy } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Subscription } from 'rxjs';
 
@@ -84,6 +84,7 @@ import { Subscription } from 'rxjs';
       >
     </section>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [
     `
       .workflow {

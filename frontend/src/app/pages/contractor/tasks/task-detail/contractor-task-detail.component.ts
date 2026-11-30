@@ -1,4 +1,4 @@
-import { Component, ChangeDetectorRef, OnInit, OnDestroy } from '@angular/core';
+import { Component, ChangeDetectorRef, OnInit, OnDestroy, ChangeDetectionStrategy } from '@angular/core';
 
 import { ActivatedRoute, RouterModule } from '@angular/router';
 import { FormsModule } from '@angular/forms';
@@ -24,6 +24,7 @@ import {
     EmptyStateComponent
 ],
   templateUrl: './contractor-task-detail.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['../../shared/contractor-theme.scss', './contractor-task-detail.component.scss'],
 })
 export class ContractorTaskDetailComponent implements OnInit, OnDestroy {

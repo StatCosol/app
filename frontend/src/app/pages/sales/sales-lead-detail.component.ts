@@ -1,4 +1,4 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
@@ -16,6 +16,7 @@ import { PageHeaderComponent } from '../../shared/ui';
   selector: 'app-sales-lead-detail',
   standalone: true,
   imports: [CommonModule, FormsModule, RouterModule, PageHeaderComponent],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     @if (loading) {
 <div class="text-center text-gray-500 py-10">Loading…</div>
