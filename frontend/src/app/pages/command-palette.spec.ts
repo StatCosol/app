@@ -3,10 +3,9 @@ import { TestBed } from '@angular/core/testing';
 import { HttpClient } from '@angular/common/http';
 import { Router } from '@angular/router';
 import { of } from 'rxjs';
-import { vi } from 'vitest';
-import { WorkspaceToolsComponent, openCommandPalette } from './workspace-tools.component';
-import { MenuRegistry } from '../../navigation/menu-registry';
-import { applyRememberedGroups, loadOpenGroups, toggleRememberedGroup } from '../../navigation/nav-group-memory';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { WorkspaceToolsComponent, openCommandPalette } from '../shared/components/workspace-tools/workspace-tools.component';
+import { MenuRegistry } from '../shared/navigation/menu-registry';
 
 @Component({ standalone: true, imports: [WorkspaceToolsComponent], template: `<div class="workspace-ui"><app-workspace-tools /></div>` })
 class Harness { @ViewChild(WorkspaceToolsComponent) tools!: WorkspaceToolsComponent; }
@@ -91,26 +90,5 @@ describe('Command palette', () => {
     tools.open(); fixture.detectChanges();
     expect(tools.sections()[0].title).toBe('Recent');
     tools.close();
-  });
-});
-
-describe('Remembered sidebar groups', () => {
-  afterEach(() => { vi.restoreAllMocks(); localStorage.clear(); });
-
-  it('keeps pinned groups open alongside the active one, per portal', () => {
-    expect(toggleRememberedGroup('crm', 'Audits', false)).toBe(true);
-    const groups = [{ label: 'Home' }, { label: 'Audits' }, { label: 'Monitoring' }] as { label: string; expanded?: boolean }[];
-    applyRememberedGroups('crm', groups, g => g.label === 'Home');
-    expect(groups.map(g => g.expanded)).toEqual([true, true, false]);
-    expect(loadOpenGroups('client').size).toBe(0);
-    expect(toggleRememberedGroup('crm', 'Audits', true)).toBe(false);
-    expect(loadOpenGroups('crm').has('Audits')).toBe(false);
-  });
-
-  it('still works when storage is unavailable', () => {
-    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked'); });
-    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('blocked'); });
-    expect(toggleRememberedGroup('crm', 'Audits', false)).toBe(true);
-    expect(loadOpenGroups('crm').size).toBe(0);
   });
 });

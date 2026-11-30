@@ -174,8 +174,7 @@ export class GlobalSearchService {
           ),
           routes: {
             client: (r) => `/crm/clients/${enc(r.id)}/overview`,
-            branch: (r) =>
-              `/crm/clients/${enc(String(r.client_id))}/branches`,
+            branch: (r) => `/crm/clients/${enc(String(r.client_id))}/branches`,
             contractor: (r) =>
               `/crm/clients/${enc(String(r.client_id))}/contractors`,
             document: (r) =>
