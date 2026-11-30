@@ -1,7 +1,9 @@
+import { MenuRegistry } from '../../../shared/navigation/menu-registry';
+import { loadOpenGroups, toggleRememberedGroup } from '../../../shared/navigation/nav-group-memory';
 import { branchNavigationUrl } from '../../../shared/navigation/detail-page-purpose';
 import { ResponsiveNavigationDirective } from '../../../shared/directives/responsive-navigation.directive';
 import { activeNavigationRoute } from '../../../shared/navigation/active-route';
-import { Component, Input, Output, EventEmitter, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/core';
+import { Component, Input, Output, EventEmitter, OnDestroy, OnInit, ChangeDetectionStrategy, inject } from '@angular/core';
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 
 import { FormsModule } from '@angular/forms';
@@ -522,6 +524,8 @@ export class BranchSidebarComponent implements OnInit, OnDestroy {
   }
 
   private readonly destroy$ = new Subject<void>();
+  /** Shares this menu with the command palette (null outside DI). */
+  private readonly menuRegistry = (() => { try { return inject(MenuRegistry); } catch { return null; } })();
 
   constructor(
     private router: Router,
@@ -594,6 +598,7 @@ export class BranchSidebarComponent implements OnInit, OnDestroy {
             return { ...item, children };
           })
           .filter(item => item.children ? item.children.length > 0 && item.label !== 'Payroll' : item.route !== '/branch/contractor-payroll');
+        this.menuRegistry?.publish(this.navItems);
       }
     });
   }
@@ -660,18 +665,19 @@ export class BranchSidebarComponent implements OnInit, OnDestroy {
   }
 
   private autoExpandCompliance(): void {
+    const openGroups = loadOpenGroups('branch');
     for (const item of this.navItems) {
       if (!item.children) continue;
       const shouldExpand = item.children.some(c => this.isCurrentPage(c.route));
-      if (shouldExpand) item.expanded = true;
+      if (shouldExpand || openGroups.has(item.label)) item.expanded = true;
     }
+    this.menuRegistry?.publish(this.navItems);
   }
 
   /** Toggle a collapsible group (collapse others) */
   toggleGroup(item: SidebarItem): void {
-    const opening = !item.expanded;
-    this.navItems.forEach(n => { if (n.children && n !== item) n.expanded = false; });
-    item.expanded = opening;
+    // Groups stay open independently; the choice is remembered for this portal.
+    item.expanded = toggleRememberedGroup('branch', item.label, !!item.expanded);
   }
 
   /** Sum all badges for a group */

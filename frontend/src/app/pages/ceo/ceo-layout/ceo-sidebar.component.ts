@@ -1,4 +1,6 @@
-import { Component, Input, Output, EventEmitter, OnChanges, OnDestroy, SimpleChanges, ChangeDetectionStrategy } from '@angular/core';
+import { MenuRegistry } from '../../../shared/navigation/menu-registry';
+import { loadOpenGroups, toggleRememberedGroup } from '../../../shared/navigation/nav-group-memory';
+import { Component, Input, Output, EventEmitter, OnChanges, OnDestroy, SimpleChanges, ChangeDetectionStrategy, inject } from '@angular/core';
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 
 import { Router, RouterModule, NavigationEnd } from '@angular/router';
@@ -419,6 +421,8 @@ export class CeoSidebarComponent implements OnChanges, OnDestroy {
 
   collapsedLinks: SidebarItem[] = [];
   navGroups: SidebarGroup[] = [];
+  /** Shares this menu with the command palette (null when built outside DI, e.g. unit specs). */
+  private readonly menuRegistry = (() => { try { return inject(MenuRegistry); } catch { return null; } })();
 
   private readonly destroy$ = new Subject<void>();
 
@@ -454,8 +458,8 @@ export class CeoSidebarComponent implements OnChanges, OnDestroy {
   }
 
   toggleGroup(group: SidebarGroup): void {
-    const willExpand = !group.expanded;
-    this.navGroups.forEach(g => g.expanded = false);
+    // Groups stay open independently; the choice is remembered per portal.
+    const willExpand = toggleRememberedGroup('ceo', group.label, !!group.expanded);
     group.expanded = willExpand;
     // If expanding and current route isn't already in this group, jump to the first item
     // so users don't need a second click to land on a page.
@@ -495,15 +499,17 @@ export class CeoSidebarComponent implements OnChanges, OnDestroy {
   }
 
   private syncExpandedWithRoute(url: string): void {
+    const openGroups = loadOpenGroups('ceo');
     let matched = false;
     this.navGroups.forEach(g => {
       const match = g.items.some(item => url.startsWith(item.route));
-      g.expanded = match;
+      g.expanded = match || openGroups.has(g.label);
       if (match) matched = true;
     });
     if (!matched) {
-      this.navGroups.forEach(g => g.expanded = false);
+      this.navGroups.forEach(g => g.expanded = openGroups.has(g.label));
     }
+    this.menuRegistry?.publish(this.navGroups);
   }
 
   private setNavData(): void {

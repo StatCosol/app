@@ -9,12 +9,13 @@ import { ComplianceContextBootstrapService } from '../../../core/services/compli
 import { NewsTickerComponent } from '../../../shared/news/news-ticker.component';
 import { StatcoWordmarkComponent } from '../../../shared/components/statco-wordmark/statco-wordmark.component';
 
+import { HeaderSearchComponent } from '../../../shared/components/header-search/header-search.component';
 @Component({
   selector: 'app-crm-layout',
   standalone: true,
   host: { class: 'workspace-ui' },
   changeDetection: ChangeDetectionStrategy.Eager,
-  imports: [PortalPagePurposeComponent, WorkspaceToolsComponent, RouterOutlet, CrmSidebarComponent, NewsTickerComponent, StatcoWordmarkComponent],
+  imports: [HeaderSearchComponent, PortalPagePurposeComponent, WorkspaceToolsComponent, RouterOutlet, CrmSidebarComponent, NewsTickerComponent, StatcoWordmarkComponent],
   template: `
     <div class="crm-shell">
       <!-- Mobile menu toggle -->
@@ -58,6 +59,7 @@ import { StatcoWordmarkComponent } from '../../../shared/components/statco-wordm
 
               <!-- User + Logout -->
               <div class="flex items-center gap-4">
+                <app-header-search class="md:w-64"></app-header-search>
                 @if (clientLogoUrl) {
 <img
 

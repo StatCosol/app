@@ -17,6 +17,8 @@
     .portal-module-search > div { padding: 0; }
     .portal-module-search button { width: 44px; height: 44px; padding: 0; }
     .portal-module-search .module-search-label { display: none; }
+    .portal-module-search :is(.header-search__text, .header-search__kbd) { display: none; }
+    .portal-module-search .header-search { justify-content: center; }
     .sidebar-panel:not(.mobile-open) { visibility: hidden; pointer-events: none; }
     .sidebar-panel.mobile-open { visibility: visible; max-width: calc(100vw - 48px); }
     .sidebar-panel .sidebar-toggle { display: none !important; }

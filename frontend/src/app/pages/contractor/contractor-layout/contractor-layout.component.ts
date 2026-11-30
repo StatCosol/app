@@ -8,12 +8,13 @@ import { AuthService } from '../../../core/auth.service';
 import { NewsTickerComponent } from '../../../shared/news/news-ticker.component';
 import { StatcoWordmarkComponent } from '../../../shared/components/statco-wordmark/statco-wordmark.component';
 
+import { HeaderSearchComponent } from '../../../shared/components/header-search/header-search.component';
 @Component({
   selector: 'app-contractor-layout',
   standalone: true,
   host: { class: 'workspace-ui' },
   changeDetection: ChangeDetectionStrategy.Eager,
-  imports: [PortalPagePurposeComponent, WorkspaceToolsComponent, RouterOutlet, ContractorSidebarComponent, NewsTickerComponent, StatcoWordmarkComponent],
+  imports: [HeaderSearchComponent, PortalPagePurposeComponent, WorkspaceToolsComponent, RouterOutlet, ContractorSidebarComponent, NewsTickerComponent, StatcoWordmarkComponent],
   template: `
     <div class="contractor-shell">
       <!-- Mobile menu toggle -->
@@ -58,6 +59,7 @@ import { StatcoWordmarkComponent } from '../../../shared/components/statco-wordm
 
               <!-- RIGHT: actions + user -->
               <div class="flex items-center gap-1 sm:gap-2 flex-shrink-0">
+                <app-header-search class="md:w-64"></app-header-search>
 
                 <!-- Client logo -->
                 @if (clientLogoUrl) {

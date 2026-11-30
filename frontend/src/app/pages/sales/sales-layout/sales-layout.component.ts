@@ -7,11 +7,12 @@ import { takeUntil } from 'rxjs/operators';
 import { SalesSidebarComponent } from './sales-sidebar.component';
 import { AuthService } from '../../../core/auth.service';
 
+import { HeaderSearchComponent } from '../../../shared/components/header-search/header-search.component';
 @Component({
   selector: 'app-sales-layout',
   standalone: true,
   host: { class: 'workspace-ui' },
-  imports: [WorkspaceToolsComponent, RouterOutlet, SalesSidebarComponent],
+  imports: [HeaderSearchComponent, WorkspaceToolsComponent, RouterOutlet, SalesSidebarComponent],
   changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <div class="flex min-h-screen">
@@ -40,6 +41,7 @@ import { AuthService } from '../../../core/auth.service';
               </div>
             </div>
             <div class="flex items-center gap-3">
+              <app-header-search class="md:w-64"></app-header-search>
               <span class="hidden sm:block text-sm font-medium text-gray-700">{{ userName }}</span>
               <button
                 (click)="logout()"
