@@ -1,3 +1,4 @@
+import { PayrollPrecheckModule } from '../payroll/precheck/payroll-precheck.module';
 import { PayrollDocumentReconciliationModule } from '../payroll-reconciliation/payroll-document-reconciliation.module';
 import { BiometricModule } from '../biometric/biometric.module';
 import { ContractorPayrollWorkflowService } from './contractor-payroll-workflow.service';
@@ -82,6 +83,7 @@ import { PayrollClientSetupEntity } from '../payroll/entities/payroll-client-set
 
 @Module({
   imports: [
+    PayrollPrecheckModule,
     PayrollDocumentReconciliationModule,
     BiometricModule,
     // Same PT/LWF resolution employee payroll uses — see StateSlabModule.

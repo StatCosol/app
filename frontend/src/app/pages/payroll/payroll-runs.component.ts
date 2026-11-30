@@ -24,6 +24,7 @@ import { ToastService } from '../../shared/toast/toast.service';
 import { ConfirmDialogService } from '../../shared/ui/confirm-dialog/confirm-dialog.service';
 import { PayrollApiService, PayrollClient } from './payroll-api.service';
 import { AuthService } from '../../core/auth.service';
+import { PayrollPrecheckPanelComponent } from '../../shared/payroll-precheck/payroll-precheck-panel.component';
 
 interface PayrollRunItem {
   payrollCategory?: 'REGULAR' | 'INTERN';
@@ -120,6 +121,7 @@ interface GuardrailItem {
     EmptyStateComponent,
     ClientContextStripComponent,
     PayrollReconciliationComponent,
+    PayrollPrecheckPanelComponent,
   ],
   templateUrl: './payroll-runs.component.html',
   styleUrls: ['./payroll-runs.component.scss'],
