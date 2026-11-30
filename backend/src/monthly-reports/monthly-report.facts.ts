@@ -90,7 +90,7 @@ export interface ClientMonthFacts {
   byBranch: BranchItems[];
   openCorrections: CorrectionCounts;
   audits: { completed: number; keyFindings: KeyFinding[] };
-  expiries: { next60Days: number; items: ExpiryItem[] };
+  expiries: { windowDays: number; next60Days: number; items: ExpiryItem[] };
   returns: ReturnCounts;
   helpdesk: HelpdeskCounts;
   payroll: PayrollCounts;
@@ -127,7 +127,7 @@ export interface CeoMonthFacts {
   items: ItemCounts;
   openCorrections: CorrectionCounts;
   audits: { completed: number };
-  expiries: { next60Days: number };
+  expiries: { windowDays: number; next60Days: number };
   returns: ReturnCounts;
   helpdesk: HelpdeskCounts;
   payroll: PayrollCounts;
@@ -208,6 +208,10 @@ const diff = (a: number | null, b: number | null): number | null =>
 /** IST calendar date of a timestamp column. */
 const istDate = (col: string) => `(${col} AT TIME ZONE 'Asia/Kolkata')::date`;
 
+/** Midnight IST of a date parameter, as timestamptz (independent of the session time zone). */
+const istMidnight = (param: string) =>
+  `(${param}::date::timestamp AT TIME ZONE 'Asia/Kolkata')`;
+
 /**
  * Compliance items due in the month. On time = submitted/approved on or before
  * the due date; late = completed after it; missed = not completed at all.
@@ -260,7 +264,7 @@ export const CORRECTIONS_SQL = `
     JOIN audits a ON a.id = o.audit_id
    WHERE a.client_id = ANY($1::uuid[])
      AND UPPER(COALESCE(o.status,'OPEN')) NOT IN ('RESOLVED','CLOSED')
-     AND o.created_at < $3::date
+     AND o.created_at < ${istMidnight('$2')}
      AND ${actualAuditSql('a')}
      AND ${actualAuditObservationSql('o')}
    GROUP BY a.client_id`;
@@ -270,8 +274,8 @@ export const AUDITS_DONE_SQL = `
     FROM audits a
    WHERE a.client_id = ANY($1::uuid[])
      AND a.status = 'COMPLETED'
-     AND COALESCE(a.submitted_at, a.updated_at) >= $2::date
-     AND COALESCE(a.submitted_at, a.updated_at) < $3::date
+     AND COALESCE(a.submitted_at, a.updated_at) >= ${istMidnight('$2')}
+     AND COALESCE(a.submitted_at, a.updated_at) < ${istMidnight('$3')}
      AND ${actualAuditSql('a')}
    GROUP BY a.client_id`;
 
@@ -284,8 +288,8 @@ export const KEY_FINDINGS_SQL = `
     LEFT JOIN client_branches b ON b.id = a.branch_id
    WHERE a.client_id = ANY($1::uuid[])
      AND a.status = 'COMPLETED'
-     AND COALESCE(a.submitted_at, a.updated_at) >= $2::date
-     AND COALESCE(a.submitted_at, a.updated_at) < $3::date
+     AND COALESCE(a.submitted_at, a.updated_at) >= ${istMidnight('$2')}
+     AND COALESCE(a.submitted_at, a.updated_at) < ${istMidnight('$3')}
      AND ${actualAuditSql('a')}
      AND ${actualAuditObservationSql('o')}
    ORDER BY CASE UPPER(COALESCE(o.risk,'')) WHEN 'CRITICAL' THEN 0 WHEN 'HIGH' THEN 1
@@ -299,8 +303,8 @@ export const EXPIRIES_SQL = `
     FROM branch_registrations r
     LEFT JOIN client_branches b ON b.id = r.branch_id
    WHERE r.client_id = ANY($1::uuid[])
-     AND r.expiry_date >= $3::date
-     AND r.expiry_date < ($3::date + 60)
+     AND r.expiry_date >= $2::date
+     AND r.expiry_date < ($2::date + 60)
      AND COALESCE(b.isdeleted, false) = false
      AND ${actualRegistrationSql('r')}
    ORDER BY r.expiry_date, branch_name`;
@@ -314,7 +318,7 @@ export const RETURNS_SQL = `
     FROM compliance_returns r
    WHERE r.client_id = ANY($1::uuid[])
      AND COALESCE(r.is_deleted, false) = false
-     AND r.period_year = $4 AND r.period_month = $5
+     AND r.period_year = $2::int AND r.period_month = $3::int
      AND r.status <> 'NOT_APPLICABLE'
    GROUP BY r.client_id`;
 
@@ -328,11 +332,11 @@ export const HELPDESK_SQL = `
             AND t.updated_at <= t.sla_due_at)::int AS met_sla,
          COUNT(*) FILTER (WHERE t.sla_due_at IS NOT NULL
             AND UPPER(t.status) NOT IN ('RESOLVED','CLOSED')
-            AND t.sla_due_at < $3::date)::int AS open_breached
+            AND t.sla_due_at < ${istMidnight('$3')})::int AS open_breached
     FROM helpdesk_tickets t
    WHERE t.client_id = ANY($1::uuid[])
      AND COALESCE(t.is_test, false) = false
-     AND t.created_at >= $2::date AND t.created_at < $3::date
+     AND t.created_at >= ${istMidnight('$2')} AND t.created_at < ${istMidnight('$3')}
    GROUP BY t.client_id`;
 
 /**
@@ -348,7 +352,7 @@ export const PAYROLL_SQL = `
     FROM payroll_runs pr
    WHERE pr.client_id = ANY($1::uuid[])
      AND pr.approved_at IS NOT NULL
-     AND pr.approved_at >= $2::date AND pr.approved_at < $3::date
+     AND pr.approved_at >= ${istMidnight('$2')} AND pr.approved_at < ${istMidnight('$3')}
    GROUP BY pr.client_id`;
 
 export const ACTIVE_CLIENTS_SQL = `
@@ -393,10 +397,10 @@ async function loadRaw(
     await Promise.all([
       q(ITEMS_SQL, base),
       q(TREND_SQL, [clientIds, p.start]),
-      q(CORRECTIONS_SQL, base),
+      q(CORRECTIONS_SQL, [clientIds, p.end]),
       q(AUDITS_DONE_SQL, base),
-      q(EXPIRIES_SQL, base),
-      q(RETURNS_SQL, [...base, p.year, p.month]),
+      q(EXPIRIES_SQL, [clientIds, p.end]),
+      q(RETURNS_SQL, [clientIds, p.year, p.month]),
       q(HELPDESK_SQL, base),
       q(PAYROLL_SQL, base),
     ]);
@@ -502,6 +506,7 @@ export async function computeClientFacts(
       })),
     },
     expiries: {
+      windowDays: 60,
       next60Days: raw.expiries.length,
       items: raw.expiries.slice(0, 10).map((e) => ({
         branchName: e.branch_name,
@@ -571,7 +576,7 @@ export async function computeCeoFacts(
   for (const c of clients) {
     const row = crmRows.find((r) => r.client_id === c.id);
     const key = row?.crm_id ?? 'unassigned';
-    const entry = crmMap.get(key) ?? {
+    const entry: { id: string | null; name: string; clientIds: string[] } = crmMap.get(key) ?? {
       id: row?.crm_id ?? null,
       name: row?.crm_name ?? 'Unassigned',
       clientIds: [],
@@ -616,7 +621,7 @@ export async function computeCeoFacts(
     items,
     openCorrections: correctionsFrom(raw.corrections),
     audits: { completed: raw.audits.reduce((s, r) => s + n(r.completed), 0) },
-    expiries: { next60Days: raw.expiries.length },
+    expiries: { windowDays: 60, next60Days: raw.expiries.length },
     returns: returnsFrom(raw.returns),
     helpdesk: helpdeskFrom(raw.helpdesk),
     payroll: payrollFrom(raw.payroll),

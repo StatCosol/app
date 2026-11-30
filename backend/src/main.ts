@@ -1,4 +1,5 @@
 import { uploadsAuthorization } from './files/uploads-authorization';
+import { ensureMonthlyReportSchema } from './monthly-reports/monthly-report.schema';
 import { JwtStrategy } from './auth/jwt.strategy';
 import 'dotenv/config';
 import { NestFactory } from '@nestjs/core';
@@ -1619,6 +1620,13 @@ async function bootstrap() {
     logger.warn(
       `Schema patch auditor verification tasks skipped: ${e?.message}`,
     );
+  }
+
+  try {
+    await ensureMonthlyReportSchema(ds);
+    logger.log('Schema patch: monthly reports OK');
+  } catch (e: any) {
+    logger.warn(`Schema patch monthly reports skipped: ${e?.message}`);
   }
 
   // ── Production env-var validation (fail-fast) ───────────────
