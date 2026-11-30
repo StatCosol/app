@@ -68,6 +68,17 @@ export const DAILY_MANPOWER_SQL = `
    COUNT(*) FILTER (WHERE worker_type='CONTRACTOR')::int AS contractor
  FROM people GROUP BY client_id, branch_id`;
 
+// Same audience as LICENCE_RECIPIENTS_SQL, by user id (WhatsApp needs the
+// user's consent and phone, not the email). Derived so the two cannot drift.
+export const licenceRecipientUserIdsSql = () =>
+  LICENCE_RECIPIENTS_SQL.replace(
+    'SELECT DISTINCT lower(trim(u.email)) AS email FROM users u',
+    'SELECT DISTINCT u.id FROM users u',
+  ).replace(
+    "AND u.email IS NOT NULL AND trim(u.email) <> ''",
+    '',
+  );
+
 export const LICENCE_RECIPIENTS_SQL = `
  SELECT DISTINCT lower(trim(u.email)) AS email FROM users u JOIN roles rl ON rl.id=u.role_id
  WHERE u.is_active=true AND u.deleted_at IS NULL AND u.email IS NOT NULL AND trim(u.email) <> ''

@@ -22,6 +22,7 @@ import { NotificationsModule } from './notifications/notifications.module';
 import { ComplianceModule } from './compliance/compliance.module';
 import { ReportsModule } from './reports/reports.module';
 import { EmailModule } from './email/email.module';
+import { WhatsAppModule } from './whatsapp/whatsapp.module';
 import { AuditsModule } from './audits/audits.module';
 import { AuditLogsModule } from './audit-logs/audit-logs.module';
 import { envValidationSchema } from './config/env.validation';
@@ -183,6 +184,7 @@ function positiveIntEnv(raw: string | undefined, fallback: number): number {
     ComplianceModule,
     ReportsModule,
     EmailModule,
+    WhatsAppModule,
     AuditsModule,
     AuditLogsModule,
     HealthModule,
