@@ -33,7 +33,7 @@ export class BranchDocumentsService {
 
   /* ── helpers ─────────────────────────────── */
 
-  private async ensureBranchBelongsToClient(
+  async ensureBranchBelongsToClient(
     branchId: string,
     clientId: string,
   ) {
