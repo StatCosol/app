@@ -20,7 +20,12 @@ import {
 } from './entities/minimum-wage.entity';
 import { MinimumWageService } from './minimum-wage.service';
 
-interface UpsertWageDto {
+import {
+  normalizeWageClassification,
+  WageClassification,
+} from '../../common/minimum-wage-classification';
+
+interface UpsertWageDto extends WageClassification {
   stateCode: string;
   skillCategory: MinimumWageSkill;
   scheduledEmployment?: string | null;
@@ -45,6 +50,26 @@ export class MinimumWageController {
     private readonly repo: Repository<MinimumWageEntity>,
     private readonly svc: MinimumWageService,
   ) {}
+
+  /** Keep the legacy fallback effective while Admin prepares a new revision. */
+  private editableDraft(row: MinimumWageEntity): MinimumWageEntity {
+    if (row.publicationRequired !== false) return row;
+    return this.repo.create({
+      stateCode: row.stateCode,
+      skillCategory: row.skillCategory,
+      scheduledEmployment: row.scheduledEmployment,
+      zone: row.zone,
+      occupation: row.occupation,
+      rateType: row.rateType,
+      publicationRequired: true,
+      monthlyWage: row.monthlyWage,
+      dailyWage: row.dailyWage,
+      effectiveFrom: row.effectiveFrom,
+      effectiveTo: row.effectiveTo,
+      source: row.source,
+      notes: row.notes,
+    });
+  }
 
   @Get()
   @Roles('ADMIN', 'CRM', 'CONTRACTOR', 'CLIENT')
@@ -71,12 +96,18 @@ export class MinimumWageController {
     @Query('skillCategory') skillCategory: string,
     @Query('onDate') onDate?: string,
     @Query('scheduledEmployment') scheduledEmployment?: string,
+    @Query('zone') zone?: string,
+    @Query('occupation') occupation?: string,
   ) {
     return this.svc.lookup(
       stateCode,
       skillCategory,
       onDate,
       scheduledEmployment,
+      undefined,
+      undefined,
+      zone,
+      occupation,
     );
   }
 
@@ -84,6 +115,7 @@ export class MinimumWageController {
   @Roles('ADMIN')
   async create(@Body() dto: UpsertWageDto) {
     const row = this.repo.create({
+      ...normalizeWageClassification(dto),
       stateCode: dto.stateCode.toUpperCase(),
       skillCategory: dto.skillCategory,
       scheduledEmployment: dto.scheduledEmployment ?? null,
@@ -100,8 +132,10 @@ export class MinimumWageController {
   @Put(':id')
   @Roles('ADMIN')
   async update(@Param('id') id: string, @Body() dto: Partial<UpsertWageDto>) {
-    const row = await this.repo.findOne({ where: { id } });
+    let row = await this.repo.findOne({ where: { id } });
     if (!row) return { error: 'not found' };
+    row = this.editableDraft(row);
+    Object.assign(row, normalizeWageClassification({ ...row, ...dto }));
     if (dto.stateCode !== undefined)
       row.stateCode = dto.stateCode.toUpperCase();
     if (dto.skillCategory !== undefined) row.skillCategory = dto.skillCategory;
@@ -128,7 +162,7 @@ export class MinimumWageController {
 
   /**
    * Bulk-import minimum-wage rows. Idempotent upsert keyed on
-   * (state_code, skill_category, COALESCE(scheduled_employment,''), effective_from).
+   * (state, skill, schedule, zone, occupation, rate type, effective date).
    *
    * Body: { rows: UpsertWageDto[], dryRun?: boolean }
    * Returns per-row outcome: 'inserted' | 'updated' | 'skipped' | 'error'.
@@ -192,6 +226,7 @@ export class MinimumWageController {
           throw new Error(`invalid monthlyWage: ${r.monthlyWage}`);
         }
         const scheduledEmployment = r.scheduledEmployment ?? null;
+        const classification = normalizeWageClassification(r);
 
         // Find existing row for the natural key.
         const qb = this.repo
@@ -206,7 +241,24 @@ export class MinimumWageController {
             se: scheduledEmployment,
           });
         }
-        const existing = await qb.getOne();
+        qb.andWhere(
+          'LOWER(mw.zone) IS NOT DISTINCT FROM LOWER(CAST(:zone AS text))',
+          {
+            zone: classification.zone,
+          },
+        )
+          .andWhere(
+            'LOWER(mw.occupation) IS NOT DISTINCT FROM LOWER(CAST(:occupation AS text))',
+            {
+              occupation: classification.occupation,
+            },
+          )
+          .andWhere('mw.rate_type = :rateType', {
+            rateType: classification.rateType,
+          });
+        const existing = await qb
+          .orderBy('mw.publication_required', 'DESC')
+          .getOne();
 
         if (existing) {
           // Skip if all fields already match.
@@ -231,13 +283,14 @@ export class MinimumWageController {
             continue;
           }
           if (!dryRun) {
-            existing.monthlyWage = monthlyWage;
-            existing.dailyWage =
-              r.dailyWage != null ? Number(r.dailyWage) : null;
-            existing.effectiveTo = r.effectiveTo ?? null;
-            existing.source = r.source ?? null;
-            existing.notes = r.notes ?? null;
-            await this.repo.save(existing);
+            const draft = this.editableDraft(existing);
+            draft.monthlyWage = monthlyWage;
+            draft.dailyWage = r.dailyWage != null ? Number(r.dailyWage) : null;
+            draft.effectiveTo = r.effectiveTo ?? null;
+            draft.source = r.source ?? null;
+            draft.notes = r.notes ?? null;
+            await this.repo.save(draft);
+            existing.id = draft.id;
           }
           updated++;
           results.push({
@@ -252,6 +305,7 @@ export class MinimumWageController {
           let savedId: string | undefined;
           if (!dryRun) {
             const row = this.repo.create({
+              ...classification,
               stateCode,
               skillCategory,
               scheduledEmployment,

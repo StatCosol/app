@@ -9,7 +9,11 @@ export type MinimumWageSkill =
   | 'SKILLED'
   | 'HIGHLY_SKILLED';
 
-export interface MinimumWageRow {
+export type MinimumWageRateType = 'UNSPECIFIED' | 'BASIC_ONLY' | 'TOTAL';
+export interface WageClassification { zone?: string | null; occupation?: string | null; rateType?: MinimumWageRateType; }
+
+export interface MinimumWageRow extends WageClassification {
+  publicationRequired?: boolean;
   id: string;
   stateCode: string;
   skillCategory: MinimumWageSkill;
@@ -24,7 +28,7 @@ export interface MinimumWageRow {
   updatedAt?: string;
 }
 
-export interface UpsertWagePayload {
+export interface UpsertWagePayload extends WageClassification {
   stateCode: string;
   skillCategory: MinimumWageSkill;
   scheduledEmployment?: string | null;
