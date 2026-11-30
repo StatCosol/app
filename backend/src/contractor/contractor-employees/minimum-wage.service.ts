@@ -1,12 +1,42 @@
 import { operationalDate } from '../../common/operational-date';
 import { appliedMinimumWage } from '../../common/applied-minimum-wage';
-import { Injectable, BadRequestException } from '@nestjs/common';
+import {
+  Injectable,
+  BadRequestException,
+  ConflictException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { EntityManager, Repository } from 'typeorm';
 import {
   MinimumWageEntity,
   MinimumWageSkill,
 } from './entities/minimum-wage.entity';
+import {
+  normalizeWageClassification,
+  WageClassification,
+} from '../../common/minimum-wage-classification';
+
+export const MINIMUM_WAGE_SKILLS: MinimumWageSkill[] = [
+  'UNSKILLED',
+  'SEMI_SKILLED',
+  'SKILLED',
+  'HIGHLY_SKILLED',
+];
+
+export interface MinimumWageRevisionRow extends WageClassification {
+  stateCode: string;
+  skillCategory: string;
+  scheduledEmployment?: string | null;
+  monthlyWage: number;
+  dailyWage?: number | null;
+  effectiveFrom: string;
+}
+
+function isIsoDate(v: unknown): v is string {
+  if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+  const d = new Date(`${v}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
+}
 
 export interface MinimumWageLookupResult {
   ok: boolean;
@@ -189,6 +219,101 @@ export class MinimumWageService {
     }
 
     return lookup;
+  }
+
+  /**
+   * Add a notified revision as NEW effective-dated rows. Existing rows are
+   * never updated: an identical row for the same key and date is skipped, a
+   * different one is a conflict the Admin resolves on the Minimum Wages page.
+   * New rows need a CRM publication before they apply to a client, exactly
+   * like rows an Admin adds by hand.
+   */
+  async insertRevisionRows(
+    rows: MinimumWageRevisionRow[],
+    opts: { source?: string | null; notes?: string | null },
+    manager?: EntityManager,
+  ): Promise<{ inserted: string[]; skipped: number }> {
+    const repo = manager ? manager.getRepository(MinimumWageEntity) : this.repo;
+    const inserted: string[] = [];
+    let skipped = 0;
+    for (const [i, r] of rows.entries()) {
+      const at = `Row ${i + 1}`;
+      const stateCode = String(r.stateCode ?? '')
+        .toUpperCase()
+        .trim();
+      const skill = String(r.skillCategory ?? '')
+        .toUpperCase()
+        .trim() as MinimumWageSkill;
+      if (!/^[A-Z]{2,8}$/.test(stateCode))
+        throw new BadRequestException(`${at}: state code is required`);
+      if (!MINIMUM_WAGE_SKILLS.includes(skill))
+        throw new BadRequestException(
+          `${at}: invalid skill ${r.skillCategory}`,
+        );
+      const monthlyWage = Number(r.monthlyWage);
+      if (!Number.isFinite(monthlyWage) || monthlyWage <= 0)
+        throw new BadRequestException(`${at}: monthly wage must be positive`);
+      const dailyWage = r.dailyWage == null ? null : Number(r.dailyWage);
+      if (dailyWage != null && (!Number.isFinite(dailyWage) || dailyWage <= 0))
+        throw new BadRequestException(`${at}: daily wage must be positive`);
+      if (!isIsoDate(r.effectiveFrom))
+        throw new BadRequestException(
+          `${at}: effective date must be YYYY-MM-DD`,
+        );
+      const classification = normalizeWageClassification(r);
+      const scheduledEmployment = r.scheduledEmployment?.trim() || null;
+
+      const existing = await repo
+        .createQueryBuilder('mw')
+        .where('mw.state_code = :sc', { sc: stateCode })
+        .andWhere('mw.skill_category = :sk', { sk: skill })
+        .andWhere('mw.effective_from = :ef', { ef: r.effectiveFrom })
+        .andWhere(
+          'mw.scheduled_employment IS NOT DISTINCT FROM CAST(:se AS text)',
+          { se: scheduledEmployment },
+        )
+        .andWhere(
+          'LOWER(mw.zone) IS NOT DISTINCT FROM LOWER(CAST(:zone AS text))',
+          { zone: classification.zone },
+        )
+        .andWhere(
+          'LOWER(mw.occupation) IS NOT DISTINCT FROM LOWER(CAST(:occ AS text))',
+          { occ: classification.occupation },
+        )
+        .andWhere('mw.rate_type = :rt', { rt: classification.rateType })
+        .getMany();
+      if (existing.length) {
+        const same = existing.some(
+          (e) =>
+            Number(e.monthlyWage) === monthlyWage &&
+            (e.dailyWage == null ? null : Number(e.dailyWage)) === dailyWage,
+        );
+        if (same) {
+          skipped++;
+          continue;
+        }
+        throw new ConflictException(
+          `${at}: ${stateCode} ${skill} already has a different rate effective ${r.effectiveFrom}. History is never overwritten — correct it on the Minimum Wages page.`,
+        );
+      }
+      const saved = await repo.save(
+        repo.create({
+          ...classification,
+          stateCode,
+          skillCategory: skill,
+          scheduledEmployment,
+          monthlyWage,
+          dailyWage,
+          effectiveFrom: r.effectiveFrom,
+          effectiveTo: null,
+          publicationRequired: true,
+          source: opts.source?.slice(0, 255) ?? null,
+          notes: opts.notes ?? null,
+        }),
+      );
+      inserted.push(saved.id);
+    }
+    return { inserted, skipped };
   }
 
   /**
