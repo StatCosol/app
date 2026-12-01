@@ -14,12 +14,13 @@ interface NavItem {
   icon: SafeHtml;
 }
 
+import { HeaderSearchComponent } from '../../../shared/components/header-search/header-search.component';
 @Component({
   selector: 'app-ess-layout',
   standalone: true,
   host: { class: 'workspace-ui' },
   changeDetection: ChangeDetectionStrategy.Eager,
-  imports: [WorkspaceToolsComponent, RouterOutlet, RouterModule],
+  imports: [HeaderSearchComponent, WorkspaceToolsComponent, RouterOutlet, RouterModule],
   template: `
     <div class="shell" [class.sb-collapsed]="sidebarCollapsed" [class.sb-mobile-open]="mobileOpen">
       <!-- ==== SIDEBAR ==== -->
@@ -91,6 +92,7 @@ interface NavItem {
 }
 
           <div class="tb-spacer"></div>
+          <app-header-search class="md:w-64"></app-header-search>
 
           <!-- greeting + date -->
           <div class="tb-greeting desktop-only">

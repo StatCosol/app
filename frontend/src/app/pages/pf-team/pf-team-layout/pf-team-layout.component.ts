@@ -10,12 +10,13 @@ interface NavItem {
   icon: string;
 }
 
+import { HeaderSearchComponent } from '../../../shared/components/header-search/header-search.component';
 @Component({
   selector: 'app-pf-team-layout',
   standalone: true,
   host: { class: 'workspace-ui' },
   changeDetection: ChangeDetectionStrategy.Eager,
-  imports: [WorkspaceToolsComponent, RouterOutlet, RouterModule],
+  imports: [HeaderSearchComponent, WorkspaceToolsComponent, RouterOutlet, RouterModule],
   template: `
     <div class="shell" [class.sb-collapsed]="sidebarCollapsed" [class.sb-mobile-open]="mobileOpen">
       <!-- ==== SIDEBAR ==== -->
@@ -74,6 +75,7 @@ interface NavItem {
           </button>
           <span class="tb-title mobile-only">PF &amp; ESI Helpdesk</span>
           <div class="tb-spacer"></div>
+          <app-header-search class="md:w-64"></app-header-search>
 
           <div class="tb-avatar-wrap" (click)="avatarOpen=!avatarOpen">
             <div class="tb-avatar">{{ initials }}</div>

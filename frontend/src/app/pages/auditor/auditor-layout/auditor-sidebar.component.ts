@@ -1,8 +1,10 @@
+import { MenuRegistry } from '../../../shared/navigation/menu-registry';
+import { loadOpenGroups, toggleRememberedGroup } from '../../../shared/navigation/nav-group-memory';
 import { activeNavigationItem, collapsedNavigationItems } from '../../../shared/navigation/active-navigation-item';
 import { ResponsiveNavigationDirective } from '../../../shared/directives/responsive-navigation.directive';
 import { FormsModule } from '@angular/forms';
 import { filterNavigation } from '../../../shared/navigation/navigation-filter';
-import { Component, Input, Output, EventEmitter, OnChanges, OnDestroy, SimpleChanges, signal, ChangeDetectionStrategy } from '@angular/core';
+import { Component, Input, Output, EventEmitter, OnChanges, OnDestroy, SimpleChanges, signal, ChangeDetectionStrategy, inject } from '@angular/core';
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 
 import { Router, RouterModule, NavigationEnd } from '@angular/router';
@@ -432,6 +434,8 @@ export class AuditorSidebarComponent implements OnChanges, OnDestroy {
   private readonly groups = signal<SidebarGroup[]>([]);
   get navGroups(): SidebarGroup[] { return this.groups(); }
   set navGroups(value: SidebarGroup[]) { this.groups.set(value); }
+  /** Shares this menu with the command palette (null when built outside DI, e.g. unit specs). */
+  private readonly menuRegistry = (() => { try { return inject(MenuRegistry); } catch { return null; } })();
   searchTerm = '';
   get filteredNavGroups(): SidebarGroup[] { return filterNavigation(this.navGroups, this.searchTerm); }
 
@@ -473,8 +477,8 @@ export class AuditorSidebarComponent implements OnChanges, OnDestroy {
 
   toggleGroup(group: SidebarGroup): void {
     this.manualGroupUrl = this.navigationUrl();
-    const willExpand = !group.expanded;
-    this.navGroups.forEach(g => g.expanded = false);
+    // Groups stay open independently; the choice is remembered per portal.
+    const willExpand = toggleRememberedGroup('auditor', group.label, !!group.expanded);
     group.expanded = willExpand;
     // Publish the changed group state; do not wait for another browser event.
     this.navGroups = [...this.navGroups];
@@ -502,6 +506,7 @@ export class AuditorSidebarComponent implements OnChanges, OnDestroy {
   }
 
   private syncExpandedWithRoute(url: string): void {
+    const openGroups = loadOpenGroups('auditor');
     // A late completion for the page already displayed must not undo a click.
     // A different destination still opens its own navigation section.
     if (this.manualGroupUrl === url) return;
@@ -510,12 +515,13 @@ export class AuditorSidebarComponent implements OnChanges, OnDestroy {
     let matched = false;
     this.navGroups.forEach(g => {
       const match = g.items.some(item => item === active);
-      g.expanded = match;
+      g.expanded = match || openGroups.has(g.label);
       if (match) matched = true;
     });
     if (!matched) {
-      this.navGroups.forEach(g => g.expanded = false);
+      this.navGroups.forEach(g => g.expanded = openGroups.has(g.label));
     }
+    this.menuRegistry?.publish(this.navGroups);
     this.navGroups = [...this.navGroups];
   }
 

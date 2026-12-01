@@ -8,12 +8,13 @@ import { AuthService } from '../../../core/auth.service';
 import { NewsTickerComponent } from '../../../shared/news/news-ticker.component';
 import { StatcoWordmarkComponent } from '../../../shared/components/statco-wordmark/statco-wordmark.component';
 
+import { HeaderSearchComponent } from '../../../shared/components/header-search/header-search.component';
 @Component({
   selector: 'app-client-layout',
   standalone: true,
   host: { class: 'workspace-ui' },
   changeDetection: ChangeDetectionStrategy.Eager,
-  imports: [PortalPagePurposeComponent, WorkspaceToolsComponent, RouterOutlet, ClientSidebarComponent, NewsTickerComponent, StatcoWordmarkComponent],
+  imports: [HeaderSearchComponent, PortalPagePurposeComponent, WorkspaceToolsComponent, RouterOutlet, ClientSidebarComponent, NewsTickerComponent, StatcoWordmarkComponent],
   template: `
     <div class="client-shell">
       <!-- Mobile menu toggle FAB -->
@@ -58,17 +59,9 @@ import { StatcoWordmarkComponent } from '../../../shared/components/statco-wordm
                 </div>
               </div>
 
-              <!-- CENTER: Quick search (md+) -->
-              <div class="portal-module-search hidden md:flex flex-1 max-w-xs mx-4">
-                <div class="relative w-full">
-                  <svg class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-4.35-4.35M17 11A6 6 0 1 1 5 11a6 6 0 0 1 12 0z"/>
-                  </svg>
-                  <button type="button" (click)="workspaceTools.open()" aria-haspopup="dialog" aria-label="Find a module"
-                    class="w-full pl-9 pr-3 py-2 text-left text-sm text-gray-600 bg-gray-50 border border-gray-200 rounded-xl">
-                    <span class="module-search-label">Find a module</span>
-                  </button>
-                </div>
+              <!-- CENTER: search pages and records (Ctrl/Cmd K) -->
+              <div class="portal-module-search flex min-w-0 md:flex-1 max-w-xs md:mx-4">
+                <app-header-search class="w-full"></app-header-search>
               </div>
 
               <!-- RIGHT: actions + user -->
