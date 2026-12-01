@@ -11,12 +11,13 @@ import { LanguageSwitcherComponent } from '../../../core/i18n/language-switcher.
 import { NewsTickerComponent } from '../../../shared/news/news-ticker.component';
 import { StatcoWordmarkComponent } from '../../../shared/components/statco-wordmark/statco-wordmark.component';
 
+import { HeaderSearchComponent } from '../../../shared/components/header-search/header-search.component';
 @Component({
   selector: 'app-branch-layout',
   standalone: true,
   host: { class: 'workspace-ui' },
   changeDetection: ChangeDetectionStrategy.Eager,
-  imports: [WorkspaceNavigationComponent, WorkspaceToolsComponent, RouterOutlet, BranchSidebarComponent, NewsTickerComponent, StatcoWordmarkComponent, TranslatePipe, LanguageSwitcherComponent],
+  imports: [HeaderSearchComponent, WorkspaceNavigationComponent, WorkspaceToolsComponent, RouterOutlet, BranchSidebarComponent, NewsTickerComponent, StatcoWordmarkComponent, TranslatePipe, LanguageSwitcherComponent],
   template: `
     <div class="branch-shell">
       <!-- Mobile menu toggle -->
@@ -61,6 +62,7 @@ import { StatcoWordmarkComponent } from '../../../shared/components/statco-wordm
 
               <!-- RIGHT: actions + user -->
               <div class="flex items-center gap-1 sm:gap-2 flex-shrink-0">
+                <app-header-search class="md:w-64"></app-header-search>
 
                 <!-- Client logo -->
                 @if (clientLogoUrl) {

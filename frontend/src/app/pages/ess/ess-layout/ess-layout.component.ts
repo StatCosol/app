@@ -11,6 +11,7 @@ import { I18N_PIPES } from '../../../core/i18n/i18n.pipes';
 import { markT } from '../../../core/i18n/i18n.service';
 import { LanguageSwitcherComponent } from '../../../core/i18n/language-switcher.component';
 import { InstallAppBannerComponent } from '../../../core/pwa/install-app-banner.component';
+import { HeaderSearchComponent } from '../../../shared/components/header-search/header-search.component';
 
 interface NavItem {
   label: string;
@@ -23,7 +24,7 @@ interface NavItem {
   standalone: true,
   host: { class: 'workspace-ui' },
   changeDetection: ChangeDetectionStrategy.Eager,
-  imports: [WorkspaceToolsComponent, RouterOutlet, RouterModule, ...I18N_PIPES, LanguageSwitcherComponent, InstallAppBannerComponent],
+  imports: [HeaderSearchComponent, WorkspaceToolsComponent, RouterOutlet, RouterModule, ...I18N_PIPES, LanguageSwitcherComponent, InstallAppBannerComponent],
   template: `
     <div class="shell" [class.sb-collapsed]="sidebarCollapsed" [class.sb-mobile-open]="mobileOpen">
       <!-- ==== SIDEBAR ==== -->
@@ -95,6 +96,7 @@ interface NavItem {
 }
 
           <div class="tb-spacer"></div>
+          <app-header-search class="md:w-64"></app-header-search>
 
           <!-- greeting + date -->
           <div class="tb-greeting desktop-only">

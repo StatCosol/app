@@ -1,6 +1,8 @@
+import { MenuRegistry } from '../../../shared/navigation/menu-registry';
+import { loadOpenGroups, toggleRememberedGroup } from '../../../shared/navigation/nav-group-memory';
 import { activeNavigationItem, collapsedNavigationItems } from '../../../shared/navigation/active-navigation-item';
 import { ResponsiveNavigationDirective } from '../../../shared/directives/responsive-navigation.directive';
-import { Component, Input, Output, EventEmitter, OnChanges, OnDestroy, SimpleChanges, ChangeDetectionStrategy } from '@angular/core';
+import { Component, Input, Output, EventEmitter, OnChanges, OnDestroy, SimpleChanges, ChangeDetectionStrategy, inject } from '@angular/core';
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 
 import { Router, RouterModule, NavigationEnd } from '@angular/router';
@@ -424,6 +426,8 @@ export class CcoSidebarComponent implements OnChanges, OnDestroy {
 
   collapsedLinks: SidebarItem[] = [];
   navGroups: SidebarGroup[] = [];
+  /** Shares this menu with the command palette (null when built outside DI, e.g. unit specs). */
+  private readonly menuRegistry = (() => { try { return inject(MenuRegistry); } catch { return null; } })();
 
   private readonly destroy$ = new Subject<void>();
 
@@ -459,8 +463,8 @@ export class CcoSidebarComponent implements OnChanges, OnDestroy {
   }
 
   toggleGroup(group: SidebarGroup): void {
-    const willExpand = !group.expanded;
-    this.navGroups.forEach(g => g.expanded = false);
+    // Groups stay open independently; the choice is remembered per portal.
+    const willExpand = toggleRememberedGroup('cco', group.label, !!group.expanded);
     group.expanded = willExpand;
   }
 
@@ -501,16 +505,18 @@ export class CcoSidebarComponent implements OnChanges, OnDestroy {
   }
 
   private syncExpandedWithRoute(url: string): void {
+    const openGroups = loadOpenGroups('cco');
     const active = activeNavigationItem(this.navigationUrl(url), this.navGroups.flatMap(group => group.items));
     let matched = false;
     this.navGroups.forEach(g => {
       const match = g.items.some(item => item === active);
-      g.expanded = match;
+      g.expanded = match || openGroups.has(g.label);
       if (match) matched = true;
     });
     if (!matched) {
-      this.navGroups.forEach(g => g.expanded = false);
+      this.navGroups.forEach(g => g.expanded = openGroups.has(g.label));
     }
+    this.menuRegistry?.publish(this.navGroups);
   }
 
   private setNavData(): void {
