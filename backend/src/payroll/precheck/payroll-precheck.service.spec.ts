@@ -1,0 +1,371 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+} from '@nestjs/common';
+import { PayrollPrecheckService } from './payroll-precheck.service';
+import { PayrollPrecheckController } from './payroll-precheck.controller';
+import { PayrollApprovalService } from '../payroll-approval.service';
+import {
+  DEFAULT_PRECHECK_SETTINGS,
+  PrecheckReport,
+  PrecheckRow,
+} from './precheck.types';
+
+const RUN = '11111111-1111-4111-8111-111111111111';
+const CLIENT = '22222222-2222-4222-8222-222222222222';
+
+const report = (
+  over: Partial<PrecheckReport['summary']> = {},
+): PrecheckReport => ({
+  runKind: 'EMPLOYEE_RUN',
+  runId: RUN,
+  clientId: CLIENT,
+  checkedAt: new Date().toISOString(),
+  trigger: 'PRE_APPROVE',
+  aiStatus: 'OFF',
+  aiMessage: null,
+  summary: {
+    HIGH: 0,
+    MEDIUM: 0,
+    LOW: 0,
+    total: 0,
+    acknowledgedHigh: 0,
+    blockingHigh: 0,
+    employeesChecked: 2,
+    ...over,
+  },
+  releasable: !over.blockingHigh,
+  settings: { ...DEFAULT_PRECHECK_SETTINGS },
+  findings: over.blockingHigh
+    ? [
+        {
+          id: 'f1',
+          ruleCode: 'MIN_WAGE_SHORTFALL',
+          severity: 'HIGH',
+          source: 'RULE',
+          employeeCode: 'E001',
+          employeeName: 'Ravi',
+          message: 'short',
+          details: {},
+          fingerprint: 'MIN_WAGE_SHORTFALL|E001|',
+          signature: '16500.00|18066.00',
+          acknowledged: false,
+          acknowledgedBy: null,
+          acknowledgedByName: null,
+          acknowledgedAt: null,
+          ackReason: null,
+        },
+      ]
+    : [],
+});
+
+const user = {
+  id: 'u-cco',
+  userId: 'u-cco',
+  roleCode: 'CCO',
+  email: 'cco@example.test',
+} as any;
+
+function makeService(
+  over: { ds?: any; audit?: any; aiCore?: any; anomalies?: any } = {},
+) {
+  const audit = over.audit ?? { log: jest.fn() };
+  const ds =
+    over.ds ??
+    ({
+      query: jest.fn().mockResolvedValue([]),
+      transaction: jest.fn(async (fn: any) =>
+        fn({ query: jest.fn().mockResolvedValue([]) }),
+      ),
+    } as any);
+  const svc = new PayrollPrecheckService(
+    ds,
+    audit,
+    over.aiCore,
+    over.anomalies,
+  );
+  return { svc, ds, audit };
+}
+
+describe('PayrollPrecheckService — release gate', () => {
+  it('blocks while a HIGH finding is unacknowledged', async () => {
+    const { svc } = makeService();
+    jest
+      .spyOn(svc, 'check')
+      .mockResolvedValue(report({ HIGH: 1, blockingHigh: 1 }));
+    await expect(
+      svc.assertReleasable('EMPLOYEE_RUN', RUN, 'PRE_APPROVE', user),
+    ).rejects.toThrow(/1 unresolved HIGH finding.*E001 MIN_WAGE_SHORTFALL/);
+  });
+
+  it('releases once every HIGH is acknowledged; MEDIUM never blocks', async () => {
+    const { svc } = makeService();
+    jest
+      .spyOn(svc, 'check')
+      .mockResolvedValue(report({ HIGH: 1, acknowledgedHigh: 1, MEDIUM: 4 }));
+    await expect(
+      svc.assertReleasable('EMPLOYEE_RUN', RUN, 'PRE_APPROVE', user),
+    ).resolves.toMatchObject({ releasable: true });
+  });
+
+  it('fails closed when the check itself cannot run', async () => {
+    const { svc } = makeService();
+    jest.spyOn(svc, 'check').mockRejectedValue(new Error('relation missing'));
+    await expect(
+      svc.assertReleasable('EMPLOYEE_RUN', RUN, 'PRE_APPROVE', user),
+    ).rejects.toBeInstanceOf(ConflictException);
+  });
+});
+
+describe('PayrollPrecheckService — acknowledgement', () => {
+  it('requires a real reason', async () => {
+    const { svc } = makeService();
+    await expect(
+      svc.acknowledge('EMPLOYEE_RUN', RUN, 'f1', 'ok', user),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('records who, when and why in the audit log', async () => {
+    const finding = {
+      id: 'f1',
+      client_id: CLIENT,
+      fingerprint: 'MIN_WAGE_SHORTFALL|E001|',
+      signature: '16500.00|18066.00',
+      rule_code: 'MIN_WAGE_SHORTFALL',
+      severity: 'HIGH',
+      employee_code: 'E001',
+      message: 'short',
+    };
+    const inner = { query: jest.fn().mockResolvedValue([]) };
+    const ds = {
+      query: jest.fn().mockResolvedValueOnce([finding]).mockResolvedValue([]),
+      transaction: jest.fn(async (fn: any) => fn(inner)),
+    };
+    const { svc, audit } = makeService({ ds });
+    await svc.acknowledge(
+      'EMPLOYEE_RUN',
+      RUN,
+      'f1',
+      'Arrears for Oct paid separately; MW met over two months',
+      user,
+    );
+    // the ack row is bound to the finding's current figures (signature)
+    expect(inner.query.mock.calls[0][1]).toEqual(
+      expect.arrayContaining([
+        finding.fingerprint,
+        finding.signature,
+        'u-cco',
+        'CCO',
+      ]),
+    );
+    expect(audit.log).toHaveBeenCalledWith(
+      expect.objectContaining({
+        entityType: 'PAYROLL_RUN',
+        entityId: RUN,
+        action: 'PRECHECK_ACKNOWLEDGED',
+        performedBy: 'u-cco',
+        performedRole: 'CCO',
+        reason: 'Arrears for Oct paid separately; MW met over two months',
+        meta: expect.objectContaining({
+          ruleCode: 'MIN_WAGE_SHORTFALL',
+          employeeCode: 'E001',
+        }),
+      }),
+      inner,
+    );
+  });
+});
+
+describe('PayrollPrecheckService — AI', () => {
+  const row: PrecheckRow = {
+    key: 'k',
+    employeeCode: 'E001',
+    employeeName: 'Ravi',
+    paidDays: 30,
+    attendancePayableDays: 30,
+    dateOfJoining: null,
+    dateOfExit: null,
+    gross: 12000,
+    net: 11000,
+    minWage: { required: 18066, paid: 12000, rateLabel: 'DL UNSKILLED' },
+    otHoursPaid: 0,
+    otHoursAttendance: 0,
+    otAmount: 0,
+    pf: {
+      wage: null,
+      employee: 0,
+      registered: null,
+      applicable: null,
+      uan: null,
+    },
+    esi: {
+      wage: null,
+      employee: 0,
+      registered: null,
+      applicable: null,
+      number: null,
+    },
+    bankAccount: '123456789',
+    ifsc: 'HDFC0000123',
+    ifscTracked: true,
+    previousGross: null,
+  };
+  const loaded = {
+    clientId: CLIENT,
+    ctx: {
+      kind: 'EMPLOYEE_RUN',
+      periodYear: 2026,
+      periodMonth: 11,
+      settings: { ...DEFAULT_PRECHECK_SETTINGS },
+      previousTotals: null,
+    },
+    rows: [row],
+    employeeIds: new Map([['emp-1', { code: 'E001', name: 'Ravi' }]]),
+    aiApplicable: true,
+  };
+
+  function captureInserted(svc: PayrollPrecheckService) {
+    const inserted: any[] = [];
+    (svc as any).loadEmployeeRun = jest.fn().mockResolvedValue(loaded);
+    (svc as any).insertFindings = jest.fn(async (_m, _k, _r, _c, drafts) =>
+      inserted.push(...drafts),
+    );
+    jest.spyOn(svc, 'getReport').mockResolvedValue(report());
+    return inserted;
+  }
+
+  it('AI off: deterministic rules still run and are stored', async () => {
+    const anomalies = { detectAnomalies: jest.fn() };
+    const { svc } = makeService({
+      aiCore: { isReady: jest.fn().mockResolvedValue(false) },
+      anomalies,
+    });
+    const inserted = captureInserted(svc);
+    await svc.check('EMPLOYEE_RUN', RUN, 'COMPUTE', user);
+    expect(anomalies.detectAnomalies).not.toHaveBeenCalled();
+    expect(inserted.map((f) => f.ruleCode)).toContain('MIN_WAGE_SHORTFALL');
+  });
+
+  it('AI on: outliers are added as advisory (never HIGH) with an explanation, without persisting', async () => {
+    const anomalies = {
+      detectAnomalies: jest.fn().mockResolvedValue([
+        {
+          employeeId: 'emp-1',
+          anomalyType: 'SUSPICIOUS_SALARY_STRUCTURE',
+          severity: 'HIGH',
+          description: 'Basic is 22% of gross',
+          recommendation: 'Review structure for PF wage base',
+          details: { basicPercent: 22 },
+        },
+      ]),
+    };
+    const { svc } = makeService({
+      aiCore: { isReady: jest.fn().mockResolvedValue(true) },
+      anomalies,
+    });
+    const inserted = captureInserted(svc);
+    await svc.check('EMPLOYEE_RUN', RUN, 'COMPUTE', user);
+    expect(anomalies.detectAnomalies).toHaveBeenCalledWith(CLIENT, RUN, {
+      persist: false,
+    });
+    const ai = inserted.find((f) => f.source === 'AI');
+    expect(ai).toMatchObject({
+      severity: 'MEDIUM',
+      employeeCode: 'E001',
+      explanation: 'Review structure for PF wage base',
+    });
+  });
+});
+
+describe('Pre-release check — client scope', () => {
+  it('refuses a run outside the caller’s clients', async () => {
+    const precheck = { getReport: jest.fn(), check: jest.fn() } as any;
+    const access = {
+      assertClientAllowed: jest
+        .fn()
+        .mockRejectedValue(new ForbiddenException('outside scope')),
+    } as any;
+    const ds = {
+      query: jest.fn().mockResolvedValue([{ client_id: 'other-client' }]),
+    } as any;
+    const ctrl = new PayrollPrecheckController(precheck, access, ds);
+    await expect(ctrl.get(RUN, user)).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    await expect(ctrl.run(RUN, user)).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    expect(access.assertClientAllowed).toHaveBeenCalledWith(
+      user,
+      'other-client',
+    );
+    expect(precheck.getReport).not.toHaveBeenCalled();
+    expect(precheck.check).not.toHaveBeenCalled();
+  });
+});
+
+describe('PayrollApprovalService — gate wiring', () => {
+  function approval(precheck: any) {
+    const run = {
+      id: RUN,
+      clientId: CLIENT,
+      status: 'SUBMITTED',
+      submittedByUserId: 'u-maker',
+    };
+    const runRepo = {
+      findOne: jest.fn().mockResolvedValue(run),
+      update: jest.fn().mockResolvedValue({ affected: 1 }),
+    };
+    const access = { assertClientAllowed: jest.fn() };
+    const ds = {
+      createQueryRunner: () => ({
+        connect: async () => undefined,
+        query: async () => [{ acquired: true }],
+        release: async () => undefined,
+      }),
+    };
+    const svc = new PayrollApprovalService(
+      runRepo as any,
+      {} as any,
+      access as any,
+      ds as any,
+      precheck,
+    );
+    return { svc, runRepo };
+  }
+
+  it('does not approve while the pre-release check blocks', async () => {
+    const precheck = {
+      assertReleasable: jest
+        .fn()
+        .mockRejectedValue(
+          new ConflictException('Pre-release check: 1 unresolved HIGH'),
+        ),
+    };
+    const { svc, runRepo } = approval(precheck);
+    await expect(svc.approveRun(RUN, 'u-cco', undefined, user)).rejects.toThrow(
+      /Pre-release check/,
+    );
+    expect(precheck.assertReleasable).toHaveBeenCalledWith(
+      'EMPLOYEE_RUN',
+      RUN,
+      'PRE_APPROVE',
+      user,
+    );
+    expect(runRepo.update).not.toHaveBeenCalled();
+  });
+
+  it('approves once the check is clear', async () => {
+    const precheck = {
+      assertReleasable: jest.fn().mockResolvedValue(report()),
+    };
+    const { svc, runRepo } = approval(precheck);
+    await expect(
+      svc.approveRun(RUN, 'u-cco', undefined, user),
+    ).resolves.toMatchObject({
+      status: 'APPROVED',
+    });
+    expect(runRepo.update).toHaveBeenCalled();
+  });
+});
