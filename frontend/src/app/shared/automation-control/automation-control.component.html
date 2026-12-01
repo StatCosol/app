@@ -360,7 +360,7 @@
         <article class="run">
           <div>
             <h3>
-              {{ ruleName(run.rule_key) }}
+              {{ ruleName(run.rule_key, $any(run.snapshot).name) }}
               <span
                 class="status"
                 [class.failed]="run.status === 'FAILED' || run.status === 'PARTIAL'"
@@ -401,7 +401,7 @@
               <p class="small error-text">{{ run.error_message }}</p>
             }
           </div>
-          @if (['FAILED', 'PARTIAL', 'INTERRUPTED'].includes(run.status)) {
+          @if (run.rule_key !== 'custom_rule' && ['FAILED', 'PARTIAL', 'INTERRUPTED'].includes(run.status)) {
             <button class="compact-action secondary" [disabled]="busy()" (click)="retry(run)" title="Retry safely" aria-label="Retry safely" data-action-label="Retry safely" data-action-icon="refresh"><ui-icon name="refresh" [size]="20" /></button>
           }
         </article>
