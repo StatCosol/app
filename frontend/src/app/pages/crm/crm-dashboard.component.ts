@@ -1,3 +1,4 @@
+import { AtRiskNextMonthComponent } from '../../shared/ui/at-risk-next-month/at-risk-next-month.component';
 import { IconComponent } from '../../shared/ui/icon/icon.component';
 import { ChangeDetectionStrategy, ChangeDetectorRef, Component, OnDestroy, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
@@ -64,7 +65,7 @@ function coerceDateValue(value: unknown): string {
 @Component({
   selector: 'app-crm-dashboard',
   standalone: true,
-  imports: [IconComponent,
+  imports: [AtRiskNextMonthComponent, IconComponent,
     CommonModule,
     PageHeaderComponent,
     ActionButtonComponent,
