@@ -21,6 +21,8 @@ export class AiPayrollAnomalyService {
   async detectAnomalies(
     clientId: string,
     payrollRunId?: string,
+    /** persist:false = return findings without saving (payroll pre-check). */
+    options: { persist?: boolean } = {},
   ): Promise<AiPayrollAnomalyEntity[]> {
     const [client] = await this.dataSource.query(
       'SELECT id FROM clients WHERE id = $1 AND is_deleted = false',
@@ -203,6 +205,10 @@ export class AiPayrollAnomalyService {
         },
         recommendation: `Register employee for ${missing.join(' and ')} immediately. PF registration must be done within first month of joining under EPF Act.`,
       });
+    }
+
+    if (options.persist === false) {
+      return anomalies.map((anomaly) => this.anomalyRepo.create(anomaly));
     }
 
     // Keep ownership valid through commit without locking during the scans.

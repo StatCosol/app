@@ -27,6 +27,8 @@ describe('PayrollRunsComponent', () => {
   });
 
   afterEach(() => {
+    // The pre-release check panel loads its own report for non-draft runs.
+    controller.match((r) => r.url.endsWith('/precheck')).forEach((r) => r.flush(null));
     try { controller.verify(); } finally { TestBed.resetTestingModule(); }
   });
 
