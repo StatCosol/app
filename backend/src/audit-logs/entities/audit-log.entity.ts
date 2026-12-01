@@ -21,7 +21,9 @@ export type AuditEntityType =
   | 'AUDIT_NC'
   | 'MCD'
   | 'NOTIFICATION'
-  | 'RECURRING_INVOICE';
+  | 'RECURRING_INVOICE'
+  | 'PAYROLL_RUN'
+  | 'CONTRACTOR_PAYROLL';
 
 export type AuditAction =
   | 'DOCUMENT_VIEWED'
@@ -57,7 +59,9 @@ export type AuditAction =
   | 'NC_REUPLOADED'
   | 'NC_ACCEPTED'
   | 'NC_REJECTED'
-  | 'NC_OVERDUE_ESCALATED';
+  | 'NC_OVERDUE_ESCALATED'
+  | 'PRECHECK_ACKNOWLEDGED'
+  | 'PRECHECK_SETTINGS_UPDATED';
 
 @Entity('audit_logs')
 @Index(['entityType', 'entityId'])

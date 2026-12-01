@@ -4,7 +4,9 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
+import { PayrollPrecheckService } from '../payroll/precheck/payroll-precheck.service';
 import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, Repository } from 'typeorm';
 import { AccessScopeService, ReqUser } from '../access/access-scope.service';
@@ -45,6 +47,7 @@ export class ContractorPayrollWorkflowService {
     @InjectRepository(ContractorMcdComputationEntity)
     private readonly repo: Repository<ContractorMcdComputationEntity>,
     private readonly scope: AccessScopeService,
+    @Optional() private readonly precheck?: PayrollPrecheckService,
   ) {}
 
   // Both recalculation and state changes take this lock, including the first
@@ -80,7 +83,7 @@ export class ContractorPayrollWorkflowService {
     calculate: () => Promise<ContractorMcdComputationEntity[]>,
     beforeCalculate?: (manager: EntityManager) => Promise<void>,
   ) {
-    return this.repo.manager.transaction(async (manager) => {
+    const result = await this.repo.manager.transaction(async (manager) => {
       await this.lock(manager, key);
       const [previous]: PayrollVersion[] = await manager.query(
         `SELECT * FROM contractor_payroll_versions WHERE client_id=$1 AND contractor_user_id=$2
@@ -144,6 +147,26 @@ export class ContractorPayrollWorkflowService {
       );
       return { saved, version: this.summary(version, user) };
     });
+    // Pre-release check on the freshly computed version (never fails compute).
+    if (this.precheck && result.version?.id) {
+      await this.precheck.checkQuietly(
+        'CONTRACTOR_VERSION',
+        result.version.id,
+        user,
+      );
+    }
+    return result;
+  }
+
+  /** Load a version the caller may see (same scope rules as the workflow). */
+  async findAccessible(user: ReqUser, id: string): Promise<PayrollVersion> {
+    const [version]: PayrollVersion[] = await this.repo.manager.query(
+      'SELECT * FROM contractor_payroll_versions WHERE id=$1',
+      [id],
+    );
+    if (!version) throw new NotFoundException('Payroll version not found');
+    await this.assertAccess(user, version);
+    return version;
   }
 
   async clients(user: ReqUser) {
@@ -298,6 +321,16 @@ export class ContractorPayrollWorkflowService {
       ) {
         throw new ConflictException(
           'Resolve payroll exceptions and recalculate before approval',
+        );
+      }
+      // Release gate: CRM approval and auditor verification both release
+      // contractor payroll, so both re-run the pre-release check.
+      if (this.precheck && (action === 'approve' || action === 'verify')) {
+        await this.precheck.assertReleasable(
+          'CONTRACTOR_VERSION',
+          id,
+          action === 'approve' ? 'PRE_APPROVE' : 'PRE_RELEASE',
+          user,
         );
       }
       if (action === 'submit') {

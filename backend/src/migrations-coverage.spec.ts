@@ -73,6 +73,11 @@ const APPLIED_ANOTHER_WAY: Record<string, string> = {
     'Boot patch in main.ts adds payroll_statutory_slabs.effective_from/effective_to ' +
     'and backfills effective_from from created_at. The file is the record and the ' +
     'path for a fresh database; the boot patch is what reaches production.',
+  '20261201_payroll_precheck.sql':
+    'Boot patch in main.ts creates the payroll pre-release check tables ' +
+    '(settings, results, findings, acks) with CREATE TABLE IF NOT EXISTS. The file ' +
+    'is the record and the path for a fresh database; the boot patch is what ' +
+    'reaches production.',
   '20261201_audit_copilot_suggestions.sql':
     'Boot patch in main.ts runs AUDIT_COPILOT_SUGGESTIONS_DDL (CREATE TABLE/INDEX ' +
     'IF NOT EXISTS audit_copilot_suggestions). The file is the record and the path ' +

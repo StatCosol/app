@@ -12,7 +12,9 @@ import {
   BadRequestException,
   ForbiddenException,
   Logger,
+  Optional,
 } from '@nestjs/common';
+import { PayrollPrecheckService } from './precheck/payroll-precheck.service';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { diskStorage } from 'multer';
 import * as fs from 'fs';
@@ -91,6 +93,7 @@ export class PayrollProcessingController {
     private readonly register: RegisterGenerator,
     private readonly ds: DataSource,
     private readonly access: AccessScopeService,
+    @Optional() private readonly precheck?: PayrollPrecheckService,
   ) {}
 
   /**
@@ -286,7 +289,9 @@ export class PayrollProcessingController {
     @CurrentUser() user: ReqUser,
   ) {
     await this.loadEditableRun(runId, user);
-    return this.engineSvc.processWithEngine(runId);
+    const result = await this.engineSvc.processWithEngine(runId);
+    await this.precheck?.checkQuietly('EMPLOYEE_RUN', runId, user);
+    return result;
   }
 
   // Reprocess specific employees (e.g. after attendance correction)
@@ -304,6 +309,7 @@ export class PayrollProcessingController {
     }
     await this.loadEditableRun(runId, user);
     const result = await this.engineSvc.processSpecificEmployees(runId, codes);
+    await this.precheck?.checkQuietly('EMPLOYEE_RUN', runId, user);
     return { runId, ...result };
   }
 
