@@ -257,6 +257,10 @@
             }
           </div>
 
+          @if (run.status !== 'DRAFT') {
+            <app-payroll-precheck-panel kind="EMPLOYEE_RUN" [runId]="run.id" />
+          }
+
           <div class="leave-validation-box">
             <div class="lv-header">
               <div>

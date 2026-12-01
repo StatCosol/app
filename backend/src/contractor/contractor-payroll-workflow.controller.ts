@@ -16,6 +16,8 @@ import { Roles } from '../auth/roles.decorator';
 import { RolesGuard } from '../auth/roles.guard';
 import { ReqUser } from '../access/access-scope.service';
 import { ContractorPayrollWorkflowService } from './contractor-payroll-workflow.service';
+import { PayrollPrecheckService } from '../payroll/precheck/payroll-precheck.service';
+import { AcknowledgePrecheckFindingDto } from '../payroll/precheck/precheck.dto';
 
 @Controller({ path: 'contractor-payroll/versions', version: '1' })
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -30,7 +32,63 @@ import { ContractorPayrollWorkflowService } from './contractor-payroll-workflow.
   'CEO',
 )
 export class ContractorPayrollWorkflowController {
-  constructor(private readonly workflow: ContractorPayrollWorkflowService) {}
+  constructor(
+    private readonly workflow: ContractorPayrollWorkflowService,
+    private readonly precheck: PayrollPrecheckService,
+  ) {}
+
+  // ── Pre-release check ──────────────────────────────
+
+  @Get(':id/precheck')
+  async getPrecheck(
+    @CurrentUser() user: ReqUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    const v = await this.workflow.findAccessible(user, id);
+    return this.precheck.getReport('CONTRACTOR_VERSION', id, v.client_id);
+  }
+
+  @Post(':id/precheck/run')
+  @Roles('CRM', 'AUDITOR', 'ADMIN', 'CCO')
+  async runPrecheck(
+    @CurrentUser() user: ReqUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    await this.workflow.findAccessible(user, id);
+    return this.precheck.check('CONTRACTOR_VERSION', id, 'MANUAL', user);
+  }
+
+  /** Checkers acknowledge; the contractor (maker) cannot waive its own findings. */
+  @Post(':id/precheck/findings/:findingId/acknowledge')
+  @Roles('CRM', 'AUDITOR', 'ADMIN', 'CCO')
+  async acknowledgePrecheck(
+    @CurrentUser() user: ReqUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('findingId', ParseUUIDPipe) findingId: string,
+    @Body() body: AcknowledgePrecheckFindingDto,
+  ) {
+    await this.workflow.findAccessible(user, id);
+    return this.precheck.acknowledge(
+      'CONTRACTOR_VERSION',
+      id,
+      findingId,
+      body.reason,
+      user,
+    );
+  }
+
+  @Get(':id/precheck/export')
+  async exportPrecheck(
+    @CurrentUser() user: ReqUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    await this.workflow.findAccessible(user, id);
+    const buf = await this.precheck.exportXlsx('CONTRACTOR_VERSION', id);
+    return new StreamableFile(buf, {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      disposition: `attachment; filename="contractor-payroll-precheck-${id}.xlsx"`,
+    });
+  }
 
   @Get('clients')
   clients(@CurrentUser() user: ReqUser) {

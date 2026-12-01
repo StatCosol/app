@@ -1,4 +1,5 @@
 import { IconComponent } from '../ui/icon/icon.component';
+import { PayrollPrecheckPanelComponent } from '../payroll-precheck/payroll-precheck-panel.component';
 import { CommonModule } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import { Component, Input, OnChanges, OnDestroy, signal, ChangeDetectionStrategy } from '@angular/core';
@@ -8,7 +9,7 @@ import { Subscription } from 'rxjs';
 @Component({
   selector: 'app-contractor-payroll-workflow',
   standalone: true,
-  imports: [IconComponent, CommonModule, FormsModule],
+  imports: [IconComponent, CommonModule, FormsModule, PayrollPrecheckPanelComponent],
   template: `
     <section class="workflow" aria-label="Contractor payroll approvals">
       <h2>Payroll approval and verification</h2>
@@ -55,6 +56,10 @@ import { Subscription } from 'rxjs';
           }
           @if (item.canDownload) {
             <button type="button" (click)="download(item)" [disabled]="busy()" class="standard-action" title="Download payroll working pack" aria-label="Download payroll working pack" data-action-label="Download payroll working pack" data-action-icon="download"><ui-icon name="download" [size]="20" /> <span>Download payroll working pack</span></button>
+          }
+          <button type="button" (click)="precheckFor.set(precheckFor() === item.id ? null : item.id)" class="standard-action" title="Pre-release check" aria-label="Pre-release check" [attr.aria-expanded]="precheckFor() === item.id"><ui-icon name="shield-check" [size]="20" /> <span>Pre-release check</span></button>
+          @if (precheckFor() === item.id) {
+            <app-payroll-precheck-panel kind="CONTRACTOR_VERSION" [runId]="item.id" />
           }
           <button type="button" (click)="showHistory(item)" [disabled]="busy()" class="standard-action" title="Review history" aria-label="Review history" data-action-label="Review history" data-action-icon="eye"><ui-icon name="eye" [size]="20" /> <span>Review history</span></button>
         </article>
@@ -144,6 +149,8 @@ export class ContractorPayrollWorkflowComponent implements OnChanges, OnDestroy 
   @Input() branchId = '';
   versions = signal<any[]>([]);
   history = signal<any[]>([]);
+  /** Version whose pre-release check panel is open. */
+  precheckFor = signal<string | null>(null);
   busy = signal(false);
   hasMore = signal(false);
   error = signal('');

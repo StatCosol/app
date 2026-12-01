@@ -3,6 +3,7 @@ import {
   BadRequestException,
   ForbiddenException,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
@@ -10,6 +11,7 @@ import { withPayrollRunLock } from './engine/payroll-period-lock';
 import { PayrollRunEntity } from './entities/payroll-run.entity';
 import { PayrollProcessingService } from './payroll-processing.service';
 import { AccessScopeService, ReqUser } from '../access/access-scope.service';
+import { PayrollPrecheckService } from './precheck/payroll-precheck.service';
 
 /**
  * Payroll Approval Workflow
@@ -28,6 +30,7 @@ export class PayrollApprovalService {
     private readonly processingSvc: PayrollProcessingService,
     private readonly access: AccessScopeService,
     private readonly ds: DataSource,
+    @Optional() private readonly precheck?: PayrollPrecheckService,
   ) {}
 
   /** Submit a processed run for approval */
@@ -90,6 +93,17 @@ export class PayrollApprovalService {
       }
       throw new BadRequestException(
         `Cannot submit for approval until leave & OT validations are clean. Pending: ${parts.join('; ')}. Resolve each mismatch on the Leave/OT Validation screens, then try again.`,
+      );
+    }
+
+    // Pre-release check: unresolved HIGH findings block submission until
+    // fixed or acknowledged with a reason (runs on current data).
+    if (this.precheck) {
+      await this.precheck.assertReleasable(
+        'EMPLOYEE_RUN',
+        runId,
+        'PRE_SUBMIT',
+        user,
       );
     }
 
@@ -157,6 +171,17 @@ export class PayrollApprovalService {
     if (run.submittedByUserId && run.submittedByUserId === approvedByUserId) {
       throw new ForbiddenException(
         'You submitted this run; a different user must approve it.',
+      );
+    }
+
+    // Release gate: re-check right before approval — data may have changed
+    // since submission. HIGH findings must be resolved or acknowledged.
+    if (this.precheck) {
+      await this.precheck.assertReleasable(
+        'EMPLOYEE_RUN',
+        runId,
+        'PRE_APPROVE',
+        user,
       );
     }
 
