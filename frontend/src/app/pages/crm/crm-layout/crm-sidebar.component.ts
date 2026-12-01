@@ -606,6 +606,7 @@ export class CrmSidebarComponent implements OnChanges, OnDestroy {
         expanded: false,
         items: [
           { label: 'CRM Performance Reports', route: '/crm/reports', icon: this.svg('M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z') },
+          { label: 'Automation Rules', route: '/crm/automation-rules', icon: this.svg('M4 6h16M4 12h10M4 18h7m9-3l-3 3-2-2') },
           { label: 'Profile', route: '/crm/profile', icon: this.svg('M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z') },
         ],
       },

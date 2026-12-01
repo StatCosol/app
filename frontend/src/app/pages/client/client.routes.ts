@@ -180,6 +180,7 @@ export const CLIENT_ROUTES: Routes = [
       { path: 'audit-summaries', loadComponent: ClientAuditSummariesComponent, canActivate: [moduleAccessGuard('CONTRACTOR_AUDIT')] },
       { path: 'renewals', loadComponent: ClientRenewalsComponent, canActivate: [moduleAccessGuard('EMPLOYEE_COMPLIANCE')] },
       { path: 'returns-summary', loadComponent: ClientReturnsSummaryComponent, canActivate: [moduleAccessGuard('EMPLOYEE_COMPLIANCE')] },
+      { path: 'automation-rules', loadComponent: () => import('../../shared/automation-rules/automation-rules.component').then(m => m.AutomationRulesComponent) },
       { path: 'reminders', loadComponent: ClientComplianceRemindersComponent, canActivate: [moduleAccessGuard('EMPLOYEE_COMPLIANCE')] },
       { path: 'returns-status', loadComponent: ClientReturnsPageComponent, canActivate: [moduleAccessGuard('EMPLOYEE_COMPLIANCE')] },
       { path: 'renewals-status', loadComponent: ClientRenewalsPageComponent, canActivate: [moduleAccessGuard('EMPLOYEE_COMPLIANCE')] },
