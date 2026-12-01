@@ -730,48 +730,145 @@ export class ContractorComputationService {
       throw new BadRequestException('Select a branch and payroll month');
     await this.scope.assertBranchAllowed(user, input.branchId);
     await this.assertContractorLinked(user.clientId, user.id, input.branchId);
-    const from = input.periodMonth + '-01';
-    const day = new Date(
-      Number(input.periodMonth.slice(0, 4)),
-      Number(input.periodMonth.slice(5)),
-      0,
-    ).getDate();
-    const summary = await this.contractorDays.summarise(
-      user.clientId,
-      from,
-      input.periodMonth + '-' + day,
-      user.id,
-      input.branchId,
-    );
-    if (summary.unpayable.length)
-      throw new BadRequestException(
-        'Assign employee IDs to all workers before submitting device attendance',
-      );
     return this.submitAttendanceRows(
       user,
       {
         clientId: user.clientId,
         contractorUserId: user.id,
         ...input,
-        rows: summary.rows.map((row) => ({
-          employee_code: row.employeeCode,
-          days_worked: row.daysWorked,
-          ot_hours: row.otHours ?? 0,
-          ...(row.attendanceDates
-            ? {
-                daily_attendance:
-                  row.dailyAttendance ??
-                  row.attendanceDates.map((date) => ({
-                    date,
-                    days: 1,
-                    hours: 0,
-                  })),
-              }
-            : {}),
-        })),
+        rows: await this.deviceAttendanceRows(
+          user.clientId,
+          user.id,
+          input.branchId,
+          input.periodMonth,
+        ),
       },
       'SYSTEM',
     );
+  }
+
+  /**
+   * Branches and vendors a branch reviewer may pull device attendance for:
+   * every vendor linked to a branch the reviewer is assigned to.
+   */
+  async listDeviceAttendanceSources(user: ReqUser) {
+    if (!this.isAttendanceApprover(user)) return { data: [] };
+    const clientId = this.scope.resolveClientId(user);
+    if (!clientId) throw new BadRequestException('Select a client');
+    await this.scope.assertClientAllowed(user, clientId);
+    if (!user.branchIds?.length) return { data: [] };
+    const data = await this.computationRepo.manager.query(
+      `SELECT bc.branch_id AS "branchId", b.branchname AS "branchName",
+              bc.contractor_user_id AS "contractorUserId", u.name AS "contractorName"
+         FROM branch_contractor bc
+         JOIN client_branches b ON b.id = bc.branch_id
+         JOIN users u ON u.id = bc.contractor_user_id
+        WHERE bc.client_id = $1 AND bc.branch_id = ANY($2::uuid[])
+          AND COALESCE(b.isdeleted, false) = false
+          AND u.deleted_at IS NULL AND u.is_active
+        ORDER BY b.branchname, u.name`,
+      [clientId, user.branchIds],
+    );
+    return { data };
+  }
+
+  /**
+   * A branch reviewer submits a vendor's device attendance on the vendor's
+   * behalf, so the month does not wait for the vendor to log in.
+   *
+   * It only moves the same device figures into the same approval queue: the
+   * batch is still PENDING, records the reviewer as the submitter, and nothing
+   * is calculated until the branch approves it.
+   */
+  async submitDeviceAttendanceForContractor(
+    user: ReqUser,
+    input: { branchId: string; periodMonth: string; contractorUserId: string },
+  ) {
+    if (!this.isAttendanceApprover(user))
+      throw new ForbiddenException('Branch reviewer access required');
+    const clientId = this.scope.resolveClientId(user);
+    if (!clientId) throw new BadRequestException('Select a client');
+    const isUuid = (v: unknown) =>
+      typeof v === 'string' &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
+    if (
+      !/^\d{4}-(0[1-9]|1[0-2])$/.test(input?.periodMonth || '') ||
+      !isUuid(input?.branchId) ||
+      !isUuid(input?.contractorUserId)
+    )
+      throw new BadRequestException(
+        'Select a vendor, a branch and a payroll month',
+      );
+    await this.scope.assertClientAllowed(user, clientId);
+    await this.scope.assertBranchAllowed(user, input.branchId);
+    await this.assertContractorLinked(
+      clientId,
+      input.contractorUserId,
+      input.branchId,
+    );
+    return this.submitAttendanceRows(
+      user,
+      {
+        clientId,
+        contractorUserId: input.contractorUserId,
+        branchId: input.branchId,
+        periodMonth: input.periodMonth,
+        rows: await this.deviceAttendanceRows(
+          clientId,
+          input.contractorUserId,
+          input.branchId,
+          input.periodMonth,
+        ),
+      },
+      'SYSTEM',
+      true,
+    );
+  }
+
+  /** Accepted device punches of one vendor at one branch, as attendance rows. */
+  private async deviceAttendanceRows(
+    clientId: string,
+    contractorUserId: string,
+    branchId: string,
+    periodMonth: string,
+  ): Promise<AttendanceComputeRow[]> {
+    const from = periodMonth + '-01';
+    const day = new Date(
+      Number(periodMonth.slice(0, 4)),
+      Number(periodMonth.slice(5)),
+      0,
+    ).getDate();
+    const summary = await this.contractorDays.summarise(
+      clientId,
+      from,
+      periodMonth + '-' + day,
+      contractorUserId,
+      branchId,
+    );
+    if (summary.unpayable.length)
+      throw new BadRequestException(
+        'Assign employee IDs to all workers before submitting device attendance',
+      );
+    if (!summary.rows.length)
+      throw new BadRequestException(
+        'No accepted device punches for this vendor, branch and month',
+      );
+    return summary.rows.map((row) => ({
+      employee_code: row.employeeCode,
+      days_worked: row.daysWorked,
+      ot_hours: row.otHours ?? 0,
+      ...(row.attendanceDates
+        ? {
+            daily_attendance:
+              row.dailyAttendance ??
+              row.attendanceDates.map((date) => ({
+                date,
+                days: 1,
+                hours: 0,
+              })),
+          }
+        : {}),
+    }));
   }
 
   private async submitAttendanceRows(
@@ -785,8 +882,17 @@ export class ContractorComputationService {
       rows: Array<AttendanceComputeRow>;
     },
     source: 'EXCEL' | 'SYSTEM' = 'EXCEL',
+    /** A branch reviewer submitting device attendance for the vendor. */
+    onBehalfOfContractor = false,
   ) {
-    if (user.roleCode !== 'CONTRACTOR')
+    if (
+      user.roleCode !== 'CONTRACTOR' &&
+      !(
+        onBehalfOfContractor &&
+        source === 'SYSTEM' &&
+        this.isAttendanceApprover(user)
+      )
+    )
       throw new ForbiddenException(
         'Only the contractor can submit Excel attendance',
       );
@@ -1002,6 +1108,18 @@ export class ContractorComputationService {
         throw new ConflictException(
           'Return or reopen payroll before replacing attendance',
         );
+      if (onBehalfOfContractor) {
+        // Never replace what is already waiting for review: it may be the
+        // vendor's own sheet, with corrections the device does not know.
+        const [waiting] = await manager.query(
+          "SELECT id FROM contractor_attendance_batches WHERE client_id=$1 AND contractor_user_id=$2 AND branch_id=$3 AND period_month=$4 AND is_current AND status='PENDING' LIMIT 1",
+          [clientId, contractorUserId, input.branchId, input.periodMonth],
+        );
+        if (waiting)
+          throw new ConflictException(
+            'Attendance for this vendor and month is already waiting for review. Approve or return it first.',
+          );
+      }
       await manager.query(
         'UPDATE contractor_attendance_batches SET is_current=false WHERE client_id=$1 AND contractor_user_id=$2 AND branch_id=$3 AND period_month=$4 AND is_current',
         [clientId, contractorUserId, input.branchId, input.periodMonth],
