@@ -55,6 +55,31 @@ import { AuthService } from '../../core/auth.service';
           </div>
         }
 
+        @if (!isContractor && sources().length) {
+          <p>
+            A vendor has not submitted yet? Pull the vendor's device attendance here. It joins the
+            list below as pending, and nothing is calculated until you approve it.
+          </p>
+          <div class="field-action-group">
+          <label class="action-field"
+            >Vendor and branch
+            <select [(ngModel)]="sourceKey">
+              <option value="">Select vendor</option>
+              @for (source of sources(); track source.contractorUserId + source.branchId) {
+                <option [value]="source.contractorUserId + '|' + source.branchId">
+                  {{ source.contractorName }} · {{ source.branchName }}
+                </option>
+              }
+            </select>
+          </label>
+          <div class="attached-actions">
+            <button type="button" (click)="pullForVendor()" [disabled]="busy() || !sourceKey || !periodMonth" class="compact-action" title="Pull device attendance for {{ periodMonth }}" aria-label="Pull device attendance for {{ periodMonth }}" attr.data-action-label="Pull device attendance for {{ periodMonth }}" data-action-icon="download"><ui-icon name="download" [size]="20" /><span class="compact-action-label">
+            Pull device attendance for {{ periodMonth }}
+          </span></button>
+          </div>
+          </div>
+        }
+
         @if (error()) {
           <p role="alert">{{ error() }}</p>
         }
@@ -241,6 +266,11 @@ export class ContractorAttendanceApprovalComponent implements OnChanges, OnDestr
   private branchRequest?: Subscription;
   readonly batches = signal<any[]>([]);
   readonly branches = signal<any[]>([]);
+  /** Vendors a branch reviewer may pull device attendance for. */
+  readonly sources = signal<
+    Array<{ branchId: string; branchName: string; contractorUserId: string; contractorName: string }>
+  >([]);
+  sourceKey = '';
   readonly hasMore = signal(false);
   readonly busy = signal(false);
   readonly error = signal('');
@@ -264,6 +294,14 @@ export class ContractorAttendanceApprovalComponent implements OnChanges, OnDestr
         error: () =>
           this.error.set('Could not load deployment branches. Refresh this page to retry.'),
       });
+    else if (this.visible)
+      this.branchRequest = this.http
+        .get<any>('/api/v1/contractor-attendance/device-sources')
+        .subscribe({
+          next: (data) => this.sources.set(data?.data || []),
+          // The pull option is an extra; reviewing submitted attendance still works without it.
+          error: () => this.sources.set([]),
+        });
   }
   ngOnChanges() {
     this.load();
@@ -342,6 +380,32 @@ export class ContractorAttendanceApprovalComponent implements OnChanges, OnDestr
           );
         },
         error: () => this.error.set('Could not download attendance template'),
+      });
+  }
+  pullForVendor() {
+    const [contractorUserId, branchId] = this.sourceKey.split('|');
+    if (!contractorUserId || !branchId) return;
+    this.busy.set(true);
+    this.error.set('');
+    this.request = this.http
+      .post('/api/v1/contractor-attendance/device', {
+        contractorUserId,
+        branchId,
+        periodMonth: this.periodMonth,
+      })
+      .subscribe({
+        next: () => {
+          this.sourceKey = '';
+          this.load();
+        },
+        error: (err) => {
+          const message = err.error?.message;
+          this.error.set(
+            (Array.isArray(message) ? message.join('; ') : message) ||
+              'Could not pull device attendance',
+          );
+          this.busy.set(false);
+        },
       });
   }
   submitSystem() {
