@@ -25,6 +25,7 @@ import {
 } from './common/actual-records';
 import { Logger as PinoLogger } from 'nestjs-pino';
 import { PREDICTIVE_RISK_DDL } from './predictive-risk/predictive-risk.schema';
+import { AUTOMATION_RULES_SCHEMA_SQL } from './automation/rules/rule-schema';
 import { LAW_TRACKER_SCHEMA_SQL } from './law-tracker/law-tracker.schema';
 
 async function bootstrap() {
@@ -1713,6 +1714,14 @@ async function bootstrap() {
     logger.log('Schema patch: predictive risk tables OK');
   } catch (e: any) {
     logger.warn(`Schema patch predictive risk skipped: ${e?.message}`);
+  }
+
+  // No-code automation rules (migrations/20261201_automation_rules.sql).
+  try {
+    await ds.query(AUTOMATION_RULES_SCHEMA_SQL);
+    logger.log('Schema patch: automation rules OK');
+  } catch (e: any) {
+    logger.warn(`Schema patch automation rules skipped: ${e?.message}`);
   }
 
   // Law-change tracker tables (also migrations/20261201_law_change_tracker.sql).

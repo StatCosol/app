@@ -40,6 +40,9 @@ const GUARD_FROM = '20260901';
  * applies the change.
  */
 const APPLIED_ANOTHER_WAY: Record<string, string> = {
+  '20261201_automation_rules.sql':
+    'Boot patch in main.ts runs AUTOMATION_RULES_SCHEMA_SQL (idempotent CREATE ... IF NOT EXISTS). ' +
+    'The file is the record and the path for a fresh database; rule-schema.spec.ts keeps both identical.',
   '20261201_whatsapp_notifications.sql':
     'Boot patch in main.ts creates the whatsapp_* tables (CREATE TABLE IF NOT ' +
     'EXISTS). The file is the record and the path for a fresh database.',

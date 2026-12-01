@@ -145,6 +145,7 @@ export const CRM_ROUTES: Routes = [
       { path: 'helpdesk', loadComponent: CrmRequestsComponent },
       { path: 'requests', redirectTo: 'helpdesk', pathMatch: 'full' },
       { path: 'reports', loadComponent: CrmReportsComponent },
+      { path: 'automation-rules', loadComponent: () => import('../../shared/automation-rules/automation-rules.component').then(m => m.AutomationRulesComponent) },
       { path: 'audits', loadComponent: CrmAuditManagementPageComponent },
       { path: 'audit-monitoring', loadComponent: CrmAuditMonitoringComponent },
       { path: 'audit-analytics/repeat-ncs', loadComponent: CrmRepeatNcAnalyticsComponent },

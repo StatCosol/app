@@ -13,6 +13,11 @@ for (const role of ['client', 'crm', 'auditor', 'contractor', 'payroll', 'cco'])
     'notifications': ['Updates requiring your attention', 'Read workflow updates and open the related record for its current status and available actions.'],
   });
 }
+for (const role of ['client', 'crm']) {
+  add(role, {
+    'automation-rules': ['Your own reminders and escalations', 'Build rules that create tasks, notify people and escalate after a delay when documents expire, uploads are missing or work goes overdue. Preview before switching a rule on.'],
+  });
+}
 for (const role of ['client']) {
   add(role, {
     'audit-documents': ['Documents for online audits', 'Select an online or virtual audit, upload the documents requested for each checklist point and follow the auditor’s feedback when a replacement is needed.'],
