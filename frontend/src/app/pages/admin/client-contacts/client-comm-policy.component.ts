@@ -14,7 +14,7 @@ interface Policy { commType: string; requestDay: number; deadlineDay: number; en
     @if (message()) { <p role="status">{{ message() }}</p> }
     @for (p of policies(); track p.commType) {
       <fieldset class="border rounded-lg p-3 flex flex-wrap gap-3 items-end" [disabled]="busy() || !canEdit">
-        <legend>{{ p.commType === 'MCD_REQUEST' ? 'Contractor documents' : 'Payroll inputs' }}</legend>
+        <legend>{{ p.commType === 'MCD_REQUEST' ? 'Contractor documents' : p.commType === 'MONTHLY_REPORT' ? 'Monthly compliance report email (sent only after CRM approval; only Enabled applies)' : 'Payroll inputs' }}</legend>
         <label><input type="checkbox" [(ngModel)]="p.enabled" /> Enabled</label>
         <label>Request day <input class="w-20 border rounded p-1" type="number" min="1" max="28" [(ngModel)]="p.requestDay" /></label>
         <label>Requested by day <input class="w-20 border rounded p-1" type="number" [min]="p.requestDay" max="28" [(ngModel)]="p.deadlineDay" /></label>

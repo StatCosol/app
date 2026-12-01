@@ -72,6 +72,7 @@ import { PerformanceAppraisalModule } from './performance-appraisal/performance-
 import { AccountsBillingModule } from './accounts-billing/accounts-billing.module';
 import { GlobalSearchModule } from './search/global-search.module';
 import { ClientContactsModule } from './client-contacts/client-contacts.module';
+import { MonthlyReportsModule } from './monthly-reports/monthly-reports.module';
 import { SalesModule } from './sales/sales.module';
 import { MobileAttendanceModule } from './mobile-attendance/mobile-attendance.module';
 import { FaceDeskModule } from './facedesk/facedesk.module';
@@ -233,6 +234,7 @@ function positiveIntEnv(raw: string | undefined, fallback: number): number {
     AccountsBillingModule,
     GlobalSearchModule,
     ClientContactsModule,
+    MonthlyReportsModule,
     SalesModule,
     MobileAttendanceModule,
     FaceDeskModule,

@@ -129,6 +129,8 @@ const ClientAppraisalApproveComponent = () =>
   import('./performance-appraisal/client-appraisal-approve.component').then((m) => m.ClientAppraisalApproveComponent);
 const ClientAppraisalCyclesComponent = () =>
   import('./performance-appraisal/client-appraisal-cycles.component').then((m) => m.ClientAppraisalCyclesComponent);
+const MonthlyReportsPageComponent = () =>
+  import('../../shared/monthly-reports/monthly-reports-page.component').then((m) => m.MonthlyReportsPageComponent);
 const ClientAppraisalReportsComponent = () =>
   import('./performance-appraisal/client-appraisal-reports.component').then((m) => m.ClientAppraisalReportsComponent);
 const ClientAppraisalTemplatesComponent = () =>
@@ -219,6 +221,7 @@ export const CLIENT_ROUTES: Routes = [
       { path: 'appraisals/:id', loadComponent: ClientAppraisalApproveComponent, canActivate: [moduleAccessGuard('APPRAISAL')] },
       { path: 'appraisal-cycles', loadComponent: ClientAppraisalCyclesComponent, canActivate: [moduleAccessGuard('APPRAISAL')] },
       { path: 'appraisal-templates', loadComponent: ClientAppraisalTemplatesComponent, canActivate: [moduleAccessGuard('APPRAISAL')] },
+      { path: 'monthly-reports', loadComponent: MonthlyReportsPageComponent, data: { kind: 'CLIENT' } },
       { path: 'appraisal-reports', loadComponent: ClientAppraisalReportsComponent, canActivate: [moduleAccessGuard('APPRAISAL')] },
       { path: '', pathMatch: 'full', redirectTo: 'dashboard' },
     ],

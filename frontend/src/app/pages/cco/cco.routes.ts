@@ -54,6 +54,7 @@ export const CCO_ROUTES: Routes = [
       { path: 'audit-action-approvals', loadComponent: () => import('./cco-audit-action-approvals.component').then(m => m.CcoAuditActionApprovalsComponent) },
       { path: 'oversight', loadComponent: CcoOversightExceptionPageComponent },
       { path: 'crms-under-me', loadComponent: CcoCrmsUnderMeComponent },
+      { path: 'monthly-reports', loadComponent: () => import('../../shared/monthly-reports/monthly-reports-page.component').then((m) => m.MonthlyReportsPageComponent), data: { kind: 'CEO' } },
       { path: 'crm-performance', loadComponent: CcoCrmPerformanceComponent },
       { path: 'escalations', loadComponent: CcoEscalationsComponent },
       { path: 'risk-heatmap', loadComponent: CcoRiskHeatmapComponent },
