@@ -23,7 +23,8 @@
   --statco-primary: var(--statco-navy);
   --statco-accent: var(--statco-green);
   --card-radius: 1rem;
-  --font-sans: 'Inter', 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  /* Indic fallbacks are system fonts (Windows: Nirmala UI, Android/ChromeOS: Noto) — no downloads. */
+  --font-sans: 'Inter', 'Segoe UI', Roboto, 'Nirmala UI', 'Noto Sans Devanagari', 'Noto Sans Telugu', 'Noto Sans Tamil', 'Noto Sans Kannada', 'Helvetica Neue', Arial, sans-serif;
   --text-primary: #111827;
   --text-secondary: #4b5563;
   --text-muted: #6b7280;

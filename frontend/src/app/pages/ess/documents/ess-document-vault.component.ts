@@ -1,3 +1,5 @@
+import { I18N_PIPES } from '../../../core/i18n/i18n.pipes';
+import { injectI18n, markT } from '../../../core/i18n/i18n.service';
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
 import { downloadBlob } from "../../../shared/utils/download-blob";
 import { ChangeDetectorRef, Component, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/core';
@@ -19,12 +21,12 @@ import { PageHeaderComponent } from '../../../shared/ui';
 @Component({
   selector: 'app-ess-document-vault',
   standalone: true,
-  imports: [IconComponent, CommonModule, FormsModule, SharedFilePreviewModalComponent, PageHeaderComponent],
+  imports: [...I18N_PIPES, IconComponent, CommonModule, FormsModule, SharedFilePreviewModalComponent, PageHeaderComponent],
   template: `
     <div class="space-y-6 max-w-6xl mx-auto">
       <ui-page-header
-        title="Document Vault"
-        subtitle="Letters, statutory documents, and identity files in one place">
+        [title]="'Document Vault' | t"
+        [subtitle]="'Letters, statutory documents, and identity files in one place' | t">
       </ui-page-header>
 
       <div class="card p-4">
@@ -35,46 +37,46 @@ import { PageHeaderComponent } from '../../../shared/ui';
             class="tab-btn"
             [ngClass]="selectedCategory === cat.value ? 'active' : ''"
             (click)="selectCategory(cat.value)">
-            {{ cat.label }}
+            {{ cat.label | t }}
           </button>
 }
         </div>
 
         <div class="grid grid-cols-1 md:grid-cols-5 gap-3">
           <div>
-            <label for="dv-year" class="block text-xs text-gray-500 mb-1">Year</label>
+            <label for="dv-year" class="block text-xs text-gray-500 mb-1">{{ 'Year' | t }}</label>
             <select id="dv-year" name="selectedYear" class="input-sm w-full" [(ngModel)]="selectedYear" (ngModelChange)="loadDocuments()">
-              <option [ngValue]="null">All Years</option>
+              <option [ngValue]="null">{{ 'All Years' | t }}</option>
               @for (y of yearOptions; track y) {
 <option [ngValue]="y">{{ y }}</option>
 }
             </select>
           </div>
           <div>
-            <label for="dv-status" class="block text-xs text-gray-500 mb-1">Status</label>
+            <label for="dv-status" class="block text-xs text-gray-500 mb-1">{{ 'Status' | t }}</label>
             <select id="dv-status" name="statusFilter" class="input-sm w-full" [(ngModel)]="statusFilter">
-              <option value="ALL">All</option>
-              <option value="VERIFIED">Verified</option>
-              <option value="PENDING">Pending Verification</option>
-              <option value="EXPIRING_30">Expiring in 30 Days</option>
-              <option value="EXPIRED">Expired</option>
+              <option value="ALL">{{ 'All' | t }}</option>
+              <option value="VERIFIED">{{ 'Verified' | t }}</option>
+              <option value="PENDING">{{ 'Pending Verification' | t }}</option>
+              <option value="EXPIRING_30">{{ 'Expiring in 30 Days' | t }}</option>
+              <option value="EXPIRED">{{ 'Expired' | t }}</option>
             </select>
           </div>
           <div>
-            <label for="dv-sort" class="block text-xs text-gray-500 mb-1">Sort</label>
+            <label for="dv-sort" class="block text-xs text-gray-500 mb-1">{{ 'Sort' | t }}</label>
             <select id="dv-sort" name="sortBy" class="input-sm w-full" [(ngModel)]="sortBy">
-              <option value="uploaded_desc">Uploaded (Newest)</option>
-              <option value="uploaded_asc">Uploaded (Oldest)</option>
-              <option value="expiry_asc">Expiry (Earliest)</option>
-              <option value="expiry_desc">Expiry (Latest)</option>
-              <option value="name_asc">Name (A-Z)</option>
+              <option value="uploaded_desc">{{ 'Uploaded (Newest)' | t }}</option>
+              <option value="uploaded_asc">{{ 'Uploaded (Oldest)' | t }}</option>
+              <option value="expiry_asc">{{ 'Expiry (Earliest)' | t }}</option>
+              <option value="expiry_desc">{{ 'Expiry (Latest)' | t }}</option>
+              <option value="name_asc">{{ 'Name (A-Z)' | t }}</option>
             </select>
           </div>
           <div class="md:col-span-2">
-            <label for="dv-search" class="block text-xs text-gray-500 mb-1">Search</label>
+            <label for="dv-search" class="block text-xs text-gray-500 mb-1">{{ 'Search' | t }}</label>
             <div class="flex gap-2">
-              <input autocomplete="off" id="dv-search" name="searchText" class="workspace-search input-sm flex-1" [(ngModel)]="searchText" (keyup.enter)="loadDocuments()" placeholder="Search by document type, name, file" />
-              <button class="compact-action btn-secondary" (click)="loadDocuments()" title="Apply" aria-label="Apply" data-action-label="Apply" data-action-icon="search"><ui-icon name="search" [size]="20" /></button>
+              <input autocomplete="off" id="dv-search" name="searchText" class="workspace-search input-sm flex-1" [(ngModel)]="searchText" (keyup.enter)="loadDocuments()" [placeholder]="'Search by document type, name, file' | t" />
+              <button class="compact-action btn-secondary" (click)="loadDocuments()" [title]="'Apply' | t" [attr.aria-label]="'Apply' | t" data-action-label="Apply" data-action-icon="search"><ui-icon name="search" [size]="20" /></button>
             </div>
           </div>
         </div>
@@ -82,30 +84,30 @@ import { PageHeaderComponent } from '../../../shared/ui';
 
       <div class="grid grid-cols-2 lg:grid-cols-5 gap-4">
         <div class="card stat">
-          <div class="lbl">Total</div>
+          <div class="lbl">{{ 'Total' | t }}</div>
           <div class="val">{{ totalDocuments }}</div>
         </div>
         <div class="card stat">
-          <div class="lbl">Verified</div>
+          <div class="lbl">{{ 'Verified' | t }}</div>
           <div class="val text-green-600">{{ verifiedCount }}</div>
         </div>
         <div class="card stat">
-          <div class="lbl">Pending</div>
+          <div class="lbl">{{ 'Pending' | t }}</div>
           <div class="val text-amber-600">{{ pendingVerificationCount }}</div>
         </div>
         <div class="card stat">
-          <div class="lbl">Expiring (30d)</div>
+          <div class="lbl">{{ 'Expiring (30d)' | t }}</div>
           <div class="val text-orange-600">{{ expiringSoonCount }}</div>
         </div>
         <div class="card stat">
-          <div class="lbl">Expired</div>
+          <div class="lbl">{{ 'Expired' | t }}</div>
           <div class="val text-red-600">{{ expiredCount }}</div>
         </div>
       </div>
 
       @if (vaultGuardrails.length) {
 <div class="card p-3">
-        <div class="text-xs font-semibold text-gray-600 uppercase mb-2">Vault Guardrails</div>
+        <div class="text-xs font-semibold text-gray-600 uppercase mb-2">{{ 'Vault Guardrails' | t }}</div>
         <div class="space-y-1">
           @for (issue of vaultGuardrails; track issue) {
 <div
@@ -124,38 +126,38 @@ import { PageHeaderComponent } from '../../../shared/ui';
 
       <!-- Self-Upload Section -->
       <div class="card p-4">
-        <h3 class="text-sm font-semibold text-gray-800 mb-3">Upload Document</h3>
+        <h3 class="text-sm font-semibold text-gray-800 mb-3">{{ 'Upload Document' | t }}</h3>
         <div class="grid grid-cols-2 md:grid-cols-4 gap-3 items-end">
           <div>
-            <label class="block text-xs text-gray-500 mb-1" for="dv-upload-type">Document Type *</label>
+            <label class="block text-xs text-gray-500 mb-1" for="dv-upload-type">{{ 'Document Type *' | t }}</label>
             <select id="dv-upload-type" name="uploadDocType" class="input-sm w-full" [(ngModel)]="uploadForm.docType">
-              <option value="">- Select -</option>
-              <option value="AADHAAR">Aadhaar Card</option>
-              <option value="PAN">PAN Card</option>
-              <option value="PASSPORT">Passport</option>
-              <option value="VOTER_ID">Voter ID</option>
-              <option value="DRIVING_LICENSE">Driving Licence</option>
-              <option value="UAN">UAN Card</option>
-              <option value="BANK">Bank Document</option>
-              <option value="CANCELLED_CHEQUE">Cancelled Cheque</option>
-              <option value="OTHER">Other</option>
+              <option value="">{{ '- Select -' | t }}</option>
+              <option value="AADHAAR">{{ 'Aadhaar Card' | t }}</option>
+              <option value="PAN">{{ 'PAN Card' | t }}</option>
+              <option value="PASSPORT">{{ 'Passport' | t }}</option>
+              <option value="VOTER_ID">{{ 'Voter ID' | t }}</option>
+              <option value="DRIVING_LICENSE">{{ 'Driving Licence' | t }}</option>
+              <option value="UAN">{{ 'UAN Card' | t }}</option>
+              <option value="BANK">{{ 'Bank Document' | t }}</option>
+              <option value="CANCELLED_CHEQUE">{{ 'Cancelled Cheque' | t }}</option>
+              <option value="OTHER">{{ 'Other' | t }}</option>
             </select>
           </div>
           <div>
-            <label class="block text-xs text-gray-500 mb-1" for="dv-upload-name">Document Name</label>
-            <input autocomplete="off" id="dv-upload-name" name="uploadDocName" type="text" class="input-sm w-full" [(ngModel)]="uploadForm.docName" placeholder="e.g. Aadhaar Card" />
+            <label class="block text-xs text-gray-500 mb-1" for="dv-upload-name">{{ 'Document Name' | t }}</label>
+            <input autocomplete="off" id="dv-upload-name" name="uploadDocName" type="text" class="input-sm w-full" [(ngModel)]="uploadForm.docName" [placeholder]="'e.g. Aadhaar Card' | t" />
           </div>
           <div>
-            <label class="block text-xs text-gray-500 mb-1" for="dv-upload-expiry">Expiry Date (optional)</label>
+            <label class="block text-xs text-gray-500 mb-1" for="dv-upload-expiry">{{ 'Expiry Date (optional)' | t }}</label>
             <input autocomplete="off" id="dv-upload-expiry" name="uploadExpiry" type="date" class="input-sm w-full" [(ngModel)]="uploadForm.expiryDate" />
           </div>
           <div>
-            <label class="block text-xs text-gray-500 mb-1" for="dv-upload-file">File (max 10 MB)</label>
+            <label class="block text-xs text-gray-500 mb-1" for="dv-upload-file">{{ 'File (max 10 MB)' | t }}</label>
             <input id="dv-upload-file" type="file" (change)="onUploadFileSelected($event)" class="text-xs border border-gray-300 rounded-lg px-2 py-1.5 bg-white w-full" />
           </div>
         </div>
         <div class="mt-3 flex items-center gap-3">
-          <button class="compact-action btn-primary" [disabled]="!uploadForm.file || uploadingDoc || !uploadForm.docType" (click)="uploadDocument()" title="Upload" aria-label="Upload" data-action-label="Upload" data-action-icon="upload"><ui-icon name="upload" [size]="20" /><span class="compact-action-label">
+          <button class="compact-action btn-primary" [disabled]="!uploadForm.file || uploadingDoc || !uploadForm.docType" (click)="uploadDocument()" [title]="'Upload' | t" [attr.aria-label]="'Upload' | t" data-action-label="Upload" data-action-icon="upload"><ui-icon name="upload" [size]="20" /><span class="compact-action-label">
             {{ uploadingDoc ? 'Uploading...' : 'Upload' }}
           </span></button>
           @if (uploadMsg) {
@@ -166,20 +168,20 @@ import { PageHeaderComponent } from '../../../shared/ui';
 
       <div class="card overflow-hidden">
         @if (loading) {
-<div class="p-6 text-sm text-gray-500">Loading documents...</div>
+<div class="p-6 text-sm text-gray-500">{{ 'Loading documents...' | t }}</div>
 }
 
         @if (!loading && displayDocuments.length) {
 <div class="table-wrap"><table class="doc-table">
           <thead>
             <tr>
-              <th>Document</th>
-              <th>Category</th>
-              <th>Type</th>
-              <th>Validity</th>
-              <th>Verification</th>
-              <th>Uploaded</th>
-              <th class="text-right">Actions</th>
+              <th>{{ 'Document' | t }}</th>
+              <th>{{ 'Category' | t }}</th>
+              <th>{{ 'Type' | t }}</th>
+              <th>{{ 'Validity' | t }}</th>
+              <th>{{ 'Verification' | t }}</th>
+              <th>{{ 'Uploaded' | t }}</th>
+              <th class="text-right">{{ 'Actions' | t }}</th>
             </tr>
           </thead>
           <tbody>
@@ -206,10 +208,10 @@ import { PageHeaderComponent } from '../../../shared/ui';
               <td>{{ d.createdAt | date:'d MMM y' }}</td>
               <td class="text-right">
                 <div class="flex gap-2 justify-end">
-                  <button class="compact-action btn-secondary" [disabled]="previewingId === d.id || !!downloadingId" (click)="preview(d)" title="Preview" aria-label="Preview" data-action-label="Preview" data-action-icon="eye"><ui-icon name="eye" [size]="20" /><span class="compact-action-label">
+                  <button class="compact-action btn-secondary" [disabled]="previewingId === d.id || !!downloadingId" (click)="preview(d)" [title]="'Preview' | t" [attr.aria-label]="'Preview' | t" data-action-label="Preview" data-action-icon="eye"><ui-icon name="eye" [size]="20" /><span class="compact-action-label">
                     {{ previewingId === d.id ? 'Opening...' : 'Preview' }}
                   </span></button>
-                  <button class="compact-action btn-primary" [disabled]="downloadingId === d.id || !!previewingId" (click)="download(d)" title="Download" aria-label="Download" data-action-label="Download" data-action-icon="download"><ui-icon name="download" [size]="20" /><span class="compact-action-label">
+                  <button class="compact-action btn-primary" [disabled]="downloadingId === d.id || !!previewingId" (click)="download(d)" [title]="'Download' | t" [attr.aria-label]="'Download' | t" data-action-label="Download" data-action-icon="download"><ui-icon name="download" [size]="20" /><span class="compact-action-label">
                     {{ downloadingId === d.id ? 'Downloading...' : 'Download' }}
                   </span></button>
                 </div>
@@ -222,7 +224,7 @@ import { PageHeaderComponent } from '../../../shared/ui';
 
         @if (!loading && !displayDocuments.length) {
 <div class="p-8 text-center text-sm text-gray-500">
-          No documents found for selected filters.
+          {{ 'No documents found for selected filters.' | t }}
         </div>
 }
       </div>
@@ -263,15 +265,16 @@ import { PageHeaderComponent } from '../../../shared/ui';
   ],
 })
 export class EssDocumentVaultComponent implements OnInit, OnDestroy {
+  protected readonly i18n = injectI18n();
   private readonly destroy$ = new Subject<void>();
 
   readonly categories = [
-    { label: 'All', value: 'ALL' },
-    { label: 'Identity', value: 'IDENTITY' },
-    { label: 'Statutory', value: 'STATUTORY' },
-    { label: 'Employment', value: 'EMPLOYMENT' },
-    { label: 'Bank', value: 'BANK' },
-    { label: 'Other', value: 'OTHER' },
+    { label: markT('All'), value: 'ALL' },
+    { label: markT('Identity'), value: 'IDENTITY' },
+    { label: markT('Statutory'), value: 'STATUTORY' },
+    { label: markT('Employment'), value: 'EMPLOYMENT' },
+    { label: markT('Bank'), value: 'BANK' },
+    { label: markT('Other'), value: 'OTHER' },
   ];
 
   selectedCategory = 'ALL';
@@ -395,7 +398,7 @@ export class EssDocumentVaultComponent implements OnInit, OnDestroy {
       finalize(() => { this.uploadingDoc = false; this.cdr.markForCheck(); }),
     ).subscribe({
       next: () => {
-        this.uploadMsg = 'Document uploaded successfully.';
+        this.uploadMsg = this.i18n.t('Document uploaded successfully.');
         this.uploadForm = { docType: '', docName: '', expiryDate: '', file: null };
         const fileInput = document.getElementById('dv-upload-file') as HTMLInputElement;
         if (fileInput) fileInput.value = '';
@@ -403,7 +406,7 @@ export class EssDocumentVaultComponent implements OnInit, OnDestroy {
       },
       error: (e) => {
         this.uploadError = true;
-        this.uploadMsg = e?.error?.message || 'Upload failed. Please try again.';
+        this.uploadMsg = e?.error?.message || this.i18n.t('Upload failed. Please try again.');
       },
     });
   }
@@ -431,7 +434,7 @@ export class EssDocumentVaultComponent implements OnInit, OnDestroy {
         },
         error: () => {
           this.documents = [];
-          this.error = 'Unable to load documents.';
+          this.error = this.i18n.t('Unable to load documents.');
         },
       });
   }
@@ -450,10 +453,10 @@ export class EssDocumentVaultComponent implements OnInit, OnDestroy {
       .subscribe({
         next: (blob) => {
           void downloadBlob(blob, doc.docName || doc.fileName || 'document')
-            .catch(() => this.toast.error('Could not save document.'));
+            .catch(() => this.toast.error(this.i18n.t('Could not save document.')));
         },
         error: () => {
-          this.toast.error('Document download failed.');
+          this.toast.error(this.i18n.t('Document download failed.'));
         },
       });
   }
@@ -506,7 +509,7 @@ export class EssDocumentVaultComponent implements OnInit, OnDestroy {
             }),
             url: null,
           };
-          this.toast.error('Unable to preview this file.');
+          this.toast.error(this.i18n.t('Unable to preview this file.'));
         },
       });
   }

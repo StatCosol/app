@@ -1,3 +1,5 @@
+import { I18N_PIPES } from '../../../core/i18n/i18n.pipes';
+import { injectI18n } from '../../../core/i18n/i18n.service';
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
 import { Component, OnInit, OnDestroy, ChangeDetectionStrategy, ChangeDetectorRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
@@ -11,30 +13,30 @@ import { PageHeaderComponent } from '../../../shared/ui';
 @Component({
   selector: 'app-ess-appraisal-self-review',
   standalone: true,
-  imports: [IconComponent, CommonModule, FormsModule, RouterLink, PageHeaderComponent],
+  imports: [...I18N_PIPES, IconComponent, CommonModule, FormsModule, RouterLink, PageHeaderComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (appraisal) {
 <div class="max-w-7xl mx-auto px-4 sm:px-6 py-6">
       <ui-page-header
-        title="Performance Appraisal"
+        [title]="'Performance Appraisal' | t"
         [subtitle]="appraisal.cycle_name + ' | ' + appraisal.financial_year">
-        <a routerLink="/ess/appraisals" class="btn-secondary">Back to List</a>
+        <a routerLink="/ess/appraisals" class="btn-secondary">{{ 'Back to List' | t }}</a>
       </ui-page-header>
 
       <!-- Employee Info -->
       <div class="table-card mb-6">
-        <h3 class="text-sm font-semibold text-gray-900 mb-3">My Details</h3>
+        <h3 class="text-sm font-semibold text-gray-900 mb-3">{{ 'My Details' | t }}</h3>
         <div class="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
-          <div><span class="text-gray-500">Code:</span> <span class="font-medium ml-1">{{ appraisal.employee_code }}</span></div>
-          <div><span class="text-gray-500">Name:</span> <span class="font-medium ml-1">{{ appraisal.employee_name }}</span></div>
-          <div><span class="text-gray-500">Department:</span> <span class="font-medium ml-1">{{ appraisal.department || '—' }}</span></div>
-          <div><span class="text-gray-500">Designation:</span> <span class="font-medium ml-1">{{ appraisal.designation || '—' }}</span></div>
-          <div><span class="text-gray-500">Date of Joining:</span> <span class="font-medium ml-1">{{ appraisal.date_of_joining | date:'dd/MM/yyyy' }}</span></div>
-          <div><span class="text-gray-500">Branch:</span> <span class="font-medium ml-1">{{ appraisal.branch_name || '—' }}</span></div>
-          <div><span class="text-gray-500">Review Period:</span> <span class="font-medium ml-1">{{ appraisal.review_period_from | date:'dd/MM/yyyy' }} — {{ appraisal.review_period_to | date:'dd/MM/yyyy' }}</span></div>
+          <div><span class="text-gray-500">{{ 'Code:' | t }}</span> <span class="font-medium ml-1">{{ appraisal.employee_code }}</span></div>
+          <div><span class="text-gray-500">{{ 'Name:' | t }}</span> <span class="font-medium ml-1">{{ appraisal.employee_name }}</span></div>
+          <div><span class="text-gray-500">{{ 'Department:' | t }}</span> <span class="font-medium ml-1">{{ appraisal.department || '—' }}</span></div>
+          <div><span class="text-gray-500">{{ 'Designation:' | t }}</span> <span class="font-medium ml-1">{{ appraisal.designation || '—' }}</span></div>
+          <div><span class="text-gray-500">{{ 'Date of Joining:' | t }}</span> <span class="font-medium ml-1">{{ appraisal.date_of_joining | date:'dd/MM/yyyy' }}</span></div>
+          <div><span class="text-gray-500">{{ 'Branch:' | t }}</span> <span class="font-medium ml-1">{{ appraisal.branch_name || '—' }}</span></div>
+          <div><span class="text-gray-500">{{ 'Review Period:' | t }}</span> <span class="font-medium ml-1">{{ appraisal.review_period_from | date:'dd/MM/yyyy' }} — {{ appraisal.review_period_to | date:'dd/MM/yyyy' }}</span></div>
           <div>
-            <span class="text-gray-500">Status:</span>
+            <span class="text-gray-500">{{ 'Status:' | t }}</span>
             <span class="badge ml-1"
               [class.bg-amber-100]="appraisal.status === 'INITIATED' || appraisal.status === 'SENT_BACK'"
               [class.text-amber-800]="appraisal.status === 'INITIATED' || appraisal.status === 'SENT_BACK'"
@@ -54,26 +56,26 @@ import { PageHeaderComponent } from '../../../shared/ui';
         <svg class="text-brand-500 shrink-0" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
           <path stroke-linecap="round" stroke-linejoin="round" d="M11.25 11.25l.041-.02a.75.75 0 011.063.852l-.708 2.836a.75.75 0 001.063.853l.041-.021M21 12a9 9 0 11-18 0 9 9 0 0118 0zm-9-3.75h.008v.008H12V8.25z" />
         </svg>
-        <p class="text-sm text-brand-800">Please rate yourself on each parameter below and submit your self-review.</p>
+        <p class="text-sm text-brand-800">{{ 'Please rate yourself on each parameter below and submit your self-review.' | t }}</p>
       </div>
 }
 
       <!-- Rating Items Table -->
       <div class="table-card mb-6">
-        <h3 class="text-sm font-semibold text-gray-900 mb-3">Performance Rating</h3>
+        <h3 class="text-sm font-semibold text-gray-900 mb-3">{{ 'Performance Rating' | t }}</h3>
         <div class="overflow-x-auto">
           <table class="data-table">
             <thead>
               <tr>
                 <th>#</th>
-                <th>Parameter</th>
-                <th>Weightage (%)</th>
-                <th>Self Rating</th>
-                <th>My Remarks</th>
-                <th>Manager</th>
-                <th>Branch</th>
-                <th>Final</th>
-                <th>Weighted</th>
+                <th>{{ 'Parameter' | t }}</th>
+                <th>{{ 'Weightage (%)' | t }}</th>
+                <th>{{ 'Self Rating' | t }}</th>
+                <th>{{ 'My Remarks' | t }}</th>
+                <th>{{ 'Manager' | t }}</th>
+                <th>{{ 'Branch' | t }}</th>
+                <th>{{ 'Final' | t }}</th>
+                <th>{{ 'Weighted' | t }}</th>
               </tr>
             </thead>
             <tbody>
@@ -96,7 +98,7 @@ import { PageHeaderComponent } from '../../../shared/ui';
                   @if (canSelfReview) {
 <input type="text"
                     [(ngModel)]="item.employeeRemarks" [name]="'er_' + item.id"
-                    placeholder="Your remarks..." class="w-32 border rounded px-1 py-0.5 text-xs focus:ring-2 focus:ring-brand-300" />
+                    [placeholder]="'Your remarks...' | t" class="w-32 border rounded px-1 py-0.5 text-xs focus:ring-2 focus:ring-brand-300" />
 }
                   @if (!canSelfReview) {
 <span class="text-xs text-gray-500">{{ item.employeeRemarks ?? item.employee_remarks ?? '—' }}</span>
@@ -112,7 +114,7 @@ import { PageHeaderComponent } from '../../../shared/ui';
             <tfoot>
               @if (appraisal.total_score || appraisal.totalScore) {
 <tr class="bg-gray-50 font-semibold">
-                <td colspan="8" class="text-right">Total Score:</td>
+                <td colspan="8" class="text-right">{{ 'Total Score:' | t }}</td>
                 <td class="text-center text-brand-700">{{ appraisal.total_score ?? appraisal.totalScore ?? '—' }}</td>
               </tr>
 }
@@ -124,7 +126,7 @@ import { PageHeaderComponent } from '../../../shared/ui';
       <!-- Submit Button -->
       @if (canSelfReview) {
 <div class="flex items-center gap-3 mt-6">
-        <button (click)="submitSelfReview()" [disabled]="submitting" class="compact-action btn-primary" title="Submit Self-Review" aria-label="Submit Self-Review" data-action-label="Submit Self-Review" data-action-icon="send"><ui-icon name="send" [size]="20" /><span class="compact-action-label">
+        <button (click)="submitSelfReview()" [disabled]="submitting" class="compact-action btn-primary" [title]="'Submit Self-Review' | t" [attr.aria-label]="'Submit Self-Review' | t" data-action-label="Submit Self-Review" data-action-icon="send"><ui-icon name="send" [size]="20" /><span class="compact-action-label">
           {{ submitting ? 'Submitting...' : 'Submit Self-Review' }}
         </span></button>
         @if (successMsg) {
@@ -142,14 +144,14 @@ import { PageHeaderComponent } from '../../../shared/ui';
         <svg class="text-emerald-500 shrink-0" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
           <path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
         </svg>
-        <p class="text-sm text-emerald-800">Your self-review has been submitted. Pending manager/branch review.</p>
+        <p class="text-sm text-emerald-800">{{ 'Your self-review has been submitted. Pending manager/branch review.' | t }}</p>
       </div>
 }
 
       <!-- Approval History -->
       @if (appraisal.approvals?.length) {
 <div class="table-card mt-6">
-        <h3 class="text-sm font-semibold text-gray-900 mb-3">Approval History</h3>
+        <h3 class="text-sm font-semibold text-gray-900 mb-3">{{ 'Approval History' | t }}</h3>
         <div class="space-y-2">
           @for (a of appraisal.approvals; track a) {
 <div class="flex items-center gap-3 text-sm border-b pb-2">
@@ -168,15 +170,15 @@ import { PageHeaderComponent } from '../../../shared/ui';
       <!-- Final Rating Section (shown after approval) -->
       @if (appraisal.final_rating_label || appraisal.finalRatingLabel) {
 <div class="table-card mt-6">
-        <h3 class="text-sm font-semibold text-gray-900 mb-3">Final Rating</h3>
+        <h3 class="text-sm font-semibold text-gray-900 mb-3">{{ 'Final Rating' | t }}</h3>
         <div class="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
-          <div><span class="text-gray-500">Rating:</span> <span class="font-semibold text-brand-700 ml-1">{{ appraisal.final_rating_label ?? appraisal.finalRatingLabel }}</span></div>
-          <div><span class="text-gray-500">Total Score:</span> <span class="font-semibold ml-1">{{ appraisal.total_score ?? appraisal.totalScore ?? '—' }}</span></div>
+          <div><span class="text-gray-500">{{ 'Rating:' | t }}</span> <span class="font-semibold text-brand-700 ml-1">{{ appraisal.final_rating_label ?? appraisal.finalRatingLabel }}</span></div>
+          <div><span class="text-gray-500">{{ 'Total Score:' | t }}</span> <span class="font-semibold ml-1">{{ appraisal.total_score ?? appraisal.totalScore ?? '—' }}</span></div>
           @if (appraisal.recommendation) {
-<div><span class="text-gray-500">Recommendation:</span> <span class="font-medium ml-1">{{ appraisal.recommendation }}</span></div>
+<div><span class="text-gray-500">{{ 'Recommendation:' | t }}</span> <span class="font-medium ml-1">{{ appraisal.recommendation }}</span></div>
 }
           @if (appraisal.final_remarks ?? appraisal.finalRemarks) {
-<div><span class="text-gray-500">Remarks:</span> <span class="text-gray-600 ml-1">{{ appraisal.final_remarks ?? appraisal.finalRemarks }}</span></div>
+<div><span class="text-gray-500">{{ 'Remarks:' | t }}</span> <span class="text-gray-600 ml-1">{{ appraisal.final_remarks ?? appraisal.finalRemarks }}</span></div>
 }
         </div>
       </div>
@@ -185,7 +187,7 @@ import { PageHeaderComponent } from '../../../shared/ui';
 }
 
     @if (!appraisal && !loading) {
-<div class="flex items-center justify-center py-20 text-gray-400">Appraisal not found</div>
+<div class="flex items-center justify-center py-20 text-gray-400">{{ 'Appraisal not found' | t }}</div>
 }
     @if (loading) {
 <div class="flex items-center justify-center py-20"><div class="spinner"></div></div>
@@ -193,6 +195,7 @@ import { PageHeaderComponent } from '../../../shared/ui';
   `,
 })
 export class EssAppraisalSelfReviewComponent implements OnInit, OnDestroy {
+  protected readonly i18n = injectI18n();
   private destroy$ = new Subject<void>();
   loading = true;
   submitting = false;
@@ -250,10 +253,10 @@ export class EssAppraisalSelfReviewComponent implements OnInit, OnDestroy {
       next: (a) => {
         this.appraisal = a;
         this.items = a.items ?? [];
-        this.successMsg = 'Self-review submitted successfully!';
+        this.successMsg = this.i18n.t('Self-review submitted successfully!');
       },
       error: (err) => {
-        this.errorMsg = err?.error?.message || 'Failed to submit self-review';
+        this.errorMsg = err?.error?.message || this.i18n.t('Failed to submit self-review');
       },
     });
   }

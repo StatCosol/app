@@ -1,3 +1,6 @@
+import { I18N_PIPES } from '../../../core/i18n/i18n.pipes';
+import { injectI18n } from '../../../core/i18n/i18n.service';
+import { LanguageSwitcherComponent } from '../../../core/i18n/language-switcher.component';
 import { Component, ChangeDetectorRef, HostListener, ViewEncapsulation, OnInit, ChangeDetectionStrategy } from '@angular/core';
 
 import { FormsModule } from '@angular/forms';
@@ -7,7 +10,7 @@ import { AuthService } from '../../../core/auth.service';
 
 @Component({
   standalone: true,
-  imports: [FormsModule],
+  imports: [...I18N_PIPES, LanguageSwitcherComponent, FormsModule],
   encapsulation: ViewEncapsulation.ShadowDom,
   selector: 'app-ess-login',
   template: `
@@ -19,7 +22,7 @@ import { AuthService } from '../../../core/auth.service';
           <img class="brand-logo" src="assets/images/statco-wordmark-white.png" alt="StatCo Solutions" />
 
           <h1>ESS</h1>
-          <h3>Employee Self Service</h3>
+          <h3>{{ 'Employee Self Service' | t }}</h3>
           <div class="line"></div>
 
           <div class="features">
@@ -27,19 +30,19 @@ import { AuthService } from '../../../core/auth.service';
               <span>
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c0-3.5 3.1-6 7-6s7 2.5 7 6"/></svg>
               </span>
-              <p>Everything You Need,<br/>In One Place</p>
+              <p>{{ 'Everything You Need,' | t }}<br/>{{ 'In One Place' | t }}</p>
             </div>
             <div>
               <span>
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6l8-3z"/></svg>
               </span>
-              <p>Secure &amp; Reliable<br/>Access</p>
+              <p>{{ 'Secure & Reliable' | t }}<br/>{{ 'Access' | t }}</p>
             </div>
             <div>
               <span>
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V9"/><path d="M10 19v-6"/><path d="M16 19V5"/><path d="M3 19h18"/></svg>
               </span>
-              <p>Payroll, Leave &amp;<br/>Compliance at Your Fingertips</p>
+              <p>{{ 'Payroll, Leave &' | t }}<br/>{{ 'Compliance at Your Fingertips' | t }}</p>
             </div>
           </div>
           <div class="employee-illustration" aria-hidden="true"></div>
@@ -48,16 +51,8 @@ import { AuthService } from '../../../core/auth.service';
 
         <!-- ═══════ RIGHT: LOGIN PANEL ═══════ -->
         <section class="right">
-          <nav class="language-switch" aria-label="Language selection">
-            <span class="language" aria-label="Current language: English">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 010 18M12 3a14 14 0 000 18"/></svg>
-              <span>English</span>
-            </span>
-            <button type="button" class="lang-link" lang="te" disabled
-                    aria-label="Telugu translation is not yet available" title="Telugu translation is not yet available">తెలుగు</button>
-            <span class="lang-separator" aria-hidden="true">|</span>
-            <button type="button" class="lang-link" lang="hi" disabled
-                    aria-label="Hindi translation is not yet available" title="Hindi translation is not yet available">हिन्दी</button>
+          <nav class="language-switch" [attr.aria-label]="'Language selection' | t">
+            <app-language-switcher></app-language-switcher>
           </nav>
 
           <div class="shield" aria-hidden="true">
@@ -65,8 +60,8 @@ import { AuthService } from '../../../core/auth.service';
           </div>
 
           <div class="form-area" [class.card-shake]="errorMsg">
-            <h2>Welcome Back!</h2>
-            <p class="caption">Sign in to access your Employee Self Service account</p>
+            <h2>{{ 'Welcome Back!' | t }}</h2>
+            <p class="caption">{{ 'Sign in to access your Employee Self Service account' | t }}</p>
             <div class="blue-line"></div>
 
             <form (ngSubmit)="submit()" autocomplete="on" class="frm">
@@ -74,16 +69,16 @@ import { AuthService } from '../../../core/auth.service';
               <!-- Company code (only when not locked via /:companyCode/login) -->
               @if (!companyCodeLocked) {
 <div class="field">
-                <label for="ess-company-code">Company Code</label>
+                <label for="ess-company-code">{{ 'Company Code' | t }}</label>
                 <div class="input" [class.input-err]="submitted && !companyCode.trim()">
                   <span>
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="2"/><path d="M9 22v-4h6v4"/><path d="M8 6h.01M16 6h.01M12 6h.01M8 10h.01M16 10h.01M12 10h.01"/></svg>
                   </span>
                   <input id="ess-company-code" type="text" [(ngModel)]="companyCode" name="companyCode"
-                         placeholder="Enter company code" autocomplete="section-ess organization" />
+                         [placeholder]="'Enter company code' | t" autocomplete="section-ess organization" />
                 </div>
                 @if (submitted && !companyCode.trim()) {
-<span class="field-err">Company code is required.</span>
+<span class="field-err">{{ 'Company code is required.' | t }}</span>
 }
               </div>
 }
@@ -97,31 +92,31 @@ import { AuthService } from '../../../core/auth.service';
 
               <!-- Username / Email -->
               <div class="field">
-                <label for="ess-email">Email / Employee ID</label>
+                <label for="ess-email">{{ 'Email / Employee ID' | t }}</label>
                 <div class="input" [class.input-err]="submitted && !email.trim()">
                   <span>
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c0-3.5 3.1-6 7-6s7 2.5 7 6"/></svg>
                   </span>
                   <input id="ess-email" type="email" [(ngModel)]="email" name="email"
-                         placeholder="Enter email or employee ID" autocomplete="section-ess username" />
+                         [placeholder]="'Enter email or employee ID' | t" autocomplete="section-ess username" />
                 </div>
                 @if (submitted && !email.trim()) {
-<span class="field-err">Enter your username or employee ID.</span>
+<span class="field-err">{{ 'Enter your username or employee ID.' | t }}</span>
 }
               </div>
 
               <!-- Password -->
               <div class="field">
-                <label for="ess-password">Password</label>
+                <label for="ess-password">{{ 'Password' | t }}</label>
                 <div class="input" [class.input-err]="submitted && !password">
                   <span>
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 018 0v4"/></svg>
                   </span>
                   <input id="ess-password" [type]="showPassword ? 'text' : 'password'"
                          [(ngModel)]="password" name="password"
-                         placeholder="Password" autocomplete="section-ess current-password"
+                         [placeholder]="'Password' | t" autocomplete="section-ess current-password"
                          (keydown)="checkCapsLock($event)" />
-                  <button type="button" class="pw-toggle" (click)="showPassword=!showPassword" tabindex="-1" aria-label="Show or hide password">
+                  <button type="button" class="pw-toggle" (click)="showPassword=!showPassword" tabindex="-1" [attr.aria-label]="'Show or hide password' | t">
                     @if (!showPassword) {
 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
 }
@@ -131,12 +126,12 @@ import { AuthService } from '../../../core/auth.service';
                   </button>
                 </div>
                 @if (submitted && !password) {
-<span class="field-err">Password is required.</span>
+<span class="field-err">{{ 'Password is required.' | t }}</span>
 }
                 @if (capsLockOn) {
 <span class="caps-note">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-                  Caps Lock is on
+                  {{ 'Caps Lock is on' | t }}
                 </span>
 }
               </div>
@@ -145,9 +140,9 @@ import { AuthService } from '../../../core/auth.service';
               <div class="row">
                 <label class="remember">
                   <input type="checkbox" [(ngModel)]="rememberMe" name="remember" />
-                  <span>Remember me</span>
+                  <span>{{ 'Remember me' | t }}</span>
                 </label>
-                <a class="forgot" (click)="goToForgotPassword()" href="javascript:void(0)">Forgot Password?</a>
+                <a class="forgot" (click)="goToForgotPassword()" href="javascript:void(0)">{{ 'Forgot Password?' | t }}</a>
               </div>
 
               <!-- Error banner -->
@@ -161,10 +156,10 @@ import { AuthService } from '../../../core/auth.service';
               <!-- Login button -->
               <button class="standard-action login" type="submit" [disabled]="isLoading">
                 @if (!isLoading) {
-<span class="btn-text">Login</span>
+<span class="btn-text">{{ 'Login' | t }}</span>
 }
                 @if (isLoading) {
-<span class="btn-text"><span class="spinner"></span> Signing in&hellip;</span>
+<span class="btn-text"><span class="spinner"></span> {{ 'Signing in…' | t }}</span>
 }
                 @if (!isLoading) {
 <span class="arrow" aria-hidden="true">
@@ -174,19 +169,19 @@ import { AuthService } from '../../../core/auth.service';
               </button>
 
             <div class="or">
-              <i></i><p>or</p><i></i>
+              <i></i><p>{{ 'or' | t }}</p><i></i>
             </div>
 
             <button type="button" class="bio" disabled aria-describedby="biometric-status">
                 <span aria-hidden="true">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 11v3a2 2 0 002 2"/><path d="M5.5 9.5A8 8 0 0112 6a8 8 0 016.5 3.5"/><path d="M3 13a10 10 0 014-7.5"/><path d="M21 13a10 10 0 00-4-7.5"/><path d="M7 14a5 5 0 015-5 5 5 0 015 5v2"/><path d="M9 19a3 3 0 003-3"/><path d="M15 21a8 8 0 002-5"/></svg>
                 </span>
-                Login with Biometrics
-                <span class="coming-soon" id="biometric-status">Coming Soon</span>
+                {{ 'Login with Biometrics' | t }}
+                <span class="coming-soon" id="biometric-status">{{ 'Coming Soon' | t }}</span>
               </button>
 
               <div class="support-strip">
-                <strong>Need help?</strong>
+                <strong>{{ 'Need help?' | t }}</strong>
                 <a href="tel:+919000607839">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.8 19.8 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.12 4.2 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.12.9.33 1.77.62 2.61a2 2 0 0 1-.45 2.11L8 9.72a16 16 0 0 0 6.28 6.28l1.28-1.28a2 2 0 0 1 2.11-.45c.84.29 1.71.5 2.61.62A2 2 0 0 1 22 16.92z"/></svg>
                   +91 9000607839
@@ -203,15 +198,15 @@ import { AuthService } from '../../../core/auth.service';
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 14v-2a9 9 0 0118 0v2"/><rect x="3" y="14" width="5" height="6" rx="1.5"/><rect x="16" y="14" width="5" height="6" rx="1.5"/><path d="M16 19a4 4 0 01-4 3"/></svg>
               </div>
               <div class="help-text">
-                <h4>Need help?</h4>
-                <p>Contact <a href="mailto:support@statcosol.com"><b>IT Support</b></a> for assistance</p>
+                <h4>{{ 'Need help?' | t }}</h4>
+                <p>{{ 'Contact' | t }} <a href="mailto:support@statcosol.com"><b>{{ 'IT Support' | t }}</b></a> {{ 'for assistance' | t }}</p>
               </div>
               <strong aria-hidden="true">›</strong>
             </div>
 
             <p class="secure">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6l8-3z"/><polyline points="9 12 11.5 14.5 16 10"/></svg>
-              Your data is protected
+              {{ 'Your data is protected' | t }}
             </p>
           </div>
         </section>
@@ -223,6 +218,7 @@ import { AuthService } from '../../../core/auth.service';
   styleUrl: './ess-login.component.scss',
 })
 export class EssLoginComponent implements OnInit {
+  protected readonly i18n = injectI18n();
   companyCode = '';
   email = '';
   password = '';
@@ -295,7 +291,7 @@ export class EssLoginComponent implements OnInit {
     if (bridge && typeof bridge.authenticate === 'function') {
       try { bridge.authenticate(); return; } catch { /* fall through */ }
     }
-    this.errorMsg = 'Biometric login is coming soon. Please use your password for now.';
+    this.errorMsg = this.i18n.t('Biometric login is coming soon. Please use your password for now.');
     this.cdr.detectChanges();
   }
 
@@ -307,7 +303,7 @@ export class EssLoginComponent implements OnInit {
     const email = this.email.trim();
 
     if (!code || !email || !this.password) {
-      this.errorMsg = 'All fields are required';
+      this.errorMsg = this.i18n.t('All fields are required');
       return;
     }
 
@@ -323,7 +319,7 @@ export class EssLoginComponent implements OnInit {
         const role = this.auth.getRoleCode();
         if (role !== 'EMPLOYEE') {
           this.auth.logoutOnce('wrong role for ESS');
-          this.errorMsg = 'This login is for employees only. Please use the main login page.';
+          this.errorMsg = this.i18n.t('This login is for employees only. Please use the main login page.');
           this.cdr.detectChanges();
           return;
         }
@@ -345,9 +341,9 @@ export class EssLoginComponent implements OnInit {
       error: (e) => {
         this.isLoading = false;
         if (e?.status === 401 || e?.status === 403) {
-          this.errorMsg = e?.error?.message || 'Invalid company code, email, or password';
+          this.errorMsg = e?.error?.message || this.i18n.t('Invalid company code, email, or password');
         } else {
-          this.errorMsg = e?.error?.message || 'Login failed. Please try again.';
+          this.errorMsg = e?.error?.message || this.i18n.t('Login failed. Please try again.');
         }
         this.cdr.detectChanges();
       },

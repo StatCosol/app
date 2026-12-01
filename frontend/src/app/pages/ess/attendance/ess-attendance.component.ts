@@ -1,3 +1,5 @@
+import { I18N_PIPES } from '../../../core/i18n/i18n.pipes';
+import { injectI18n } from '../../../core/i18n/i18n.service';
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
 import { ChangeDetectorRef, Component, ElementRef, OnDestroy, OnInit, ViewChild, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
@@ -44,18 +46,18 @@ type CaptureMethod = 'MANUAL' | 'BIOMETRIC' | 'FACE' | 'GEOLOCATION';
 @Component({
   selector: 'app-ess-attendance',
   standalone: true,
-  imports: [IconComponent, CommonModule, FormsModule, PageHeaderComponent],
+  imports: [...I18N_PIPES, IconComponent, CommonModule, FormsModule, PageHeaderComponent],
   template: `
     <div class="space-y-6 max-w-6xl mx-auto">
       <ui-page-header
-        title="Attendance"
-        subtitle="Mark your daily attendance and view monthly records">
+        [title]="'Attendance' | t"
+        [subtitle]="'Mark your daily attendance and view monthly records' | t">
         <div class="flex items-end gap-2 aligned-filter-controls">
           <div>
-            <label for="att-month" class="block text-xs text-gray-500 mb-1">Month</label>
+            <label for="att-month" class="block text-xs text-gray-500 mb-1">{{ 'Month' | t }}</label>
             <input autocomplete="off" type="month" id="att-month" name="selectedMonth" [(ngModel)]="selectedMonth" class="input-sm" />
           </div>
-          <button class="compact-action btn-secondary" [disabled]="loading" (click)="load()" title="Refresh" aria-label="Refresh" data-action-label="Refresh" data-action-icon="refresh"><ui-icon name="refresh" [size]="20" /><span class="compact-action-label">{{ loading ? 'Loading...' : 'Refresh' }}</span></button>
+          <button class="compact-action btn-secondary" [disabled]="loading" (click)="load()" [title]="'Refresh' | t" [attr.aria-label]="'Refresh' | t" data-action-label="Refresh" data-action-icon="refresh"><ui-icon name="refresh" [size]="20" /><span class="compact-action-label">{{ loading ? 'Loading...' : 'Refresh' }}</span></button>
         </div>
       </ui-page-header>
 
@@ -68,7 +70,7 @@ type CaptureMethod = 'MANUAL' | 'BIOMETRIC' | 'FACE' | 'GEOLOCATION';
         <div class="checkin-left">
           <div class="checkin-status-row">
             <div class="checkin-date-block">
-              <div class="text-xs text-gray-500 uppercase tracking-wider">Today</div>
+              <div class="text-xs text-gray-500 uppercase tracking-wider">{{ 'Today' | t }}</div>
               <div class="text-lg font-bold text-gray-900">{{ todayFormatted }}</div>
             </div>
             <div class="checkin-live-time">
@@ -79,30 +81,30 @@ type CaptureMethod = 'MANUAL' | 'BIOMETRIC' | 'FACE' | 'GEOLOCATION';
 
           <div class="checkin-times">
             <div class="time-box" [class.done]="todayRecord?.checkIn">
-              <div class="time-label">First In</div>
+              <div class="time-label">{{ 'First In' | t }}</div>
               <div class="time-val">{{ todayRecord?.checkIn || '--:--' }}</div>
             </div>
-            <div class="time-arrow">&rarr;</div>
+            <div class="time-arrow">{{ '→' | t }}</div>
             <div class="time-box" [class.done]="todayRecord?.checkOut">
-              <div class="time-label">Last Out</div>
+              <div class="time-label">{{ 'Last Out' | t }}</div>
               <div class="time-val">{{ todayRecord?.checkOut || '--:--' }}</div>
             </div>
             @if (todayRecord?.checkIn) {
 <div class="time-box worked">
-              <div class="time-label">Worked</div>
+              <div class="time-label">{{ 'Worked' | t }}</div>
               <div class="time-val">{{ todayWorkedDisplay }}</div>
             </div>
 }
           </div>
 
           @if (onSite) {
-<div class="onsite-pill"><span class="onsite-dot"></span> On site — remember to check out before leaving</div>
+<div class="onsite-pill"><span class="onsite-dot"></span> {{ 'On site — remember to check out before leaving' | t }}</div>
 }
 
           <!-- Today's visit timeline: every check-in/out with its captured location -->
           @if (todayPunches.length) {
 <div class="visit-timeline">
-            <div class="visit-timeline-head">Today's Visits ({{ pairedVisitCount }})</div>
+            <div class="visit-timeline-head">{{ 'Today’s Visits ({count})' | t: { count: pairedVisitCount } }}</div>
             @for (p of todayPunches; track p.id) {
 <div class="visit-row" [class.visit-in]="p.punchType === 'IN'" [class.visit-out]="p.punchType === 'OUT'">
               <span class="visit-badge">{{ p.punchType === 'IN' ? 'IN' : 'OUT' }}</span>
@@ -112,7 +114,7 @@ type CaptureMethod = 'MANUAL' | 'BIOMETRIC' | 'FACE' | 'GEOLOCATION';
                 📍 {{ p.latitude | number:'1.4-4' }}, {{ p.longitude | number:'1.4-4' }}
               </a>
 } @else {
-<span class="visit-loc-none">No location</span>
+<span class="visit-loc-none">{{ 'No location' | t }}</span>
 }
             </div>
 }
@@ -123,7 +125,7 @@ type CaptureMethod = 'MANUAL' | 'BIOMETRIC' | 'FACE' | 'GEOLOCATION';
         <div class="checkin-right">
           <!-- Capture Method Selector -->
           <div class="capture-method-section">
-            <label class="text-xs text-gray-500 font-medium mb-1 block">Capture Method</label>
+            <label class="text-xs text-gray-500 font-medium mb-1 block">{{ 'Capture Method' | t }}</label>
             <div class="capture-options">
               @for (opt of captureOptions; track opt) {
 <label class="capture-opt"
@@ -152,10 +154,10 @@ type CaptureMethod = 'MANUAL' | 'BIOMETRIC' | 'FACE' | 'GEOLOCATION';
                       [disabled]="!cameraReady || capturingSelfie"
                       (click)="captureSelfie()">
                 @if (cameraReady && !capturingSelfie) {
-<span>\ud83d\udcf8 Capture Selfie</span>
+<span>{{ '📸 Capture Selfie' | t }}</span>
 }
                 @if (!cameraReady && !cameraError) {
-<span>Starting camera\u2026</span>
+<span>{{ 'Starting camera…' | t }}</span>
 }
                 @if (cameraError) {
 <span class="text-red-300">{{ cameraError }}</span>
@@ -165,8 +167,8 @@ type CaptureMethod = 'MANUAL' | 'BIOMETRIC' | 'FACE' | 'GEOLOCATION';
 }
             @if (selfieDataUrl) {
 <div class="selfie-preview">
-              <img [src]="selfieDataUrl" alt="Selfie preview" />
-              <button type="button" class="btn-retake" (click)="discardSelfie()">Retake</button>
+              <img [src]="selfieDataUrl" [alt]="'Selfie preview' | t" />
+              <button type="button" class="btn-retake" (click)="discardSelfie()">{{ 'Retake' | t }}</button>
             </div>
 }
           </div>
@@ -177,10 +179,10 @@ type CaptureMethod = 'MANUAL' | 'BIOMETRIC' | 'FACE' | 'GEOLOCATION';
                     [disabled]="checkingIn || onSite || !canSubmitCapture"
                     (click)="doCheckIn()">
               @if (checkingIn) {
-<span>Checking In...</span>
+<span>{{ 'Checking In...' | t }}</span>
 }
               @if (!checkingIn && onSite) {
-<span>On Site ✓</span>
+<span>{{ 'On Site ✓' | t }}</span>
 }
               @if (!checkingIn && !onSite) {
 <span>{{ todayPunches.length ? 'Check In Again' : 'Check In' }}</span>
@@ -190,10 +192,10 @@ type CaptureMethod = 'MANUAL' | 'BIOMETRIC' | 'FACE' | 'GEOLOCATION';
                     [disabled]="checkingOut || !onSite || !canSubmitCapture"
                     (click)="doCheckOut()">
               @if (checkingOut) {
-<span>Checking Out...</span>
+<span>{{ 'Checking Out...' | t }}</span>
 }
               @if (!checkingOut) {
-<span>Check Out</span>
+<span>{{ 'Check Out' | t }}</span>
 }
             </button>
           </div>
@@ -210,27 +212,27 @@ type CaptureMethod = 'MANUAL' | 'BIOMETRIC' | 'FACE' | 'GEOLOCATION';
       <!-- ── Summary Cards ── -->
       <div class="grid grid-cols-2 lg:grid-cols-6 gap-4">
         <div class="card stat">
-          <div class="lbl">Worked Days</div>
+          <div class="lbl">{{ 'Worked Days' | t }}</div>
           <div class="val text-green-600">{{ summary?.workedDays ?? 0 }}</div>
         </div>
         <div class="card stat">
-          <div class="lbl">Present</div>
+          <div class="lbl">{{ 'Present' | t }}</div>
           <div class="val">{{ summary?.present ?? 0 }}</div>
         </div>
         <div class="card stat">
-          <div class="lbl">Absent</div>
+          <div class="lbl">{{ 'Absent' | t }}</div>
           <div class="val text-red-600">{{ summary?.absent ?? 0 }}</div>
         </div>
         <div class="card stat">
-          <div class="lbl">Leave / Half Day</div>
+          <div class="lbl">{{ 'Leave / Half Day' | t }}</div>
           <div class="val text-amber-600">{{ (summary?.onLeave ?? 0) + (summary?.halfDay ?? 0) }}</div>
         </div>
         <div class="card stat">
-          <div class="lbl">Present Rate</div>
+          <div class="lbl">{{ 'Present Rate' | t }}</div>
           <div class="val text-brand-600">{{ presentRate }}%</div>
         </div>
         <div class="card stat">
-          <div class="lbl">Unmarked / Incomplete</div>
+          <div class="lbl">{{ 'Unmarked / Incomplete' | t }}</div>
           <div class="val text-orange-600">{{ unmarkedCount + incompletePunchCount }}</div>
         </div>
       </div>
@@ -239,34 +241,34 @@ type CaptureMethod = 'MANUAL' | 'BIOMETRIC' | 'FACE' | 'GEOLOCATION';
       @if (otSummary || coffBalance) {
 <div class="ot-panel">
         <div class="ot-header">
-          <h2 class="text-base font-semibold text-gray-900">Overtime &amp; Comp-Off</h2>
+          <h2 class="text-base font-semibold text-gray-900">{{ 'Overtime & Comp-Off' | t }}</h2>
           <span class="ot-eligibility-badge" [ngClass]="otSummary?.otEligibility === 'COMP_OFF' ? 'badge-coff' : 'badge-ot'">
             {{ otSummary?.otEligibility === 'COMP_OFF' ? 'C/Off Eligible' : 'OT Pay Eligible' }}
           </span>
         </div>
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-3">
           <div class="ot-stat">
-            <div class="ot-stat-label">Total OT Hours</div>
+            <div class="ot-stat-label">{{ 'Total OT Hours' | t }}</div>
             <div class="ot-stat-value text-brand-600">{{ otSummary?.totalOtHours ?? '0.00' }}</div>
           </div>
           @if (otSummary?.otEligibility === 'COMP_OFF') {
 <div class="ot-stat">
-            <div class="ot-stat-label">C/Off Accrued (Month)</div>
+            <div class="ot-stat-label">{{ 'C/Off Accrued (Month)' | t }}</div>
             <div class="ot-stat-value text-green-600">{{ otSummary?.coffOtHours ?? '0.00' }}h</div>
           </div>
 }
           @if (otSummary?.otEligibility === 'OT_PAY') {
 <div class="ot-stat">
-            <div class="ot-stat-label">Paid OT Hours</div>
+            <div class="ot-stat-label">{{ 'Paid OT Hours' | t }}</div>
             <div class="ot-stat-value text-green-600">{{ otSummary?.paidOtHours ?? '0.00' }}</div>
           </div>
 }
           <div class="ot-stat">
-            <div class="ot-stat-label">Short Days</div>
+            <div class="ot-stat-label">{{ 'Short Days' | t }}</div>
             <div class="ot-stat-value text-amber-600">{{ otSummary?.shortDays ?? 0 }}</div>
           </div>
           <div class="ot-stat">
-            <div class="ot-stat-label">Reasons Pending</div>
+            <div class="ot-stat-label">{{ 'Reasons Pending' | t }}</div>
             <div class="ot-stat-value text-red-600">{{ otSummary?.shortDaysPending ?? 0 }}</div>
           </div>
         </div>
@@ -274,11 +276,11 @@ type CaptureMethod = 'MANUAL' | 'BIOMETRIC' | 'FACE' | 'GEOLOCATION';
         @if (coffBalance) {
 <div class="mt-3 flex flex-wrap items-center gap-4">
           <div class="coff-balance-row">
-            <span class="coff-lbl">C/Off Balance:</span>
-            <span class="coff-val text-green-700">{{ coffBalance.available }} day(s)</span>
-            <span class="text-xs text-gray-400">(Accrued: {{ coffBalance.accrued }} | Used: {{ coffBalance.used }} | Lapsed: {{ coffBalance.lapsed }})</span>
+            <span class="coff-lbl">{{ 'C/Off Balance:' | t }}</span>
+            <span class="coff-val text-green-700">{{ '{count} day(s)' | t: { count: coffBalance.available } }}</span>
+            <span class="text-xs text-gray-400">{{ '(Accrued: {accrued} | Used: {used} | Lapsed: {lapsed})' | t: { accrued: coffBalance.accrued, used: coffBalance.used, lapsed: coffBalance.lapsed } }}</span>
           </div>
-          <button class="compact-action btn-secondary text-xs" (click)="loadCoffLedger()" title="View Ledger" aria-label="View Ledger" data-action-label="View Ledger" data-action-icon="eye"><ui-icon name="eye" [size]="20" /><span class="compact-action-label">
+          <button class="compact-action btn-secondary text-xs" (click)="loadCoffLedger()" [title]="'View Ledger' | t" [attr.aria-label]="'View Ledger' | t" data-action-label="View Ledger" data-action-icon="eye"><ui-icon name="eye" [size]="20" /><span class="compact-action-label">
             {{ showCoffLedger ? 'Hide Ledger' : 'View Ledger' }}
           </span></button>
         </div>
@@ -289,11 +291,11 @@ type CaptureMethod = 'MANUAL' | 'BIOMETRIC' | 'FACE' | 'GEOLOCATION';
           <table class="coff-table">
             <thead>
               <tr>
-                <th>Date</th>
-                <th>Type</th>
-                <th>Days</th>
-                <th>Reason</th>
-                <th>Remarks</th>
+                <th>{{ 'Date' | t }}</th>
+                <th>{{ 'Type' | t }}</th>
+                <th>{{ 'Days' | t }}</th>
+                <th>{{ 'Reason' | t }}</th>
+                <th>{{ 'Remarks' | t }}</th>
               </tr>
             </thead>
             <tbody>
@@ -321,8 +323,8 @@ type CaptureMethod = 'MANUAL' | 'BIOMETRIC' | 'FACE' | 'GEOLOCATION';
       @if (showShortReasonModal) {
 <div class="modal-overlay" (click)="showShortReasonModal = false">
         <div class="modal-box" (click)="$event.stopPropagation()">
-          <h3 class="text-lg font-bold text-gray-900 mb-2">Short Work Day</h3>
-          <p class="text-sm text-gray-600 mb-3">You worked less than 9 hours on <strong>{{ shortReasonDate | date:'d MMM y' }}</strong>. Please provide a reason.</p>
+          <h3 class="text-lg font-bold text-gray-900 mb-2">{{ 'Short Work Day' | t }}</h3>
+          <p class="text-sm text-gray-600 mb-3">{{ 'You worked less than 9 hours on' | t }} <strong>{{ shortReasonDate | date:'d MMM y' }}</strong>{{ '. Please provide a reason.' | t }}</p>
           <textarea autocomplete="off"
             id="short-reason"
             name="shortReasonText"
@@ -330,11 +332,11 @@ type CaptureMethod = 'MANUAL' | 'BIOMETRIC' | 'FACE' | 'GEOLOCATION';
             rows="3"
             maxlength="500"
             class="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm"
-            placeholder="Enter reason for short work day..."
+            [placeholder]="'Enter reason for short work day...' | t"
           ></textarea>
           <div class="flex justify-end gap-2 mt-3">
-            <button class="btn-secondary" (click)="showShortReasonModal = false">Later</button>
-            <button class="compact-action btn-primary" [disabled]="submittingReason || shortReasonText.trim().length < 5" (click)="submitShortReason()" title="Submit Reason" aria-label="Submit Reason" data-action-label="Submit Reason" data-action-icon="send"><ui-icon name="send" [size]="20" /><span class="compact-action-label">
+            <button class="btn-secondary" (click)="showShortReasonModal = false">{{ 'Later' | t }}</button>
+            <button class="compact-action btn-primary" [disabled]="submittingReason || shortReasonText.trim().length < 5" (click)="submitShortReason()" [title]="'Submit Reason' | t" [attr.aria-label]="'Submit Reason' | t" data-action-label="Submit Reason" data-action-icon="send"><ui-icon name="send" [size]="20" /><span class="compact-action-label">
               {{ submittingReason ? 'Submitting...' : 'Submit Reason' }}
             </span></button>
           </div>
@@ -346,7 +348,7 @@ type CaptureMethod = 'MANUAL' | 'BIOMETRIC' | 'FACE' | 'GEOLOCATION';
       <div class="grid grid-cols-1 xl:grid-cols-3 gap-6">
         <div class="xl:col-span-2 card p-4">
           <div class="flex items-center justify-between mb-3">
-            <h2 class="text-base font-semibold text-gray-900">Attendance Calendar</h2>
+            <h2 class="text-base font-semibold text-gray-900">{{ 'Attendance Calendar' | t }}</h2>
             <div class="text-xs text-gray-500">{{ selectedMonth }}</div>
           </div>
 
@@ -393,9 +395,9 @@ type CaptureMethod = 'MANUAL' | 'BIOMETRIC' | 'FACE' | 'GEOLOCATION';
 
         <div class="space-y-4">
           <div class="card p-4">
-            <h2 class="text-base font-semibold text-gray-900 mb-3">Holiday List</h2>
+            <h2 class="text-base font-semibold text-gray-900 mb-3">{{ 'Holiday List' | t }}</h2>
             @if (!holidays.length) {
-<div class="text-sm text-gray-500">No holidays marked for this month.</div>
+<div class="text-sm text-gray-500">{{ 'No holidays marked for this month.' | t }}</div>
 }
             @for (h of holidays; track h) {
 <div class="holiday-row">
@@ -409,8 +411,8 @@ type CaptureMethod = 'MANUAL' | 'BIOMETRIC' | 'FACE' | 'GEOLOCATION';
           </div>
 
           <div class="card p-4">
-            <h2 class="text-base font-semibold text-gray-900 mb-2">Discrepancy / Contact HR</h2>
-            <p class="text-xs text-gray-500 mb-2">Raise a note if attendance status is incorrect.</p>
+            <h2 class="text-base font-semibold text-gray-900 mb-2">{{ 'Discrepancy / Contact HR' | t }}</h2>
+            <p class="text-xs text-gray-500 mb-2">{{ 'Raise a note if attendance status is incorrect.' | t }}</p>
             <textarea autocomplete="off"
               id="att-discrepancy"
               name="discrepancyNote"
@@ -418,7 +420,7 @@ type CaptureMethod = 'MANUAL' | 'BIOMETRIC' | 'FACE' | 'GEOLOCATION';
               rows="4"
               maxlength="500"
               class="w-full border border-gray-200 rounded-lg px-3 py-2 text-sm"
-              placeholder="Describe date(s) and correction needed..."
+              [placeholder]="'Describe date(s) and correction needed...' | t"
             ></textarea>
             @if (discrepancyGuardrails.length) {
 <div class="space-y-1 mt-2">
@@ -433,18 +435,18 @@ type CaptureMethod = 'MANUAL' | 'BIOMETRIC' | 'FACE' | 'GEOLOCATION';
 }
             <div class="flex justify-between items-center mt-2">
               <span class="text-xs text-gray-400">{{ discrepancyNote.length }}/500</span>
-              <button class="compact-action btn-primary" [disabled]="!canRaiseDiscrepancy" (click)="raiseDiscrepancy()" title="Raise Note" aria-label="Raise Note" data-action-label="Raise Note" data-action-icon="plus"><ui-icon name="plus" [size]="20" /></button>
+              <button class="compact-action btn-primary" [disabled]="!canRaiseDiscrepancy" (click)="raiseDiscrepancy()" [title]="'Raise Note' | t" [attr.aria-label]="'Raise Note' | t" data-action-label="Raise Note" data-action-icon="plus"><ui-icon name="plus" [size]="20" /></button>
             </div>
           </div>
 
           <div class="card p-4">
-            <h2 class="text-base font-semibold text-gray-900 mb-2">Quality Signals</h2>
+            <h2 class="text-base font-semibold text-gray-900 mb-2">{{ 'Quality Signals' | t }}</h2>
             <div class="grid grid-cols-2 gap-2 text-xs">
               <div class="rounded-md border border-orange-200 bg-orange-50 text-orange-700 px-2 py-1">
-                Unmarked days: {{ unmarkedCount }}
+                {{ 'Unmarked days: {count}' | t: { count: unmarkedCount } }}
               </div>
               <div class="rounded-md border border-amber-200 bg-amber-50 text-amber-700 px-2 py-1">
-                Incomplete punches: {{ incompletePunchCount }}
+                {{ 'Incomplete punches: {count}' | t: { count: incompletePunchCount } }}
               </div>
             </div>
           </div>
@@ -624,6 +626,7 @@ type CaptureMethod = 'MANUAL' | 'BIOMETRIC' | 'FACE' | 'GEOLOCATION';
   ],
 })
 export class EssAttendanceComponent implements OnInit, OnDestroy {
+  protected readonly i18n = injectI18n();
   private readonly destroy$ = new Subject<void>();
   private clockInterval: any;
 
@@ -719,7 +722,7 @@ export class EssAttendanceComponent implements OnInit, OnDestroy {
   onCaptureChange(method: CaptureMethod): void {
     if (method === 'FACE' && !this.isEssNativeApp) {
       this.selectedCapture = 'MANUAL';
-      this.toast.error('Face ID attendance is available only in the StatCo ESS app.');
+      this.toast.error(this.i18n.t('Face ID attendance is available only in the StatCo ESS app.'));
       this.discardSelfie();
       this.stopCamera();
       this.cdr.markForCheck();
@@ -737,7 +740,7 @@ export class EssAttendanceComponent implements OnInit, OnDestroy {
 
   private async startCamera(): Promise<void> {
     if (!this.isEssNativeApp) {
-      this.cameraError = 'Face ID attendance is available only in the StatCo ESS app.';
+      this.cameraError = this.i18n.t('Face ID attendance is available only in the StatCo ESS app.');
       this.selectedCapture = 'MANUAL';
       this.cdr.markForCheck();
       return;
@@ -746,7 +749,7 @@ export class EssAttendanceComponent implements OnInit, OnDestroy {
     this.cameraError = '';
     this.cameraReady = false;
     if (!navigator.mediaDevices?.getUserMedia) {
-      this.cameraError = 'Camera not supported on this device';
+      this.cameraError = this.i18n.t('Camera not supported on this device');
       this.cdr.markForCheck();
       return;
     }
@@ -773,7 +776,7 @@ export class EssAttendanceComponent implements OnInit, OnDestroy {
 
   captureSelfie(): void {
     if (!this.isEssNativeApp) {
-      this.toast.error('Face ID attendance is available only in the StatCo ESS app.');
+      this.toast.error(this.i18n.t('Face ID attendance is available only in the StatCo ESS app.'));
       return;
     }
     const video = this.selfieVideoRef?.nativeElement;
@@ -910,19 +913,19 @@ export class EssAttendanceComponent implements OnInit, OnDestroy {
 
   doCheckIn(): void {
     if (this.selectedCapture === 'FACE' && !this.isEssNativeApp) {
-      this.toast.error('Face ID attendance is available only in the StatCo ESS app.');
+      this.toast.error(this.i18n.t('Face ID attendance is available only in the StatCo ESS app.'));
       this.selectedCapture = 'MANUAL';
       return;
     }
     if (!this.canSubmitCapture) {
-      this.toast.error('Please capture a selfie before checking in.');
+      this.toast.error(this.i18n.t('Please capture a selfie before checking in.'));
       return;
     }
     this.checkingIn = true;
     this.resolveLocation().then((locationOk) => {
       if (!locationOk) {
         this.checkingIn = false;
-        this.toast.error('Location is required for this attendance method.');
+        this.toast.error(this.i18n.t('Location is required for this attendance method.'));
         return;
       }
       const payload: CheckInOutPayload = {
@@ -938,14 +941,14 @@ export class EssAttendanceComponent implements OnInit, OnDestroy {
         finalize(() => { this.checkingIn = false; }),
       ).subscribe({
         next: (res) => {
-          this.toast.success('Checked in at ' + res.checkIn);
+          this.toast.success(this.i18n.t('Checked in at {time}', { time: res.checkIn }));
           // Clear the selfie (and restart the camera for the next punch if FACE).
           this.discardSelfie();
           this.loadTodayStatus();
           this.load();
         },
         error: (err) => {
-          this.toast.error(err?.error?.message || 'Check-in failed');
+          this.toast.error(err?.error?.message || this.i18n.t('Check-in failed'));
         },
       });
     });
@@ -953,19 +956,19 @@ export class EssAttendanceComponent implements OnInit, OnDestroy {
 
   doCheckOut(): void {
     if (this.selectedCapture === 'FACE' && !this.isEssNativeApp) {
-      this.toast.error('Face ID attendance is available only in the StatCo ESS app.');
+      this.toast.error(this.i18n.t('Face ID attendance is available only in the StatCo ESS app.'));
       this.selectedCapture = 'MANUAL';
       return;
     }
     if (!this.canSubmitCapture) {
-      this.toast.error('Please capture a selfie before checking out.');
+      this.toast.error(this.i18n.t('Please capture a selfie before checking out.'));
       return;
     }
     this.checkingOut = true;
     this.resolveLocation().then((locationOk) => {
       if (!locationOk) {
         this.checkingOut = false;
-        this.toast.error('Location is required for this attendance method.');
+        this.toast.error(this.i18n.t('Location is required for this attendance method.'));
         return;
       }
       const payload: CheckInOutPayload = {
@@ -981,11 +984,11 @@ export class EssAttendanceComponent implements OnInit, OnDestroy {
         finalize(() => { this.checkingOut = false; }),
       ).subscribe({
         next: (res) => {
-          let msg = 'Checked out at ' + res.checkOut;
+          let msg = this.i18n.t('Checked out at {time}', { time: res.checkOut });
           if (res.overtimeHours && parseFloat(res.overtimeHours) > 0) {
             msg += ` | OT: ${res.overtimeHours}h`;
             if (res.overtimeType === 'COFF' && (res.coffAccrued ?? 0) > 0) {
-              msg += ` → ${res.coffAccrued} C/Off day(s) credited`;
+              msg += ' → ' + this.i18n.t('{count} C/Off day(s) credited', { count: res.coffAccrued });
             }
           }
           this.toast.success(msg);
@@ -1000,7 +1003,7 @@ export class EssAttendanceComponent implements OnInit, OnDestroy {
           this.loadOvertimeData();
         },
         error: (err) => {
-          this.toast.error(err?.error?.message || 'Check-out failed');
+          this.toast.error(err?.error?.message || this.i18n.t('Check-out failed'));
         },
       });
     });
@@ -1023,7 +1026,7 @@ export class EssAttendanceComponent implements OnInit, OnDestroy {
 
   submitShortReason(): void {
     if (!this.shortReasonText.trim() || this.shortReasonText.trim().length < 5) {
-      this.toast.error('Please provide a valid reason (at least 5 characters)');
+      this.toast.error(this.i18n.t('Please provide a valid reason (at least 5 characters)'));
       return;
     }
     this.submittingReason = true;
@@ -1032,13 +1035,13 @@ export class EssAttendanceComponent implements OnInit, OnDestroy {
       finalize(() => { this.submittingReason = false; }),
     ).subscribe({
       next: () => {
-        this.toast.success('Short work reason submitted');
+        this.toast.success(this.i18n.t('Short work reason submitted'));
         this.showShortReasonModal = false;
         this.shortReasonText = '';
         this.loadOvertimeData();
       },
       error: (err) => {
-        this.toast.error(err?.error?.message || 'Failed to submit reason');
+        this.toast.error(err?.error?.message || this.i18n.t('Failed to submit reason'));
       },
     });
   }
@@ -1067,7 +1070,7 @@ export class EssAttendanceComponent implements OnInit, OnDestroy {
 
   load(): void {
     if (this.isFutureMonth(this.selectedMonth)) {
-      this.error = 'Future month cannot be selected for attendance review.';
+      this.error = this.i18n.t('Future month cannot be selected for attendance review.');
       this.summary = null;
       this.holidays = [];
       this.records = [];
@@ -1098,7 +1101,7 @@ export class EssAttendanceComponent implements OnInit, OnDestroy {
           this.buildCalendar(attendance?.daysInMonth || this.daysInSelectedMonth());
         },
         error: () => {
-          this.error = 'Unable to load attendance data.';
+          this.error = this.i18n.t('Unable to load attendance data.');
           this.summary = null;
           this.holidays = [];
           this.records = [];
@@ -1124,7 +1127,7 @@ export class EssAttendanceComponent implements OnInit, OnDestroy {
 
   raiseDiscrepancy(): void {
     if (!this.canRaiseDiscrepancy) {
-      this.toast.error(this.discrepancyGuardrails[0] || 'Unable to raise discrepancy note.');
+      this.toast.error(this.discrepancyGuardrails[0] || this.i18n.t('Unable to raise discrepancy note.'));
       return;
     }
 
@@ -1132,7 +1135,7 @@ export class EssAttendanceComponent implements OnInit, OnDestroy {
     const subject = encodeURIComponent(`Attendance discrepancy (${this.selectedMonth})`);
     const body = encodeURIComponent(note);
     window.location.href = `mailto:hr@company.com?subject=${subject}&body=${body}`;
-    this.toast.success('Discrepancy note prepared for HR.');
+    this.toast.success(this.i18n.t('Discrepancy note prepared for HR.'));
     this.discrepancyNote = '';
   }
 

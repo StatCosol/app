@@ -1,3 +1,5 @@
+import { I18N_PIPES } from '../../../core/i18n/i18n.pipes';
+import { injectI18n, markT } from '../../../core/i18n/i18n.service';
 import { downloadBlob } from "../../../shared/utils/download-blob";
 import { Component, OnInit, OnDestroy, ChangeDetectorRef, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
@@ -11,42 +13,42 @@ import { PageHeaderComponent } from '../../../shared/ui';
 @Component({
   selector: 'app-ess-payslips',
   standalone: true,
-  imports: [CommonModule, FormsModule, PageHeaderComponent],
+  imports: [...I18N_PIPES, CommonModule, FormsModule, PageHeaderComponent],
   template: `
     <div class="max-w-5xl mx-auto space-y-6">
-      <ui-page-header title="My Payslips" subtitle="Download monthly salary slips"></ui-page-header>
+      <ui-page-header [title]="'My Payslips' | t" [subtitle]="'Download monthly salary slips' | t"></ui-page-header>
 
       <!-- Filter bar -->
       <div class="flex flex-wrap items-end gap-3">
         <div>
-          <label for="payslip-year" class="block text-xs text-gray-500 mb-1">Year</label>
+          <label for="payslip-year" class="block text-xs text-gray-500 mb-1">{{ 'Year' | t }}</label>
           <select id="payslip-year" name="filterYear" [(ngModel)]="filterYear" (ngModelChange)="applyFilter()" class="input-sm">
-            <option value="">All Years</option>
+            <option value="">{{ 'All Years' | t }}</option>
             @for (y of yearOptions; track y) {
 <option [value]="y">{{ y }}</option>
 }
           </select>
         </div>
         <div>
-          <label for="payslip-month" class="block text-xs text-gray-500 mb-1">Month</label>
+          <label for="payslip-month" class="block text-xs text-gray-500 mb-1">{{ 'Month' | t }}</label>
           <select id="payslip-month" name="filterMonth" [(ngModel)]="filterMonth" (ngModelChange)="applyFilter()" class="input-sm">
-            <option value="">All Months</option>
+            <option value="">{{ 'All Months' | t }}</option>
             @for (m of monthFilterOptions; track m) {
-<option [value]="m.value">{{ m.label }}</option>
+<option [value]="m.value">{{ m.label | t }}</option>
 }
           </select>
         </div>
-        <span class="text-sm text-gray-500 ml-auto">{{ filteredPayslips.length }} payslip{{ filteredPayslips.length !== 1 ? 's' : '' }}</span>
+        <span class="text-sm text-gray-500 ml-auto">{{ (filteredPayslips.length === 1 ? '1 payslip' : '{count} payslips') | t: { count: filteredPayslips.length } }}</span>
       </div>
 
       @if (loading) {
-<div class="text-gray-500 text-sm">Loading...</div>
+<div class="text-gray-500 text-sm">{{ 'Loading...' | t }}</div>
 }
 
       @if (!loading && !filteredPayslips.length) {
 <div
            class="bg-white border border-gray-200 rounded-xl p-8 text-center text-gray-500">
-        No payslips found for the selected filter.
+        {{ 'No payslips found for the selected filter.' | t }}
       </div>
 }
 
@@ -55,11 +57,11 @@ import { PageHeaderComponent } from '../../../shared/ui';
         <div class="table-wrap"><table class="data-table">
           <thead>
             <tr>
-              <th>Period</th>
-              <th>File</th>
-              <th>Size</th>
-              <th class="text-right">Generated</th>
-              <th class="text-right">Download</th>
+              <th>{{ 'Period' | t }}</th>
+              <th>{{ 'File' | t }}</th>
+              <th>{{ 'Size' | t }}</th>
+              <th class="text-right">{{ 'Generated' | t }}</th>
+              <th class="text-right">{{ 'Download' | t }}</th>
             </tr>
           </thead>
           <tbody>
@@ -149,6 +151,7 @@ import { PageHeaderComponent } from '../../../shared/ui';
   `],
 })
 export class EssPayslipsComponent implements OnInit, OnDestroy {
+  protected readonly i18n = injectI18n();
   payslips: Payslip[] = [];
   filteredPayslips: Payslip[] = [];
   loading = false;
@@ -168,12 +171,12 @@ export class EssPayslipsComponent implements OnInit, OnDestroy {
   })();
 
   readonly monthFilterOptions = [
-    { value: '1', label: 'January' }, { value: '2', label: 'February' },
-    { value: '3', label: 'March' }, { value: '4', label: 'April' },
-    { value: '5', label: 'May' }, { value: '6', label: 'June' },
-    { value: '7', label: 'July' }, { value: '8', label: 'August' },
-    { value: '9', label: 'September' }, { value: '10', label: 'October' },
-    { value: '11', label: 'November' }, { value: '12', label: 'December' },
+    { value: '1', label: markT('January') }, { value: '2', label: markT('February') },
+    { value: '3', label: markT('March') }, { value: '4', label: markT('April') },
+    { value: '5', label: markT('May') }, { value: '6', label: markT('June') },
+    { value: '7', label: markT('July') }, { value: '8', label: markT('August') },
+    { value: '9', label: markT('September') }, { value: '10', label: markT('October') },
+    { value: '11', label: markT('November') }, { value: '12', label: markT('December') },
   ];
 
   constructor(private api: EssApiService, private cdr: ChangeDetectorRef, private toast: ToastService) {}
@@ -232,11 +235,11 @@ export class EssPayslipsComponent implements OnInit, OnDestroy {
         next: (blob) => {
           this.downloading.delete(p.id);
           void downloadBlob(blob, p.fileName || `payslip_${p.periodYear}_${p.periodMonth}.pdf`)
-            .catch(() => this.toast.error('Could not save payslip.'));
+            .catch(() => this.toast.error(this.i18n.t('Could not save payslip.')));
         },
         error: () => {
           this.downloading.delete(p.id);
-          this.toast.error('Failed to download payslip. The file may not be available.');
+          this.toast.error(this.i18n.t('Failed to download payslip. The file may not be available.'));
         },
       });
   }
