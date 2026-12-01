@@ -1,0 +1,302 @@
+import { ENTRY_CATEGORIES } from '../statutory-audit-entry.catalogue';
+
+export type CopilotVerdict =
+  | 'COMPLIED'
+  | 'NON_COMPLIED'
+  | 'NOT_APPLICABLE'
+  | 'NEEDS_EVIDENCE';
+export const COPILOT_VERDICTS: CopilotVerdict[] = [
+  'COMPLIED',
+  'NON_COMPLIED',
+  'NOT_APPLICABLE',
+  'NEEDS_EVIDENCE',
+];
+
+export interface CopilotItem {
+  id: string;
+  itemLabel: string;
+  docType: string | null;
+  status: string;
+  remarks: string | null;
+  automatedRemarks: string | null;
+  evidenceRevision: number;
+  kind: string;
+  evidence: { id: string; fileName: string; description: string | null }[];
+}
+
+export interface CopilotDocument {
+  id: string;
+  sourceTable: string;
+  docType: string | null;
+  fileName: string | null;
+  title?: string | null;
+  status: string; // the auditor's review in this audit: SUBMITTED|APPROVED|REJECTED|NOT_APPLICABLE
+  reviewNotes?: string | null;
+  expiryDate?: string | null;
+  payrollCheck?: {
+    status?: string;
+    findings?: { remark?: string }[];
+  } | null;
+  createdAt?: string | Date | null;
+}
+
+export interface DocumentRef {
+  id: string;
+  source: string;
+  name: string;
+}
+
+export interface ChecklistSuggestion {
+  itemId: string;
+  itemLabel: string;
+  verdict: CopilotVerdict;
+  reason: string;
+  documents: DocumentRef[];
+}
+
+/**
+ * Suggested legal anchors keyed by checklist document code. Central rules
+ * unless stated; the auditor confirms the state rule before relying on it.
+ */
+const DOC_TYPE_REFERENCES: Record<string, string> = {
+  CLRA_LICENSE:
+    'Contract Labour (R&A) Act, 1970, Section 12; CLRA Central Rules, 1971, Rule 21',
+  EMPLOYMENT_REGISTER_F13:
+    'CLRA Central Rules, 1971, Rule 75 (Register of workmen, Form XIII)',
+  EMPLOYMENT_CARDS:
+    'CLRA Central Rules, 1971, Rule 76 (Employment card, Form XIV)',
+  SERVICE_CERTIFICATE:
+    'CLRA Central Rules, 1971, Rule 77 (Service certificate, Form XV)',
+  MUSTER_ROLL:
+    'CLRA Central Rules, 1971, Rule 78(1)(a)(i) (Muster roll, Form XVI)',
+  MUSTER_ROLL_REGISTER:
+    'CLRA Central Rules, 1971, Rule 78(1)(a)(i) (Muster roll, Form XVI)',
+  WAGE_REGISTER:
+    'CLRA Central Rules, 1971, Rule 78(1)(a)(i) (Register of wages, Form XVII); Payment of Wages Act, 1936, Section 13A',
+  WAGE_SLIPS: 'CLRA Central Rules, 1971, Rule 78(1)(b) (Wage slip, Form XIX)',
+  REGISTER_OF_DEDUCTIONS:
+    'CLRA Central Rules, 1971, Rule 78(1)(a)(ii) (Register of deductions, Form XX)',
+  REGISTER_OF_FINES:
+    'CLRA Central Rules, 1971, Rule 78(1)(a)(ii) (Register of fines, Form XXI); Payment of Wages Act, 1936, Section 8',
+  REGISTER_OF_ADVANCES:
+    'CLRA Central Rules, 1971, Rule 78(1)(a)(ii) (Register of advances, Form XXII)',
+  OT_REGISTER:
+    'CLRA Central Rules, 1971, Rule 78(1)(a)(ii) (Register of overtime, Form XXIII)',
+  HALF_YEARLY_RETURNS_F14:
+    'CLRA Central Rules, 1971, Rule 82(1) (Half-yearly return, Form XXIV)',
+  PF_REGISTRATION:
+    "Employees' Provident Funds & MP Act, 1952, Section 1(3); EPF Scheme, 1952, Para 36",
+  PF_CHALLAN:
+    "Employees' Provident Funds & MP Act, 1952, Section 6; EPF Scheme, 1952, Para 38",
+  ESI_REGISTRATION: "Employees' State Insurance Act, 1948, Section 2A",
+  ESI_CHALLAN:
+    "Employees' State Insurance Act, 1948, Sections 39-40; ESI (Central) Regulations, 1950, Regulation 31",
+  PT_REGISTRATION: 'State Professional Tax Act (registration/enrolment)',
+  PT_CHALLAN: 'State Professional Tax Act (monthly remittance and return)',
+  BONUS_FORM_C: 'Payment of Bonus Rules, 1975, Rule 4(c) (Form C)',
+  FACTORY_LICENSE:
+    'Factories Act, 1948, Section 6 read with the State Factories Rules',
+  FACTORY_PLAN_APPROVAL:
+    'Factories Act, 1948, Section 6 read with the State Factories Rules',
+  SHOPS_EST_REGISTRATION: 'State Shops & Establishments Act (registration)',
+};
+
+const KEYWORD_REFERENCES: [RegExp, string][] = [
+  [/\b(pf|provident)\b/i, "Employees' Provident Funds & MP Act, 1952"],
+  [/\b(esi|esic)\b/i, "Employees' State Insurance Act, 1948"],
+  [/\bclra\b|contract labour/i, 'Contract Labour (R&A) Act, 1970'],
+  [/\bbonus\b/i, 'Payment of Bonus Act, 1965'],
+  [/\bgratuity\b/i, 'Payment of Gratuity Act, 1972'],
+  [/minimum wage/i, 'Minimum Wages Act, 1948 / Code on Wages, 2019'],
+  [/\bwage|salary|payslip/i, 'Payment of Wages Act, 1936'],
+  [/factory|boiler|machinery|canteen|creche/i, 'Factories Act, 1948'],
+  [/maternity/i, 'Maternity Benefit Act, 1961'],
+  [/professional tax|\bpt\b/i, 'State Professional Tax Act'],
+  [/shops|establishment/i, 'State Shops & Establishments Act'],
+];
+
+const words = (s: string) =>
+  (s || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .split(' ')
+    .filter((w) => w.length > 1)
+    .map((w) => (w.endsWith('s') && w.length > 3 ? w.slice(0, -1) : w));
+
+/** Act/Rule/section for a checklist point, from the checklist data only. */
+export function checklistReference(
+  label: string,
+  docType: string | null,
+): string | null {
+  const code = (docType || '').toUpperCase();
+  if (DOC_TYPE_REFERENCES[code]) return DOC_TYPE_REFERENCES[code];
+  // Statutory entry catalogue (Factory exports) carries statute + provision.
+  const target = new Set(words(label));
+  if (target.size) {
+    let best: { score: number; ref: string } | null = null;
+    for (const category of ENTRY_CATEGORIES) {
+      for (const item of category.items) {
+        if (!item.legalProvision) continue;
+        const cand = new Set(
+          words(`${item.auditParameter || ''} ${item.description}`),
+        );
+        let common = 0;
+        for (const w of target) if (cand.has(w)) common++;
+        const score = common / target.size;
+        if (score >= 0.6 && (!best || score > best.score))
+          best = { score, ref: `${item.statute}, ${item.legalProvision}` };
+      }
+    }
+    if (best) return best.ref;
+  }
+  const text = `${label} ${code.replace(/_/g, ' ')}`;
+  for (const [re, ref] of KEYWORD_REFERENCES) if (re.test(text)) return ref;
+  return null;
+}
+
+const norm = (s: string | null | undefined) =>
+  (s || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+/** Same matching idea as autoLinkChecklistItem: doc code first, then words. */
+export function documentsForItem(
+  item: Pick<CopilotItem, 'itemLabel' | 'docType'>,
+  docs: CopilotDocument[],
+): CopilotDocument[] {
+  const itemCode = norm(item.docType);
+  const labelWords = new Set(words(item.itemLabel));
+  return docs.filter((doc) => {
+    const code = norm(doc.docType);
+    if (itemCode && code) {
+      // MUSTER_ROLL ~ MUSTER_ROLL_REGISTER, never PF_CHALLAN ~ ESI_CHALLAN.
+      const a = words(itemCode);
+      const b = new Set(words(code));
+      const sub = (x: string[], y: Set<string>) => x.every((w) => y.has(w));
+      return itemCode === code || sub(a, b) || sub([...b], new Set(a));
+    }
+    const codeWords = words(code);
+    if (codeWords.length && codeWords.every((w) => labelWords.has(w)))
+      return true;
+    const significant = [...labelWords].filter((w) => w.length > 3);
+    const file = norm(`${doc.fileName || ''} ${doc.title || ''}`);
+    return significant.length > 0 && significant.every((w) => file.includes(w));
+  });
+}
+
+const docName = (d: CopilotDocument) =>
+  d.title || d.fileName || d.docType || 'document';
+
+/** Last day of the audit period, for expiry checks. */
+export function periodEnd(periodCode: string, periodYear: number): Date {
+  const [y, rest] = String(periodCode || '').split('-');
+  const year = Number(y) || periodYear;
+  if (/^\d{2}$/.test(rest || ''))
+    return new Date(Date.UTC(year, Number(rest), 0));
+  const q = /^Q([1-4])$/i.exec(rest || '');
+  if (q) return new Date(Date.UTC(year, Number(q[1]) * 3, 0));
+  const h = /^H([12])$/i.exec(rest || '');
+  if (h) return new Date(Date.UTC(year, Number(h[1]) * 6, 0));
+  return new Date(Date.UTC(year, 12, 0));
+}
+
+/**
+ * Deterministic first opinion. It only reads what is on file; the auditor
+ * (and, when configured, the AI pass) refine it. Never written as an answer.
+ */
+export function ruleSuggestion(
+  item: CopilotItem,
+  docs: CopilotDocument[],
+  periodEndDate: Date,
+): ChecklistSuggestion {
+  const matched = documentsForItem(item, docs);
+  const refs: DocumentRef[] = [
+    ...matched.map((d) => ({
+      id: d.id,
+      source: d.sourceTable,
+      name: docName(d),
+    })),
+    ...item.evidence.map((e) => ({
+      id: e.id,
+      source: 'audit_item_evidence',
+      name: e.fileName,
+    })),
+  ];
+  const out = (
+    verdict: CopilotVerdict,
+    reason: string,
+  ): ChecklistSuggestion => ({
+    itemId: item.id,
+    itemLabel: item.itemLabel,
+    verdict,
+    reason,
+    documents: refs,
+  });
+
+  const rejected = matched.find((d) => d.status === 'REJECTED');
+  if (rejected)
+    return out(
+      'NON_COMPLIED',
+      `${docName(rejected)} was rejected in this audit${rejected.reviewNotes ? `: ${rejected.reviewNotes}` : ''}.`,
+    );
+  const flagged = matched.find((d) => d.payrollCheck?.status === 'NC');
+  if (flagged)
+    return out(
+      'NON_COMPLIED',
+      `Payroll reconciliation flagged ${docName(flagged)}${flagged.payrollCheck?.findings?.[0]?.remark ? `: ${flagged.payrollCheck.findings[0].remark}` : ''}.`,
+    );
+  const expired = matched.find(
+    (d) => d.expiryDate && new Date(d.expiryDate) < periodEndDate,
+  );
+  if (expired)
+    return out(
+      'NON_COMPLIED',
+      `${docName(expired)} expired on ${String(expired.expiryDate).slice(0, 10)}, before the end of the audit period.`,
+    );
+
+  if (!refs.length) {
+    if (/if applicable/i.test(item.itemLabel))
+      return out(
+        'NOT_APPLICABLE',
+        'Point is conditional ("if applicable") and nothing was uploaded; confirm it does not apply to this site.',
+      );
+    return out(
+      'NEEDS_EVIDENCE',
+      item.kind === 'SITE_INSPECTION'
+        ? 'Site-inspection point with no inspection evidence recorded yet.'
+        : 'No document for this point was uploaded for the audit period.',
+    );
+  }
+  const unclear = matched.find(
+    (d) => d.payrollCheck?.status === 'NEEDS_REVIEW',
+  );
+  if (unclear)
+    return out(
+      'NEEDS_EVIDENCE',
+      `${docName(unclear)} could not be reconciled automatically; check it manually.`,
+    );
+  if (item.automatedRemarks)
+    return out(
+      'NEEDS_EVIDENCE',
+      `Automated check raised: ${item.automatedRemarks.slice(0, 200)}`,
+    );
+  const approved = matched.filter((d) => d.status === 'APPROVED');
+  return out(
+    'COMPLIED',
+    approved.length
+      ? `${approved.map(docName).join(', ')} approved in this audit and in date.`
+      : `${refs
+          .map((r) => r.name)
+          .slice(0, 3)
+          .join(
+            ', ',
+          )} on file for the period and in date; contents not yet reviewed.`,
+  );
+}
+
+/** Normalised label for repeat-finding comparison across audits. */
+export function findingKey(label: string): string {
+  return words(label).join(' ');
+}
