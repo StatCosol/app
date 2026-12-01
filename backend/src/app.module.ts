@@ -52,6 +52,7 @@ import { SmartUploadModule } from './smart-upload/smart-upload.module';
 import { ComplianceDocumentsModule } from './compliance-documents/compliance-documents.module';
 import { CalendarModule } from './calendar/calendar.module';
 import { RiskModule } from './risk/risk.module';
+import { PredictiveRiskModule } from './predictive-risk/predictive-risk.module';
 import { SlaModule } from './sla/sla.module';
 import { EscalationsModule } from './escalations/escalations.module';
 import { MonthlyDocumentsModule } from './monthly-documents/monthly-documents.module';
@@ -211,6 +212,7 @@ function positiveIntEnv(raw: string | undefined, fallback: number): number {
     ComplianceDocumentsModule,
     CalendarModule,
     RiskModule,
+    PredictiveRiskModule,
     SlaModule,
     EscalationsModule,
     MonthlyDocumentsModule,
