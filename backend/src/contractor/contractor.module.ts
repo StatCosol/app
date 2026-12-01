@@ -161,5 +161,6 @@ import { PayrollClientSetupEntity } from '../payroll/entities/payroll-client-set
     ClraAccessService,
     ContractorComputationService,
   ],
+  exports: [ContractorDocumentsService, ContractorRequiredDocumentsService],
 })
 export class ContractorModule {}
