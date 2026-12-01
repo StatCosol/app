@@ -1,3 +1,4 @@
+import { SmartUploadComponent } from '../../../shared/smart-upload/smart-upload.component';
 import { ContractorEvidenceCorrectionsComponent } from './contractor-evidence-corrections.component';
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
 import {
@@ -113,7 +114,7 @@ interface MonthlyChecklist {
 @Component({
   standalone: true,
   selector: 'app-contractor-tasks',
-  imports: [ContractorEvidenceCorrectionsComponent, IconComponent, AiDocCheckResultComponent,
+  imports: [ContractorEvidenceCorrectionsComponent, IconComponent, SmartUploadComponent, AiDocCheckResultComponent,
     CommonModule,
     RouterModule,
     FormsModule,
