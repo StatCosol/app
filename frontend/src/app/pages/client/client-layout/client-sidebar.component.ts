@@ -767,6 +767,7 @@ export class ClientSidebarComponent implements OnInit, OnChanges, OnDestroy {
         items: [
           { label: 'Compliance Calendar', route: '/client/calendar', icon: this.svg('M8 7V3m8 4V3M4 11h16M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z') },
           { label: 'Compliance Reminders', route: '/client/reminders', icon: this.svg('M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9') },
+          { label: 'Automation Rules', route: '/client/automation-rules', icon: this.svg('M4 6h16M4 12h10M4 18h7m9-3l-3 3-2-2') },
           { label: 'Risk Heatmap', route: '/client/heatmap', icon: this.svg('M17.657 18.657A8 8 0 016.343 7.343S7 9 9 10c0-2 .5-5 2.986-7C14 5 16.09 5.777 17.656 7.343A7.975 7.975 0 0120 13a7.975 7.975 0 01-2.343 5.657z') },
           { label: 'SLA Tracker', route: '/client/sla', icon: this.svg('M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z') },
           { label: 'Risk Trend', route: '/client/risk-trend', icon: this.svg('M13 7h8m0 0v8m0-8l-8 8-4-4-6 6') },
