@@ -369,7 +369,9 @@ export class AutomationControlComponent implements OnInit, OnDestroy {
         ? name
         : 'Default · all remaining companies and branches';
   }
-  ruleName(key: string) {
+  ruleName(key: string, customName?: string) {
+    // Rules built in Automation Rules record their runs here too (rule_key 'custom_rule').
+    if (key === 'custom_rule') return 'Automation rule: ' + (customName || 'custom');
     return this.overview()?.rules.find((r) => r.key === key)?.name || key;
   }
   statusLabel(status: string) {
