@@ -6,6 +6,8 @@ const CrmLayoutComponent = () =>
   import('./crm-layout/crm-layout.component').then((m) => m.CrmLayoutComponent);
 const CrmDashboardActionPageComponent = () =>
   import('./crm-dashboard-action-page.component').then((m) => m.CrmDashboardActionPageComponent);
+const MonthlyReportsPageComponent = () =>
+  import('../../shared/monthly-reports/monthly-reports-page.component').then((m) => m.MonthlyReportsPageComponent);
 const CrmReportsComponent = () =>
   import('./crm-reports.component').then((m) => m.CrmReportsComponent);
 const CrmClientBranchesComponent = () =>
@@ -144,6 +146,7 @@ export const CRM_ROUTES: Routes = [
       { path: 'compliance/tasks', loadComponent: CrmComplianceTasksComponent },
       { path: 'helpdesk', loadComponent: CrmRequestsComponent },
       { path: 'requests', redirectTo: 'helpdesk', pathMatch: 'full' },
+      { path: 'monthly-reports', loadComponent: MonthlyReportsPageComponent, data: { kind: 'CLIENT' } },
       { path: 'reports', loadComponent: CrmReportsComponent },
       { path: 'automation-rules', loadComponent: () => import('../../shared/automation-rules/automation-rules.component').then(m => m.AutomationRulesComponent) },
       { path: 'audits', loadComponent: CrmAuditManagementPageComponent },

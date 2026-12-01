@@ -1,4 +1,5 @@
 import { uploadsAuthorization } from './files/uploads-authorization';
+import { ensureMonthlyReportSchema } from './monthly-reports/monthly-report.schema';
 import { JwtStrategy } from './auth/jwt.strategy';
 import 'dotenv/config';
 import { NestFactory } from '@nestjs/core';
@@ -1717,6 +1718,13 @@ async function bootstrap() {
     logger.warn(
       `Schema patch audit co-pilot suggestions skipped: ${e?.message}`,
     );
+  }
+
+  try {
+    await ensureMonthlyReportSchema(ds);
+    logger.log('Schema patch: monthly reports OK');
+  } catch (e: any) {
+    logger.warn(`Schema patch monthly reports skipped: ${e?.message}`);
   }
 
   // Predictive "at risk next month" storage (migration 20261201_predictive_risk.sql).
