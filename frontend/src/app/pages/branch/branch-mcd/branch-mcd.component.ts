@@ -1,3 +1,4 @@
+import { SmartUploadComponent } from '../../../shared/smart-upload/smart-upload.component';
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
 import { ChangeDetectorRef, Component, Input, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
@@ -28,7 +29,7 @@ interface TimelineEvent {
 @Component({
   selector: 'app-branch-mcd',
   standalone: true,
-  imports: [IconComponent, CommonModule, FormsModule, PageHeaderComponent, StatusBadgeComponent, ModalComponent],
+  imports: [IconComponent, CommonModule, FormsModule, PageHeaderComponent, StatusBadgeComponent, ModalComponent, SmartUploadComponent],
   templateUrl: './branch-mcd.component.html',
   changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['./branch-mcd.component.scss'],

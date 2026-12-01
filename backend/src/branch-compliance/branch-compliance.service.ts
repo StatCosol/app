@@ -378,6 +378,28 @@ export class BranchComplianceService {
 
   // ─── Checklist (Branch User) ───────────────────────────────
 
+  /**
+   * Active return-master items that apply to one branch (every frequency),
+   * filtered by the branch's state and type exactly as getChecklist does.
+   * No user scope check here: callers must already have verified access.
+   */
+  async getApplicableItemsForBranch(
+    branchId: string,
+  ): Promise<ComplianceReturnMasterEntity[]> {
+    const rows = await this.dataSource.query(
+      `SELECT statecode, branchtype FROM client_branches WHERE id = $1 LIMIT 1`,
+      [branchId],
+    );
+    const branchType = String(rows[0]?.branchtype || '').toUpperCase();
+    const items = await this.getReturnMaster({
+      isActive: true,
+      stateCode: this.normalizeStateCode(rows[0]?.statecode),
+    });
+    if (!branchType) return items;
+    const exclude = branchType === 'FACTORY' ? 'OFFICE' : 'FACTORY';
+    return items.filter((m) => m.appliesTo !== exclude);
+  }
+
   async getChecklist(user: ReqUser, q: ChecklistQueryDto) {
     const branchId = await this.resolveBranchId(user, q.branchId);
 
