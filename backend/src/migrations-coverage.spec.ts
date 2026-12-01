@@ -78,6 +78,10 @@ const APPLIED_ANOTHER_WAY: Record<string, string> = {
     '(settings, results, findings, acks) with CREATE TABLE IF NOT EXISTS. The file ' +
     'is the record and the path for a fresh database; the boot patch is what ' +
     'reaches production.',
+  '20261201_audit_copilot_suggestions.sql':
+    'Boot patch in main.ts runs AUDIT_COPILOT_SUGGESTIONS_DDL (CREATE TABLE/INDEX ' +
+    'IF NOT EXISTS audit_copilot_suggestions). The file is the record and the path ' +
+    'for a fresh database; the boot patch is what reaches production.',
   '20261201_predictive_risk.sql':
     'Boot patch in main.ts runs PREDICTIVE_RISK_DDL (src/predictive-risk/' +
     'predictive-risk.schema.ts): CREATE TABLE/INDEX IF NOT EXISTS for ' +

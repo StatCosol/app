@@ -13,6 +13,7 @@ import {
   AiStatus,
 } from '../../../core/ai-api.service';
 import { ToastService } from '../../../shared/toast/toast.service';
+import { AuditCopilotService, CopilotStats } from '../../../core/audit-copilot.service';
 import {
   PageHeaderComponent,
   StatCardComponent,
@@ -105,6 +106,33 @@ import {
             color="primary">
           </ui-stat-card>
         </div>
+
+        <!-- Auditor AI co-pilot quality -->
+        @if (copilot) {
+<div class="bg-white rounded-xl shadow-sm border border-gray-200 p-6 mb-8">
+          <h2 class="text-lg font-semibold text-gray-900 mb-1">Auditor co-pilot acceptance</h2>
+          <p class="text-sm text-gray-500 mb-4">Last {{ copilot.days }} days, real audits only. Accepted includes accepted with edits.</p>
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-4">
+            <ui-stat-card label="Acceptance rate" [value]="copilot.overall.acceptanceRate !== null ? copilot.overall.acceptanceRate + '%' : '—'" color="success"></ui-stat-card>
+            <ui-stat-card label="Accepted unchanged" [value]="copilot.overall.acceptedUnchangedRate !== null ? copilot.overall.acceptedUnchangedRate + '%' : '—'" color="info"></ui-stat-card>
+            <ui-stat-card label="Decided suggestions" [value]="copilot.overall.decided + ''" color="primary"></ui-stat-card>
+            <ui-stat-card label="Awaiting decision" [value]="copilot.overall.pending + ''" color="warning"></ui-stat-card>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="min-w-full text-sm">
+              <thead><tr class="text-left text-gray-500"><th class="py-1 pr-4">By</th><th class="py-1 pr-4">Accepted</th><th class="py-1 pr-4">Edited</th><th class="py-1 pr-4">Rejected</th><th class="py-1 pr-4">Rate</th></tr></thead>
+              <tbody>
+                @for (row of copilot.byKind; track row.kind) {
+                  <tr><td class="py-1 pr-4">{{ copilotKindLabel(row.kind) }}</td><td class="py-1 pr-4">{{ row.accepted }}</td><td class="py-1 pr-4">{{ row.edited }}</td><td class="py-1 pr-4">{{ row.rejected }}</td><td class="py-1 pr-4">{{ row.acceptanceRate !== null ? row.acceptanceRate + '%' : '—' }}</td></tr>
+                }
+                @for (row of copilot.byModel; track row.model) {
+                  <tr class="text-gray-600"><td class="py-1 pr-4">Model: {{ row.model }}</td><td class="py-1 pr-4">{{ row.accepted }}</td><td class="py-1 pr-4">{{ row.edited }}</td><td class="py-1 pr-4">{{ row.rejected }}</td><td class="py-1 pr-4">{{ row.acceptanceRate !== null ? row.acceptanceRate + '%' : '—' }}</td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </div>
+}
 
         <!-- Exposure Summary -->
         @if (summary) {
@@ -269,6 +297,7 @@ export class AiDashboardComponent implements OnInit, OnDestroy {
   summary: PlatformRiskSummary | null = null;
   highRiskClients: HighRiskClient[] = [];
   insights: AiInsight[] = [];
+  copilot: CopilotStats | null = null;
 
   riskColumns: TableColumn[] = [
     { key: 'client_name', header: 'Client', sortable: true },
@@ -284,7 +313,12 @@ export class AiDashboardComponent implements OnInit, OnDestroy {
     private cdr: ChangeDetectorRef,
     private router: Router,
     private toast: ToastService,
+    private copilotApi: AuditCopilotService,
   ) {}
+
+  copilotKindLabel(kind: string): string {
+    return ({ CHECKLIST: 'Checklist answers', OBSERVATION: 'Observation drafts', SUMMARY: 'Executive summaries' } as Record<string, string>)[kind] || kind;
+  }
 
   ngOnInit(): void {
     this.reload();
@@ -304,6 +338,7 @@ export class AiDashboardComponent implements OnInit, OnDestroy {
       status: this.ai.getStatus().pipe(timeout(8000), catchError(() => of(null))),
       dashboard: this.ai.getAiDashboard().pipe(timeout(8000), catchError(() => of(null))),
       highRisk: this.ai.getHighRiskClients(20).pipe(timeout(8000), catchError(() => of(null))),
+      copilot: this.copilotApi.stats(90).pipe(timeout(8000), catchError(() => of(null))),
     })
       .pipe(
         takeUntil(this.destroy$),
@@ -318,6 +353,7 @@ export class AiDashboardComponent implements OnInit, OnDestroy {
           this.summary = res.dashboard?.riskSummary ?? null;
           this.insights = res.dashboard?.recentInsights ?? [];
           this.highRiskClients = res.highRisk ?? [];
+          this.copilot = res.copilot ?? null;
           this.cdr.markForCheck();
         },
         error: () => {
