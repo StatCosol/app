@@ -27,7 +27,11 @@ const auth = { getServicePackage: () => null, hasModule: () => true, hasAnyModul
   getBranchIds: () => [], isBranchUser: () => false, isMasterUser: () => true, getUser: () => ({ roleCode: 'CLIENT' }) };
 
 describe.each(portals)('%s responsive navigation', (role, Component) => {
-  afterEach(() => { TestBed.resetTestingModule(); document.querySelectorAll('[data-responsive-test]').forEach(el => el.remove()); });
+  afterEach(() => {
+    TestBed.resetTestingModule(); document.querySelectorAll('[data-responsive-test]').forEach(el => el.remove());
+    // Clicking a group pins it open in localStorage; do not leave that behind for other spec files.
+    for (const key of Object.keys(localStorage)) if (key.startsWith('statco.nav.openGroups.')) localStorage.removeItem(key);
+  });
   async function setup(width: number) {
     await page.viewport(width, 900);
     await TestBed.configureTestingModule({ imports: [Component], providers: [

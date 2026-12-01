@@ -60,6 +60,7 @@ export class CrmContractorsComponent implements OnInit, OnDestroy {
   quoteDesignation = '';
   quoteSkill = '';
   quoteRounding = 'RUPEE';
+  quoteOvertimeRate: 'SINGLE' | 'DOUBLE' = 'SINGLE';
   quoteComponents = [this.newQuoteComponent()];
 
   newQuoteComponent() {
@@ -75,6 +76,8 @@ export class CrmContractorsComponent implements OnInit, OnDestroy {
   manualQuoteFile(): File {
     if (!this.quoteDesignation.trim() || !this.quoteSkill || !this.quoteComponents.length)
       throw new Error('Enter a designation, skill category and at least one component');
+    if (this.quoteOvertimeRate === 'DOUBLE' && !this.quoteComponents.some(c => c.method === 'HOURLY'))
+      throw new Error('Double overtime needs an "Hourly rate" line holding the normal hourly wage');
     const codes = new Set<string>();
     const rows = this.quoteComponents.map(c => {
       const code = c.code.trim().toUpperCase();
@@ -85,7 +88,7 @@ export class CrmContractorsComponent implements OnInit, OnDestroy {
       if (c.method === 'PERCENT' && (!basis.length || basis.some(v => !codes.has(v))))
         throw new Error('Percentage components must reference codes entered in earlier rows');
       codes.add(code);
-      return { skill_category: this.quoteSkill, designation: this.quoteDesignation.trim(),
+      return { overtime_rate: this.quoteOvertimeRate, skill_category: this.quoteSkill, designation: this.quoteDesignation.trim(),
         effective_from: this.quoteEffectiveFrom, divisor: '', rounding: this.quoteRounding,
         component_code: code, label: c.label.trim() || code, category: c.category, method: c.method,
         value: c.method === 'FORMULA' ? '' : c.value, basis: c.method === 'PERCENT' ? basis.join(',') : '',
@@ -350,6 +353,7 @@ export class CrmContractorsComponent implements OnInit, OnDestroy {
     this.quoteDesignation = '';
     this.quoteSkill = '';
     this.quoteRounding = 'RUPEE';
+    this.quoteOvertimeRate = 'SINGLE';
     this.quoteComponents = [this.newQuoteComponent()];
     this.vendorFile = null;
     this.vendorRead = null;

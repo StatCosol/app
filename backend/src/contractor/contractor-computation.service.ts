@@ -2346,6 +2346,7 @@ export class ContractorComputationService {
         to: string;
         divisor: number | null;
         rounding: string;
+        overtimeRate: string;
         components: unknown[];
       }
     >();
@@ -2361,7 +2362,13 @@ export class ContractorComputationService {
       // Blank is the expected value: runs divide by the wage month's working
       // days. A number from an older sheet is kept but never used to prorate.
       const divisor = text('divisor') ? Number(text('divisor')) : null,
-        rounding = text('rounding').toUpperCase();
+        rounding = text('rounding').toUpperCase(),
+        // Blank is SINGLE, so sheets made before this column still load.
+        overtimeRate = text('overtime_rate').toUpperCase() || 'SINGLE';
+      if (!['SINGLE', 'DOUBLE'].includes(overtimeRate))
+        throw new BadRequestException(
+          'Overtime rate must be SINGLE, DOUBLE or blank',
+        );
       const key = JSON.stringify([skill, designation, from]);
       let group = groups.get(key);
       if (!group) {
@@ -2372,6 +2379,7 @@ export class ContractorComputationService {
           to,
           divisor,
           rounding,
+          overtimeRate,
           components: [],
         };
         groups.set(key, group);
@@ -2379,10 +2387,11 @@ export class ContractorComputationService {
       if (
         group.divisor !== divisor ||
         group.rounding !== rounding ||
+        group.overtimeRate !== overtimeRate ||
         group.to !== to
       )
         throw new BadRequestException(
-          'All rows in a rate card must use the same divisor, rounding and end date',
+          'All rows in a rate card must use the same divisor, rounding, overtime rate and end date',
         );
       const prorate = text('prorate').toLowerCase();
       if (!['true', 'false', 'yes', 'no'].includes(prorate))
@@ -2427,6 +2436,7 @@ export class ContractorComputationService {
         JSON.stringify({
           ...(g.divisor != null ? { divisor: g.divisor } : {}),
           rounding: g.rounding,
+          ...(g.overtimeRate === 'DOUBLE' ? { overtimeRate: 'DOUBLE' } : {}),
           components: g.components,
         }),
       ]);
@@ -2691,6 +2701,7 @@ export class ContractorComputationService {
       'prorate',
       'formula',
       'billable',
+      'overtime_rate',
     ]);
     for (const [designation, basic, site] of [
       ['SECURITY GUARD', 16000, 2000],
@@ -2799,7 +2810,7 @@ export class ContractorComputationService {
         'Add the remaining approved quotation charges. The sample does not represent a complete commercial bill.',
       ],
       [
-        'Overtime: use method HOURLY, value as the approved hourly amount and prorate=no. Use code OT.',
+        'Overtime: use method HOURLY, value as the normal (single) hourly wage and prorate=no. Use code OT. Put DOUBLE in overtime_rate on every row of the designation to pay overtime at twice that rate; blank or SINGLE pays it once.',
       ],
       [
         'Leave divisor empty. Fixed monthly components with prorate=yes are paid as payable days / working days of the wage month (calendar days excluding Sundays). Percentage components must use prorate=no.',

@@ -44,7 +44,20 @@ export interface ContractorRateCard {
    */
   divisor?: number | null;
   rounding: 'RUPEE' | 'PAISE';
+  /**
+   * How overtime hours are paid on HOURLY lines: SINGLE pays the line's
+   * hourly rate, DOUBLE pays twice that. Absent means SINGLE, which is what
+   * every card stored before this option existed already did.
+   */
+  overtimeRate?: 'SINGLE' | 'DOUBLE';
   components: RateComponent[];
+}
+
+/** Multiplier applied to HOURLY lines for the card's overtime option. */
+export function overtimeMultiplier(
+  card: Pick<ContractorRateCard, 'overtimeRate'> | null,
+) {
+  return card?.overtimeRate === 'DOUBLE' ? 2 : 1;
 }
 
 const CATEGORIES = [
@@ -106,6 +119,11 @@ export function validateRateCard(value: unknown): ContractorRateCard {
     throw new BadRequestException(
       'Rate card needs rounding and 1–80 components; a divisor, if given, must be 1–31',
     );
+  if (
+    card.overtimeRate != null &&
+    !['SINGLE', 'DOUBLE'].includes(card.overtimeRate)
+  )
+    throw new BadRequestException('Overtime rate must be SINGLE or DOUBLE');
   const codes = new Set<string>();
   const varies = new Set<string>();
   for (const c of card.components) {
@@ -203,6 +221,15 @@ export function validateRateCard(value: unknown): ContractorRateCard {
   }
   if (!card.components.some((c) => c.category === 'EARNING'))
     throw new BadRequestException('At least one earning is required');
+  // Doubling is applied to hourly-rate lines. A card that pays overtime only
+  // through a formula would silently stay at single rate, so refuse it.
+  if (
+    card.overtimeRate === 'DOUBLE' &&
+    !card.components.some((c) => c.method === 'HOURLY')
+  )
+    throw new BadRequestException(
+      'Double overtime needs an hourly-rate line holding the normal hourly wage; a formula line must write the doubling itself',
+    );
   return card;
 }
 
@@ -376,7 +403,7 @@ function run(
         c.method === 'FIXED'
           ? c.value * (c.prorate ? days / card.divisor! : 1)
           : c.method === 'HOURLY'
-            ? c.value * overtimeHours
+            ? c.value * overtimeHours * overtimeMultiplier(card)
             : (basis * c.value) / 100;
       const basisTotal = excluded ? 0 : basis;
       cumulativeBases[c.code] = basisTotal;
