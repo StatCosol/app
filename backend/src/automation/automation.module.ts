@@ -6,6 +6,11 @@ import { UnitsModule } from '../units/units.module';
 import { AutomationControlController } from './control-center.controller';
 import { AutomationControlService } from './control-center.service';
 import { Module } from '@nestjs/common';
+import { EmailModule } from '../email/email.module';
+import { RulesController } from './rules/rules.controller';
+import { RulesService } from './rules/rules.service';
+import { RuleEngineService } from './rules/rule-engine.service';
+import { RuleActionsService } from './rules/rule-actions.service';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
 // Entities
@@ -71,8 +76,10 @@ import { AccessModule } from '../access/access.module';
     ]),
     NotificationsModule,
     AuthModule,
+    EmailModule,
   ],
   controllers: [
+    RulesController,
     ScheduledJobInventoryController,
     AutomationControlController,
     AutomationController,
@@ -84,6 +91,9 @@ import { AccessModule } from '../access/access.module';
     ReturnsFilingAutomationController,
   ],
   providers: [
+    RulesService,
+    RuleEngineService,
+    RuleActionsService,
     AutomationGapReviewService,
     AutomationControlService,
     // Core
