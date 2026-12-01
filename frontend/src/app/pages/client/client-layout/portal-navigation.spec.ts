@@ -2,7 +2,7 @@ import { Component, Type } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { of } from 'rxjs';
-import { describe, it, expect } from 'vitest';
+import { beforeEach, describe, it, expect } from 'vitest';
 import { page } from '@vitest/browser/context';
 import { ClientSidebarComponent } from './client-sidebar.component';
 import { CrmSidebarComponent } from '../../crm/crm-layout/crm-sidebar.component';
@@ -18,6 +18,9 @@ import { portalPagePurpose } from '../../../shared/navigation/portal-page-purpos
 @Component({standalone:true,template:''}) class Destination {}
 const portals: [string, Type<any>][] = [['client',ClientSidebarComponent],['crm',CrmSidebarComponent],['auditor',AuditorSidebarComponent],['contractor',ContractorSidebarComponent],['payroll',PayrollSidebarComponent],['cco',CcoSidebarComponent]];
 describe('Portal navigation and guidance',()=>{
+  // Groups a user pinned open are remembered in localStorage, which every spec file in the
+  // browser run shares. Start clean so a group pinned by another spec is not counted here.
+  beforeEach(()=>{ for (const key of Object.keys(localStorage)) if (key.startsWith('statco.nav.openGroups.')) localStorage.removeItem(key); });
   for(const [role,component] of portals) {
     it.each([390,768,1280])(`${role}: one selected destination and readable guidance at %s`,async width=>{
       await page.viewport(width,900);
