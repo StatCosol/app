@@ -1,3 +1,4 @@
+import { AtRiskNextMonthComponent } from '../../shared/ui/at-risk-next-month/at-risk-next-month.component';
 import { IconComponent } from '../../shared/ui/icon/icon.component';
 import { Component, OnInit, signal, computed, inject, DestroyRef, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
@@ -28,7 +29,7 @@ interface ExecutiveGuardrail {
   selector: 'app-ceo-dashboard',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent,
+  imports: [AtRiskNextMonthComponent, IconComponent,
     CommonModule, PageHeaderComponent, ActionButtonComponent, LoadingSpinnerComponent,
     DataTableComponent, TableCellDirective, StatusBadgeComponent, EmptyStateComponent,
   ],
