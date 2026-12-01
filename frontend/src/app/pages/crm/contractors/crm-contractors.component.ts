@@ -12,6 +12,8 @@ import { ActivatedRoute } from '@angular/router';
 import { PageHeaderComponent, LoadingSpinnerComponent, ActionButtonComponent, DataTableComponent, TableCellDirective, TableColumn, ClientContextStripComponent } from '../../../shared/ui';
 import { ToastService } from '../../../shared/toast/toast.service';
 
+// The server accepts quotation uploads only as Excel; a File built in the browser has no type unless given one.
+const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 @Component({
   standalone: true,
   selector: 'app-crm-contractors',
@@ -97,7 +99,7 @@ export class CrmContractorsComponent implements OnInit, OnDestroy {
     });
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Components');
-    return new File([XLSX.write(wb, { type: 'array', bookType: 'xlsx' })], 'branch-quotation.xlsx');
+    return new File([XLSX.write(wb, { type: 'array', bookType: 'xlsx' })], 'branch-quotation.xlsx', { type: XLSX_MIME });
   }
 
   onVendorFileSelected(event: Event) {
@@ -190,7 +192,7 @@ export class CrmContractorsComponent implements OnInit, OnDestroy {
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Components');
     const name = (this.vendorRead?.fileName || 'vendor-breakup').replace(/\.xlsx?$/i, '');
-    return new File([XLSX.write(wb, { type: 'array', bookType: 'xlsx' })], `${name} - quotation.xlsx`);
+    return new File([XLSX.write(wb, { type: 'array', bookType: 'xlsx' })], `${name} - quotation.xlsx`, { type: XLSX_MIME });
   }
 
   quoteUploading = false;

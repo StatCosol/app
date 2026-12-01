@@ -12,6 +12,12 @@ describe('Manual quotation entry', () => {
     expect(rows[1].basis).toBe('BASIC_DA'); expect(rows[1].prorate).toBe('no');
     c.quoteComponents[1].basis = 'UNKNOWN'; expect(() => c.manualQuoteFile()).toThrow(/earlier rows/);
   });
+  it('sends the entered quotation as an Excel file, the only type the server accepts', () => {
+    const c = new CrmContractorsComponent({} as any, {} as any, {} as any, {} as any, {} as any);
+    c.quoteDesignation = 'Security Guard'; c.quoteSkill = 'SKILLED';
+    c.quoteComponents = [{ ...c.newQuoteComponent(), code: 'BASIC_DA', value: 16000 }];
+    expect(c.manualQuoteFile().type).toBe('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  });
 });
 
 describe('Quotation editor defaults', () => {
@@ -103,6 +109,7 @@ describe('Vendor breakup import', () => {
   it('writes the confirmed roles in the component template', async () => {
     const c = make();
     c.vendorDrafts = [draft(), draft({ key: 'C', include: false })];
+    expect(c.vendorQuoteFile().type).toBe('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     const wb = XLSX.read(await c.vendorQuoteFile().arrayBuffer());
     const rows = XLSX.utils.sheet_to_json<any>(wb.Sheets[wb.SheetNames[0]], { defval: '' });
     expect(rows.length).toBe(3);
