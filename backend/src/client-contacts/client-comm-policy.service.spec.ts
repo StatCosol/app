@@ -20,6 +20,13 @@ describe('Per-client communication schedules', () => {
         enabled: true,
         version: 0,
       },
+      {
+        commType: 'MONTHLY_REPORT',
+        requestDay: 2,
+        deadlineDay: 10,
+        enabled: true,
+        version: 0,
+      },
     ]);
     expect(query).toHaveBeenCalledTimes(1);
     expect(query.mock.calls[0][1]).toEqual(['client-a']);

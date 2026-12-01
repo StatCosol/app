@@ -7,7 +7,7 @@ import { DataSource } from 'typeorm';
 import { IsBoolean, IsIn, IsInt, Max, Min } from 'class-validator';
 
 export class ClientCommPolicyDto {
-  @IsIn(['PAYROLL_INPUT_REQUEST', 'MCD_REQUEST'])
+  @IsIn(['PAYROLL_INPUT_REQUEST', 'MCD_REQUEST', 'MONTHLY_REPORT'])
   commType: string;
   @IsInt()
   @Min(1)
@@ -35,6 +35,14 @@ export const COMM_POLICY_DEFAULTS = [
     commType: 'MCD_REQUEST',
     requestDay: 16,
     deadlineDay: 25,
+    enabled: true,
+    version: 0,
+  },
+  // Only 'enabled' applies: approved monthly reports are emailed on the reviewer's send.
+  {
+    commType: 'MONTHLY_REPORT',
+    requestDay: 2,
+    deadlineDay: 10,
     enabled: true,
     version: 0,
   },
