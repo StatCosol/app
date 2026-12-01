@@ -54,6 +54,12 @@ import { AuditLogsModule } from '../audit-logs/audit-logs.module';
 import { AccessModule } from '../access/access.module';
 import { AuditEntryController } from './audit-entry.controller';
 import { AuditEntryService } from './audit-entry.service';
+import { AuditCopilotSuggestionEntity } from './copilot/audit-copilot-suggestion.entity';
+import { AuditCopilotService } from './copilot/audit-copilot.service';
+import {
+  AuditCopilotController,
+  AuditCopilotStatsController,
+} from './copilot/audit-copilot.controller';
 
 @Module({
   imports: [
@@ -66,6 +72,7 @@ import { AuditEntryService } from './audit-entry.service';
       AuditDocumentReviewEntity,
       AuditNonComplianceEntity,
       AuditResubmissionEntity,
+      AuditCopilotSuggestionEntity,
     ]),
     ClientsModule,
     UsersModule,
@@ -96,6 +103,8 @@ import { AuditEntryService } from './audit-entry.service';
     ContractorAuditNcController,
     BranchAuditNcController,
     AuditorObservationsController,
+    AuditCopilotController,
+    AuditCopilotStatsController,
   ],
   providers: [
     ClientAuditAssignmentService,
@@ -114,6 +123,7 @@ import { AuditEntryService } from './audit-entry.service';
     AuditListingService,
     AuditDocumentReviewService,
     AuditNcEscalationJob,
+    AuditCopilotService,
   ],
   exports: [TypeOrmModule, AuditsService],
 })

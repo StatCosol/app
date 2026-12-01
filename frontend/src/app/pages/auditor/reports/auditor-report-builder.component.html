@@ -98,6 +98,19 @@
           Executive Summary
           <textarea autocomplete="off" id="arb-executive-summary" rows="3" name="executiveSummary" [(ngModel)]="model.executiveSummary" [disabled]="!canEdit"></textarea>
         </label>
+        <div class="copilot-summary">
+          <button type="button" class="btn btn-secondary" [disabled]="!canEdit || summaryDrafting" (click)="draftSummaryWithCopilot()">{{ summaryDrafting ? 'Drafting summary…' : 'Draft summary with AI co-pilot' }}</button>
+          @if (summaryDraft) {
+            <div class="copilot-summary__preview">
+              <p class="copilot-summary__meta">{{ summaryDraft.source === 'AI' ? 'AI draft (' + summaryDraft.model + ')' : 'Draft from audit counts (AI not configured)' }} — counts, top risks and repeat findings vs the previous audit. Edit after inserting; it is saved only with the report.</p>
+              <p class="copilot-summary__text">{{ summaryDraft.text }}</p>
+              <div class="copilot-summary__actions">
+                <button type="button" class="btn btn-primary" (click)="useSummaryDraft()">Use this draft</button>
+                <button type="button" class="btn btn-secondary" (click)="discardSummaryDraft()">Discard</button>
+              </div>
+            </div>
+          }
+        </div>
 
         <label class="field">
           Scope
