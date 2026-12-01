@@ -105,6 +105,10 @@ jobs:
         env:
           AUDIT_CLOSURES_TEST_URL: postgresql://postgres:postgres@localhost:5432/statcompy_ci
         run: node scripts/verify-crm-audit-closures.cjs
+      - name: Predictive risk feature SQL regressions
+        env:
+          PREDICTIVE_RISK_TEST_URL: postgresql://postgres:postgres@localhost:5432/statcompy_ci
+        run: node scripts/verify-predictive-risk-postgres.cjs
       - name: Registration test-data isolation regressions
         env:
           REGISTRATION_TEST_URL: postgresql://postgres:postgres@localhost:5432/statcompy_ci

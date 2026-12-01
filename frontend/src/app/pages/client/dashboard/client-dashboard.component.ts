@@ -1,3 +1,4 @@
+import { AtRiskNextMonthComponent } from '../../../shared/ui/at-risk-next-month/at-risk-next-month.component';
 import { LicenceAlertsComponent } from '../../../shared/licence-alerts/licence-alerts.component';
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
 import {
@@ -53,7 +54,7 @@ type ChartKey =
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   selector: 'app-client-dashboard',
-  imports: [LicenceAlertsComponent,IconComponent, CommonModule, FormsModule, RouterModule, BranchAuditKpiComponent, ComplianceCalendarWidgetComponent, ComplianceNotificationCenterComponent, KpiTileComponent],
+  imports: [AtRiskNextMonthComponent, LicenceAlertsComponent,IconComponent, CommonModule, FormsModule, RouterModule, BranchAuditKpiComponent, ComplianceCalendarWidgetComponent, ComplianceNotificationCenterComponent, KpiTileComponent],
   templateUrl: './client-dashboard.component.html',
   styleUrls: ['../shared/client-theme.scss', './client-dashboard.component.scss'],
 })
