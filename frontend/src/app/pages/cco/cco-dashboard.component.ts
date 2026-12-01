@@ -1,3 +1,4 @@
+import { AtRiskNextMonthComponent } from '../../shared/ui/at-risk-next-month/at-risk-next-month.component';
 import { IconComponent } from '../../shared/ui/icon/icon.component';
 import { Component, OnInit, OnDestroy, ChangeDetectorRef , ChangeDetectionStrategy} from '@angular/core';
 import { CommonModule } from '@angular/common';
@@ -44,7 +45,7 @@ interface OversightItem {
   selector: 'app-cco-dashboard',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent,
+  imports: [AtRiskNextMonthComponent, IconComponent,
     CommonModule, FormsModule, PageHeaderComponent, ActionButtonComponent, StatusBadgeComponent,
     DataTableComponent, TableCellDirective, LoadingSpinnerComponent, EmptyStateComponent, KpiTileComponent,
   ],
