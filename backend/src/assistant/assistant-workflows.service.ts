@@ -31,6 +31,8 @@ import {
   NominationDecisionAction,
 } from './approval-actions';
 import { ServiceEntitlementsService } from '../service-entitlements/service-entitlements.service';
+import { ContractorAttendanceAction } from './contractor-attendance-action';
+import { ContractorComputationService } from '../contractor/contractor-computation.service';
 
 @Injectable()
 export class AssistantWorkflowsService {
@@ -44,6 +46,8 @@ export class AssistantWorkflowsService {
     @Optional() private readonly attendance?: AttendanceService,
     @Optional() private readonly auditListing?: AuditListingService,
     @Optional() entitlements?: ServiceEntitlementsService,
+    @Optional()
+    private readonly contractorAttendance?: ContractorComputationService,
   ) {
     // Without the entitlement service the module cannot be confirmed: refuse.
     const employeeCompliance = (clientId: string) =>
@@ -67,6 +71,9 @@ export class AssistantWorkflowsService {
           ]
         : []),
       ...(auditListing ? [new AuditAssignmentAction(auditListing)] : []),
+      ...(contractorAttendance
+        ? [new ContractorAttendanceAction(contractorAttendance)]
+        : []),
       ...(helpdesk
         ? [
             new HelpdeskAction(helpdesk, false),
@@ -94,6 +101,13 @@ export class AssistantWorkflowsService {
         : []),
       ...(user.roleCode === 'CLIENT'
         ? ['leave.decide', 'nominations.decide']
+        : []),
+      // Branch reviewers only, as on the attendance approval page.
+      ...(this.contractorAttendance &&
+      (user.roleCode === 'BRANCH_DESK' ||
+        (user.roleCode === 'CLIENT' &&
+          String(user.userType || '').toUpperCase() === 'BRANCH'))
+        ? ['contractor-attendance.decide']
         : []),
       ...(this.attendance && user.roleCode === 'CLIENT'
         ? ['attendance.record-manual', 'attendance.approve-manual']

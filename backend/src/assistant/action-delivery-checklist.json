@@ -148,7 +148,8 @@
       "audits.review-report",
       "admin.configure-compliance-item",
       "leave.decide",
-      "nominations.decide"
+      "nominations.decide",
+      "contractor-attendance.decide"
     ],
     "existingPageOperations": [
       "Payroll calculation/import",

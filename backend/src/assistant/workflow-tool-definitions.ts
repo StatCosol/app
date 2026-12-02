@@ -1,6 +1,25 @@
 /** These are fixed server-owned tools, never arbitrary endpoints or method names. */
 export const WORKFLOW_TOOLS = [
   {
+    action: 'contractor-attendance.decide',
+    name: 'prepare_contractor_attendance_decision',
+    description:
+      "Preview approving a contractor's submitted monthly attendance exactly as submitted, or returning it to the contractor. Use the id of the item from waiting_items; never guess an id. Only after the user names the contractor, the month and the decision, and gives review remarks in their own words. Cannot change days or overtime: corrections are made on the attendance approval page. Does not execute.",
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['id', 'decision', 'remarks'],
+      properties: {
+        id: { type: 'string' },
+        decision: { type: 'string', enum: ['APPROVE', 'RETURN'] },
+        remarks: {
+          type: 'string',
+          description: 'Review remarks, at least 5 characters',
+        },
+      },
+    },
+  },
+  {
     action: 'leave.decide',
     name: 'prepare_leave_decision',
     description:
