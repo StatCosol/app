@@ -250,7 +250,8 @@ export class AssistantService {
             },
           }));
     const canPrepare = !!authorization && !!this.workflows?.available(user);
-    if (canPrepare)
+    const actions = canPrepare ? this.workflows!.actions(user) : [];
+    if (actions.includes('billing.record-payment'))
       toolDefs.push({
         type: 'function',
         function: {
@@ -294,15 +295,132 @@ export class AssistantService {
           },
         },
       });
+    if (actions.includes('support.change-status'))
+      toolDefs.push({
+        type: 'function',
+        function: {
+          name: 'prepare_support_status',
+          description:
+            'Preview a support-ticket status change explicitly requested by the user. Ask for the exact ticket ID and desired status. Does not execute.',
+          parameters: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['ticketId', 'status'],
+            properties: {
+              ticketId: { type: 'string' },
+              status: {
+                type: 'string',
+                enum: [
+                  'OPEN',
+                  'IN_PROGRESS',
+                  'AWAITING_CLIENT',
+                  'RESOLVED',
+                  'CLOSED',
+                ],
+              },
+            },
+          },
+        },
+      });
+    if (actions.includes('registrations.review-request'))
+      toolDefs.push({
+        type: 'function',
+        function: {
+          name: 'prepare_registration_review',
+          description:
+            'Preview review, correction, resubmission or approval of a registration request. Ask for ID, current status, actual/test scope and remarks. Never invent remarks or bypass approval stages.',
+          parameters: {
+            type: 'object',
+            additionalProperties: false,
+            required: [
+              'ticketId',
+              'action',
+              'expectedStatus',
+              'recordScope',
+              'remarks',
+            ],
+            properties: {
+              ticketId: { type: 'string' },
+              action: {
+                type: 'string',
+                enum: ['REVIEW', 'CORRECTION', 'RESUBMIT', 'APPROVE'],
+              },
+              expectedStatus: {
+                type: 'string',
+                enum: [
+                  'OPEN',
+                  'IN_PROGRESS',
+                  'AWAITING_CLIENT',
+                  'RESOLVED',
+                  'CLOSED',
+                ],
+              },
+              recordScope: { type: 'string', enum: ['ACTUAL', 'TEST'] },
+              remarks: { type: 'string' },
+            },
+          },
+        },
+      });
+    if (actions.includes('requests.create'))
+      toolDefs.push({
+        type: 'function',
+        function: {
+          name: 'prepare_request_submission',
+          description:
+            'Preview a support or registration request. Ask for branch ID, category, request type, actual/test scope, priority and complete description. Existing registration requests need Registration ID: <id> in the description. Do not invent these details; no attachments are uploaded by this tool.',
+          parameters: {
+            type: 'object',
+            additionalProperties: false,
+            required: [
+              'branchId',
+              'category',
+              'requestType',
+              'isTest',
+              'priority',
+              'description',
+            ],
+            properties: {
+              branchId: { type: 'string' },
+              category: {
+                type: 'string',
+                enum: [
+                  'PF',
+                  'ESI',
+                  'PAYSLIP',
+                  'COMPLIANCE',
+                  'AUDIT',
+                  'GENERIC',
+                ],
+              },
+              requestType: {
+                type: 'string',
+                enum: [
+                  'GENERAL',
+                  'REGISTRATION_APPLY',
+                  'REGISTRATION_AMEND',
+                  'REGISTRATION_RENEW',
+                  'REGISTRATION_CLOSE',
+                ],
+              },
+              isTest: { type: 'boolean' },
+              priority: {
+                type: 'string',
+                enum: ['LOW', 'NORMAL', 'HIGH', 'CRITICAL'],
+              },
+              description: { type: 'string' },
+            },
+          },
+        },
+      });
     const prompt = canPrepare
       ? this.systemPrompt(scope)
           .replace(
             '- You are read-only. You cannot create, edit, approve, reject, submit, upload, send or delete anything. If asked to, say so and point to the record so the user can do it themselves.',
-            '- You may prepare invoice payment previews using prepare_invoice_payment. Ask for missing amounts, dates, references and deductions. Never assume full payment or zero deductions. No tools execute payments. Even if the user says confirm in chat, only the separate Confirm button executes. Other mutations are not supported yet. Never claim a payment was recorded from a preview.',
+            '- You may prepare only the workflows offered in your tools. Ask for missing IDs, amounts, dates, references, scope and remarks. Never assume full payment or zero deductions. No tools execute changes. Even if the user says confirm in chat, only the separate Confirm button executes. Other mutations are not supported yet. Never claim a change was saved from a preview.',
           )
           .replace(
             'a read-only assistant',
-            'an assistant with payment previews',
+            'an assistant with workflow previews',
           )
       : this.systemPrompt(scope);
     const messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [
@@ -381,17 +499,24 @@ export class AssistantService {
             args = {};
           }
           toolsUsed.push(call.function.name);
-          if (call.function.name === 'prepare_invoice_payment' && canPrepare) {
+          const actionName: Record<string, string> = {
+            prepare_invoice_payment: 'billing.record-payment',
+            prepare_support_status: 'support.change-status',
+            prepare_registration_review: 'registrations.review-request',
+            prepare_request_submission: 'requests.create',
+          };
+          if (actions.includes(actionName[call.function.name])) {
             try {
               const action = await this.workflows!.prepare(
                 user,
-                authorization,
+                authorization || '',
                 args,
+                actionName[call.function.name],
               );
               return {
                 status: 'OK',
                 answer:
-                  'Review the payment details below. Nothing has been recorded yet. Confirm to record this receipt.',
+                  'Review the proposed changes below. Nothing has been recorded yet. Confirm to apply this action.',
                 citations: [],
                 toolsUsed,
                 tokens,
@@ -402,7 +527,7 @@ export class AssistantService {
               const message =
                 error instanceof HttpException && error.getStatus() < 500
                   ? error.message
-                  : 'Payment preview is temporarily unavailable. No payment was recorded.';
+                  : 'Action preview is temporarily unavailable. No changes were recorded.';
               return {
                 status: 'OK',
                 answer: message,

@@ -8,7 +8,7 @@ import {
   Post,
   UseGuards,
 } from '@nestjs/common';
-import { IsObject } from 'class-validator';
+import { IsObject, IsIn } from 'class-validator';
 import { Throttle } from '@nestjs/throttler';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
@@ -20,17 +20,33 @@ import { AssistantWorkflowsService } from './assistant-workflows.service';
 class PreparePaymentBody {
   @IsObject() input: Record<string, unknown>;
 }
+class PrepareWorkflowBody extends PreparePaymentBody {
+  @IsIn([
+    'billing.record-payment',
+    'support.change-status',
+    'registrations.review-request',
+    'requests.create',
+  ])
+  action: string;
+}
 
 @Controller({ path: 'assistant/actions', version: '1' })
 @UseGuards(JwtAuthGuard, RolesGuard)
-@Roles('ADMIN', 'ACCOUNTS')
+@Roles('ADMIN', 'ACCOUNTS', 'CLIENT', 'CRM', 'PF_TEAM')
 @Throttle({ default: { limit: 10, ttl: 60000 } })
 export class AssistantWorkflowsController {
   constructor(private readonly workflows: AssistantWorkflowsService) {}
   @Get('capabilities') capabilities(@CurrentUser() user: ReqUser) {
     return {
-      actions: this.workflows.available(user) ? ['billing.record-payment'] : [],
+      actions: this.workflows.actions(user),
     };
+  }
+  @Post('prepare') prepareWorkflow(
+    @CurrentUser() user: ReqUser,
+    @Headers('authorization') auth: string,
+    @Body() body: PrepareWorkflowBody,
+  ) {
+    return this.workflows.prepare(user, auth, body.input, body.action);
   }
   @Post('payments/prepare') prepare(
     @CurrentUser() user: ReqUser,

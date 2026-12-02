@@ -3,7 +3,11 @@
   "liveMutationsEnabled": false,
   "foundation": {
     "confirmationProtocol": "IMPLEMENTED",
-    "isolatedUnitTests": { "assistantAndBillingPassed": 266, "browserPassed": 9, "failed": 0 },
+    "isolatedUnitTests": {
+      "assistantHelpdeskAndBillingPassed": 352,
+      "browserPassed": 9,
+      "failed": 0
+    },
     "typeCheck": "PASSED",
     "changedFileLint": "PASSED",
     "durableTransactionStore": "IMPLEMENTED_NOT_MIGRATED",
@@ -12,18 +16,68 @@
     "previewAndConfirmationUI": "IMPLEMENTED_BROWSER_TESTS_PASSED",
     "productionBuilds": "PASSED",
     "enablement": "ASK_STATCO_ACTIONS_ENABLED=true; disabled by default",
-    "releaseChecks": "PENDING"
+    "releaseChecks": "PREVIOUS_PUSH_PASSED; NEW_WORKFLOW_BATCH_PENDING"
   },
   "modules": [
-    { "name": "Billing", "firstWorkflow": "Preview and record invoice payment", "status": "CONNECTED_AND_LOCALLY_TESTED_NOT_DEPLOYED", "pending": ["Release checks", "Live isolated validation"] },
-    { "name": "Payroll", "firstWorkflow": "Prepare draft and submit for approval", "status": "PENDING" },
-    { "name": "Attendance", "firstWorkflow": "Preview scoped attendance submission", "status": "PENDING" },
-    { "name": "Compliance", "firstWorkflow": "Submit evidence and correction", "status": "PENDING" },
-    { "name": "Registrations", "firstWorkflow": "Submit registration request", "status": "PENDING" },
-    { "name": "Audits", "firstWorkflow": "Preview assignment and route report approval", "status": "PENDING" },
-    { "name": "Employees and contractors", "firstWorkflow": "Preview registration changes", "status": "PENDING" },
-    { "name": "Support", "firstWorkflow": "Create and assign ticket", "status": "PENDING" },
-    { "name": "Administration", "firstWorkflow": "Authorized settings changes", "status": "PENDING" }
+    {
+      "name": "Billing",
+      "firstWorkflow": "Preview and record invoice payment",
+      "status": "CONNECTED_AND_LOCALLY_TESTED_NOT_DEPLOYED",
+      "pending": [
+        "Release checks",
+        "Live isolated validation"
+      ]
+    },
+    {
+      "name": "Payroll",
+      "firstWorkflow": "Prepare draft and submit for approval",
+      "status": "PENDING"
+    },
+    {
+      "name": "Attendance",
+      "firstWorkflow": "Preview scoped attendance submission",
+      "status": "PENDING"
+    },
+    {
+      "name": "Compliance",
+      "firstWorkflow": "Submit evidence and correction",
+      "status": "PENDING"
+    },
+    {
+      "name": "Registrations",
+      "firstWorkflow": "Submit request, CRM review/correction, client resubmission and CRM approval",
+      "status": "CONNECTED_AND_LOCALLY_TESTED_NOT_DEPLOYED",
+      "pending": [
+        "Release checks",
+        "Live isolated validation",
+        "Chat attachment upload and report export"
+      ]
+    },
+    {
+      "name": "Audits",
+      "firstWorkflow": "Preview assignment and route report approval",
+      "status": "PENDING"
+    },
+    {
+      "name": "Employees and contractors",
+      "firstWorkflow": "Preview registration changes",
+      "status": "PENDING"
+    },
+    {
+      "name": "Support",
+      "firstWorkflow": "Create request and update status through existing role permissions",
+      "status": "CONNECTED_AND_LOCALLY_TESTED_NOT_DEPLOYED",
+      "pending": [
+        "Release checks",
+        "Live isolated validation",
+        "Assignment, attachments and replies"
+      ]
+    },
+    {
+      "name": "Administration",
+      "firstWorkflow": "Authorized settings changes",
+      "status": "PENDING"
+    }
   ],
   "learning": {
     "status": "DESIGN_PENDING_IMPLEMENTATION",

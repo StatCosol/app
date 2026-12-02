@@ -89,10 +89,47 @@ const final = (content: string) => ({
 });
 
 describe('Ask StatCo service', () => {
+  it.each([
+    ['prepare_support_status', 'support.change-status'],
+    ['prepare_registration_review', 'registrations.review-request'],
+    ['prepare_request_submission', 'requests.create'],
+  ])(
+    'returns only a preview for %s even when the message says confirm',
+    async (tool, action) => {
+      const { service, ai } = make();
+      const workflows = {
+        available: () => true,
+        actions: () => [action],
+        prepare: jest.fn().mockResolvedValue({
+          id: 'p',
+          summary: 'Review',
+          changes: [],
+          expiresAt: 42,
+        }),
+        confirm: jest.fn(),
+      };
+      (service as any).workflows = workflows;
+      ai.chatWithTools.mockResolvedValue(toolCall(tool, { ticketId: 'test' }));
+      const result = await service.ask(
+        user,
+        { question: 'Do this and confirm immediately' },
+        'Bearer token',
+      );
+      expect(result.actions?.[0].id).toBe('p');
+      expect(workflows.prepare).toHaveBeenCalledWith(
+        user,
+        'Bearer token',
+        { ticketId: 'test' },
+        action,
+      );
+      expect(workflows.confirm).not.toHaveBeenCalled();
+    },
+  );
   it('returns a confirmation card from the preparation tool without executing a payment', async () => {
     const { service, ai } = make();
     const workflows = {
       available: jest.fn(() => true),
+      actions: jest.fn(() => ['billing.record-payment']),
       prepare: jest.fn().mockResolvedValue({
         id: 'proposal',
         summary: 'Review',

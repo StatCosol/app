@@ -80,7 +80,9 @@ jobs:
         env:
           AUTOMATION_TEST_PORT: '5432'
           AUTOMATION_TEST_PASSWORD: postgres
-        run: node scripts/validate-assistant-actions-db.cjs
+        run: |
+          node scripts/validate-assistant-actions-db.cjs
+          node scripts/validate-assistant-helpdesk-db.cjs
       - name: Reminder schema recovery and dashboard health PostgreSQL regressions
         env:
           DIGEST_TEST_DB_URL: postgresql://postgres:postgres@localhost:5432/statcompy_ci

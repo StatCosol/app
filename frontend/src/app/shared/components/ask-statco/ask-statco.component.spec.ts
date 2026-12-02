@@ -169,7 +169,7 @@ describe('Ask StatCo panel', () => {
     request.flush({status:'COMPLETED',summary:'Receipt TEST/001 recorded'});
     f.detectChanges();
     expect(f.nativeElement.textContent).toContain('Receipt TEST/001 recorded');
-    expect(f.nativeElement.textContent).not.toContain('Confirm payment');
+    expect(f.nativeElement.textContent).not.toContain('Confirm action');
   });
 
   it('retains the same proposal after an uncertain response and ignores old-session completion',async()=>{

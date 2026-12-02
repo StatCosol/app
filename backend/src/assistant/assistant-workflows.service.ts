@@ -3,6 +3,7 @@ import {
   ForbiddenException,
   NotFoundException,
   BadRequestException,
+  Optional,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DataSource } from 'typeorm';
@@ -12,6 +13,8 @@ import { InvoicePaymentsService } from '../accounts-billing/services/invoice-pay
 import { AssistantActions, ActionActor } from './assistant-actions';
 import { PostgresActionStore } from './assistant-action-store';
 import { InvoicePaymentAction } from './invoice-payment-action';
+import { HelpdeskAction, HelpdeskCreateAction } from './helpdesk-actions';
+import { HelpdeskService } from '../helpdesk/helpdesk.service';
 
 @Injectable()
 export class AssistantWorkflowsService {
@@ -20,17 +23,45 @@ export class AssistantWorkflowsService {
     private readonly db: DataSource,
     payments: InvoicePaymentsService,
     private readonly config: ConfigService,
+    @Optional() private readonly helpdesk?: HelpdeskService,
   ) {
     this.engine = new AssistantActions(new PostgresActionStore(db), [
       new InvoicePaymentAction(payments),
+      ...(helpdesk
+        ? [
+            new HelpdeskAction(helpdesk, false),
+            new HelpdeskAction(helpdesk, true),
+            new HelpdeskCreateAction(helpdesk),
+          ]
+        : []),
     ]);
   }
   available(user: ReqUser): boolean {
-    return (
-      this.config.get('ASK_STATCO_ACTIONS_ENABLED') === 'true' &&
-      this.config.get('ASK_STATCO_DISABLED') !== 'true' &&
-      ['ADMIN', 'ACCOUNTS'].includes(user.roleCode)
-    );
+    return this.actions(user).length > 0;
+  }
+  actions(user: ReqUser): string[] {
+    if (
+      !(
+        this.config.get('ASK_STATCO_ACTIONS_ENABLED') === 'true' &&
+        this.config.get('ASK_STATCO_DISABLED') !== 'true'
+      )
+    )
+      return [];
+    return [
+      ...(['ADMIN', 'ACCOUNTS'].includes(user.roleCode)
+        ? ['billing.record-payment']
+        : []),
+      ...(this.helpdesk &&
+      ['CLIENT', 'ADMIN', 'CRM', 'PF_TEAM'].includes(user.roleCode)
+        ? ['support.change-status']
+        : []),
+      ...(this.helpdesk && ['CLIENT', 'CRM'].includes(user.roleCode)
+        ? ['registrations.review-request']
+        : []),
+      ...(this.helpdesk && user.roleCode === 'CLIENT'
+        ? ['requests.create']
+        : []),
+    ];
   }
   private actor(user: ReqUser, authorization: string): ActionActor {
     if (!this.available(user) || !authorization?.startsWith('Bearer '))
@@ -44,8 +75,20 @@ export class AssistantWorkflowsService {
     user: ReqUser,
     authorization: string,
     raw: Record<string, unknown>,
+    action = 'billing.record-payment',
   ) {
     const actor = this.actor(user, authorization);
+    if (!this.actions(user).includes(action))
+      throw new ForbiddenException('Your role cannot perform this action');
+    if (action !== 'billing.record-payment') {
+      const proposal = await this.engine.prepare(actor, action, raw);
+      return {
+        id: proposal.id,
+        summary: proposal.preview.summary,
+        changes: proposal.preview.changes,
+        expiresAt: proposal.expiresAt,
+      };
+    }
     const { invoiceNumber, ...payment } = raw;
     if (
       typeof invoiceNumber !== 'string' ||

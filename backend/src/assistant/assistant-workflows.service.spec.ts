@@ -2,7 +2,7 @@ import { AssistantWorkflowsService } from './assistant-workflows.service';
 
 describe('Assistant workflow boundaries', () => {
   const user = { id: 'u', userId: 'u', roleCode: 'ACCOUNTS' } as any;
-  function make(enabled = 'true') {
+  function make(enabled = 'true', withHelpdesk = false) {
     const db = { query: jest.fn().mockResolvedValue([{ id: 'invoice' }]) };
     const config = {
       get: (key: string) =>
@@ -12,6 +12,7 @@ describe('Assistant workflow boundaries', () => {
       db as any,
       {} as any,
       config as any,
+      withHelpdesk ? ({} as any) : undefined,
     );
     const engine = {
       prepare: jest.fn().mockResolvedValue({
@@ -64,6 +65,34 @@ describe('Assistant workflow boundaries', () => {
     expect(engine.confirm).toHaveBeenCalledWith(
       expect.objectContaining({ userId: 'u' }),
       'proposal-id',
+    );
+  });
+  it('offers only role-authorized actions and never looks up an invoice for CRM', async () => {
+    const { service, db, engine } = make('true', true);
+    const crm = { ...user, roleCode: 'CRM' };
+    expect(service.actions(crm)).toEqual([
+      'support.change-status',
+      'registrations.review-request',
+    ]);
+    await expect(
+      service.prepare(crm, 'Bearer secret', { invoiceNumber: 'INV' }),
+    ).rejects.toThrow('cannot perform');
+    expect(db.query).not.toHaveBeenCalled();
+    const input = { ticketId: 'ticket', action: 'REVIEW' };
+    await service.prepare(
+      crm,
+      'Bearer secret',
+      input,
+      'registrations.review-request',
+    );
+    expect(engine.prepare).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: 'u' }),
+      'registrations.review-request',
+      input,
+    );
+    expect(service.actions({ ...user, roleCode: 'AUDITOR' })).toEqual([]);
+    expect(service.actions({ ...user, roleCode: 'ADMIN' })).not.toContain(
+      'registrations.review-request',
     );
   });
 });

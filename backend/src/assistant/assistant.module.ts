@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { HelpdeskModule } from '../helpdesk/helpdesk.module';
 import { AccountsBillingModule } from '../accounts-billing/accounts-billing.module';
 import { AssistantWorkflowsService } from './assistant-workflows.service';
 import { AssistantWorkflowsController } from './assistant-workflows.controller';
@@ -10,7 +11,7 @@ import { AssistantToolsService } from './assistant-tools.service';
 import { AssistantService } from './assistant.service';
 
 @Module({
-  imports: [AccessModule, AiModule, AccountsBillingModule],
+  imports: [AccessModule, AiModule, AccountsBillingModule, HelpdeskModule],
   controllers: [AssistantController, AssistantWorkflowsController],
   providers: [
     AssistantService,

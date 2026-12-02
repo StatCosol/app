@@ -43,7 +43,12 @@ export interface ActionAdapter<Tx> {
   /** Recheck live role, tenant, branch and record permissions; fail closed. */
   authorize(tx: Tx, actor: ActionActor, input: unknown): Promise<void>;
   /** Lock affected records when lock=true; preserve lock order across adapters. */
-  preview(tx: Tx, input: unknown, lock: boolean): Promise<ActionPreview>;
+  preview(
+    tx: Tx,
+    input: unknown,
+    lock: boolean,
+    actor?: ActionActor,
+  ): Promise<ActionPreview>;
   /** Invoke domain logic, retaining approval requirements and balance invariants. */
   execute(tx: Tx, actor: ActionActor, input: unknown): Promise<ActionResult>;
 }
@@ -124,7 +129,7 @@ export class AssistantActions<Tx> {
     const input = structuredClone(adapter.validate(rawInput));
     return this.store.transaction(async (tx) => {
       await adapter.authorize(tx, actor, input);
-      const preview = await adapter.preview(tx, input, false);
+      const preview = await adapter.preview(tx, input, false, actor);
       if (!preview.revision || !preview.summary || !preview.changes.length) {
         throw new BadRequestException('A complete change preview is required');
       }
@@ -154,7 +159,7 @@ export class AssistantActions<Tx> {
         throw new ConflictException('Action was cancelled');
       if (proposal.expiresAt <= this.now())
         throw new ConflictException('Preview expired; prepare it again');
-      const current = await adapter.preview(tx, proposal.input, true);
+      const current = await adapter.preview(tx, proposal.input, true, actor);
       const previewKey = (p: ActionPreview) =>
         JSON.stringify([
           p.summary,

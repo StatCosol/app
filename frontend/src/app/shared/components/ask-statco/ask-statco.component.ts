@@ -107,7 +107,7 @@ export interface AskTurn {
                     @if (action.message) { <p role="status">{{ action.message }}</p> }
                     @if (!action.status) {
                       <p>Confirm only after checking these details. The preview expires after 10 minutes.</p>
-                      <button type="button" class="ask-ghost" [disabled]="action.busy" (click)="runAction(action, 'confirm')">{{ action.busy ? 'Checking…' : 'Confirm payment' }}</button>
+                      <button type="button" class="ask-ghost" [disabled]="action.busy" (click)="runAction(action, 'confirm')">{{ action.busy ? 'Checking…' : 'Confirm action' }}</button>
                       <button type="button" class="ask-ghost" [disabled]="action.busy" (click)="runAction(action, 'cancel')">Cancel</button>
                     } @else { <p>{{ action.status }}</p> }
                   </section>
@@ -320,11 +320,11 @@ export class AskStatcoComponent {
     this.updateAction(action.id,{busy:true,message:undefined});
     this.http.post<{status:'COMPLETED'|'AWAITING_APPROVAL'|'CANCELLED';summary?:string}>(`${this.api}/actions/${encodeURIComponent(action.id)}/${operation}`,{})
       .pipe(timeout(60000),takeUntilDestroyed(this.destroyRef)).subscribe({
-        next:result=>{if(generation===this.generation) this.updateAction(action.id,{busy:false,status:result.status,message:result.summary || 'Action cancelled. No payment was recorded by this proposal.'});},
+        next:result=>{if(generation===this.generation) this.updateAction(action.id,{busy:false,status:result.status,message:result.summary || 'Action cancelled. No changes were made by this proposal.'});},
         error:(err:HttpErrorResponse)=>{
           if(generation!==this.generation) return;
           const detail=err.error?.message;
-          this.updateAction(action.id,{busy:false,message:typeof detail==='string'?detail:'Could not verify the result. Retry this same confirmation to retrieve its status without creating another payment.'});
+          this.updateAction(action.id,{busy:false,message:typeof detail==='string'?detail:'Could not verify the result. Retry this same confirmation to retrieve its status without repeating the action.'});
         },
       });
   }
