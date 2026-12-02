@@ -89,6 +89,60 @@ const final = (content: string) => ({
 });
 
 describe('Ask StatCo service', () => {
+  it('returns a confirmation card from the preparation tool without executing a payment', async () => {
+    const { service, ai } = make();
+    const workflows = {
+      available: jest.fn(() => true),
+      prepare: jest.fn().mockResolvedValue({
+        id: 'proposal',
+        summary: 'Review',
+        changes: [],
+        expiresAt: 42,
+      }),
+      confirm: jest.fn(),
+    };
+    (service as any).workflows = workflows;
+    ai.chatWithTools.mockResolvedValue(
+      toolCall('prepare_invoice_payment', {
+        invoiceNumber: 'TEST/001',
+        amountReceived: 100,
+      }),
+    );
+    const answer = await service.ask(
+      { ...user, roleCode: 'ACCOUNTS' },
+      { question: 'Record receipt' },
+      'Bearer token',
+    );
+    expect(answer.actions).toEqual([
+      { id: 'proposal', summary: 'Review', changes: [], expiresAt: 42 },
+    ]);
+    expect(answer.answer).toContain('Nothing has been recorded');
+    expect(workflows.confirm).not.toHaveBeenCalled();
+    const definitions = ai.chatWithTools.mock.calls[0][1];
+    expect(
+      definitions.some(
+        (t: any) => t.function.name === 'prepare_invoice_payment',
+      ),
+    ).toBe(true);
+    expect(
+      definitions.some((t: any) => /confirm|execute/.test(t.function.name)),
+    ).toBe(false);
+  });
+
+  it('never exposes payment preparation to an unauthorized caller', async () => {
+    const { service, ai } = make();
+    const workflows = { available: jest.fn(() => false), prepare: jest.fn() };
+    (service as any).workflows = workflows;
+    ai.chatWithTools.mockResolvedValue(final('Read only'));
+    await service.ask(user, { question: 'Mark paid' }, 'Bearer token');
+    expect(
+      ai.chatWithTools.mock.calls[0][1].some(
+        (t: any) => t.function.name === 'prepare_invoice_payment',
+      ),
+    ).toBe(false);
+    expect(workflows.prepare).not.toHaveBeenCalled();
+  });
+
   it('returns a friendly message without calling or logging AI when AI is not configured', async () => {
     const { service, ai, log } = make({ ready: false });
     const out = await service.ask(user, { question: 'What is overdue?' });

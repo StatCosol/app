@@ -9,7 +9,11 @@ import { IsUUID, validateSync } from 'class-validator';
 import { RecordPaymentDto } from '../accounts-billing/dto';
 import { Invoice } from '../accounts-billing/entities';
 import { InvoicePaymentsService } from '../accounts-billing/services/invoice-payments.service';
-import { InvoiceStatus, InvoiceType } from '../accounts-billing/enums';
+import {
+  InvoiceStatus,
+  InvoiceType,
+  PaymentMode,
+} from '../accounts-billing/enums';
 import {
   ActionActor,
   ActionAdapter,
@@ -22,7 +26,7 @@ class PaymentActionInput extends RecordPaymentDto {
   invoiceId: string;
 }
 
-/** Not registered with the live assistant until end-to-end confirmation tests pass. */
+/** Registered behind ASK_STATCO_ACTIONS_ENABLED; retains billing permissions. */
 export class InvoicePaymentAction implements ActionAdapter<EntityManager> {
   readonly name = 'billing.record-payment';
   constructor(private readonly payments: InvoicePaymentsService) {}
@@ -57,7 +61,10 @@ export class InvoicePaymentAction implements ActionAdapter<EntityManager> {
     ) {
       throw new BadRequestException('Net receipt must be positive');
     }
-    if (input.paymentMode !== 'CASH' && !input.referenceNumber?.trim()) {
+    if (
+      input.paymentMode !== PaymentMode.CASH &&
+      !input.referenceNumber?.trim()
+    ) {
       throw new BadRequestException('Provide the payment reference');
     }
     return input;

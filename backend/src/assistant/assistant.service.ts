@@ -1,4 +1,11 @@
-import { HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common';
+import {
+  HttpException,
+  HttpStatus,
+  Injectable,
+  Logger,
+  Optional,
+} from '@nestjs/common';
+import { AssistantWorkflowsService } from './assistant-workflows.service';
 import { ConfigService } from '@nestjs/config';
 import type OpenAI from 'openai';
 import { ReqUser } from '../access/access-scope.service';
@@ -31,6 +38,7 @@ export interface AssistantAnswer {
   citations: AssistantCitation[];
   toolsUsed: string[];
   readOnly: true;
+  actions?: Awaited<ReturnType<AssistantWorkflowsService['prepare']>>[];
 }
 
 const MAX_ROUNDS = 4;
@@ -70,6 +78,7 @@ export class AssistantService {
     private readonly scopes: AssistantScopeService,
     private readonly tools: AssistantToolsService,
     private readonly config: ConfigService,
+    @Optional() private readonly workflows?: AssistantWorkflowsService,
   ) {}
 
   private disabled() {
@@ -88,7 +97,11 @@ export class AssistantService {
       : { available: false, reason: AI_NOT_CONFIGURED_MESSAGE };
   }
 
-  async ask(user: ReqUser, dto: AskAssistantDto): Promise<AssistantAnswer> {
+  async ask(
+    user: ReqUser,
+    dto: AskAssistantDto,
+    authorization?: string,
+  ): Promise<AssistantAnswer> {
     const reply = (
       status: AssistantAnswerStatus,
       answer: string,
@@ -141,7 +154,13 @@ export class AssistantService {
       });
 
     try {
-      const result = await this.converse(user, scope, question, dto);
+      const result = await this.converse(
+        user,
+        scope,
+        question,
+        dto,
+        authorization,
+      );
       if (logId)
         await this.requestLog
           .completeRequest(
@@ -161,12 +180,15 @@ export class AssistantService {
           .catch((err) =>
             this.logger.warn(`Ask StatCo response log failed: ${err?.message}`),
           );
-      return reply(
-        result.status,
-        result.answer,
-        result.citations,
-        result.toolsUsed,
-      );
+      return {
+        ...reply(
+          result.status,
+          result.answer,
+          result.citations,
+          result.toolsUsed,
+        ),
+        ...(result.actions?.length ? { actions: result.actions } : {}),
+      };
     } catch (err: any) {
       this.logger.error(`Ask StatCo failed: ${err?.message}`, err?.stack);
       if (logId)
@@ -205,6 +227,7 @@ export class AssistantService {
     scope: AssistantScope,
     question: string,
     dto: AskAssistantDto,
+    authorization?: string,
   ): Promise<{
     status: AssistantAnswerStatus;
     answer: string;
@@ -212,6 +235,7 @@ export class AssistantService {
     toolsUsed: string[];
     tokens: number;
     model?: string;
+    actions?: Awaited<ReturnType<AssistantWorkflowsService['prepare']>>[];
   }> {
     const refs = new CitationCollector();
     const toolDefs: OpenAI.Chat.Completions.ChatCompletionTool[] =
@@ -225,8 +249,64 @@ export class AssistantService {
               parameters: t.parameters,
             },
           }));
+    const canPrepare = !!authorization && !!this.workflows?.available(user);
+    if (canPrepare)
+      toolDefs.push({
+        type: 'function',
+        function: {
+          name: 'prepare_invoice_payment',
+          description:
+            'Prepare a payment preview ONLY after the user requests it and supplies invoice number, gross amount, date, mode, reference and deductions. Never invent payment data. Does not record payment. User must click Confirm.',
+          parameters: {
+            type: 'object',
+            additionalProperties: false,
+            required: [
+              'invoiceNumber',
+              'amountReceived',
+              'paymentDate',
+              'paymentMode',
+              'tdsAmount',
+              'otherDeduction',
+            ],
+            properties: {
+              invoiceNumber: { type: 'string' },
+              amountReceived: { type: 'number' },
+              paymentDate: { type: 'string', description: 'YYYY-MM-DD' },
+              paymentMode: {
+                type: 'string',
+                enum: [
+                  'CASH',
+                  'BANK_TRANSFER',
+                  'UPI',
+                  'CHEQUE',
+                  'DD',
+                  'NEFT',
+                  'RTGS',
+                  'IMPS',
+                ],
+              },
+              referenceNumber: { type: 'string' },
+              tdsAmount: { type: 'number' },
+              otherDeduction: { type: 'number' },
+              bankName: { type: 'string' },
+              remarks: { type: 'string' },
+            },
+          },
+        },
+      });
+    const prompt = canPrepare
+      ? this.systemPrompt(scope)
+          .replace(
+            '- You are read-only. You cannot create, edit, approve, reject, submit, upload, send or delete anything. If asked to, say so and point to the record so the user can do it themselves.',
+            '- You may prepare invoice payment previews using prepare_invoice_payment. Ask for missing amounts, dates, references and deductions. Never assume full payment or zero deductions. No tools execute payments. Even if the user says confirm in chat, only the separate Confirm button executes. Other mutations are not supported yet. Never claim a payment was recorded from a preview.',
+          )
+          .replace(
+            'a read-only assistant',
+            'an assistant with payment previews',
+          )
+      : this.systemPrompt(scope);
     const messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [
-      { role: 'system', content: this.systemPrompt(scope) },
+      { role: 'system', content: prompt },
       // Earlier turns give follow-ups context; their record refs are not
       // reusable (refs are per answer), so the model re-runs lookups.
       ...(dto.history || []).slice(-6).map((turn) => ({
@@ -301,6 +381,38 @@ export class AssistantService {
             args = {};
           }
           toolsUsed.push(call.function.name);
+          if (call.function.name === 'prepare_invoice_payment' && canPrepare) {
+            try {
+              const action = await this.workflows!.prepare(
+                user,
+                authorization,
+                args,
+              );
+              return {
+                status: 'OK',
+                answer:
+                  'Review the payment details below. Nothing has been recorded yet. Confirm to record this receipt.',
+                citations: [],
+                toolsUsed,
+                tokens,
+                model,
+                actions: [action],
+              };
+            } catch (error) {
+              const message =
+                error instanceof HttpException && error.getStatus() < 500
+                  ? error.message
+                  : 'Payment preview is temporarily unavailable. No payment was recorded.';
+              return {
+                status: 'OK',
+                answer: message,
+                citations: [],
+                toolsUsed,
+                tokens,
+                model,
+              };
+            }
+          }
           output = await this.tools
             .run(call.function.name, args, scope, refs)
             .catch((err) => {

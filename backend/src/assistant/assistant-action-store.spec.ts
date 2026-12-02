@@ -63,7 +63,7 @@ describe('Postgres action storage contract', () => {
       transaction: async (work: any) => work(tx),
     } as any);
     // Capture the persisted hash through the public insert contract.
-    await store.insert(tx as any, proposal);
+    await store.insert(tx, proposal);
     const sessionHash = tx.query.mock.calls[0][1][2];
     const execute = jest.fn(async () => ({
       status: 'COMPLETED' as const,

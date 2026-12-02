@@ -64,8 +64,7 @@ export interface ActionStore<Tx> {
 }
 
 /**
- * Shared execution protocol, deliberately not exposed as an HTTP endpoint until
- * a durable store and individually tested domain adapters are registered.
+ * Shared execution protocol behind authenticated workflow endpoints.
  * Models may prepare proposals; only an authenticated user confirmation may
  * call confirm. No SQL, arbitrary URLs or arbitrary methods are model tools.
  */

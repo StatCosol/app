@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Headers,
   HttpCode,
   Post,
   UseGuards,
@@ -54,7 +55,11 @@ export class AssistantController {
   @Post('ask')
   @HttpCode(200)
   @Throttle({ default: { limit: 6, ttl: 60000 } })
-  ask(@CurrentUser() user: ReqUser, @Body() body: AskAssistantDto) {
-    return this.assistant.ask(user, body);
+  ask(
+    @CurrentUser() user: ReqUser,
+    @Body() body: AskAssistantDto,
+    @Headers('authorization') authorization?: string,
+  ) {
+    return this.assistant.ask(user, body, authorization);
   }
 }

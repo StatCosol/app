@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/unbound-method -- Jest assertions inspect mock methods; they never invoke them unbound. */
 import {
   AssistantActions,
   ActionAdapter,

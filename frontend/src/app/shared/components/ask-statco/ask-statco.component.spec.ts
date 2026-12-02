@@ -151,5 +151,38 @@ describe('Ask StatCo panel', () => {
     expect(f.componentInstance.turns()).toEqual([]);
     expect(f.componentInstance.open()).toBe(false);
   });
+
+  it('previews without executing, then confirms once and shows the saved receipt', async () => {
+    const f=await mount('/admin/dashboard');
+    f.componentInstance.show();
+    http.expectOne(r=>r.url.endsWith('/status')).flush({available:true});
+    f.componentInstance.ask('Record payment');
+    http.expectOne(r=>r.url.endsWith('/ask')).flush({status:'OK',answer:'Review',citations:[],actions:[{id:'proposal',summary:'Receive 100',expiresAt:Date.now()+600000,changes:[{label:'Outstanding',before:'100',after:'0'}]}]});
+    f.detectChanges();
+    expect(f.nativeElement.textContent).toContain('Outstanding');
+    http.expectNone(r=>r.url.endsWith('/confirm'));
+    const action=f.componentInstance.turns()[1].actions![0];
+    f.componentInstance.runAction(action,'confirm');
+    f.componentInstance.runAction(action,'confirm');
+    const request=http.expectOne(r=>r.url.endsWith('/proposal/confirm'));
+    expect(request.request.body).toEqual({});
+    request.flush({status:'COMPLETED',summary:'Receipt TEST/001 recorded'});
+    f.detectChanges();
+    expect(f.nativeElement.textContent).toContain('Receipt TEST/001 recorded');
+    expect(f.nativeElement.textContent).not.toContain('Confirm payment');
+  });
+
+  it('retains the same proposal after an uncertain response and ignores old-session completion',async()=>{
+    const f=await mount('/admin/dashboard');
+    f.componentInstance.turns.set([{role:'assistant',content:'Review',actions:[{id:'same-id',summary:'Receive 100',expiresAt:Date.now()+600000,changes:[]}]}]);
+    f.componentInstance.runAction(f.componentInstance.turns()[0].actions![0],'confirm');
+    http.expectOne(r=>r.url.endsWith('/same-id/confirm')).error(new ProgressEvent('error'));
+    expect(f.componentInstance.turns()[0].actions![0].message).toContain('Retry this same');
+    f.componentInstance.runAction(f.componentInstance.turns()[0].actions![0],'confirm');
+    const pending=http.expectOne(r=>r.url.endsWith('/same-id/confirm'));
+    sessionReset$.next();
+    pending.flush({status:'COMPLETED',summary:'Old account receipt'});
+    expect(f.componentInstance.turns()).toEqual([]);
+  });
 });
 
