@@ -89,6 +89,36 @@ const final = (content: string) => ({
 });
 
 describe('Ask StatCo service', () => {
+  it('uses only confirmed preferences and offers a preview to change or forget them', async () => {
+    const { service, ai } = make();
+    const workflows = {
+      available: () => true,
+      actions: () => ['preferences.set'],
+      preferences: jest.fn().mockResolvedValue({ language: 'Telugu' }),
+      prepare: jest.fn().mockResolvedValue({
+        id: 'pref',
+        summary: 'Forget',
+        changes: [],
+        expiresAt: 42,
+      }),
+      confirm: jest.fn(),
+    };
+    (service as any).workflows = workflows;
+    ai.chatWithTools.mockResolvedValue(
+      toolCall('prepare_answer_preference', {
+        key: 'language',
+        value: 'DEFAULT',
+      }),
+    );
+    const result = await service.ask(
+      user,
+      { question: 'Forget my language preference' },
+      'Bearer token',
+    );
+    expect(ai.chatWithTools.mock.calls[0][0][0].content).toContain('Telugu');
+    expect(result.actions?.[0].id).toBe('pref');
+    expect(workflows.confirm).not.toHaveBeenCalled();
+  });
   it.each([
     ['prepare_support_status', 'support.change-status'],
     ['prepare_registration_review', 'registrations.review-request'],

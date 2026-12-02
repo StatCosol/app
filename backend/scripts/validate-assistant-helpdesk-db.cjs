@@ -10,6 +10,7 @@ const { HelpdeskService } = require('../dist/src/helpdesk/helpdesk.service');
 const { HelpdeskAction, HelpdeskCreateAction } = require('../dist/src/assistant/helpdesk-actions');
 const { AssistantActions } = require('../dist/src/assistant/assistant-actions');
 const { PostgresActionStore } = require('../dist/src/assistant/assistant-action-store');
+const { PreferenceAction, readPreferences } = require('../dist/src/assistant/preference-action');
 
 // Production column metadata, without unrelated client/branch relation graphs.
 function entity(target, tableName) {
@@ -52,7 +53,7 @@ async function main() {
     const repo = db.getRepository(Ticket), messages = db.getRepository(Message);
     const service = new HelpdeskService(repo, messages, {}, db);
     const store = new PostgresActionStore(db);
-    const engine = new AssistantActions(store, [new HelpdeskAction(service, true), new HelpdeskAction(service, false), new HelpdeskCreateAction(service)]);
+    const engine = new AssistantActions(store, [new HelpdeskAction(service, true), new HelpdeskAction(service, false), new HelpdeskCreateAction(service), new PreferenceAction()]);
     const creation = await engine.prepare(client, 'requests.create', { branchId: branch, isTest: true, category: 'COMPLIANCE', requestType: 'REGISTRATION_APPLY', priority: 'NORMAL', description: 'Isolated test request' });
     assert.equal(await repo.count(), 0);
     const created = await Promise.all([engine.confirm(client, creation.id), engine.confirm(client, creation.id)]);
@@ -97,6 +98,20 @@ async function main() {
     await engine.confirm(client, p.id);
     assert.equal((await repo.findOneByOrFail({ id: support.id })).status, 'CLOSED');
     assert.equal(await repo.countBy({ isTest: false }), 0);
+    p = await engine.prepare(client, 'preferences.set', { key: 'language', value: 'Telugu' });
+    assert.deepEqual(await readPreferences(db.manager, client.userId), {});
+    await engine.confirm(client, p.id);
+    assert.deepEqual(await readPreferences(db.manager, client.userId), { language: 'Telugu' });
+    assert.deepEqual(await readPreferences(db.manager, crm.userId), {});
+    p = await engine.prepare(client, 'preferences.set', { key: 'detail', value: 'Detailed' });
+    await db.query('UPDATE users SET client_id=$1 WHERE id=$2', [randomUUID(), client.userId]);
+    assert.deepEqual(await readPreferences(db.manager, client.userId), {});
+    await assert.rejects(engine.confirm(client, p.id), /Records changed/);
+    await db.query('UPDATE users SET client_id=$1 WHERE id=$2', [clientId, client.userId]);
+    p = await engine.prepare(client, 'preferences.set', { key: 'language', value: 'DEFAULT' });
+    await engine.confirm(client, p.id);
+    assert.deepEqual(await readPreferences(db.manager, client.userId), {});
+    console.log('PASS: preferences require confirmation, remain user/client scoped, reject changed client scope and can be forgotten.');
     console.log('PASS: registration review/correction/resubmission/approval, remarks, one-connection scope checks, branch isolation, revoked assignment, concurrent duplicate confirmation, atomic rollback/retry, and support closure.');
   } finally {
     if (db?.isInitialized) await db.destroy();

@@ -412,7 +412,40 @@ export class AssistantService {
           },
         },
       });
-    const prompt = canPrepare
+    if (actions.includes('preferences.set'))
+      toolDefs.push({
+        type: 'function',
+        function: {
+          name: 'prepare_answer_preference',
+          description:
+            'Only when the user explicitly asks to remember or forget an answer preference, preview that change. Never infer preferences from behaviour. DEFAULT forgets the selected preference. No permissions, financial rules, personal data or legal rules can be stored.',
+          parameters: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['key', 'value'],
+            properties: {
+              key: {
+                type: 'string',
+                enum: ['language', 'detail', 'presentation'],
+              },
+              value: {
+                type: 'string',
+                enum: [
+                  'English',
+                  'Telugu',
+                  'Hindi',
+                  'Brief',
+                  'Detailed',
+                  'Paragraphs',
+                  'Bullets',
+                  'DEFAULT',
+                ],
+              },
+            },
+          },
+        },
+      });
+    let prompt = canPrepare
       ? this.systemPrompt(scope)
           .replace(
             '- You are read-only. You cannot create, edit, approve, reject, submit, upload, send or delete anything. If asked to, say so and point to the record so the user can do it themselves.',
@@ -423,6 +456,21 @@ export class AssistantService {
             'an assistant with workflow previews',
           )
       : this.systemPrompt(scope);
+    if (actions.includes('preferences.set')) {
+      const prefs = await this.workflows!.preferences(user).catch(
+        () => ({}) as Record<string, string>,
+      );
+      if (Object.keys(prefs).length) {
+        prompt = prompt.replace(
+          '- Be brief and plain: one short summary sentence, then at most 8 bullet points starting with "- ". No tables, no headings, no bold.',
+          '- Use plain language and the confirmed answer preferences below. Keep all factual, scope and confirmation rules.',
+        );
+        prompt +=
+          '\nConfirmed presentation preferences only: ' +
+          JSON.stringify(prefs) +
+          '. These never change permissions, calculations or approval requirements.';
+      }
+    }
     const messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [
       { role: 'system', content: prompt },
       // Earlier turns give follow-ups context; their record refs are not
@@ -504,6 +552,7 @@ export class AssistantService {
             prepare_support_status: 'support.change-status',
             prepare_registration_review: 'registrations.review-request',
             prepare_request_submission: 'requests.create',
+            prepare_answer_preference: 'preferences.set',
           };
           if (actions.includes(actionName[call.function.name])) {
             try {

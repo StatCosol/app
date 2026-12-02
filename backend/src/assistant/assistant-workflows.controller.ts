@@ -26,16 +26,37 @@ class PrepareWorkflowBody extends PreparePaymentBody {
     'support.change-status',
     'registrations.review-request',
     'requests.create',
+    'preferences.set',
   ])
   action: string;
 }
 
 @Controller({ path: 'assistant/actions', version: '1' })
 @UseGuards(JwtAuthGuard, RolesGuard)
-@Roles('ADMIN', 'ACCOUNTS', 'CLIENT', 'CRM', 'PF_TEAM')
+@Roles(
+  'ADMIN',
+  'ACCOUNTS',
+  'CLIENT',
+  'CRM',
+  'PF_TEAM',
+  'CEO',
+  'CCO',
+  'AUDITOR',
+  'PAYROLL',
+  'PAYDEK',
+  'BRANCH_DESK',
+  'CONTRACTOR',
+  'EMPLOYEE',
+  'SALES',
+  'TIME_OFFICE_EXECUTIVE',
+  'TIME_OFFICE_MANAGER',
+)
 @Throttle({ default: { limit: 10, ttl: 60000 } })
 export class AssistantWorkflowsController {
   constructor(private readonly workflows: AssistantWorkflowsService) {}
+  @Get('preferences') preferences(@CurrentUser() user: ReqUser) {
+    return this.workflows.preferences(user);
+  }
   @Get('capabilities') capabilities(@CurrentUser() user: ReqUser) {
     return {
       actions: this.workflows.actions(user),

@@ -37,7 +37,7 @@ describe('Assistant workflow boundaries', () => {
       next.service.prepare({ ...user, roleCode: 'CRM' }, 'Bearer secret', {
         invoiceNumber: 'INV',
       }),
-    ).rejects.toThrow('not enabled');
+    ).rejects.toThrow('cannot perform');
     expect(next.db.query).not.toHaveBeenCalled();
   });
   it('binds preparation to authenticated identity without returning session material', async () => {
@@ -71,6 +71,7 @@ describe('Assistant workflow boundaries', () => {
     const { service, db, engine } = make('true', true);
     const crm = { ...user, roleCode: 'CRM' };
     expect(service.actions(crm)).toEqual([
+      'preferences.set',
       'support.change-status',
       'registrations.review-request',
     ]);
@@ -90,7 +91,9 @@ describe('Assistant workflow boundaries', () => {
       'registrations.review-request',
       input,
     );
-    expect(service.actions({ ...user, roleCode: 'AUDITOR' })).toEqual([]);
+    expect(service.actions({ ...user, roleCode: 'AUDITOR' })).toEqual([
+      'preferences.set',
+    ]);
     expect(service.actions({ ...user, roleCode: 'ADMIN' })).not.toContain(
       'registrations.review-request',
     );

@@ -15,6 +15,7 @@ import { PostgresActionStore } from './assistant-action-store';
 import { InvoicePaymentAction } from './invoice-payment-action';
 import { HelpdeskAction, HelpdeskCreateAction } from './helpdesk-actions';
 import { HelpdeskService } from '../helpdesk/helpdesk.service';
+import { PreferenceAction, readPreferences } from './preference-action';
 
 @Injectable()
 export class AssistantWorkflowsService {
@@ -27,6 +28,7 @@ export class AssistantWorkflowsService {
   ) {
     this.engine = new AssistantActions(new PostgresActionStore(db), [
       new InvoicePaymentAction(payments),
+      new PreferenceAction(),
       ...(helpdesk
         ? [
             new HelpdeskAction(helpdesk, false),
@@ -48,6 +50,7 @@ export class AssistantWorkflowsService {
     )
       return [];
     return [
+      'preferences.set',
       ...(['ADMIN', 'ACCOUNTS'].includes(user.roleCode)
         ? ['billing.record-payment']
         : []),
@@ -62,6 +65,10 @@ export class AssistantWorkflowsService {
         ? ['requests.create']
         : []),
     ];
+  }
+  async preferences(user: ReqUser): Promise<Record<string, string>> {
+    if (!this.available(user)) return {};
+    return readPreferences(this.db.manager, user.userId || user.id);
   }
   private actor(user: ReqUser, authorization: string): ActionActor {
     if (!this.available(user) || !authorization?.startsWith('Bearer '))

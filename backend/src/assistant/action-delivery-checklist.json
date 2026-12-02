@@ -4,7 +4,7 @@
   "foundation": {
     "confirmationProtocol": "IMPLEMENTED",
     "isolatedUnitTests": {
-      "assistantHelpdeskAndBillingPassed": 352,
+      "assistantHelpdeskAndBillingPassed": 359,
       "browserPassed": 9,
       "failed": 0
     },
@@ -80,15 +80,20 @@
     }
   ],
   "learning": {
-    "status": "DESIGN_PENDING_IMPLEMENTATION",
-    "confirmedPreferences": "User/client scoped, source-attributed, editable and removable",
+    "status": "CONFIRMED_PRESENTATION_PREFERENCES_IMPLEMENTED_NOT_DEPLOYED",
+    "confirmedPreferences": "Language, detail and presentation only; user/client scoped; explicit preview and confirmation; removable with DEFAULT",
     "corrections": "Record explicit feedback; distinguish preference from statutory or financial rule",
     "suggestions": "Use authorized workflow context; identify missing prerequisites and next steps",
     "tenantIsolation": "Never retrieve another client's learning history or records",
     "permissionChanges": "Never inferred from repeated user behavior",
     "financialRules": "Require explicit review, verified sources where applicable, and regression tests",
     "softwareImprovements": "Propose reviewed changes with tests and rollback; no autonomous production self-modification",
-    "sensitiveData": "Exclude passwords, tokens, biometric evidence and bank details from preference memory"
+    "sensitiveData": "Exclude passwords, tokens, biometric evidence and bank details from preference memory",
+    "pending": [
+      "Workflow-specific preferences and correction feedback",
+      "Reviewed next-step suggestions",
+      "Live isolated validation"
+    ]
   },
   "testConstraints": [
     "Use isolated test data",
