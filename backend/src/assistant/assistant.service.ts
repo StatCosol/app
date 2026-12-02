@@ -1,4 +1,12 @@
-import { HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common';
+import {
+  HttpException,
+  HttpStatus,
+  Injectable,
+  Logger,
+  Optional,
+} from '@nestjs/common';
+import { AssistantWorkflowsService } from './assistant-workflows.service';
+import { WORKFLOW_TOOLS } from './workflow-tool-definitions';
 import { ConfigService } from '@nestjs/config';
 import type OpenAI from 'openai';
 import { ReqUser } from '../access/access-scope.service';
@@ -31,6 +39,7 @@ export interface AssistantAnswer {
   citations: AssistantCitation[];
   toolsUsed: string[];
   readOnly: true;
+  actions?: Awaited<ReturnType<AssistantWorkflowsService['prepare']>>[];
 }
 
 const MAX_ROUNDS = 4;
@@ -70,6 +79,7 @@ export class AssistantService {
     private readonly scopes: AssistantScopeService,
     private readonly tools: AssistantToolsService,
     private readonly config: ConfigService,
+    @Optional() private readonly workflows?: AssistantWorkflowsService,
   ) {}
 
   private disabled() {
@@ -88,7 +98,11 @@ export class AssistantService {
       : { available: false, reason: AI_NOT_CONFIGURED_MESSAGE };
   }
 
-  async ask(user: ReqUser, dto: AskAssistantDto): Promise<AssistantAnswer> {
+  async ask(
+    user: ReqUser,
+    dto: AskAssistantDto,
+    authorization?: string,
+  ): Promise<AssistantAnswer> {
     const reply = (
       status: AssistantAnswerStatus,
       answer: string,
@@ -141,7 +155,13 @@ export class AssistantService {
       });
 
     try {
-      const result = await this.converse(user, scope, question, dto);
+      const result = await this.converse(
+        user,
+        scope,
+        question,
+        dto,
+        authorization,
+      );
       if (logId)
         await this.requestLog
           .completeRequest(
@@ -161,12 +181,15 @@ export class AssistantService {
           .catch((err) =>
             this.logger.warn(`Ask StatCo response log failed: ${err?.message}`),
           );
-      return reply(
-        result.status,
-        result.answer,
-        result.citations,
-        result.toolsUsed,
-      );
+      return {
+        ...reply(
+          result.status,
+          result.answer,
+          result.citations,
+          result.toolsUsed,
+        ),
+        ...(result.actions?.length ? { actions: result.actions } : {}),
+      };
     } catch (err: any) {
       this.logger.error(`Ask StatCo failed: ${err?.message}`, err?.stack);
       if (logId)
@@ -205,6 +228,7 @@ export class AssistantService {
     scope: AssistantScope,
     question: string,
     dto: AskAssistantDto,
+    authorization?: string,
   ): Promise<{
     status: AssistantAnswerStatus;
     answer: string;
@@ -212,6 +236,7 @@ export class AssistantService {
     toolsUsed: string[];
     tokens: number;
     model?: string;
+    actions?: Awaited<ReturnType<AssistantWorkflowsService['prepare']>>[];
   }> {
     const refs = new CitationCollector();
     const toolDefs: OpenAI.Chat.Completions.ChatCompletionTool[] =
@@ -225,8 +250,239 @@ export class AssistantService {
               parameters: t.parameters,
             },
           }));
+    const canPrepare = !!authorization && !!this.workflows?.available(user);
+    const actions = canPrepare ? this.workflows!.actions(user) : [];
+    for (const tool of WORKFLOW_TOOLS.filter((t) => actions.includes(t.action)))
+      toolDefs.push({
+        type: 'function',
+        function: {
+          name: tool.name,
+          description: tool.description,
+          parameters: tool.parameters,
+        },
+      });
+    if (actions.includes('billing.record-payment'))
+      toolDefs.push({
+        type: 'function',
+        function: {
+          name: 'prepare_invoice_payment',
+          description:
+            'Prepare a payment preview ONLY after the user requests it and supplies invoice number, gross amount, date, mode, reference and deductions. Never invent payment data. Does not record payment. User must click Confirm.',
+          parameters: {
+            type: 'object',
+            additionalProperties: false,
+            required: [
+              'invoiceNumber',
+              'amountReceived',
+              'paymentDate',
+              'paymentMode',
+              'tdsAmount',
+              'otherDeduction',
+            ],
+            properties: {
+              invoiceNumber: { type: 'string' },
+              amountReceived: { type: 'number' },
+              paymentDate: { type: 'string', description: 'YYYY-MM-DD' },
+              paymentMode: {
+                type: 'string',
+                enum: [
+                  'CASH',
+                  'BANK_TRANSFER',
+                  'UPI',
+                  'CHEQUE',
+                  'DD',
+                  'NEFT',
+                  'RTGS',
+                  'IMPS',
+                ],
+              },
+              referenceNumber: { type: 'string' },
+              tdsAmount: { type: 'number' },
+              otherDeduction: { type: 'number' },
+              bankName: { type: 'string' },
+              remarks: { type: 'string' },
+            },
+          },
+        },
+      });
+    if (actions.includes('support.change-status'))
+      toolDefs.push({
+        type: 'function',
+        function: {
+          name: 'prepare_support_status',
+          description:
+            'Preview a support-ticket status change explicitly requested by the user. Ask for the exact ticket ID and desired status. Does not execute.',
+          parameters: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['ticketId', 'status'],
+            properties: {
+              ticketId: { type: 'string' },
+              status: {
+                type: 'string',
+                enum: [
+                  'OPEN',
+                  'IN_PROGRESS',
+                  'AWAITING_CLIENT',
+                  'RESOLVED',
+                  'CLOSED',
+                ],
+              },
+            },
+          },
+        },
+      });
+    if (actions.includes('registrations.review-request'))
+      toolDefs.push({
+        type: 'function',
+        function: {
+          name: 'prepare_registration_review',
+          description:
+            'Preview review, correction, resubmission or approval of a registration request. Ask for ID, current status, actual/test scope and remarks. Never invent remarks or bypass approval stages.',
+          parameters: {
+            type: 'object',
+            additionalProperties: false,
+            required: [
+              'ticketId',
+              'action',
+              'expectedStatus',
+              'recordScope',
+              'remarks',
+            ],
+            properties: {
+              ticketId: { type: 'string' },
+              action: {
+                type: 'string',
+                enum: ['REVIEW', 'CORRECTION', 'RESUBMIT', 'APPROVE'],
+              },
+              expectedStatus: {
+                type: 'string',
+                enum: [
+                  'OPEN',
+                  'IN_PROGRESS',
+                  'AWAITING_CLIENT',
+                  'RESOLVED',
+                  'CLOSED',
+                ],
+              },
+              recordScope: { type: 'string', enum: ['ACTUAL', 'TEST'] },
+              remarks: { type: 'string' },
+            },
+          },
+        },
+      });
+    if (actions.includes('requests.create'))
+      toolDefs.push({
+        type: 'function',
+        function: {
+          name: 'prepare_request_submission',
+          description:
+            'Preview a support or registration request. Ask for branch ID, category, request type, actual/test scope, priority and complete description. Existing registration requests need Registration ID: <id> in the description. Do not invent these details; no attachments are uploaded by this tool.',
+          parameters: {
+            type: 'object',
+            additionalProperties: false,
+            required: [
+              'branchId',
+              'category',
+              'requestType',
+              'isTest',
+              'priority',
+              'description',
+            ],
+            properties: {
+              branchId: { type: 'string' },
+              category: {
+                type: 'string',
+                enum: [
+                  'PF',
+                  'ESI',
+                  'PAYSLIP',
+                  'COMPLIANCE',
+                  'AUDIT',
+                  'GENERIC',
+                ],
+              },
+              requestType: {
+                type: 'string',
+                enum: [
+                  'GENERAL',
+                  'REGISTRATION_APPLY',
+                  'REGISTRATION_AMEND',
+                  'REGISTRATION_RENEW',
+                  'REGISTRATION_CLOSE',
+                ],
+              },
+              isTest: { type: 'boolean' },
+              priority: {
+                type: 'string',
+                enum: ['LOW', 'NORMAL', 'HIGH', 'CRITICAL'],
+              },
+              description: { type: 'string' },
+            },
+          },
+        },
+      });
+    if (actions.includes('preferences.set'))
+      toolDefs.push({
+        type: 'function',
+        function: {
+          name: 'prepare_answer_preference',
+          description:
+            'Only when the user explicitly asks to remember or forget an answer preference, preview that change. Never infer preferences from behaviour. DEFAULT forgets the selected preference. No permissions, financial rules, personal data or legal rules can be stored.',
+          parameters: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['key', 'value'],
+            properties: {
+              key: {
+                type: 'string',
+                enum: ['language', 'detail', 'presentation'],
+              },
+              value: {
+                type: 'string',
+                enum: [
+                  'English',
+                  'Telugu',
+                  'Hindi',
+                  'Brief',
+                  'Detailed',
+                  'Paragraphs',
+                  'Bullets',
+                  'DEFAULT',
+                ],
+              },
+            },
+          },
+        },
+      });
+    let prompt = canPrepare
+      ? this.systemPrompt(scope)
+          .replace(
+            '- You are read-only. You cannot create, edit, approve, reject, submit, upload, send or delete anything. If asked to, say so and point to the record so the user can do it themselves.',
+            '- You may prepare only the workflows offered in your tools. Ask for missing IDs, amounts, dates, references, scope and remarks. Never assume full payment or zero deductions. No tools execute changes. Even if the user says confirm in chat, only the separate Confirm button executes. Other mutations are not supported yet. Never claim a change was saved from a preview.',
+          )
+          .replace(
+            'a read-only assistant',
+            'an assistant with workflow previews',
+          )
+      : this.systemPrompt(scope);
+    if (actions.includes('preferences.set')) {
+      const prefs = await this.workflows!.preferences(user).catch(
+        () => ({}) as Record<string, string>,
+      );
+      if (Object.keys(prefs).length) {
+        prompt = prompt.replace(
+          '- Be brief and plain: one short summary sentence, then at most 8 bullet points starting with "- ". No tables, no headings, no bold.',
+          '- Use plain language and the confirmed answer preferences below. Keep all factual, scope and confirmation rules.',
+        );
+        prompt +=
+          '\nConfirmed presentation preferences only: ' +
+          JSON.stringify(prefs) +
+          '. These never change permissions, calculations or approval requirements.';
+      }
+    }
     const messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [
-      { role: 'system', content: this.systemPrompt(scope) },
+      { role: 'system', content: prompt },
       // Earlier turns give follow-ups context; their record refs are not
       // reusable (refs are per answer), so the model re-runs lookups.
       ...(dto.history || []).slice(-6).map((turn) => ({
@@ -301,6 +557,49 @@ export class AssistantService {
             args = {};
           }
           toolsUsed.push(call.function.name);
+          const actionName: Record<string, string> = {
+            ...Object.fromEntries(
+              WORKFLOW_TOOLS.map((t) => [t.name, t.action]),
+            ),
+            prepare_invoice_payment: 'billing.record-payment',
+            prepare_support_status: 'support.change-status',
+            prepare_registration_review: 'registrations.review-request',
+            prepare_request_submission: 'requests.create',
+            prepare_answer_preference: 'preferences.set',
+          };
+          if (actions.includes(actionName[call.function.name])) {
+            try {
+              const action = await this.workflows!.prepare(
+                user,
+                authorization || '',
+                args,
+                actionName[call.function.name],
+              );
+              return {
+                status: 'OK',
+                answer:
+                  'Review the proposed changes below. Nothing has been recorded yet. Confirm to apply this action.',
+                citations: [],
+                toolsUsed,
+                tokens,
+                model,
+                actions: [action],
+              };
+            } catch (error) {
+              const message =
+                error instanceof HttpException && error.getStatus() < 500
+                  ? error.message
+                  : 'Action preview is temporarily unavailable. No changes were recorded.';
+              return {
+                status: 'OK',
+                answer: message,
+                citations: [],
+                toolsUsed,
+                tokens,
+                model,
+              };
+            }
+          }
           output = await this.tools
             .run(call.function.name, args, scope, refs)
             .catch((err) => {

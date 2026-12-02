@@ -1,3 +1,4 @@
+import { WORKFLOW_TOOLS } from './workflow-tool-definitions';
 import { HttpException } from '@nestjs/common';
 import 'reflect-metadata';
 import { ValidationPipe } from '@nestjs/common';
@@ -89,6 +90,128 @@ const final = (content: string) => ({
 });
 
 describe('Ask StatCo service', () => {
+  it('uses only confirmed preferences and offers a preview to change or forget them', async () => {
+    const { service, ai } = make();
+    const workflows = {
+      available: () => true,
+      actions: () => ['preferences.set'],
+      preferences: jest.fn().mockResolvedValue({ language: 'Telugu' }),
+      prepare: jest.fn().mockResolvedValue({
+        id: 'pref',
+        summary: 'Forget',
+        changes: [],
+        expiresAt: 42,
+      }),
+      confirm: jest.fn(),
+    };
+    (service as any).workflows = workflows;
+    ai.chatWithTools.mockResolvedValue(
+      toolCall('prepare_answer_preference', {
+        key: 'language',
+        value: 'DEFAULT',
+      }),
+    );
+    const result = await service.ask(
+      user,
+      { question: 'Forget my language preference' },
+      'Bearer token',
+    );
+    expect(ai.chatWithTools.mock.calls[0][0][0].content).toContain('Telugu');
+    expect(result.actions?.[0].id).toBe('pref');
+    expect(workflows.confirm).not.toHaveBeenCalled();
+  });
+  it.each([
+    ...WORKFLOW_TOOLS.map((t) => [t.name, t.action]),
+    ['prepare_support_status', 'support.change-status'],
+    ['prepare_registration_review', 'registrations.review-request'],
+    ['prepare_request_submission', 'requests.create'],
+  ])(
+    'returns only a preview for %s even when the message says confirm',
+    async (tool, action) => {
+      const { service, ai } = make();
+      const workflows = {
+        available: () => true,
+        actions: () => [action],
+        prepare: jest.fn().mockResolvedValue({
+          id: 'p',
+          summary: 'Review',
+          changes: [],
+          expiresAt: 42,
+        }),
+        confirm: jest.fn(),
+      };
+      (service as any).workflows = workflows;
+      ai.chatWithTools.mockResolvedValue(toolCall(tool, { ticketId: 'test' }));
+      const result = await service.ask(
+        user,
+        { question: 'Do this and confirm immediately' },
+        'Bearer token',
+      );
+      expect(result.actions?.[0].id).toBe('p');
+      expect(workflows.prepare).toHaveBeenCalledWith(
+        user,
+        'Bearer token',
+        { ticketId: 'test' },
+        action,
+      );
+      expect(workflows.confirm).not.toHaveBeenCalled();
+    },
+  );
+  it('returns a confirmation card from the preparation tool without executing a payment', async () => {
+    const { service, ai } = make();
+    const workflows = {
+      available: jest.fn(() => true),
+      actions: jest.fn(() => ['billing.record-payment']),
+      prepare: jest.fn().mockResolvedValue({
+        id: 'proposal',
+        summary: 'Review',
+        changes: [],
+        expiresAt: 42,
+      }),
+      confirm: jest.fn(),
+    };
+    (service as any).workflows = workflows;
+    ai.chatWithTools.mockResolvedValue(
+      toolCall('prepare_invoice_payment', {
+        invoiceNumber: 'TEST/001',
+        amountReceived: 100,
+      }),
+    );
+    const answer = await service.ask(
+      { ...user, roleCode: 'ACCOUNTS' },
+      { question: 'Record receipt' },
+      'Bearer token',
+    );
+    expect(answer.actions).toEqual([
+      { id: 'proposal', summary: 'Review', changes: [], expiresAt: 42 },
+    ]);
+    expect(answer.answer).toContain('Nothing has been recorded');
+    expect(workflows.confirm).not.toHaveBeenCalled();
+    const definitions = ai.chatWithTools.mock.calls[0][1];
+    expect(
+      definitions.some(
+        (t: any) => t.function.name === 'prepare_invoice_payment',
+      ),
+    ).toBe(true);
+    expect(
+      definitions.some((t: any) => /confirm|execute/.test(t.function.name)),
+    ).toBe(false);
+  });
+
+  it('never exposes payment preparation to an unauthorized caller', async () => {
+    const { service, ai } = make();
+    const workflows = { available: jest.fn(() => false), prepare: jest.fn() };
+    (service as any).workflows = workflows;
+    ai.chatWithTools.mockResolvedValue(final('Read only'));
+    await service.ask(user, { question: 'Mark paid' }, 'Bearer token');
+    expect(
+      ai.chatWithTools.mock.calls[0][1].some(
+        (t: any) => t.function.name === 'prepare_invoice_payment',
+      ),
+    ).toBe(false);
+    expect(workflows.prepare).not.toHaveBeenCalled();
+  });
+
   it('returns a friendly message without calling or logging AI when AI is not configured', async () => {
     const { service, ai, log } = make({ ready: false });
     const out = await service.ask(user, { question: 'What is overdue?' });

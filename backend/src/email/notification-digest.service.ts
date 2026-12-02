@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { DataSource } from 'typeorm';
+import { DataSource, EntityManager } from 'typeorm';
 import { operationalDate } from '../common/operational-date';
 import {
   DigestInput,
@@ -28,11 +28,20 @@ export class NotificationDigestService {
   private readonly logger = new Logger(NotificationDigestService.name);
   constructor(private readonly db: DataSource) {}
 
-  async enqueue(input: DigestInput, now = new Date()) {
+  async enqueue(
+    input: DigestInput,
+    now = new Date(),
+    transactionManager?: EntityManager,
+  ) {
     const recipients = digestRecipients(input);
     const day = digestDate(now);
     const key = digestEventKey(input, day);
-    return this.db.transaction(async (manager) => {
+    if (
+      transactionManager &&
+      !transactionManager.queryRunner?.isTransactionActive
+    )
+      throw new Error('An active transaction is required');
+    const persist = async (manager: EntityManager) => {
       const [event] = await manager.query(
         `INSERT INTO notification_email_events(event_key,category,subject,title,body_html,available_on)
          VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(event_key) DO UPDATE SET event_key=EXCLUDED.event_key RETURNING id`,
@@ -49,7 +58,10 @@ export class NotificationDigestService {
         digestEventId: event.id as string,
         availableOn: day,
       };
-    });
+    };
+    return transactionManager
+      ? persist(transactionManager)
+      : this.db.transaction(persist);
   }
 
   async flush(send: DigestSender, now = new Date()) {

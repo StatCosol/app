@@ -541,13 +541,18 @@ export class HelpdeskService {
     );
   }
 
-  async clientCreateTicket(user: ReqUser, dto: CreateTicketDto) {
-    await assertClientRecord(
-      this.dataSource,
-      user,
-      user.clientId!,
-      dto.branchId,
-    );
+  async clientCreateTicket(
+    user: ReqUser,
+    dto: CreateTicketDto,
+    manager?: EntityManager,
+    previewOnly = false,
+  ) {
+    if (manager && !manager.queryRunner?.isTransactionActive)
+      throw new BadRequestException('An active transaction is required');
+    const connection = manager || this.dataSource;
+    const repo =
+      manager?.getRepository(HelpdeskTicketEntity) || this.ticketRepo;
+    await assertClientRecord(connection, user, user.clientId!, dto.branchId);
     const category = String(dto.category || '').toUpperCase();
     const priority = String(dto.priority || 'NORMAL').toUpperCase();
     const allowedCategories = [
@@ -593,7 +598,7 @@ export class HelpdeskService {
           )
         )
           throw new BadRequestException('Invalid registration reference');
-        const linked = await this.dataSource.query(
+        const linked = await connection.query(
           "SELECT r.id FROM branch_registrations r WHERE r.id=$1 AND r.client_id=$2 AND r.branch_id=$3 AND r.status <> 'DELETED' AND " +
             (isTest ? 'NOT ' : '') +
             '(' +
@@ -617,7 +622,7 @@ export class HelpdeskService {
             ? 120
             : 72; // NORMAL = 72h
     const slaDue = new Date(now.getTime() + hours * 60 * 60 * 1000);
-    const ticket = this.ticketRepo.create({
+    const ticket = repo.create({
       isTest,
       subCategory: dto.subCategory,
       branchId: dto.branchId,
@@ -630,7 +635,7 @@ export class HelpdeskService {
       priority,
       slaDueAt: isTest ? null : slaDue,
     });
-    return this.ticketRepo.save(ticket);
+    return previewOnly ? ticket : repo.save(ticket);
   }
 
   async pfTeamUpdateStatus(
@@ -645,7 +650,11 @@ export class HelpdeskService {
     user: ReqUser,
     ticketId: string,
     dto: UpdateTicketStatusDto,
+    manager?: EntityManager,
+    previewOnly = false,
   ) {
+    if (manager && !manager.queryRunner?.isTransactionActive)
+      throw new BadRequestException('An active transaction is required');
     if (
       !user?.id ||
       !['CLIENT', 'ADMIN', 'CRM', 'PF_TEAM'].includes(user.roleCode)
@@ -656,10 +665,20 @@ export class HelpdeskService {
     if (!(HELP_DESK_STATUS as readonly string[]).includes(dto.status)) {
       throw new BadRequestException('Invalid status');
     }
-    const t = await this.ticketRepo.findOne({ where: { id: ticketId } });
+    const t = await (
+      manager?.getRepository(HelpdeskTicketEntity) || this.ticketRepo
+    ).findOne({
+      where: { id: ticketId },
+      ...(manager ? { lock: { mode: 'pessimistic_write' as const } } : {}),
+    });
     if (!t) throw new BadRequestException('Ticket not found');
     if (user.roleCode === 'CLIENT') {
-      await assertClientRecord(this.dataSource, user, t.clientId, t.branchId);
+      await assertClientRecord(
+        manager || this.dataSource,
+        user,
+        t.clientId,
+        t.branchId,
+      );
       if (dto.status !== 'CLOSED' || t.status !== 'RESOLVED') {
         throw new BadRequestException(
           'Clients can close resolved tickets only',
@@ -674,7 +693,10 @@ export class HelpdeskService {
       );
     // Scope rules:
     if (user.roleCode === 'CRM') {
-      const ids = await this.crmAssignedClientIds(user.id);
+      const ids = await this.crmAssignedClientIds(
+        user.id,
+        manager || this.dataSource,
+      );
       if (!ids.includes(t.clientId))
         throw new ForbiddenException('Not assigned to this client');
     }
@@ -683,17 +705,25 @@ export class HelpdeskService {
       this.assertPfStatusTransition(t.status, dto.status);
     }
     // ADMIN allowed unconditionally
-    return this.saveTicketChange(t, { status: dto.status });
+    if (previewOnly) return t;
+    return this.saveTicketChange(t, { status: dto.status }, manager);
   }
 
   async registrationAction(
     user: ReqUser,
     ticketId: string,
     dto: RegistrationActionDto,
+    transactionManager?: EntityManager,
+    previewOnly = false,
   ) {
     if (!['CLIENT', 'CRM'].includes(user.roleCode))
       throw new ForbiddenException('Registration review access required');
-    return this.dataSource.transaction(async (manager) => {
+    if (
+      transactionManager &&
+      !transactionManager.queryRunner?.isTransactionActive
+    )
+      throw new BadRequestException('An active transaction is required');
+    const perform = async (manager: EntityManager) => {
       const repo = manager.getRepository(HelpdeskTicketEntity);
       const ticket = await repo.findOne({
         where: { id: ticketId },
@@ -749,6 +779,7 @@ export class HelpdeskService {
         throw new BadRequestException(
           'Review or correction remarks are required',
         );
+      if (previewOnly) return ticket;
       await manager.save(
         HelpdeskMessageEntity,
         manager.create(HelpdeskMessageEntity, {
@@ -759,15 +790,21 @@ export class HelpdeskService {
       );
       await repo.update(ticket.id, { status: transition.to });
       return { ...ticket, status: transition.to };
-    });
+    };
+    return transactionManager
+      ? perform(transactionManager)
+      : this.dataSource.transaction(perform);
   }
 
   private async saveTicketChange(
     ticket: HelpdeskTicketEntity,
     patch: Partial<Pick<HelpdeskTicketEntity, 'status' | 'assignedToUserId'>>,
+    manager?: EntityManager,
   ) {
     // Reject stale authorization/workflow decisions and update only the intended fields.
-    const result = await this.ticketRepo.update(
+    const repo =
+      manager?.getRepository(HelpdeskTicketEntity) || this.ticketRepo;
+    const result = await repo.update(
       {
         id: ticket.id,
         clientId: ticket.clientId,
@@ -783,7 +820,7 @@ export class HelpdeskService {
         'Ticket changed. Reload it before trying again.',
       );
     }
-    return this.ticketRepo.findOne({ where: { id: ticket.id } });
+    return repo.findOne({ where: { id: ticket.id } });
   }
 
   /**

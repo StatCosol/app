@@ -1,6 +1,6 @@
 import { archiveIssuedReport } from './issued-report';
 import { BadRequestException } from '@nestjs/common';
-import { DataSource } from 'typeorm';
+import { DataSource, EntityManager } from 'typeorm';
 
 type ReportAction = 'approve' | 'publishAdmin' | 'publishCrm';
 type ReportState = { id: string; status: string; held_at?: unknown };
@@ -22,9 +22,15 @@ export async function transitionGovernedReport(
   action: ReportAction,
   actorId: string | null = null,
   remarks?: string | null,
+  transactionManager?: EntityManager,
 ): Promise<void> {
   const savedRemarks = normalizeReportRemarks(remarks);
-  return dataSource.transaction(async (manager) => {
+  if (
+    transactionManager &&
+    !transactionManager.queryRunner?.isTransactionActive
+  )
+    throw new BadRequestException('An active transaction is required');
+  const perform = async (manager: EntityManager) => {
     const [identity] = await manager.query(
       'SELECT audit_id FROM audit_reports WHERE id=$1',
       [report.id],
@@ -49,7 +55,10 @@ export async function transitionGovernedReport(
        FROM audit_reports WHERE id=$1`,
       [report.id, actorId, savedRemarks],
     );
-  });
+  };
+  return transactionManager
+    ? perform(transactionManager)
+    : dataSource.transaction(perform);
 }
 
 /** Conditional state/date write; publication callers must also archive in their transaction. */

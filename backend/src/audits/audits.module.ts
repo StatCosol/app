@@ -125,6 +125,6 @@ import {
     AuditNcEscalationJob,
     AuditCopilotService,
   ],
-  exports: [TypeOrmModule, AuditsService],
+  exports: [TypeOrmModule, AuditsService, AuditListingService],
 })
 export class AuditsModule {}

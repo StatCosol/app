@@ -126,7 +126,11 @@ export class PayrollRunsService {
     }));
   }
 
-  async createPayrollRun(user: ReqUser, dto: CreatePayrollRunDto) {
+  async createPayrollRun(
+    user: ReqUser,
+    dto: CreatePayrollRunDto,
+    previewOnly = false,
+  ) {
     if (!user?.id) throw new BadRequestException('Invalid user');
     if (user?.roleCode !== 'PAYROLL' && user?.roleCode !== 'ADMIN') {
       throw new ForbiddenException('Only payroll/admin allowed');
@@ -194,6 +198,21 @@ export class PayrollRunsService {
       title: title || (category === 'INTERN' ? 'Intern Payroll' : null),
       payrollCategory: category,
     });
+    if (previewOnly)
+      return {
+        ...row,
+        employeeCount: masterEmployees.length,
+        employeeSnapshot: masterEmployees.map((emp) => ({
+          id: emp.id,
+          code: emp.employeeCode,
+          name: emp.name,
+          branchId: emp.branchId,
+          designation: emp.designation,
+          uan: emp.uan,
+          esic: emp.esic,
+          stateCode: emp.stateCode,
+        })),
+      };
     const savedRun = await this.runRepo.save(row);
 
     if (masterEmployees.length) {

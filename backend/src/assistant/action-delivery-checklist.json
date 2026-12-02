@@ -1,0 +1,162 @@
+{
+  "status": "READY_FOR_REVIEW_PENDING_RELEASE_CHECKS",
+  "liveMutationsEnabled": false,
+  "foundation": {
+    "confirmationProtocol": "IMPLEMENTED",
+    "isolatedUnitTests": {
+      "fullBackendPassed": 4455,
+      "fullBackendSkipped": 1,
+      "fullBackendSuitesPassed": 419,
+      "focusedAssistantAndCompliancePassed": 177,
+      "browserPassed": 14,
+      "failed": 0,
+      "coverageThresholds": "PASSED"
+    },
+    "typeCheck": "PASSED",
+    "changedFileLint": "PASSED",
+    "durableTransactionStore": "IMPLEMENTED_NOT_MIGRATED",
+    "databaseConcurrencyAndRollbackTests": "PASSED_LOCAL_POSTGRESQL_ALL_THREE_SCRIPTS",
+    "authenticatedConfirmationEndpoints": "IMPLEMENTED_JWT_AND_ROLE_GUARDED",
+    "previewAndConfirmationUI": "IMPLEMENTED_BROWSER_TESTS_PASSED",
+    "productionBuilds": "PASSED",
+    "enablement": "ASK_STATCO_ACTIONS_ENABLED=true; disabled by default",
+    "releaseChecks": "NEW_COMMIT_PENDING"
+  },
+  "modules": [
+    {
+      "name": "Billing",
+      "firstWorkflow": "Preview and record invoice payment",
+      "status": "CONNECTED_AND_LOCALLY_TESTED_NOT_DEPLOYED",
+      "pending": [
+        "Release checks",
+        "Live isolated validation"
+      ]
+    },
+    {
+      "name": "Payroll",
+      "firstWorkflow": "Create scoped employee draft; submit processed run; CCO approve/reject; authorized revert",
+      "status": "CONNECTED_AND_LOCALLY_TESTED_NOT_DEPLOYED",
+      "pending": [
+        "Release checks",
+        "Authorized reviewer approval",
+        "Post-deployment isolated validation"
+      ]
+    },
+    {
+      "name": "Attendance",
+      "firstWorkflow": "Submit/correct manual attendance and approve pending manual records",
+      "status": "CONNECTED_AND_LOCALLY_TESTED_NOT_DEPLOYED",
+      "pending": [
+        "Release checks",
+        "Authorized reviewer approval",
+        "Post-deployment isolated validation"
+      ]
+    },
+    {
+      "name": "Compliance",
+      "firstWorkflow": "Submit uploaded evidence; CRM correction; resubmit and approve",
+      "status": "CONNECTED_AND_LOCALLY_TESTED_NOT_DEPLOYED",
+      "pending": [
+        "Release checks",
+        "Authorized reviewer approval",
+        "Post-deployment isolated validation"
+      ]
+    },
+    {
+      "name": "Registrations",
+      "firstWorkflow": "Submit request, CRM review/correction, client resubmission and CRM approval",
+      "status": "CONNECTED_AND_LOCALLY_TESTED_NOT_DEPLOYED",
+      "pending": [
+        "Release checks",
+        "Live isolated validation",
+        "Chat attachment upload and report export"
+      ]
+    },
+    {
+      "name": "Audits",
+      "firstWorkflow": "Assign an existing audit; CRM report approval and separate archived publication",
+      "status": "CONNECTED_AND_LOCALLY_TESTED_NOT_DEPLOYED",
+      "pending": [
+        "Release checks",
+        "Authorized reviewer approval",
+        "Post-deployment isolated validation"
+      ]
+    },
+    {
+      "name": "Employees and contractors",
+      "firstWorkflow": "Preview registration changes",
+      "status": "PENDING"
+    },
+    {
+      "name": "Support",
+      "firstWorkflow": "Create request and update status through existing role permissions",
+      "status": "CONNECTED_AND_LOCALLY_TESTED_NOT_DEPLOYED",
+      "pending": [
+        "Release checks",
+        "Live isolated validation",
+        "Assignment, attachments and replies"
+      ]
+    },
+    {
+      "name": "Administration",
+      "firstWorkflow": "Admin-only compliance-master name, active flag and frequency",
+      "status": "CONNECTED_AND_LOCALLY_TESTED_NOT_DEPLOYED",
+      "pending": [
+        "Release checks",
+        "Authorized reviewer approval",
+        "Post-deployment isolated validation"
+      ]
+    }
+  ],
+  "learning": {
+    "status": "CONFIRMED_PRESENTATION_PREFERENCES_IMPLEMENTED_NOT_DEPLOYED",
+    "confirmedPreferences": "Language, detail and presentation only; user/client scoped; explicit preview and confirmation; removable with DEFAULT",
+    "corrections": "Record explicit feedback; distinguish preference from statutory or financial rule",
+    "suggestions": "Use authorized workflow context; identify missing prerequisites and next steps",
+    "tenantIsolation": "Never retrieve another client's learning history or records",
+    "permissionChanges": "Never inferred from repeated user behavior",
+    "financialRules": "Require explicit review, verified sources where applicable, and regression tests",
+    "softwareImprovements": "Propose reviewed changes with tests and rollback; no autonomous production self-modification",
+    "sensitiveData": "Exclude passwords, tokens, biometric evidence and bank details from preference memory",
+    "pending": [
+      "Workflow-specific preferences and correction feedback",
+      "Reviewed next-step suggestions",
+      "Live isolated validation"
+    ]
+  },
+  "testConstraints": [
+    "Use isolated test data",
+    "No actual balance or record mutations during development",
+    "Do not alter FaceDesk data",
+    "Preserve role and approval requirements",
+    "No automatic retry of uncertain external side effects",
+    "Do not report a workflow completed before persisted results are verified"
+  ],
+  "releaseScope": {
+    "supportedActionNames": [
+      "billing.record-payment",
+      "requests.create",
+      "support.change-status",
+      "registrations.review-request",
+      "preferences.set",
+      "payroll.create-draft",
+      "payroll.review-run",
+      "attendance.record-manual",
+      "attendance.approve-manual",
+      "compliance.review-task",
+      "audits.assign-auditor",
+      "audits.review-report",
+      "admin.configure-compliance-item"
+    ],
+    "existingPageOperations": [
+      "Payroll calculation/import",
+      "Evidence upload and report download"
+    ],
+    "notClaimed": [
+      "Every module CRUD operation",
+      "Autonomous production software changes",
+      "Live workflow verification"
+    ],
+    "reviewGuide": "docs/reviews/ask-statco-935-release.md"
+  }
+}
