@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { actualAuditSql } from '../common/actual-records';
 import { addCalendarDays, operationalDate } from '../common/operational-date';
@@ -7,6 +7,8 @@ import {
   AssistantScope,
   scopePredicate,
 } from './assistant-scope.service';
+import { WAITING_TOOL, waitingItems } from './assistant-waiting';
+import { ServiceEntitlementsService } from '../service-entitlements/service-entitlements.service';
 
 /** Record kinds the UI knows how to open. */
 export type CitationKind =
@@ -19,7 +21,13 @@ export type CitationKind =
   | 'PAYROLL_RUN'
   | 'LEAVE'
   | 'ATTENDANCE'
-  | 'PAYSLIP';
+  | 'PAYSLIP'
+  | 'LEAVE_REQUEST'
+  | 'NOMINATION'
+  | 'CONTRACTOR_ATTENDANCE'
+  | 'NOTICE'
+  | 'RETURN'
+  | 'TICKET';
 
 export interface AssistantCitation {
   ref: string;
@@ -205,6 +213,7 @@ export const ASSISTANT_TOOLS: AssistantToolDefinition[] = [
     parameters: { type: 'object', properties: {}, additionalProperties: false },
     roles: ['EMPLOYEE'],
   },
+  WAITING_TOOL,
 ];
 
 export function toolsForRole(role: AssistantRole): AssistantToolDefinition[] {
@@ -235,7 +244,10 @@ const clip = (value: unknown, max = 160) =>
  */
 @Injectable()
 export class AssistantToolsService {
-  constructor(private readonly db: DataSource) {}
+  constructor(
+    private readonly db: DataSource,
+    @Optional() private readonly entitlements?: ServiceEntitlementsService,
+  ) {}
 
   async run(
     name: string,
@@ -273,6 +285,17 @@ export class AssistantToolsService {
         return this.myAttendance(scope, args, refs);
       case 'my_payslips':
         return this.myPayslips(scope, refs);
+      case 'waiting_items':
+        return waitingItems(
+          this.db,
+          scope,
+          args,
+          refs,
+          this.entitlements
+            ? (clientId, module) =>
+                this.entitlements!.hasModule(clientId, module)
+            : undefined,
+        );
       default:
         return { error: `Unknown lookup ${name}` };
     }
