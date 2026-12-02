@@ -10,7 +10,7 @@ import {
   Max,
   IsString,
   MaxLength,
-  IsOptional,
+  ValidateIf,
 } from 'class-validator';
 import { AttendanceService } from '../attendance/attendance.service';
 import { AttendanceEntity } from '../attendance/entities/attendance.entity';
@@ -29,10 +29,11 @@ class AttendanceInput {
   @Matches(/^\d{4}-\d{2}-\d{2}$/) @IsDateString({ strict: true }) date: string;
   @IsIn(['PRESENT', 'ABSENT', 'HALF_DAY', 'ON_LEAVE', 'HOLIDAY', 'WEEK_OFF'])
   status: AttendanceEntity['status'];
-  @IsOptional()
+  // Omitted punches are preserved; explicit null must not silently clear them.
+  @ValidateIf((_object, value) => value !== undefined)
   @Matches(/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/)
   checkIn?: string;
-  @IsOptional()
+  @ValidateIf((_object, value) => value !== undefined)
   @Matches(/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/)
   checkOut?: string;
   @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(24) workedHours: number;

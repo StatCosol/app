@@ -137,6 +137,25 @@ async function main() {
     assert.deepEqual(results[0], results[1]); assert.equal(await db.getRepository(Attendance).count(), 1);
     assert.equal(await db.getRepository(AttendanceLog).count(), 1);
     const attendanceId = results[0].recordIds[0];
+    await db.getRepository(Attendance).update(attendanceId, { checkIn: '09:00:00', checkOut: '17:00:00' });
+    for (const field of ['checkIn', 'checkOut']) {
+      await assert.rejects(prepare('CLIENT', 'attendance.record-manual', { ...attendanceInput, [field]: null }), /valid action details/);
+      // Simulate a proposal saved before the stricter validator was deployed.
+      const oldProposal = await prepare('CLIENT', 'attendance.record-manual', attendanceInput);
+      await db.query('UPDATE assistant_action_proposals SET input=input || $2::jsonb WHERE id=$1', [oldProposal.id, JSON.stringify({ [field]: null })]);
+      await assert.rejects(confirm('CLIENT', oldProposal), /valid action details/);
+      const unchanged = await db.getRepository(Attendance).findOneByOrFail({ id: attendanceId });
+      assert.equal(unchanged.checkIn, '09:00:00'); assert.equal(unchanged.checkOut, '17:00:00');
+    }
+    p = await prepare('CLIENT', 'attendance.record-manual', attendanceInput);
+    assert.equal(p.preview.changes.find(c => c.label === 'Check in').after, '09:00:00');
+    await confirm('CLIENT', p);
+    assert.equal((await db.getRepository(Attendance).findOneByOrFail({ id: attendanceId })).checkIn, '09:00:00');
+    p = await prepare('CLIENT', 'attendance.record-manual', { ...attendanceInput, checkIn: '10:00', checkOut: '18:00' });
+    assert.equal(p.preview.changes.find(c => c.label === 'Check in').after, '10:00');
+    await confirm('CLIENT', p);
+    const changedPunches = await db.getRepository(Attendance).findOneByOrFail({ id: attendanceId });
+    assert.equal(changedPunches.checkIn, '10:00:00'); assert.equal(changedPunches.checkOut, '18:00:00');
     await assert.rejects(prepare('CLIENT', 'attendance.record-manual', { ...attendanceInput, employeeId: otherEmployee.id }), /scope/);
     await assert.rejects(prepare('CLIENT', 'attendance.record-manual', { ...attendanceInput, date: '2026-11-20' }), /already submitted or approved/);
     await db.getRepository(Attendance).update(attendanceId, { captureMethod: 'FACE', source: 'BIOMETRIC' });

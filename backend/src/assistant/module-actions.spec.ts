@@ -94,6 +94,21 @@ describe('Confirmed module action inputs and capabilities', () => {
       cases[5][0].validate({ ...cases[5][1], title: 'Actual wages' }),
     ).toThrow();
   });
+  it.each(['checkIn', 'checkOut'])(
+    'rejects explicit null or empty %s while allowing omission and valid times',
+    (field) => {
+      const [adapter, input] = cases[0];
+      expect(() => adapter.validate({ ...input, [field]: null })).toThrow();
+      expect(() => adapter.validate({ ...input, [field]: '' })).toThrow();
+      expect(() => adapter.validate(input)).not.toThrow();
+      expect(() =>
+        adapter.validate({ ...input, [field]: '09:00' }),
+      ).not.toThrow();
+      expect(() =>
+        adapter.validate({ ...input, [field]: '18:00:00' }),
+      ).not.toThrow();
+    },
+  );
   it('offers only the role-specific tools, and the kill switch removes every action', () => {
     const svc = new AssistantWorkflowsService(
       {} as any,

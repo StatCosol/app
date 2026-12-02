@@ -44,3 +44,7 @@ These are the supported action set, not arbitrary access to every module operati
 5. Roll back action availability by setting `ASK_STATCO_ACTIONS_ENABLED=false`. Preserve proposal/audit tables and already committed business records; do not replay or delete completed actions during rollback.
 
 No production business records, balances, attendance/device data or FaceDesk data were changed during development. Live post-deployment write validation is not claimed by these local tests.
+
+## Review correction (3 December 2026)
+
+Explicit null check-in/check-out values are rejected, including when confirming a proposal saved by the previous validator. Omitted values preserve existing punches; valid time replacements still work. The regression covers both fields, persisted punch values and confirmation previews in the disposable database. Validation: 224 focused tests, backend build, changed-file lint and the five-module database suite passed. Actual attendance and FaceDesk data were not accessed.
