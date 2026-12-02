@@ -192,6 +192,42 @@ describe('ServiceEntitlementsGuard', () => {
     );
   });
 
+  it.each([
+    ['/api/v1/branch-approvals/leaves', 'EMPLOYEE_COMPLIANCE'],
+    ['/api/v1/branch/notices', 'EMPLOYEE_COMPLIANCE'],
+    ['/api/v1/branch/audit-non-compliances', 'CONTRACTOR_AUDIT'],
+    ['/api/v1/client/attendance', 'EMPLOYEE_ATTENDANCE'],
+  ])(
+    'holds a branch-desk login to the company package on %s',
+    async (url, module) => {
+      await expect(
+        guard.canActivate(contextFor(url, 'BRANCH_DESK')),
+      ).resolves.toBe(true);
+      expect(entitlements.assertModule).toHaveBeenCalledWith(clientId, module);
+    },
+  );
+
+  it('refuses a branch-desk login when the company lacks the module', async () => {
+    (entitlements.assertModule as jest.Mock).mockRejectedValueOnce(
+      new ForbiddenException(
+        'This client is not approved for employee compliance',
+      ),
+    );
+    await expect(
+      guard.canActivate(
+        contextFor('/api/v1/branch-approvals/leaves', 'BRANCH_DESK'),
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('still does not limit StatCo staff by a client package', async () => {
+    for (const role of ['ADMIN', 'CEO', 'CCO', 'CRM', 'AUDITOR', 'PAYROLL'])
+      await expect(
+        guard.canActivate(contextFor('/api/v1/client/notices', role)),
+      ).resolves.toBe(true);
+    expect(entitlements.assertModule).not.toHaveBeenCalled();
+  });
+
   it('enforces module access when role code casing is lower-case', async () => {
     await expect(
       guard.canActivate(contextFor('/api/v1/facedesk/devices', 'client')),
