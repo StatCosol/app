@@ -16,7 +16,9 @@ import { filter, timeout } from 'rxjs';
 import { environment } from '../../../../environments/environment';
 import { AuthService } from '../../../core/auth.service';
 import {
+  AskBriefLine,
   AskCitation,
+  briefQuestion,
   citationRoute,
   portalOf,
   starterQuestions,
@@ -82,6 +84,18 @@ export interface AskTurn {
           <div class="ask-panel__body" #scroller aria-live="polite" aria-relevant="additions">
             @if (unavailable()) {
               <p class="ask-notice" role="status">{{ unavailable() }}</p>
+            }
+            @if (!turns().length && !unavailable() && brief().length) {
+              <section class="ask-brief" aria-label="Waiting on you">
+                <h3>Waiting on you</h3>
+                <ul>
+                  @for (line of brief(); track line.area) {
+                    <li><button type="button" class="ask-starter" (click)="ask(briefQuestion(line))">
+                      <strong>{{ line.total }}</strong> {{ line.label }}@if (line.overdue) { <span class="ask-brief__late"> · {{ line.overdue }} overdue</span> }
+                    </button></li>
+                  }
+                </ul>
+              </section>
             }
             @if (!turns().length && !unavailable()) {
               <p class="ask-intro">Ask about your pending work, due dates, licences, audits{{ portal() === 'ess' ? ', leave, attendance or payslips' : '' }}. Try:</p>
@@ -178,6 +192,10 @@ export interface AskTurn {
     .ask-panel__body { flex:1; overflow-y:auto; padding:16px; display:flex; flex-direction:column; gap:12px; }
     .ask-intro, .ask-thinking { margin:0; color: var(--ask-muted); font-size:14px; }
     .ask-notice { margin:0; padding:12px; border-radius:10px; background: var(--ask-surface); border:1px solid var(--ask-border); font-size:14px; }
+    .ask-brief { margin-bottom:14px; }
+    .ask-brief h3 { font-size:13px; margin:0 0 8px; }
+    .ask-brief ul { list-style:none; margin:0; padding:0; display:grid; gap:8px; }
+    .ask-brief__late { font-weight:600; }
     .ask-starters { list-style:none; margin:0; padding:0; display:grid; gap:8px; }
     .ask-starter { width:100%; text-align:left; padding:10px 12px; border-radius:10px; border:1px solid var(--ask-border); background: var(--ask-surface); color: var(--ask-ink); cursor:pointer; font-size:14px; }
     .ask-turn { padding:12px; border-radius:12px; background: var(--ask-surface); border:1px solid var(--ask-border); }
@@ -225,7 +243,10 @@ export class AskStatcoComponent {
   readonly portal = computed(() => portalOf(this.url()));
   readonly visible = computed(() => !!this.portal() && this.auth.isLoggedIn());
   readonly starters = computed(() => starterQuestions(this.portal()));
+  readonly brief = signal<AskBriefLine[]>([]);
+  readonly briefQuestion = briefQuestion;
   private statusChecked = false;
+  private briefLoaded = false;
   private generation = 0;
 
   constructor() {
@@ -252,6 +273,7 @@ export class AskStatcoComponent {
   show(): void {
     this.open.set(true);
     this.focusInput();
+    this.loadBrief();
     if (!this.statusChecked) {
       this.statusChecked = true;
       this.http.get<{ available: boolean; reason: string | null }>(`${this.api}/status`)
@@ -351,7 +373,26 @@ export class AskStatcoComponent {
     return "Sorry, I couldn't reach Ask StatCo. Please check your connection and try again.";
   }
 
+  /** Counts of what is waiting on this user; best effort, never blocks asking. */
+  private loadBrief(): void {
+    if (this.briefLoaded) return;
+    this.briefLoaded = true;
+    const generation = this.generation;
+    this.http.get<{ lines?: AskBriefLine[] }>(`${this.api}/brief`)
+      .pipe(timeout(15000), takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (res) => {
+          // A reply that arrives after a reset belongs to the previous user.
+          if (generation !== this.generation) { this.briefLoaded = false; return; }
+          this.brief.set((res?.lines || []).filter((l) => l.total > 0));
+        },
+        error: () => { this.briefLoaded = false; },
+      });
+  }
+
   private reset(): void {
+    this.brief.set([]);
+    this.briefLoaded = false;
     this.generation++;
     this.turns.set([]);
     this.busy.set(false);

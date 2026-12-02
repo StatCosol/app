@@ -23,4 +23,21 @@ describe('Ask StatCo starter questions', () => {
     expect(starterQuestions('sales')).toEqual(['What can you help me with?']);
     expect(starterQuestions(null)).toEqual(['What can you help me with?']);
   });
+
+  it('opens the new approval and filing records where each portal keeps them', () => {
+    const go = (portal: any, kind: any) => citationRoute(portal, { ref: 'R1', kind, id: 'x', label: 'x' }).path.join('/');
+    expect(go('client', 'LEAVE_REQUEST')).toBe('//client/approvals');
+    expect(go('client', 'NOMINATION')).toBe('//client/approvals');
+    expect(go('branch', 'CONTRACTOR_ATTENDANCE')).toBe('//branch/attendance/contractor');
+    expect(go('client', 'CONTRACTOR_ATTENDANCE')).toBe('//client/contractor-payroll');
+    expect(go('contractor', 'CONTRACTOR_ATTENDANCE')).toBe('//contractor/payroll-computation');
+    expect(go('crm', 'NOTICE')).toBe('//crm/notices');
+    expect(go('crm', 'RETURN')).toBe('//crm/returns');
+    expect(go('client', 'RETURN')).toBe('//client/compliance/returns');
+    expect(go('client', 'TICKET')).toBe('//client/queries');
+    expect(go('admin', 'TICKET')).toBe('//admin/helpdesk');
+    // No screen for it in this portal: fall back to the dashboard, never a dead link.
+    expect(go('ceo', 'NOTICE')).toBe('//ceo/dashboard');
+    expect(go('branch', 'LEAVE_REQUEST')).toBe('//branch/dashboard');
+  });
 });

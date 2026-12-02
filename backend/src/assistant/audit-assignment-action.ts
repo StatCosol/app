@@ -44,7 +44,7 @@ export class AuditAssignmentAction implements ActionAdapter<EntityManager> {
       true,
     );
     const [scope] = await tx.query(
-      `SELECT ${actualAuditSql('a')} AS actual FROM audits a WHERE a.id=$1`,
+      `SELECT ${actualAuditSql('a')} AS actual, a.audit_code, c.client_name FROM audits a LEFT JOIN clients c ON c.id=a.client_id WHERE a.id=$1`,
       [input.auditId],
     );
     if (scope.actual !== (input.recordScope === 'ACTUAL'))
@@ -58,7 +58,7 @@ export class AuditAssignmentAction implements ActionAdapter<EntityManager> {
       id ||
       'Unassigned';
     return {
-      summary: `Assign auditor to audit ${input.auditId}`,
+      summary: `Assign auditor to audit ${[scope.audit_code, scope.client_name].filter(Boolean).join(' · ') || input.auditId}`,
       revision: revisionOf([
         audit,
         names.sort((a, b) => a.id.localeCompare(b.id)),
