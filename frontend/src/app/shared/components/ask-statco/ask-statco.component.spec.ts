@@ -151,5 +151,64 @@ describe('Ask StatCo panel', () => {
     expect(f.componentInstance.turns()).toEqual([]);
     expect(f.componentInstance.open()).toBe(false);
   });
+
+  it('previews without executing, then confirms once and shows the saved receipt', async () => {
+    const f=await mount('/admin/dashboard');
+    f.componentInstance.show();
+    http.expectOne(r=>r.url.endsWith('/status')).flush({available:true});
+    f.componentInstance.ask('Record payment');
+    http.expectOne(r=>r.url.endsWith('/ask')).flush({status:'OK',answer:'Review',citations:[],actions:[{id:'proposal',summary:'Receive 100',expiresAt:Date.now()+600000,changes:[{label:'Outstanding',before:'100',after:'0'}]}]});
+    f.detectChanges();
+    expect(f.nativeElement.textContent).toContain('Outstanding');
+    http.expectNone(r=>r.url.endsWith('/confirm'));
+    const action=f.componentInstance.turns()[1].actions![0];
+    f.componentInstance.runAction(action,'confirm');
+    f.componentInstance.runAction(action,'confirm');
+    const request=http.expectOne(r=>r.url.endsWith('/proposal/confirm'));
+    expect(request.request.body).toEqual({});
+    request.flush({status:'COMPLETED',summary:'Receipt TEST/001 recorded'});
+    f.detectChanges();
+    expect(f.nativeElement.textContent).toContain('Receipt TEST/001 recorded');
+    expect(f.nativeElement.textContent).not.toContain('Confirm action');
+  });
+
+  it('retains the same proposal after an uncertain response and ignores old-session completion',async()=>{
+    const f=await mount('/admin/dashboard');
+    f.componentInstance.turns.set([{role:'assistant',content:'Review',actions:[{id:'same-id',summary:'Receive 100',expiresAt:Date.now()+600000,changes:[]}]}]);
+    f.componentInstance.runAction(f.componentInstance.turns()[0].actions![0],'confirm');
+    http.expectOne(r=>r.url.endsWith('/same-id/confirm')).error(new ProgressEvent('error'));
+    expect(f.componentInstance.turns()[0].actions![0].message).toContain('Retry this same');
+    f.componentInstance.runAction(f.componentInstance.turns()[0].actions![0],'confirm');
+    const pending=http.expectOne(r=>r.url.endsWith('/same-id/confirm'));
+    sessionReset$.next();
+    pending.flush({status:'COMPLETED',summary:'Old account receipt'});
+    expect(f.componentInstance.turns()).toEqual([]);
+  });
+
+  for (const [portal, summary, state] of [
+    ['payroll', 'Payroll submitted for CCO approval', 'AWAITING_APPROVAL'],
+    ['client', 'Manual attendance saved for approval', 'AWAITING_APPROVAL'],
+    ['contractor', 'Compliance evidence submitted', 'AWAITING_APPROVAL'],
+    ['crm', 'Audit report published with archived PDF', 'COMPLETED'],
+    ['admin', 'Compliance master configuration saved', 'COMPLETED'],
+  ]) {
+    it('confirms ' + portal + ' workflow only after reviewing its changes', async () => {
+      const f = await mount('/' + portal + '/dashboard');
+      f.componentInstance.show();
+      http.expectOne(r => r.url.endsWith('/status')).flush({ available: true });
+      f.componentInstance.ask('Prepare my requested action');
+      http.expectOne(r => r.url.endsWith('/ask')).flush({ status: 'OK', answer: 'Review', citations: [], actions: [{ id: 'module-proposal', summary, expiresAt: Date.now() + 600000, changes: [{ label: 'Workflow stage', before: 'DRAFT', after: 'SUBMITTED' }] }] });
+      f.detectChanges();
+      expect(f.nativeElement.textContent).toContain('Workflow stage');
+      http.expectNone(r => r.url.endsWith('/confirm'));
+      const action = f.componentInstance.turns()[1].actions![0];
+      f.componentInstance.runAction(action, 'confirm');
+      f.componentInstance.runAction(action, 'confirm');
+      http.expectOne(r => r.url.endsWith('/module-proposal/confirm')).flush({ status: state, summary });
+      f.detectChanges();
+      expect(f.nativeElement.textContent).toContain(summary);
+      expect(f.nativeElement.textContent).not.toContain('Confirm action');
+    });
+  }
 });
 

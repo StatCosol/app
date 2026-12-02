@@ -26,17 +26,28 @@ interface AskResponse {
   status: 'OK' | 'AI_NOT_CONFIGURED' | 'DISABLED' | 'ERROR';
   answer: string;
   citations: AskCitation[];
+  actions?: AskAction[];
+}
+export interface AskAction {
+  id: string;
+  summary: string;
+  changes: {label:string;before:string;after:string}[];
+  expiresAt: number;
+  busy?: boolean;
+  status?: 'COMPLETED'|'AWAITING_APPROVAL'|'CANCELLED';
+  message?: string;
 }
 export interface AskTurn {
   role: 'user' | 'assistant';
   content: string;
   citations?: AskCitation[];
   notice?: boolean;
+  actions?: AskAction[];
 }
 
 /**
  * "Ask StatCo": a floating button + side panel on every signed-in portal.
- * Read-only — it only answers questions; record links open the existing pages.
+ * Answers and supported action previews; writes require a separate confirmation.
  * Mounted once in the app root, it shows itself only on portal routes.
  */
 @Component({
@@ -58,7 +69,7 @@ export interface AskTurn {
           <header class="ask-panel__head">
             <div>
               <h2 id="ask-statco-title">Ask StatCo</h2>
-              <p>Answers from your own records · read-only</p>
+              <p>Answers and supported actions from your own records</p>
             </div>
             <div class="ask-panel__head-actions">
               @if (turns().length) {
@@ -84,6 +95,23 @@ export interface AskTurn {
               <div class="ask-turn" [class.ask-turn--user]="turn.role === 'user'" [class.ask-turn--notice]="turn.notice">
                 <span class="sr-only">{{ turn.role === 'user' ? 'You asked:' : 'Ask StatCo answered:' }}</span>
                 <p class="ask-turn__text">{{ turn.content }}</p>
+                @for (action of turn.actions || []; track action.id) {
+                  <section class="ask-action" aria-label="Review proposed change">
+                    <h3>{{ action.summary }}</h3>
+                    <dl>
+                      @for (change of action.changes; track $index) {
+                        <dt>{{ change.label }}</dt>
+                        <dd>@if (change.before && change.before !== change.after) { {{ change.before }} → }{{ change.after || 'Not supplied' }}</dd>
+                      }
+                    </dl>
+                    @if (action.message) { <p role="status">{{ action.message }}</p> }
+                    @if (!action.status) {
+                      <p>Confirm only after checking these details. The preview expires after 10 minutes.</p>
+                      <button type="button" class="ask-ghost" [disabled]="action.busy" (click)="runAction(action, 'confirm')">{{ action.busy ? 'Checking…' : 'Confirm action' }}</button>
+                      <button type="button" class="ask-ghost" [disabled]="action.busy" (click)="runAction(action, 'cancel')">Cancel</button>
+                    } @else { <p>{{ action.status }}</p> }
+                  </section>
+                }
                 @if (turn.citations?.length) {
                   <ul class="ask-cites" aria-label="Records used in this answer">
                     @for (c of turn.citations; track c.ref) {
@@ -155,6 +183,12 @@ export interface AskTurn {
     .ask-turn { padding:12px; border-radius:12px; background: var(--ask-surface); border:1px solid var(--ask-border); }
     .ask-turn--user { align-self:flex-end; max-width:88%; background: var(--ask-user); }
     .ask-turn__text { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; font-size:14px; line-height:1.5; }
+    .ask-action { margin-top:12px; border-top:1px solid var(--ask-border); padding-top:10px; font-size:13px; overflow-wrap:anywhere; }
+    .ask-action h3 { font-size:14px; margin:0 0 10px; }
+    .ask-action dl { margin:0; }
+    .ask-action dt { font-weight:600; margin-top:6px; }
+    .ask-action dd { margin:0; white-space:pre-wrap; }
+    .ask-action button { margin:4px; min-height:44px; }
     .ask-cites { list-style:none; margin:10px 0 0; padding:0; display:grid; gap:6px; }
     .ask-cite { width:100%; display:grid; grid-template-columns:auto 1fr; gap:2px 8px; text-align:left; padding:8px 10px; border-radius:8px; border:1px solid var(--ask-border); background: var(--ask-cite); color: var(--ask-ink); cursor:pointer; font-size:13px; }
     .ask-cite__ref { grid-row: span 2; font-weight:700; color: var(--ask-accent); }
@@ -192,6 +226,7 @@ export class AskStatcoComponent {
   readonly visible = computed(() => !!this.portal() && this.auth.isLoggedIn());
   readonly starters = computed(() => starterQuestions(this.portal()));
   private statusChecked = false;
+  private generation = 0;
 
   constructor() {
     this.router.events
@@ -234,6 +269,8 @@ export class AskStatcoComponent {
   }
 
   clear(): void {
+    this.generation++;
+    this.busy.set(false);
     this.turns.set([]);
     this.focusInput();
   }
@@ -248,6 +285,7 @@ export class AskStatcoComponent {
   ask(raw: string): void {
     const question = (raw || '').trim().slice(0, 500);
     if (question.length < 2 || this.busy()) return;
+    const generation = this.generation;
     const history = this.turns()
       .filter((t) => !t.notice)
       .slice(-6)
@@ -260,11 +298,12 @@ export class AskStatcoComponent {
       .pipe(timeout(60000), takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (res) => {
+          if (generation !== this.generation) return;
           const notice = res.status !== 'OK';
           if (res.status === 'AI_NOT_CONFIGURED' || res.status === 'DISABLED') this.unavailable.set(res.answer);
-          this.push({ role: 'assistant', content: res.answer, citations: res.citations || [], notice });
+          this.push({ role: 'assistant', content: res.answer, citations: res.citations || [], actions: res.actions || [], notice });
         },
-        error: (err: HttpErrorResponse | Error) => this.push({ role: 'assistant', content: this.errorText(err), notice: true }),
+        error: (err: HttpErrorResponse | Error) => { if(generation === this.generation) this.push({ role: 'assistant', content: this.errorText(err), notice: true }); },
       });
   }
 
@@ -273,6 +312,25 @@ export class AskStatcoComponent {
     void this.router.navigate(target.path, target.queryParams ? { queryParams: target.queryParams } : undefined);
     // On narrow screens the panel covers the page: get out of the way.
     if (typeof window !== 'undefined' && window.innerWidth <= 640) this.hide();
+  }
+
+  runAction(action: AskAction, operation: 'confirm'|'cancel'): void {
+    if(action.busy || action.status || !this.turns().some(t=>t.actions?.includes(action))) return;
+    const generation=this.generation;
+    this.updateAction(action.id,{busy:true,message:undefined});
+    this.http.post<{status:'COMPLETED'|'AWAITING_APPROVAL'|'CANCELLED';summary?:string}>(`${this.api}/actions/${encodeURIComponent(action.id)}/${operation}`,{})
+      .pipe(timeout(60000),takeUntilDestroyed(this.destroyRef)).subscribe({
+        next:result=>{if(generation===this.generation) this.updateAction(action.id,{busy:false,status:result.status,message:result.summary || 'Action cancelled. No changes were made by this proposal.'});},
+        error:(err:HttpErrorResponse)=>{
+          if(generation!==this.generation) return;
+          const detail=err.error?.message;
+          this.updateAction(action.id,{busy:false,message:typeof detail==='string'?detail:'Could not verify the result. Retry this same confirmation to retrieve its status without repeating the action.'});
+        },
+      });
+  }
+
+  private updateAction(id:string,patch:Partial<AskAction>):void {
+    this.turns.update(turns=>turns.map(turn=>({...turn,actions:turn.actions?.map(a=>a.id===id?{...a,...patch}:a)})));
   }
 
   private push(turn: AskTurn): void {
@@ -294,6 +352,7 @@ export class AskStatcoComponent {
   }
 
   private reset(): void {
+    this.generation++;
     this.turns.set([]);
     this.busy.set(false);
     this.open.set(false);

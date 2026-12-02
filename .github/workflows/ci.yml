@@ -75,6 +75,15 @@ jobs:
         env:
           DIGEST_TEST_DB_URL: postgresql://postgres:postgres@localhost:5432/statcompy_ci
         run: node scripts/test-notification-digests.cjs
+      - name: Assistant confirmation and payment PostgreSQL regressions
+        # Unique disposable schema in the local CI DB; no production variables.
+        env:
+          AUTOMATION_TEST_PORT: '5432'
+          AUTOMATION_TEST_PASSWORD: postgres
+        run: |
+          node scripts/validate-assistant-actions-db.cjs
+          node scripts/validate-assistant-helpdesk-db.cjs
+          node scripts/validate-assistant-modules-db.cjs
       - name: Reminder schema recovery and dashboard health PostgreSQL regressions
         env:
           DIGEST_TEST_DB_URL: postgresql://postgres:postgres@localhost:5432/statcompy_ci

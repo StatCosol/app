@@ -9,7 +9,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, EntityManager, Repository } from 'typeorm';
 import { ReqUser } from '../access/access-scope.service';
 import { AssignmentsService } from '../assignments/assignments.service';
 import { UsersService } from '../users/users.service';
@@ -177,15 +177,30 @@ export class AuditListingService {
       dueDate?: string | null;
       notes?: string | null;
     },
+    manager?: EntityManager,
+    previewOnly = false,
   ) {
     this.assertCrm(user);
-    const audit = await this.repo.findOne({ where: { id: auditId } });
+    if (manager && !manager.queryRunner?.isTransactionActive)
+      throw new BadRequestException('Active transaction required');
+    const repo = manager ? manager.getRepository(AuditEntity) : this.repo;
+    const audit = await repo.findOne({
+      where: { id: auditId },
+      ...(manager ? { lock: { mode: 'pessimistic_write' as const } } : {}),
+    });
     if (!audit) throw new NotFoundException('Audit not found');
 
-    const ok = await this.assignmentsService.isClientAssignedToCrm(
-      audit.clientId,
-      user.userId,
-    );
+    const ok = manager
+      ? (
+          await manager.query(
+            "SELECT 1 FROM client_assignments_current WHERE client_id=$1 AND assigned_to_user_id=$2 AND assignment_type='CRM'",
+            [audit.clientId, user.userId],
+          )
+        ).length > 0
+      : await this.assignmentsService.isClientAssignedToCrm(
+          audit.clientId,
+          user.userId,
+        );
     if (!ok) {
       throw new ForbiddenException('Client not assigned to this CRM');
     }
@@ -196,16 +211,23 @@ export class AuditListingService {
     }
 
     if (dto.assignedAuditorId) {
-      const auditorRole = await this.usersService.getUserRoleCode(
-        dto.assignedAuditorId,
-      );
+      const auditorRole = manager
+        ? (
+            await manager.query(
+              'SELECT r.code FROM users u JOIN roles r ON r.id=u.role_id WHERE u.id=$1 AND u.is_active=true',
+              [dto.assignedAuditorId],
+            )
+          )[0]?.code
+        : await this.usersService.getUserRoleCode(dto.assignedAuditorId);
       if (auditorRole !== 'AUDITOR') {
         throw new BadRequestException(
           'assignedAuditorId must be an AUDITOR user',
         );
       }
-      audit.assignedAuditorId = dto.assignedAuditorId;
     }
+
+    if (previewOnly) return audit;
+    if (dto.assignedAuditorId) audit.assignedAuditorId = dto.assignedAuditorId;
 
     if (dto.dueDate !== undefined) {
       audit.dueDate = dto.dueDate || null;
@@ -214,7 +236,7 @@ export class AuditListingService {
       audit.notes = dto.notes?.trim() || null;
     }
 
-    const saved = await this.repo.save(audit);
+    const saved = await repo.save(audit);
     return {
       id: saved.id,
       assignedAuditorId: saved.assignedAuditorId,
