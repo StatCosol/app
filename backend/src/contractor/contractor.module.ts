@@ -1,3 +1,5 @@
+import { ContractorDailyPunchesController } from './contractor-daily-punches.controller';
+import { ContractorDailyPunchesService } from './contractor-daily-punches.service';
 import { PayrollPrecheckModule } from '../payroll/precheck/payroll-precheck.module';
 import { PayrollDocumentReconciliationModule } from '../payroll-reconciliation/payroll-document-reconciliation.module';
 import { BiometricModule } from '../biometric/biometric.module';
@@ -128,6 +130,7 @@ import { PayrollClientSetupEntity } from '../payroll/entities/payroll-client-set
     ServiceEntitlementsModule,
   ],
   controllers: [
+    ContractorDailyPunchesController,
     ContractorAttendanceController,
     ContractorPayrollWorkflowController,
     ContractorController,
@@ -150,6 +153,7 @@ import { PayrollClientSetupEntity } from '../payroll/entities/payroll-client-set
     ClientContractorComputationController,
   ],
   providers: [
+    ContractorDailyPunchesService,
     ContractorPayrollWorkflowService,
     ContractorService,
     ContractorDocumentsService,

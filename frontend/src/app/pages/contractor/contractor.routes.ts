@@ -58,6 +58,7 @@ export const CONTRACTOR_ROUTES: Routes = [
       { path: 'profile', loadComponent: ContractorProfileIdentityPageComponent },
       { path: 'news', loadComponent: NewsDetailComponent },
       { path: 'news/:newsId', loadComponent: NewsDetailComponent },
+      { path: 'daily-punches', loadComponent: () => import('./daily-punches/contractor-daily-punches.component').then(m => m.ContractorDailyPunchesComponent) },
       { path: 'employees', loadComponent: ContractorEmployeesPageComponent },
       { path: 'clra', loadComponent: ContractorClraWorkspaceComponent },
       { path: 'payroll-computation', loadComponent: ContractorPayrollComputationPageComponent, data: { portal: 'contractor' } },

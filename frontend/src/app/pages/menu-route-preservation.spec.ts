@@ -22,7 +22,7 @@ import { PayrollSidebarComponent } from './payroll/payroll-layout/payroll-sideba
 class Destination {}
 
 /**
- * Every sidebar destination before the menu regrouping (origin/main, Dec 2026).
+ * Every supported sidebar destination, including intentional feature additions.
  * Regrouping may move items between groups but must never drop a route: each
  * set below has to stay identical. Payroll includes its client-workspace menu.
  */
@@ -217,6 +217,7 @@ const BEFORE: Record<string, string[]> = {
   contractor: [
     '/contractor/audit-documents',
     '/contractor/clra',
+    '/contractor/daily-punches',
     '/contractor/dashboard',
     '/contractor/employees',
     '/contractor/my-work',
