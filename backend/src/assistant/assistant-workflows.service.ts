@@ -26,6 +26,11 @@ import { AuditListingService } from '../audits/audit-listing.service';
 import { AuditAssignmentAction } from './audit-assignment-action';
 import { AttendanceApprovalAction } from './attendance-approval-action';
 import { ComplianceAction } from './compliance-action';
+import {
+  LeaveDecisionAction,
+  NominationDecisionAction,
+} from './approval-actions';
+import { ServiceEntitlementsService } from '../service-entitlements/service-entitlements.service';
 
 @Injectable()
 export class AssistantWorkflowsService {
@@ -38,13 +43,21 @@ export class AssistantWorkflowsService {
     @Optional() private readonly payrollApproval?: PayrollApprovalService,
     @Optional() private readonly attendance?: AttendanceService,
     @Optional() private readonly auditListing?: AuditListingService,
+    @Optional() entitlements?: ServiceEntitlementsService,
   ) {
+    // Without the entitlement service the module cannot be confirmed: refuse.
+    const employeeCompliance = (clientId: string) =>
+      entitlements
+        ? entitlements.hasModule(clientId, 'EMPLOYEE_COMPLIANCE')
+        : Promise.resolve(false);
     this.engine = new AssistantActions(new PostgresActionStore(db), [
       new InvoicePaymentAction(payments),
       new PreferenceAction(),
       new AuditReviewAction(),
       new AdminItemAction(),
       new ComplianceAction(),
+      new LeaveDecisionAction(employeeCompliance),
+      new NominationDecisionAction(employeeCompliance),
       new PayrollDraftAction(),
       ...(payrollApproval ? [new PayrollDecisionAction(payrollApproval)] : []),
       ...(attendance
@@ -78,6 +91,9 @@ export class AssistantWorkflowsService {
       'preferences.set',
       ...(['CLIENT', 'CONTRACTOR', 'CRM'].includes(user.roleCode)
         ? ['compliance.review-task']
+        : []),
+      ...(user.roleCode === 'CLIENT'
+        ? ['leave.decide', 'nominations.decide']
         : []),
       ...(this.attendance && user.roleCode === 'CLIENT'
         ? ['attendance.record-manual', 'attendance.approve-manual']

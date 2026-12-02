@@ -146,7 +146,9 @@
       "compliance.review-task",
       "audits.assign-auditor",
       "audits.review-report",
-      "admin.configure-compliance-item"
+      "admin.configure-compliance-item",
+      "leave.decide",
+      "nominations.decide"
     ],
     "existingPageOperations": [
       "Payroll calculation/import",
