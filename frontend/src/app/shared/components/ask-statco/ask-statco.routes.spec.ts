@@ -30,6 +30,7 @@ describe('Ask StatCo starter questions', () => {
     expect(go('client', 'NOMINATION')).toBe('//client/approvals');
     expect(go('branch', 'CONTRACTOR_ATTENDANCE')).toBe('//branch/attendance/contractor');
     expect(go('client', 'CONTRACTOR_ATTENDANCE')).toBe('//client/contractor-payroll');
+    expect(go('contractor', 'CONTRACTOR_ATTENDANCE')).toBe('//contractor/payroll-computation');
     expect(go('crm', 'NOTICE')).toBe('//crm/notices');
     expect(go('crm', 'RETURN')).toBe('//crm/returns');
     expect(go('client', 'RETURN')).toBe('//client/compliance/returns');
