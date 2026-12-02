@@ -5,7 +5,7 @@ import {
   ConflictException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, EntityManager, Repository } from 'typeorm';
 import { Invoice, InvoicePayment } from '../entities';
 import { PaymentStatus, InvoiceStatus, InvoiceType } from '../enums';
 import { RecordPaymentDto } from '../dto';
@@ -24,7 +24,14 @@ export class InvoicePaymentsService {
     invoiceId: string,
     dto: RecordPaymentDto,
     userId: string,
+    transactionManager?: EntityManager,
   ) {
+    if (
+      transactionManager &&
+      !transactionManager.queryRunner?.isTransactionActive
+    ) {
+      throw new BadRequestException('Payment requires an active transaction');
+    }
     // Defensive numeric checks (DTO validation enforces these too, but the
     // financial code path must never trust the inputs).
     const amountReceived = Number(dto.amountReceived);
@@ -45,7 +52,7 @@ export class InvoicePaymentsService {
       );
     }
 
-    return this.dataSource.transaction(async (manager) => {
+    const record = async (manager: EntityManager) => {
       // Lock the invoice row so concurrent payment submissions cannot
       // overpay or race the running-balance update.
       const invoice = await manager
@@ -147,7 +154,10 @@ export class InvoicePaymentsService {
       });
 
       return savedPayment;
-    });
+    };
+    return transactionManager
+      ? record(transactionManager)
+      : this.dataSource.transaction(record);
   }
 
   async findByInvoice(invoiceId: string) {

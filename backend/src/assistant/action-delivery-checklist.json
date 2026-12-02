@@ -1,0 +1,45 @@
+{
+  "status": "IN_DEVELOPMENT_NOT_DEPLOYED",
+  "liveMutationsEnabled": false,
+  "foundation": {
+    "confirmationProtocol": "IMPLEMENTED",
+    "isolatedUnitTests": { "focusedPassed": 28, "assistantAndBillingPassed": 261, "failed": 0 },
+    "typeCheck": "PASSED",
+    "changedFileLint": "PASSED",
+    "durableTransactionStore": "IMPLEMENTED_NOT_MIGRATED",
+    "databaseConcurrencyAndRollbackTests": "PENDING",
+    "authenticatedConfirmationEndpoints": "PENDING",
+    "previewAndConfirmationUI": "PENDING",
+    "releaseChecks": "PENDING"
+  },
+  "modules": [
+    { "name": "Billing", "firstWorkflow": "Preview and record invoice payment", "status": "ADAPTER_IMPLEMENTED_NOT_REGISTERED", "pending": ["Database integration and concurrency tests", "Authenticated endpoints", "Chat preview and confirmation", "Live isolated validation"] },
+    { "name": "Payroll", "firstWorkflow": "Prepare draft and submit for approval", "status": "PENDING" },
+    { "name": "Attendance", "firstWorkflow": "Preview scoped attendance submission", "status": "PENDING" },
+    { "name": "Compliance", "firstWorkflow": "Submit evidence and correction", "status": "PENDING" },
+    { "name": "Registrations", "firstWorkflow": "Submit registration request", "status": "PENDING" },
+    { "name": "Audits", "firstWorkflow": "Preview assignment and route report approval", "status": "PENDING" },
+    { "name": "Employees and contractors", "firstWorkflow": "Preview registration changes", "status": "PENDING" },
+    { "name": "Support", "firstWorkflow": "Create and assign ticket", "status": "PENDING" },
+    { "name": "Administration", "firstWorkflow": "Authorized settings changes", "status": "PENDING" }
+  ],
+  "learning": {
+    "status": "DESIGN_PENDING_IMPLEMENTATION",
+    "confirmedPreferences": "User/client scoped, source-attributed, editable and removable",
+    "corrections": "Record explicit feedback; distinguish preference from statutory or financial rule",
+    "suggestions": "Use authorized workflow context; identify missing prerequisites and next steps",
+    "tenantIsolation": "Never retrieve another client's learning history or records",
+    "permissionChanges": "Never inferred from repeated user behavior",
+    "financialRules": "Require explicit review, verified sources where applicable, and regression tests",
+    "softwareImprovements": "Propose reviewed changes with tests and rollback; no autonomous production self-modification",
+    "sensitiveData": "Exclude passwords, tokens, biometric evidence and bank details from preference memory"
+  },
+  "testConstraints": [
+    "Use isolated test data",
+    "No actual balance or record mutations during development",
+    "Do not alter FaceDesk data",
+    "Preserve role and approval requirements",
+    "No automatic retry of uncertain external side effects",
+    "Do not report a workflow completed before persisted results are verified"
+  ]
+}
