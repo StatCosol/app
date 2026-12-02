@@ -39,15 +39,24 @@ function validateDecision(raw: unknown): DecisionInput {
 async function approverScope(
   tx: EntityManager,
   actor: ActionActor,
+  entitled: ModuleCheck,
 ): Promise<ApprovalScope & { clientId: string }> {
   const user = await currentUser(tx, actor);
   if (user.roleCode !== 'CLIENT' || !user.clientId)
     throw new ForbiddenException('Client approval access required');
+  // The approvals pages sit behind this module; so do these actions.
+  if (!(await entitled(user.clientId).catch(() => false)))
+    throw new ForbiddenException(
+      'This client is not approved for employee compliance',
+    );
   return {
     clientId: user.clientId,
     allowedBranchIds: user.branchIds?.length ? user.branchIds : 'ALL',
   };
 }
+
+/** Whether the company has the module the approvals pages require. */
+export type ModuleCheck = (clientId: string) => Promise<boolean>;
 
 async function employeeLabel(tx: EntityManager, employeeId: string) {
   const [row]: { name: string; employee_code: string }[] = await tx.query(
@@ -62,11 +71,12 @@ async function employeeLabel(tx: EntityManager, employeeId: string) {
 /** Approve or reject a leave request that is waiting for the client. */
 export class LeaveDecisionAction implements ActionAdapter<EntityManager> {
   readonly name = 'leave.decide';
+  constructor(private readonly entitled: ModuleCheck) {}
   validate(raw: unknown) {
     return validateDecision(raw);
   }
   async authorize(tx: EntityManager, actor: ActionActor) {
-    await approverScope(tx, actor);
+    await approverScope(tx, actor, this.entitled);
   }
   async preview(
     tx: EntityManager,
@@ -79,7 +89,7 @@ export class LeaveDecisionAction implements ActionAdapter<EntityManager> {
     const app = await loadLeaveForDecision(
       tx,
       input.id,
-      await approverScope(tx, actor),
+      await approverScope(tx, actor, this.entitled),
     );
     const who = await employeeLabel(tx, app.employeeId);
     const [balance]: { available: string }[] = await tx.query(
@@ -135,7 +145,7 @@ export class LeaveDecisionAction implements ActionAdapter<EntityManager> {
     const app = await loadLeaveForDecision(
       tx,
       input.id,
-      await approverScope(tx, actor),
+      await approverScope(tx, actor, this.entitled),
     );
     if (input.decision === 'APPROVE')
       await applyLeaveApproval(tx, app, actor.userId);
@@ -155,11 +165,12 @@ export class LeaveDecisionAction implements ActionAdapter<EntityManager> {
 /** Approve or reject a nomination that is waiting for the client. */
 export class NominationDecisionAction implements ActionAdapter<EntityManager> {
   readonly name = 'nominations.decide';
+  constructor(private readonly entitled: ModuleCheck) {}
   validate(raw: unknown) {
     return validateDecision(raw);
   }
   async authorize(tx: EntityManager, actor: ActionActor) {
-    await approverScope(tx, actor);
+    await approverScope(tx, actor, this.entitled);
   }
   async preview(
     tx: EntityManager,
@@ -172,7 +183,7 @@ export class NominationDecisionAction implements ActionAdapter<EntityManager> {
     const nom = await loadNominationForDecision(
       tx,
       input.id,
-      await approverScope(tx, actor),
+      await approverScope(tx, actor, this.entitled),
     );
     const who = await employeeLabel(tx, nom.employeeId);
     const approve = input.decision === 'APPROVE';
@@ -212,7 +223,7 @@ export class NominationDecisionAction implements ActionAdapter<EntityManager> {
     const nom = await loadNominationForDecision(
       tx,
       input.id,
-      await approverScope(tx, actor),
+      await approverScope(tx, actor, this.entitled),
     );
     await applyNominationDecision(
       tx,

@@ -30,6 +30,7 @@ import {
   LeaveDecisionAction,
   NominationDecisionAction,
 } from './approval-actions';
+import { ServiceEntitlementsService } from '../service-entitlements/service-entitlements.service';
 
 @Injectable()
 export class AssistantWorkflowsService {
@@ -42,15 +43,21 @@ export class AssistantWorkflowsService {
     @Optional() private readonly payrollApproval?: PayrollApprovalService,
     @Optional() private readonly attendance?: AttendanceService,
     @Optional() private readonly auditListing?: AuditListingService,
+    @Optional() entitlements?: ServiceEntitlementsService,
   ) {
+    // Without the entitlement service the module cannot be confirmed: refuse.
+    const employeeCompliance = (clientId: string) =>
+      entitlements
+        ? entitlements.hasModule(clientId, 'EMPLOYEE_COMPLIANCE')
+        : Promise.resolve(false);
     this.engine = new AssistantActions(new PostgresActionStore(db), [
       new InvoicePaymentAction(payments),
       new PreferenceAction(),
       new AuditReviewAction(),
       new AdminItemAction(),
       new ComplianceAction(),
-      new LeaveDecisionAction(),
-      new NominationDecisionAction(),
+      new LeaveDecisionAction(employeeCompliance),
+      new NominationDecisionAction(employeeCompliance),
       new PayrollDraftAction(),
       ...(payrollApproval ? [new PayrollDecisionAction(payrollApproval)] : []),
       ...(attendance

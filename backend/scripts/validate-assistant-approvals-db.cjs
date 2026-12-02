@@ -63,7 +63,10 @@ async function main() {
     const newLeave = (days = 2) => leaves.save({ employeeId: employee, clientId: client, branchId: branch, leaveType: 'CL', fromDate: '2026-11-10', toDate: '2026-11-11', totalDays: String(days), status: 'SUBMITTED', appliedAt: new Date() });
     const newNomination = () => noms.save({ employeeId: employee, clientId: client, branchId: branch, nominationType: 'PF', status: 'SUBMITTED', submittedAt: new Date() });
 
-    const engine = new AssistantActions(new PostgresActionStore(db), [new LeaveDecisionAction(), new NominationDecisionAction()]);
+    // The module check is a controlled fixture; ServiceEntitlementsService has its own tests.
+    let hasModule = true;
+    const entitled = async (clientId) => { assert.ok(clientId); return hasModule; };
+    const engine = new AssistantActions(new PostgresActionStore(db), [new LeaveDecisionAction(entitled), new NominationDecisionAction(entitled)]);
     const prepare = (who, action, input) => engine.prepare(actors[who], action, input);
     const confirm = (who, proposal) => engine.confirm(actors[who], proposal.id);
     const change = (p, label) => p.preview.changes.find(c => c.label === label);
@@ -83,6 +86,13 @@ async function main() {
     // Input rules: a rejection needs its reason; nothing extra is accepted.
     await assert.rejects(prepare('BRANCH', 'leave.decide', { id: leave.id, decision: 'REJECT', remarks: '  ' }), /reason/);
     await assert.rejects(prepare('BRANCH', 'leave.decide', { id: leave.id, decision: 'APPROVE', remarks: '', clientId: otherClient }), /extra fields/);
+    // The company lost the module after the preview: neither a new preview nor the pending confirmation runs.
+    hasModule = false;
+    await assert.rejects(prepare('BRANCH', 'leave.decide', { id: leave.id, decision: 'APPROVE', remarks: '' }), /not approved for employee compliance/);
+    await assert.rejects(confirm('BRANCH', p), /not approved for employee compliance/);
+    assert.equal((await leaves.findOneByOrFail({ id: leave.id })).status, 'SUBMITTED');
+    assert.equal(await available(), 10);
+    hasModule = true;
     // Another user cannot confirm someone else's proposal.
     await assert.rejects(confirm('MASTER', p), /not found/i);
 
@@ -137,6 +147,9 @@ async function main() {
     let nom = await newNomination();
     await assert.rejects(prepare('OTHER_BRANCH', 'nominations.decide', { id: nom.id, decision: 'APPROVE', remarks: '' }), /branch scope/);
     await assert.rejects(prepare('CRM', 'nominations.decide', { id: nom.id, decision: 'APPROVE', remarks: '' }), /Client approval access/);
+    hasModule = false;
+    await assert.rejects(prepare('BRANCH', 'nominations.decide', { id: nom.id, decision: 'APPROVE', remarks: '' }), /not approved for employee compliance/);
+    hasModule = true;
     p = await prepare('BRANCH', 'nominations.decide', { id: nom.id, decision: 'APPROVE', remarks: '' });
     assert.match(p.preview.summary, /Approve PF nomination: TEST ONLY Employee/);
     assert.equal((await noms.findOneByOrFail({ id: nom.id })).status, 'SUBMITTED');
@@ -156,7 +169,7 @@ async function main() {
     const [{ proposals, events }] = await db.query("SELECT (SELECT count(*) FROM assistant_action_proposals WHERE state='COMPLETED')::int AS proposals, (SELECT count(*) FROM assistant_action_events WHERE event='CONFIRMED')::int AS events");
     assert.equal(proposals, 4); assert.equal(events, 4);
 
-    console.log('PASS: leave and nomination decisions — named previews, role/company/branch scope, single debit under concurrent confirmation, stale preview, decision made elsewhere, rollback, and the shared page path.');
+    console.log('PASS: leave and nomination decisions — named previews, role/company/branch scope, service-module gate, single debit under concurrent confirmation, stale preview, decision made elsewhere, rollback, and the shared page path.');
   } finally {
     if (db?.isInitialized) await db.destroy();
     await adminDb.query(`DROP DATABASE IF EXISTS "${database}" WITH (FORCE)`);
