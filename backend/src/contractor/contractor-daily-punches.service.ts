@@ -63,7 +63,7 @@ export const contractorDailyPunchesSql = `WITH roster AS (
     AND ($4::uuid IS NULL OR e.branch_id=$4)
     AND (e.date_of_joining IS NULL OR e.date_of_joining <= $3::date)
     AND (e.date_of_exit IS NULL OR e.date_of_exit >= $3::date)
-    AND ((e.is_active=true AND e.status='ACTIVE') OR (e.status='LEFT' AND e.date_of_exit >= $3::date))
+    AND ((e.is_active=true AND e.status IN ('ACTIVE','PENDING_DELETE')) OR (e.status='LEFT' AND e.date_of_exit >= $3::date))
 ), page AS (SELECT * FROM roster ORDER BY name,id LIMIT 50 OFFSET $5)
 SELECT (SELECT count(*)::int FROM roster) AS total,
   COALESCE(jsonb_agg(jsonb_build_object('id',e.id,'name',e.name,'employeeCode',e.employee_code,

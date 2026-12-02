@@ -15,6 +15,7 @@ Warnings use accepted/approved punches only. Device AUTO direction remains unspe
 - [x] Six browser tests: desktop 1440px, tablet 768px, mobile 390px; filter cancellation, failure/retry, pagination recovery and IST boundary.
 - [x] Production frontend build (existing Sass and bundle-size warnings remain).
 - [x] Disposable PostgreSQL integration: contractor/client/branch isolation, revoked assignments, inactive users, date boundaries, employment dates, missing punches, sensitive-data exclusion, pagination and unchanged source punches.
+- [x] Review regression: active workers awaiting deletion approval retain their punches and counts; inactive pending-deletion workers remain excluded; rejected deletion and contractor isolation preserve the same evidence. Verified in disposable PostgreSQL after incorporating the latest main update.
 - [x] PostgreSQL regression included in CI; browser regression included in Angular test discovery.
 - [ ] Release checks on PR commit.
 - [ ] Deployment and live read-only verification after merge.

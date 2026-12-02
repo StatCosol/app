@@ -50,6 +50,18 @@ async function main() {
     assert.deepEqual(result.data[0].flags, ['Missing OUT']);
     assert.deepEqual(result.data[1].flags, ['No accepted punches']);
     assert(!JSON.stringify(result).includes('PRIVATE')); assert(!JSON.stringify(result).includes('photo_url'));
+    const activeRoster = result;
+    // An unapproved deletion request must not hide an active worker or their evidence.
+    await db.query("UPDATE contractor_employees SET status='PENDING_DELETE' WHERE id=$1", [worker]);
+    assert.deepEqual(await svc.list(user, '2026-12-02'), activeRoster);
+    const pendingBranch = await svc.list(user, '2026-12-02', branch);
+    assert.equal(pendingBranch.total, 1);
+    assert.deepEqual(pendingBranch.data[0], activeRoster.data[0]);
+    assert.equal((await svc.list({ ...user, id: otherVendor, userId: otherVendor }, '2026-12-02')).data.some(r => r.id === worker), false);
+    await db.query('UPDATE contractor_employees SET is_active=false WHERE id=$1', [worker]);
+    assert.equal((await svc.list(user, '2026-12-02')).total, 1, 'Inactive pending-deletion workers stay excluded');
+    await db.query("UPDATE contractor_employees SET status='ACTIVE',is_active=true WHERE id=$1", [worker]);
+    assert.deepEqual(await svc.list(user, '2026-12-02'), activeRoster, 'Rejected deletion restores the same visible evidence');
     result = await svc.list(user, '2026-12-02', secondBranch); assert.equal(result.total, 1); assert.equal(result.data[0].id, noPunchWorker);
     await assert.rejects(svc.list(user, '2026-12-02', foreignBranch), /outside/);
     assert.equal((await svc.list({ ...user, clientId: foreignClient }, '2026-12-02')).total, 0);
@@ -67,7 +79,7 @@ async function main() {
     assert.equal((await svc.list(user, '2026-12-01')).total, 53);
     await db.query('UPDATE users SET is_active=false WHERE id=$1', [vendor]);
     assert.equal((await svc.list(user, '2026-12-02')).total, 0);
-    console.log('PASS: contractor/client/branch isolation, revoked assignments, inactive users, IST boundaries, missing punches, sensitive-data exclusion, no writes, employment dates and pagination.');
+    console.log('PASS: contractor/client/branch isolation, pending-deletion visibility, inactive-worker exclusion, rejected deletion, revoked assignments, inactive users, IST boundaries, missing punches, sensitive-data exclusion, no writes, employment dates and pagination.');
   } finally { if (db?.isInitialized) await db.destroy(); await admin.query('DROP SCHEMA ' + schema + ' CASCADE'); await admin.destroy(); }
 }
 main().catch(e => { console.error(e); process.exitCode = 1; });
