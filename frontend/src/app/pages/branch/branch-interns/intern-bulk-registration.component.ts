@@ -5,7 +5,7 @@ import { Subject, from, of, timer } from 'rxjs';
 import { catchError, concatMap, finalize, takeUntil, tap } from 'rxjs/operators';
 import { ClientBranchesService } from '../../../core/client-branches.service';
 import { ClientEmployeesService } from '../../client/employees/client-employees.service';
-import { INTERN_HEADERS, InternImportRow, parseInternRows } from './intern-import';
+import { createInternTemplate, InternImportRow, parseInternSheet } from './intern-import';
 
 @Component({
   selector: 'app-intern-bulk-registration', standalone: true, imports: [CommonModule, FormsModule],
@@ -64,10 +64,7 @@ export class InternBulkRegistrationComponent implements OnInit, OnDestroy {
   async template(): Promise<void> {
     try {
       const xlsx = await import('xlsx');
-      const sheet = xlsx.utils.aoa_to_sheet([INTERN_HEADERS]);
-      sheet['!cols'] = INTERN_HEADERS.map(() => ({ wch: 23 }));
-      const book = xlsx.utils.book_new(); xlsx.utils.book_append_sheet(book, sheet, 'Interns');
-      xlsx.writeFile(book, 'intern_registration_template.xlsx');
+      xlsx.writeFile(createInternTemplate(xlsx), 'intern_registration_template.xlsx');
     } catch { this.error = 'Unable to download the template. Please retry.'; this.cdr.markForCheck(); }
   }
   async choose(event: Event): Promise<void> {
@@ -85,7 +82,7 @@ export class InternBulkRegistrationComponent implements OnInit, OnDestroy {
       if (book.SheetNames.length !== 1) throw new Error('Use a workbook with one Interns sheet.');
       const sheet = book.Sheets[book.SheetNames[0]];
       if (xlsx.utils.decode_range(sheet['!fullref'] || sheet['!ref'] || 'A1').e.r > 200) throw new Error('Use no more than 200 data rows per workbook.');
-      this.rows = parseInternRows(xlsx.utils.sheet_to_json<unknown[]>(sheet, { header: 1, raw: false, defval: '' }));
+      this.rows = parseInternSheet(xlsx, sheet);
     } catch (e) { this.error = e instanceof Error ? e.message : 'Unable to read the workbook.'; }
     finally { this.reading = false; if (!this.destroyed) this.cdr.markForCheck(); }
   }

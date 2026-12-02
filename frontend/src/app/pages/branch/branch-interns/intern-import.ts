@@ -1,6 +1,38 @@
 import { Employee } from '../../client/employees/client-employees.service';
 
 export const INTERN_HEADERS = ['Name', 'Phone', 'Aadhaar', 'Start Date', 'End Date', 'Monthly Stipend', 'Email', 'Date of Birth', 'Gender', 'Bank Name', 'Bank Account', 'IFSC'];
+export function createInternTemplate(xlsx: typeof import('xlsx')) {
+  const sheet = xlsx.utils.aoa_to_sheet([INTERN_HEADERS]);
+  sheet['!cols'] = INTERN_HEADERS.map(() => ({ wch: 23 }));
+  // Format every supported entry row, not only the header. Excel must not
+  // coerce identifiers (or ISO dates) before the importer sees them.
+  for (let r = 1; r <= 200; r++) {
+    for (let c = 0; c < INTERN_HEADERS.length; c++) {
+      if (INTERN_HEADERS[c] === 'Monthly Stipend') continue;
+      sheet[xlsx.utils.encode_cell({ r, c })] = { t: 's', v: '', z: '@' };
+    }
+  }
+  sheet['!ref'] = 'A1:L201';
+  const book = xlsx.utils.book_new();
+  xlsx.utils.book_append_sheet(book, sheet, 'Interns');
+  return book;
+}
+
+export function parseInternSheet(xlsx: typeof import('xlsx'), sheet: import('xlsx').WorkSheet): InternImportRow[] {
+  const range = { s: { r: 0, c: 0 }, e: xlsx.utils.decode_range(sheet['!ref'] || 'A1').e };
+  const matrix = xlsx.utils.sheet_to_json<unknown[]>(sheet, { header: 1, raw: false, defval: '', blankrows: true, range });
+  const bankColumn = matrix[0]?.findIndex(v => String(v ?? '').trim().toLowerCase() === 'bank account') ?? -1;
+  if (bankColumn >= 0) {
+    for (let r = 1; r < matrix.length; r++) {
+      const cell = sheet[xlsx.utils.encode_cell({ r, c: bankColumn })];
+      // A number may already have lost leading zeros or precision in Excel.
+      // Retain its type so validation refuses it rather than guessing a fix.
+      if (cell && cell.t !== 's' && cell.v !== undefined) matrix[r][bankColumn] = cell.v;
+      if (cell?.f) matrix[r][bankColumn] = { formula: true };
+    }
+  }
+  return parseInternRows(matrix);
+}
 type InternPayload = Partial<Pick<Employee, 'name' | 'phone' | 'aadhaar' | 'payrollCategory' | 'internshipStartDate' | 'internshipEndDate' | 'dateOfJoining' | 'monthlyGross' | 'email' | 'dateOfBirth' | 'gender' | 'bankName' | 'bankAccount' | 'ifsc'>>;
 export interface InternImportRow {
   row: number;
@@ -28,6 +60,8 @@ export function parseInternRows(matrix: unknown[][]): InternImportRow[] {
     const phone = get('Phone').replace(/\s/g, ''), aadhaar = get('Aadhaar').replace(/\s/g, '');
     const start = get('Start Date'), end = get('End Date'), stipend = Number(get('Monthly Stipend'));
     const errors: string[] = [];
+    const bankValue = cells[headers.indexOf('bank account')];
+    if (get('Bank Account') && typeof bankValue !== 'string') errors.push('Bank Account must be entered as text. Re-enter it from the original bank details in the text-formatted template; changing the format alone cannot restore lost digits.');
     if (!get('Name')) errors.push('Name required');
     if (!/^\d{10}$/.test(phone)) errors.push('Phone must contain 10 digits');
     if (!/^\d{12}$/.test(aadhaar)) errors.push('Aadhaar must contain 12 digits');
