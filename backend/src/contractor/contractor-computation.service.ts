@@ -1369,10 +1369,8 @@ export class ContractorComputationService {
       throw new BadRequestException(
         'Provide review remarks (5 to 2000 characters)',
       );
-    const [batch] = await (
-      joined.manager ?? this.computationRepo.manager
-    ).query(
-      `SELECT * FROM contractor_attendance_batches WHERE id=$1${joined.manager ? ' FOR UPDATE' : ''}`,
+    let [batch] = await (joined.manager ?? this.computationRepo.manager).query(
+      'SELECT * FROM contractor_attendance_batches WHERE id=$1',
       [id],
     );
     if (!batch) throw new NotFoundException('Attendance batch not found');
@@ -1384,6 +1382,18 @@ export class ContractorComputationService {
         'Attendance is outside your assigned branch',
       );
     await this.scope.assertBranchAllowed(user, batch.branch_id);
+    if (joined.manager) {
+      // Lock in the order the approvals page does: the payroll period first,
+      // then the attendance row. The other order lets a confirmation and a
+      // page review of the same batch each hold what the other needs, and
+      // PostgreSQL aborts one as a deadlock instead of "already reviewed".
+      await this.workflow.lock(joined.manager, batch);
+      [batch] = await joined.manager.query(
+        'SELECT * FROM contractor_attendance_batches WHERE id=$1 FOR UPDATE',
+        [id],
+      );
+      if (!batch) throw new NotFoundException('Attendance batch not found');
+    }
     let approvedRows = batch.rows_snapshot;
     if (decision === 'approve' && adjustments !== undefined) {
       if (

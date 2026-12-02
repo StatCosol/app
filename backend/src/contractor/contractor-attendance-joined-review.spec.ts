@@ -69,7 +69,16 @@ describe('contractor attendance review inside a caller transaction', () => {
     );
     expect(result.batch.period_month).toBe('2026-09');
     expect(result.rows).toEqual([{ employee_code: 'G001', days_worked: 30 }]);
-    expect(joined.query.mock.calls[0][0]).toMatch(/FOR UPDATE$/);
+    // Read, then the payroll period lock, then the row lock: the page's order.
+    expect(joined.query.mock.calls[0][0]).not.toMatch(/FOR UPDATE/);
+    expect(joined.query.mock.calls[1][0]).toMatch(/FOR UPDATE$/);
+    expect(service.workflow.lock).toHaveBeenCalledWith(
+      joined,
+      expect.objectContaining({ period_month: '2026-09' }),
+    );
+    expect(service.workflow.lock.mock.invocationCallOrder[0]).toBeLessThan(
+      joined.query.mock.invocationCallOrder[1],
+    );
     expect(writes(joined)).toEqual([]);
     expect(own.query).not.toHaveBeenCalled();
     expect(service.workflow.saveDraft).not.toHaveBeenCalled();
@@ -115,6 +124,13 @@ describe('contractor attendance review inside a caller transaction', () => {
     await expect(
       call({ ...branch, branchIds: ['other'] }),
     ).rejects.toBeInstanceOf(ForbiddenException);
+    // A batch the user may not review is never locked.
+    expect(service.workflow.lock).not.toHaveBeenCalled();
+    expect(
+      joined.query.mock.calls.every(
+        ([sql]: [string]) => !/FOR UPDATE/.test(sql),
+      ),
+    ).toBe(true);
   });
 
   it('approves through the caller transaction and holds notifications until it commits', async () => {
