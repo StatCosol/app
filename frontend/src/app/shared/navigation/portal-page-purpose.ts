@@ -120,6 +120,7 @@ add('contractor', {
   'tasks': ['Compliance tasks and document submissions', 'Review assigned compliance requirements, upload supporting documents and respond to correction requests. Select Audits for audit-specific work.'],
   'employees': ['Your workers and skill categories', 'Maintain worker details, skill categories and assignments. Scheduled employment belongs to the contractor and should match the actual work performed.'],
   'clra': ['Contract labour registration and licence evidence', 'Review CLRA requirements and supporting registration or licence records for your assignments. Confirm the client and branch for each record.'],
+  'daily-punches': ['Your workers’ daily punches', 'Read IN/OUT evidence for your assigned branches. Check missing punches without changing attendance or payroll.'],
   'payroll-computation': ['Wage and payment cross-check', 'Review contractor wage calculations and supporting payment evidence used for billing and audit reconciliation. This is not a contractor payslip-generation service.'],
   'support': ['Contractor support requests', 'Raise questions and track responses about your assigned work, submissions or account, with relevant supporting information.'],
   'audits': ['Audit findings and corrective evidence', 'Review findings for the selected contractor audit and provide responses or correction evidence for the auditor to verify.'],
