@@ -210,6 +210,7 @@ describe('Ask StatCo contractor attendance decision', () => {
         undefined,
         undefined,
         undefined,
+        undefined,
         {} as any,
       );
     const offered = (

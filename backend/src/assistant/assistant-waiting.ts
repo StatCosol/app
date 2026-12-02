@@ -5,6 +5,8 @@ import {
   AssistantScope,
   scopePredicate,
 } from './assistant-scope.service';
+import { actualAuditRequestSql } from '../helpdesk/actual-audit-request';
+import type { ServiceModuleCode } from '../service-entitlements/service-entitlements.constants';
 import type {
   AssistantToolDefinition,
   CitationCollector,
@@ -33,6 +35,11 @@ interface AreaSpec {
   label: string;
   kind: CitationKind;
   roles: AssistantRole[];
+  /**
+   * The service module whose own screens show this area to that role. A
+   * company that has not bought the module must not see it here either.
+   */
+  module?: (role: AssistantRole) => ServiceModuleCode | null;
   /** A SELECT of the common columns, already filtered by the scope. */
   sql(scope: AssistantScope, params: unknown[]): string;
 }
@@ -61,6 +68,7 @@ const AREAS: AreaSpec[] = [
     label: 'Leave requests awaiting approval',
     kind: 'LEAVE_REQUEST',
     roles: COMPANY_SIDE,
+    module: () => 'EMPLOYEE_COMPLIANCE',
     sql: (scope, params) => `
       SELECT x.id::text AS id,
              COALESCE(e.name, 'Employee') || ' · ' || x.leave_type || ' · ' ||
@@ -76,6 +84,7 @@ const AREAS: AreaSpec[] = [
     label: 'Nominations awaiting approval',
     kind: 'NOMINATION',
     roles: COMPANY_SIDE,
+    module: () => 'EMPLOYEE_COMPLIANCE',
     sql: (scope, params) => `
       SELECT x.id::text AS id,
              COALESCE(e.name, 'Employee') || ' · ' || x.nomination_type AS title,
@@ -91,6 +100,7 @@ const AREAS: AreaSpec[] = [
     label: 'Contractor attendance',
     kind: 'CONTRACTOR_ATTENDANCE',
     roles: [...COMPANY_SIDE, 'CONTRACTOR'],
+    module: (role) => (role === 'CONTRACTOR' ? 'CONTRACTOR_PORTAL' : null),
     sql: (scope, params) => {
       // The branch approves what is PENDING; the vendor redoes what came back.
       let who: string;
@@ -115,6 +125,7 @@ const AREAS: AreaSpec[] = [
     label: 'Open notices',
     kind: 'NOTICE',
     roles: [...STAFF, ...COMPANY_SIDE],
+    module: () => 'EMPLOYEE_COMPLIANCE',
     sql: (scope, params) => `
       SELECT x.id::text AS id,
              x.notice_code || ' · ' || x.subject AS title,
@@ -128,6 +139,7 @@ const AREAS: AreaSpec[] = [
     label: 'Statutory returns not yet closed',
     kind: 'RETURN',
     roles: [...STAFF, ...COMPANY_SIDE],
+    module: () => 'EMPLOYEE_COMPLIANCE',
     sql: (scope, params) => `
       SELECT x.id::text AS id,
              x.return_type || COALESCE(' · ' || x.period_label, '') AS title,
@@ -144,14 +156,15 @@ const AREAS: AreaSpec[] = [
     kind: 'TICKET',
     roles: [...STAFF, ...COMPANY_SIDE],
     sql: (scope, params) => `
-      SELECT x.id::text AS id,
-             x.category || ' · ' || left(x.description, 80) AS title,
-             x.status,
-             (x.sla_due_at AT TIME ZONE 'Asia/Kolkata')::date::text AS due_date,
-             x.client_id, x.branch_id, x.created_at AS sort_at
-        FROM helpdesk_tickets x
-       WHERE x.is_test = false AND x.status NOT IN ('RESOLVED', 'CLOSED')
-         AND ${companyScope(scope, params, 'x')}`,
+      SELECT t.id::text AS id,
+             t.category || ' · ' || left(t.description, 80) AS title,
+             t.status,
+             (t.sla_due_at AT TIME ZONE 'Asia/Kolkata')::date::text AS due_date,
+             t.client_id, t.branch_id, t.created_at AS sort_at
+        FROM helpdesk_tickets t
+       WHERE t.is_test = false AND t.status NOT IN ('RESOLVED', 'CLOSED')
+         AND ${actualAuditRequestSql()}
+         AND ${companyScope(scope, params, 't')}`,
   },
 ];
 
@@ -193,6 +206,12 @@ export async function waitingItems(
   scope: AssistantScope,
   args: Record<string, unknown>,
   refs: CitationCollector | null,
+  /**
+   * Whether the user's company has a service module. Asked only for company
+   * and contractor users, as the route guard does; StatCo staff are not
+   * limited by a client's package. Without it, guarded areas stay hidden.
+   */
+  entitled?: (clientId: string, module: ServiceModuleCode) => Promise<boolean>,
 ): Promise<{ today: string; areas: WaitingAreaResult[] }> {
   const today = operationalDate();
   const only = WAITING_AREAS.includes(args.area as WaitingArea)
@@ -203,6 +222,17 @@ export async function waitingItems(
   for (const spec of AREAS) {
     if (only && spec.area !== only) continue;
     if (!spec.roles.includes(scope.role) || scope.kind === 'NONE') continue;
+    const required = spec.module?.(scope.role) ?? null;
+    if (
+      required &&
+      (scope.kind === 'CLIENT' ||
+        scope.kind === 'BRANCHES' ||
+        scope.kind === 'CONTRACTOR')
+    ) {
+      if (!entitled || !scope.clientId) continue;
+      if (!(await entitled(scope.clientId, required).catch(() => false)))
+        continue;
+    }
     // A leave request carries its start date, which is not a deadline.
     const hasDeadline = spec.area !== 'LEAVE';
     if (overdueOnly && !hasDeadline) continue;

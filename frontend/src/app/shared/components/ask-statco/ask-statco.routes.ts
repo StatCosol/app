@@ -110,6 +110,8 @@ export function citationRoute(
     case 'CONTRACTOR_ATTENDANCE':
       if (p === 'branch') return at('attendance', 'contractor');
       if (p === 'client') return at('contractor-payroll');
+      // Where a vendor sees returned sheets, the branch's remarks, and resubmits.
+      if (p === 'contractor') return at('payroll-computation');
       return home();
     case 'NOTICE':
       return ['client', 'branch', 'crm'].includes(p) ? at('notices') : home();

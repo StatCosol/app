@@ -57,6 +57,108 @@ const crm: AssistantScope = {
   clientIds: [A],
 };
 
+const everyModule = async () => true;
+const waiting = (
+  db: any,
+  scope: AssistantScope,
+  args: Record<string, unknown>,
+  refs: CitationCollector | null,
+) => waitingItems(db, scope, args, refs, everyModule);
+
+describe('Ask StatCo waiting items and service modules', () => {
+  const tablesFor = async (
+    scope: AssistantScope,
+    entitled?: (clientId: string, module: any) => Promise<boolean>,
+  ) => {
+    const { db, calls } = harness();
+    await waitingItems(db, scope, {}, new CitationCollector(), entitled);
+    return calls.map((c) => c.table).sort();
+  };
+
+  it('hides leave, nominations, notices and returns from a company without that module', async () => {
+    const asked: [string, string][] = [];
+    const tables = await tablesFor(client, async (clientId, module) => {
+      asked.push([clientId, module]);
+      return module !== 'EMPLOYEE_COMPLIANCE';
+    });
+    // Support and the branch's contractor attendance queue have no module gate on their own screens.
+    expect(tables).toEqual([
+      'contractor_attendance_batches',
+      'helpdesk_tickets',
+    ]);
+    expect(asked.every(([clientId]) => clientId === A)).toBe(true);
+    expect(new Set(asked.map(([, module]) => module))).toEqual(
+      new Set(['EMPLOYEE_COMPLIANCE']),
+    );
+    expect(await tablesFor(branch, async () => false)).toEqual([
+      'contractor_attendance_batches',
+      'helpdesk_tickets',
+    ]);
+  });
+
+  it('hides returned attendance from a vendor whose company has no contractor portal', async () => {
+    expect(
+      await tablesFor(
+        vendor,
+        async (_c, module) => module !== 'CONTRACTOR_PORTAL',
+      ),
+    ).toEqual([]);
+    expect(await tablesFor(vendor, async () => true)).toEqual([
+      'contractor_attendance_batches',
+    ]);
+    expect(
+      await tablesFor(
+        { ...vendor, clientId: null } as AssistantScope,
+        async () => true,
+      ),
+    ).toEqual([]);
+  });
+
+  it('fails closed when the module check is missing or throws', async () => {
+    expect(await tablesFor(client)).toEqual([
+      'contractor_attendance_batches',
+      'helpdesk_tickets',
+    ]);
+    expect(
+      await tablesFor(client, async () => {
+        throw new Error('entitlements down');
+      }),
+    ).toEqual(['contractor_attendance_batches', 'helpdesk_tickets']);
+  });
+
+  it('does not limit StatCo staff by a client package', async () => {
+    const entitled = jest.fn(async () => false);
+    expect(await tablesFor(crm, entitled)).toEqual([
+      'compliance_returns',
+      'helpdesk_tickets',
+      'notices',
+    ]);
+    expect(entitled).not.toHaveBeenCalled();
+  });
+
+  it('asks the entitlement service through the tool runner', async () => {
+    const { db, calls } = harness();
+    const hasModule = jest.fn(async () => false);
+    const service = new AssistantToolsService(db, { hasModule } as any);
+    await service.run('waiting_items', {}, client, new CitationCollector());
+    expect(hasModule).toHaveBeenCalledWith(A, 'EMPLOYEE_COMPLIANCE');
+    expect(calls.map((c) => c.table).sort()).toEqual([
+      'contractor_attendance_batches',
+      'helpdesk_tickets',
+    ]);
+  });
+
+  it('leaves synthetic audit closure requests out of support, as the helpdesk lists do', async () => {
+    const { db, calls } = harness();
+    await waitingItems(db, crm, { area: 'SUPPORT' }, new CitationCollector());
+    expect(calls[0].sql).toContain(
+      "t.sub_category = 'AUDIT_OBSERVATION_CLOSURE'",
+    );
+    expect(calls[0].sql).toContain('t.is_test = false');
+    expect(calls[0].sql).toContain('t.client_id = ANY(');
+  });
+});
+
 describe('Ask StatCo waiting items', () => {
   it('offers the lookup only to roles that have something to act on', () => {
     const has = (role: any) =>
@@ -78,7 +180,7 @@ describe('Ask StatCo waiting items', () => {
   it('asks each role only for the areas it acts on', async () => {
     const tables = async (scope: AssistantScope) => {
       const { db, calls } = harness();
-      await waitingItems(db, scope, {}, new CitationCollector());
+      await waiting(db, scope, {}, new CitationCollector());
       return calls.map((c) => c.table).sort();
     };
     expect(await tables(client)).toEqual([
@@ -99,7 +201,7 @@ describe('Ask StatCo waiting items', () => {
 
   it('filters every query by the resolved scope, never by what the model sends', async () => {
     const { db, calls } = harness();
-    await waitingItems(
+    await waiting(
       db,
       branch,
       { clientId: B, client_id: B, branchId: 'x', area: 'EVERYTHING' },
@@ -111,13 +213,13 @@ describe('Ask StatCo waiting items', () => {
       expect(flat).toContain(A);
       expect(flat).toContain(BR1);
       expect(flat).not.toContain(B);
-      expect(call.sql).toContain('x.branch_id = ANY(');
+      expect(call.sql).toMatch(/\b[xt]\.branch_id = ANY\(/);
     }
   });
 
   it('shows a vendor only their own returned attendance', async () => {
     const { db, calls } = harness();
-    await waitingItems(db, vendor, {}, new CitationCollector());
+    await waiting(db, vendor, {}, new CitationCollector());
     expect(calls[0].sql).toContain("x.status = 'RETURNED'");
     expect(calls[0].sql).toContain('x.contractor_user_id = $1::uuid');
     expect(calls[0].sql).not.toContain("x.status = 'PENDING'");
@@ -126,7 +228,7 @@ describe('Ask StatCo waiting items', () => {
 
   it('returns nothing when the scope could not be resolved', async () => {
     const { db, calls } = harness();
-    const result = await waitingItems(
+    const result = await waiting(
       db,
       { kind: 'NONE', role: 'CLIENT', userId: USER },
       {},
@@ -138,15 +240,10 @@ describe('Ask StatCo waiting items', () => {
 
   it('narrows to one area, and skips leave when only overdue items are wanted', async () => {
     const one = harness();
-    await waitingItems(
-      one.db,
-      client,
-      { area: 'NOTICES' },
-      new CitationCollector(),
-    );
+    await waiting(one.db, client, { area: 'NOTICES' }, new CitationCollector());
     expect(one.calls.map((c) => c.table)).toEqual(['notices']);
     const late = harness();
-    await waitingItems(
+    await waiting(
       late.db,
       client,
       { overdue_only: true },
@@ -186,7 +283,7 @@ describe('Ask StatCo waiting items', () => {
       ],
     });
     const refs = new CitationCollector();
-    const result = await waitingItems(db, client, {}, refs);
+    const result = await waiting(db, client, {}, refs);
     expect(result.areas.map((a) => [a.area, a.total, a.overdue])).toEqual([
       ['LEAVE', 1, 0],
       ['NOTICES', 4, 1],
@@ -221,7 +318,7 @@ describe('Ask StatCo waiting items', () => {
         },
       ],
     });
-    const result = await waitingItems(db, crm, {}, new CitationCollector());
+    const result = await waiting(db, crm, {}, new CitationCollector());
     expect(result.areas.map((a) => a.area)).toEqual(['SUPPORT']);
   });
 
