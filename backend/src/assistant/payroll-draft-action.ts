@@ -113,15 +113,31 @@ export class PayrollDraftAction implements ActionAdapter<EntityManager> {
     if (!actor) throw new ForbiddenException('Sign in again');
     const input = this.validate(raw),
       draft = await this.prepare(tx, actor, input, lock);
+    // People confirm names, not ids: an id cannot be checked by eye.
+    const [client] = await tx.query(
+      'SELECT client_name FROM clients WHERE id=$1',
+      [input.clientId],
+    );
+    const [branch] = input.branchId
+      ? await tx.query('SELECT branchname FROM client_branches WHERE id=$1', [
+          input.branchId,
+        ])
+      : [];
     return {
       summary: `Create payroll draft: ${input.title}`,
       revision: revisionOf(draft),
       changes: [
-        { label: 'Client', before: '', after: input.clientId },
+        {
+          label: 'Client',
+          before: '',
+          after: client?.client_name || input.clientId,
+        },
         {
           label: 'Branch',
           before: '',
-          after: input.branchId || 'All selected employee branches',
+          after: input.branchId
+            ? branch?.branchname || input.branchId
+            : 'All selected employee branches',
         },
         {
           label: 'Period',

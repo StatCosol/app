@@ -63,11 +63,21 @@ export class AttendanceApprovalAction implements ActionAdapter<EntityManager> {
     const result = await this.run(tx, actor, raw, true);
     if (!result.records)
       throw new BadRequestException('Attendance preview unavailable');
+    // People confirm names, not ids: an id cannot be checked by eye.
+    const people: { id: string; name: string; employee_code: string }[] =
+      await tx.query(
+        'SELECT id,name,employee_code FROM employees WHERE id=ANY($1::uuid[])',
+        [result.records.map((r) => r.employeeId)],
+      );
+    const who = (id: string) => {
+      const p = people.find((row) => row.id === id);
+      return p ? [p.name, p.employee_code].filter(Boolean).join(' · ') : id;
+    };
     return {
       summary: `Approve ${result.records.length} manual attendance record(s)`,
       revision: revisionOf(result.records),
       changes: result.records.map((r) => ({
-        label: `${r.employeeId} · ${r.date} · ${r.workedHours} hours`,
+        label: `${who(r.employeeId)} · ${r.date} · ${r.workedHours} hours`,
         before: r.approvalStatus,
         after: 'APPROVED',
       })),

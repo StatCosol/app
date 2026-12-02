@@ -52,6 +52,13 @@ export class AssistantController {
     return this.assistant.status();
   }
 
+  /** Counts of what is waiting on this user; shown when the panel opens. */
+  @Get('brief')
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
+  brief(@CurrentUser() user: ReqUser) {
+    return this.assistant.brief(user);
+  }
+
   @Post('ask')
   @HttpCode(200)
   @Throttle({ default: { limit: 6, ttl: 60000 } })

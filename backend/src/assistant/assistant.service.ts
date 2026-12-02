@@ -42,6 +42,11 @@ export interface AssistantAnswer {
   actions?: Awaited<ReturnType<AssistantWorkflowsService['prepare']>>[];
 }
 
+export interface AssistantBrief {
+  today: string | null;
+  lines: Array<{ area: string; label: string; total: number; overdue: number }>;
+}
+
 const MAX_ROUNDS = 4;
 const MAX_CALLS_PER_ROUND = 4;
 const MAX_TOOL_JSON = 6000;
@@ -88,6 +93,47 @@ export class AssistantService {
         .trim()
         .toLowerCase() === 'true'
     );
+  }
+
+  /**
+   * What is waiting on the signed-in user, as counts. No AI call: it is read
+   * straight from the same scoped lookups the assistant uses, so it is shown
+   * the moment the panel opens and costs nothing to repeat.
+   */
+  async brief(user: ReqUser): Promise<AssistantBrief> {
+    const empty: AssistantBrief = { today: null, lines: [] };
+    if (this.disabled()) return empty;
+    const scope = await this.scopes.resolve(user);
+    if (scope.kind === 'NONE') return empty;
+    const run = (name: string, args: Record<string, unknown>) =>
+      this.tools
+        .run(name, args, scope, new CitationCollector())
+        .catch(() => ({}) as Record<string, unknown>);
+    const [work, late, waiting] = await Promise.all([
+      run('my_work', {}),
+      run('my_work', { overdue_only: true }),
+      run('waiting_items', {}),
+    ]);
+    const lines: AssistantBrief['lines'] = [];
+    const total = Number(work.total ?? 0);
+    if (total > 0)
+      lines.push({
+        area: 'MY_WORK',
+        label: 'Tasks in your work queue',
+        total,
+        overdue: Number(late.total ?? 0),
+      });
+    for (const a of (waiting.areas as AssistantBrief['lines']) || [])
+      lines.push({
+        area: a.area,
+        label: a.label,
+        total: Number(a.total ?? 0),
+        overdue: Number(a.overdue ?? 0),
+      });
+    return {
+      today: (work.today as string) || (waiting.today as string) || null,
+      lines,
+    };
   }
 
   async status(): Promise<{ available: boolean; reason: string | null }> {

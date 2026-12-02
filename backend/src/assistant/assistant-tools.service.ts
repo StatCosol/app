@@ -7,6 +7,7 @@ import {
   AssistantScope,
   scopePredicate,
 } from './assistant-scope.service';
+import { WAITING_TOOL, waitingItems } from './assistant-waiting';
 
 /** Record kinds the UI knows how to open. */
 export type CitationKind =
@@ -19,7 +20,13 @@ export type CitationKind =
   | 'PAYROLL_RUN'
   | 'LEAVE'
   | 'ATTENDANCE'
-  | 'PAYSLIP';
+  | 'PAYSLIP'
+  | 'LEAVE_REQUEST'
+  | 'NOMINATION'
+  | 'CONTRACTOR_ATTENDANCE'
+  | 'NOTICE'
+  | 'RETURN'
+  | 'TICKET';
 
 export interface AssistantCitation {
   ref: string;
@@ -205,6 +212,7 @@ export const ASSISTANT_TOOLS: AssistantToolDefinition[] = [
     parameters: { type: 'object', properties: {}, additionalProperties: false },
     roles: ['EMPLOYEE'],
   },
+  WAITING_TOOL,
 ];
 
 export function toolsForRole(role: AssistantRole): AssistantToolDefinition[] {
@@ -273,6 +281,8 @@ export class AssistantToolsService {
         return this.myAttendance(scope, args, refs);
       case 'my_payslips':
         return this.myPayslips(scope, refs);
+      case 'waiting_items':
+        return waitingItems(this.db, scope, args, refs);
       default:
         return { error: `Unknown lookup ${name}` };
     }

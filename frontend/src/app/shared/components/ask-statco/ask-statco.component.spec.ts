@@ -34,6 +34,8 @@ describe('Ask StatCo panel', () => {
     router = TestBed.inject(Router);
   });
   afterEach(() => {
+    // The panel asks for its brief on open; tests that are not about it leave it unanswered.
+    http.match((r) => r.url.endsWith('/assistant/brief')).forEach((r) => { if (!r.cancelled) r.flush({ lines: [] }); });
     http.verify();
     TestBed.resetTestingModule();
   });
@@ -69,6 +71,47 @@ describe('Ask StatCo panel', () => {
     expect(starters).toEqual(starterQuestions('client'));
     await tick();
     expect(document.activeElement?.id).toBe('ask-statco-input');
+  });
+
+  it('opens with what is waiting on the user and asks about a line when it is clicked', async () => {
+    const f = await mount('/client/dashboard');
+    el(f, '.ask-launcher')!.click();
+    f.detectChanges();
+    http.expectOne((r) => r.url.endsWith('/status')).flush({ available: true, reason: null });
+    http.expectOne((r) => r.url.endsWith('/assistant/brief')).flush({
+      today: '2026-12-03',
+      lines: [
+        { area: 'LEAVE', label: 'Leave requests awaiting approval', total: 3, overdue: 0 },
+        { area: 'NOTICES', label: 'Open notices', total: 2, overdue: 1 },
+        { area: 'RETURNS', label: 'Statutory returns not yet closed', total: 0, overdue: 0 },
+      ],
+    });
+    f.detectChanges();
+    const lines = [...f.nativeElement.querySelectorAll('.ask-brief .ask-starter')].map((b: Element) => b.textContent?.replace(/\s+/g, ' ').trim());
+    expect(lines).toEqual(['3 Leave requests awaiting approval', '2 Open notices · 1 overdue']);
+    (f.nativeElement.querySelector('.ask-brief .ask-starter') as HTMLElement).click();
+    f.detectChanges();
+    const ask = http.expectOne((r) => r.url.endsWith('/assistant/ask'));
+    expect(ask.request.body.question).toBe('Which leave requests are waiting for my approval?');
+    ask.flush({ status: 'OK', answer: 'Three requests.', citations: [] });
+    f.detectChanges();
+    expect(el(f, '.ask-brief')).toBeNull();
+  });
+
+  it('does not show a brief that arrives after the portal changed', async () => {
+    const f = await mount('/client/dashboard');
+    el(f, '.ask-launcher')!.click();
+    f.detectChanges();
+    http.expectOne((r) => r.url.endsWith('/status')).flush({ available: true, reason: null });
+    const stale = http.expectOne((r) => r.url.endsWith('/assistant/brief'));
+    await router.navigateByUrl('/crm/dashboard');
+    f.detectChanges();
+    stale.flush({ lines: [{ area: 'LEAVE', label: 'Leave requests awaiting approval', total: 3, overdue: 0 }] });
+    el(f, '.ask-launcher')!.click();
+    f.detectChanges();
+    http.expectOne((r) => r.url.endsWith('/status')).flush({ available: true, reason: null });
+    f.detectChanges();
+    expect(el(f, '.ask-brief')).toBeNull();
   });
 
   it('asks, shows the answer and opens cited records in the current portal', async () => {

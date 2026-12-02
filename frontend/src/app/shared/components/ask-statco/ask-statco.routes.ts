@@ -11,7 +11,13 @@ export interface AskCitation {
     | 'PAYROLL_RUN'
     | 'LEAVE'
     | 'ATTENDANCE'
-    | 'PAYSLIP';
+    | 'PAYSLIP'
+    | 'LEAVE_REQUEST'
+    | 'NOMINATION'
+    | 'CONTRACTOR_ATTENDANCE'
+    | 'NOTICE'
+    | 'RETURN'
+    | 'TICKET';
   id: string;
   label: string;
   detail?: string;
@@ -26,6 +32,22 @@ const PORTALS: Portal[] = [
   'admin', 'ceo', 'cco', 'crm', 'auditor', 'client', 'branch', 'contractor',
   'payroll', 'ess', 'accounts', 'sales', 'pf-team', 'time-office',
 ];
+
+export interface AskBriefLine { area: string; label: string; total: number; overdue: number }
+
+/** The question a brief line asks when clicked. */
+export function briefQuestion(line: AskBriefLine): string {
+  const q: Record<string, string> = {
+    MY_WORK: 'What is in my work queue?',
+    LEAVE: 'Which leave requests are waiting for my approval?',
+    NOMINATIONS: 'Which nominations are waiting for my approval?',
+    CONTRACTOR_ATTENDANCE: 'Which contractor attendance is waiting on me?',
+    NOTICES: 'Which notices are still open?',
+    RETURNS: 'Which statutory returns are not yet closed?',
+    SUPPORT: 'Which support requests are still open?',
+  };
+  return q[line.area] || 'What is waiting on me?';
+}
 
 /** The portal a URL belongs to, or null for login / public pages. */
 export function portalOf(url: string): Portal | null {
@@ -82,6 +104,23 @@ export function citationRoute(
       return p === 'ess' ? at('attendance') : home();
     case 'PAYSLIP':
       return p === 'ess' ? at('payslips') : home();
+    case 'LEAVE_REQUEST':
+    case 'NOMINATION':
+      return p === 'client' ? at('approvals') : home();
+    case 'CONTRACTOR_ATTENDANCE':
+      if (p === 'branch') return at('attendance', 'contractor');
+      if (p === 'client') return at('contractor-payroll');
+      return home();
+    case 'NOTICE':
+      return ['client', 'branch', 'crm'].includes(p) ? at('notices') : home();
+    case 'RETURN':
+      if (p === 'crm') return at('returns');
+      if (p === 'client') return at('compliance', 'returns');
+      return home();
+    case 'TICKET':
+      if (p === 'client') return at('queries');
+      if (['branch', 'crm', 'admin'].includes(p)) return at('helpdesk');
+      return home();
     default:
       return home();
   }
