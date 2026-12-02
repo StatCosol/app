@@ -282,6 +282,7 @@ import { PayrollPrecheckModule } from './precheck/payroll-precheck.module';
     CtcSummaryService,
   ],
   exports: [
+    PayrollApprovalService,
     ClientPayrollDocumentsService,
     PayrollService,
     PayrollSetupService,

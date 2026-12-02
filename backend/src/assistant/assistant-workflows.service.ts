@@ -16,6 +16,16 @@ import { InvoicePaymentAction } from './invoice-payment-action';
 import { HelpdeskAction, HelpdeskCreateAction } from './helpdesk-actions';
 import { HelpdeskService } from '../helpdesk/helpdesk.service';
 import { PreferenceAction, readPreferences } from './preference-action';
+import { AuditReviewAction, AdminItemAction } from './governance-actions';
+import { PayrollDraftAction } from './payroll-draft-action';
+import { PayrollDecisionAction } from './payroll-decision-action';
+import { PayrollApprovalService } from '../payroll/payroll-approval.service';
+import { AttendanceService } from '../attendance/attendance.service';
+import { AttendanceAction } from './attendance-action';
+import { AuditListingService } from '../audits/audit-listing.service';
+import { AuditAssignmentAction } from './audit-assignment-action';
+import { AttendanceApprovalAction } from './attendance-approval-action';
+import { ComplianceAction } from './compliance-action';
 
 @Injectable()
 export class AssistantWorkflowsService {
@@ -25,10 +35,25 @@ export class AssistantWorkflowsService {
     payments: InvoicePaymentsService,
     private readonly config: ConfigService,
     @Optional() private readonly helpdesk?: HelpdeskService,
+    @Optional() private readonly payrollApproval?: PayrollApprovalService,
+    @Optional() private readonly attendance?: AttendanceService,
+    @Optional() private readonly auditListing?: AuditListingService,
   ) {
     this.engine = new AssistantActions(new PostgresActionStore(db), [
       new InvoicePaymentAction(payments),
       new PreferenceAction(),
+      new AuditReviewAction(),
+      new AdminItemAction(),
+      new ComplianceAction(),
+      new PayrollDraftAction(),
+      ...(payrollApproval ? [new PayrollDecisionAction(payrollApproval)] : []),
+      ...(attendance
+        ? [
+            new AttendanceAction(attendance),
+            new AttendanceApprovalAction(attendance),
+          ]
+        : []),
+      ...(auditListing ? [new AuditAssignmentAction(auditListing)] : []),
       ...(helpdesk
         ? [
             new HelpdeskAction(helpdesk, false),
@@ -51,6 +76,26 @@ export class AssistantWorkflowsService {
       return [];
     return [
       'preferences.set',
+      ...(['CLIENT', 'CONTRACTOR', 'CRM'].includes(user.roleCode)
+        ? ['compliance.review-task']
+        : []),
+      ...(this.attendance && user.roleCode === 'CLIENT'
+        ? ['attendance.record-manual', 'attendance.approve-manual']
+        : []),
+      ...(['PAYROLL', 'ADMIN'].includes(user.roleCode)
+        ? ['payroll.create-draft']
+        : []),
+      ...(this.payrollApproval &&
+      ['PAYROLL', 'ADMIN', 'CLIENT', 'CCO'].includes(user.roleCode)
+        ? ['payroll.review-run']
+        : []),
+      ...(user.roleCode === 'CRM'
+        ? [
+            'audits.review-report',
+            ...(this.auditListing ? ['audits.assign-auditor'] : []),
+          ]
+        : []),
+      ...(user.roleCode === 'ADMIN' ? ['admin.configure-compliance-item'] : []),
       ...(['ADMIN', 'ACCOUNTS'].includes(user.roleCode)
         ? ['billing.record-payment']
         : []),

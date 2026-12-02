@@ -6,6 +6,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { AssistantWorkflowsService } from './assistant-workflows.service';
+import { WORKFLOW_TOOLS } from './workflow-tool-definitions';
 import { ConfigService } from '@nestjs/config';
 import type OpenAI from 'openai';
 import { ReqUser } from '../access/access-scope.service';
@@ -251,6 +252,15 @@ export class AssistantService {
           }));
     const canPrepare = !!authorization && !!this.workflows?.available(user);
     const actions = canPrepare ? this.workflows!.actions(user) : [];
+    for (const tool of WORKFLOW_TOOLS.filter((t) => actions.includes(t.action)))
+      toolDefs.push({
+        type: 'function',
+        function: {
+          name: tool.name,
+          description: tool.description,
+          parameters: tool.parameters,
+        },
+      });
     if (actions.includes('billing.record-payment'))
       toolDefs.push({
         type: 'function',
@@ -548,6 +558,9 @@ export class AssistantService {
           }
           toolsUsed.push(call.function.name);
           const actionName: Record<string, string> = {
+            ...Object.fromEntries(
+              WORKFLOW_TOOLS.map((t) => [t.name, t.action]),
+            ),
             prepare_invoice_payment: 'billing.record-payment',
             prepare_support_status: 'support.change-status',
             prepare_registration_review: 'registrations.review-request',

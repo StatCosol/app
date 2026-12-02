@@ -72,6 +72,8 @@ describe('Assistant workflow boundaries', () => {
     const crm = { ...user, roleCode: 'CRM' };
     expect(service.actions(crm)).toEqual([
       'preferences.set',
+      'compliance.review-task',
+      'audits.review-report',
       'support.change-status',
       'registrations.review-request',
     ]);

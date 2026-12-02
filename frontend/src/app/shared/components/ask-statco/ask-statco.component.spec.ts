@@ -184,5 +184,31 @@ describe('Ask StatCo panel', () => {
     pending.flush({status:'COMPLETED',summary:'Old account receipt'});
     expect(f.componentInstance.turns()).toEqual([]);
   });
+
+  for (const [portal, summary, state] of [
+    ['payroll', 'Payroll submitted for CCO approval', 'AWAITING_APPROVAL'],
+    ['client', 'Manual attendance saved for approval', 'AWAITING_APPROVAL'],
+    ['contractor', 'Compliance evidence submitted', 'AWAITING_APPROVAL'],
+    ['crm', 'Audit report published with archived PDF', 'COMPLETED'],
+    ['admin', 'Compliance master configuration saved', 'COMPLETED'],
+  ]) {
+    it('confirms ' + portal + ' workflow only after reviewing its changes', async () => {
+      const f = await mount('/' + portal + '/dashboard');
+      f.componentInstance.show();
+      http.expectOne(r => r.url.endsWith('/status')).flush({ available: true });
+      f.componentInstance.ask('Prepare my requested action');
+      http.expectOne(r => r.url.endsWith('/ask')).flush({ status: 'OK', answer: 'Review', citations: [], actions: [{ id: 'module-proposal', summary, expiresAt: Date.now() + 600000, changes: [{ label: 'Workflow stage', before: 'DRAFT', after: 'SUBMITTED' }] }] });
+      f.detectChanges();
+      expect(f.nativeElement.textContent).toContain('Workflow stage');
+      http.expectNone(r => r.url.endsWith('/confirm'));
+      const action = f.componentInstance.turns()[1].actions![0];
+      f.componentInstance.runAction(action, 'confirm');
+      f.componentInstance.runAction(action, 'confirm');
+      http.expectOne(r => r.url.endsWith('/module-proposal/confirm')).flush({ status: state, summary });
+      f.detectChanges();
+      expect(f.nativeElement.textContent).toContain(summary);
+      expect(f.nativeElement.textContent).not.toContain('Confirm action');
+    });
+  }
 });
 

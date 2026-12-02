@@ -2,6 +2,7 @@ import { addCalendarDays, operationalDate } from '../common/operational-date';
 import {
   ForbiddenException,
   Injectable,
+  BadRequestException,
   Logger,
   NotFoundException,
   ConflictException,
@@ -13,6 +14,7 @@ import {
   DataSource,
   SelectQueryBuilder,
   ObjectLiteral,
+  EntityManager,
 } from 'typeorm';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { AttendanceEntity } from './entities/attendance.entity';
@@ -22,6 +24,17 @@ import { EmployeeEntity } from '../employees/entities/employee.entity';
 import { BiometricPunchEntity } from '../biometric/entities/biometric-punch.entity';
 import { BiometricService } from '../biometric/biometric.service';
 import { Workbook } from 'exceljs';
+
+type AttendanceMarkFields = {
+  employeeId: string;
+  date: string;
+  status: AttendanceEntity['status'];
+  checkIn?: string;
+  checkOut?: string;
+  workedHours?: number;
+  overtimeHours?: number;
+  remarks?: string;
+};
 
 @Injectable()
 export class AttendanceService {
@@ -89,6 +102,7 @@ export class AttendanceService {
   private async assertPayrollOpen(
     clientId: string,
     rows: { date: string; branchId: string | null }[],
+    connection: Pick<DataSource, 'query'> = this.ds,
   ): Promise<void> {
     const seen = new Set<string>();
     for (const row of rows) {
@@ -97,7 +111,7 @@ export class AttendanceService {
       const key = `${year}-${month}-${row.branchId ?? ''}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      const locked: unknown[] = await this.ds.query(
+      const locked: unknown[] = await connection.query(
         `SELECT 1 FROM payroll_runs
           WHERE client_id = $1 AND period_year = $2 AND period_month = $3
             AND status IN ('SUBMITTED', 'APPROVED')
@@ -135,31 +149,70 @@ export class AttendanceService {
   /** Mark attendance for a single employee/date */
   async markAttendance(
     clientId: string,
-    body: {
-      employeeId: string;
-      date: string;
-      status: AttendanceEntity['status'];
-      checkIn?: string;
-      checkOut?: string;
-      workedHours?: number;
-      overtimeHours?: number;
-      remarks?: string;
-    },
+    body: AttendanceMarkFields,
+    allowedBranchIds?: string[] | null,
+    actorUserId?: string | null,
+  ): Promise<AttendanceEntity>;
+  async markAttendance(
+    clientId: string,
+    body: AttendanceMarkFields,
+    allowedBranchIds: string[] | null,
+    actorUserId: string | null,
+    manager: EntityManager,
+    previewOnly: boolean,
+  ): Promise<
+    | AttendanceEntity
+    | { employee: EmployeeEntity; existing: AttendanceEntity | null }
+  >;
+  async markAttendance(
+    clientId: string,
+    body: AttendanceMarkFields,
     allowedBranchIds: string[] | null = null,
     actorUserId: string | null = null,
+    manager?: EntityManager,
+    previewOnly = false,
   ) {
-    const emp = await this.empRepo.findOne({
+    if (manager && !manager.queryRunner?.isTransactionActive)
+      throw new ConflictException('An active transaction is required');
+    const repo = manager?.getRepository(AttendanceEntity) || this.repo;
+    const auditRepo =
+      manager?.getRepository(AttendanceAuditLogEntity) || this.auditRepo;
+    const emp = await (
+      manager?.getRepository(EmployeeEntity) || this.empRepo
+    ).findOne({
       where: { id: body.employeeId, clientId },
+      ...(manager ? { lock: { mode: 'pessimistic_write' as const } } : {}),
     });
     if (!emp) throw new NotFoundException('Employee not found');
     this.assertBranchAllowed(emp.branchId, allowedBranchIds);
-    await this.assertPayrollOpen(clientId, [
-      { date: body.date, branchId: emp.branchId ?? null },
-    ]);
+    await this.assertPayrollOpen(
+      clientId,
+      [{ date: body.date, branchId: emp.branchId ?? null }],
+      manager || this.ds,
+    );
 
-    const existing = await this.repo.findOne({
+    const existing = await repo.findOne({
       where: { clientId, employeeId: body.employeeId, date: body.date },
+      ...(manager ? { lock: { mode: 'pessimistic_write' as const } } : {}),
     });
+    if (
+      manager &&
+      existing &&
+      (existing.source !== 'MANUAL' || existing.captureMethod !== 'MANUAL')
+    )
+      throw new ForbiddenException(
+        'Device and FaceDesk attendance cannot be changed through this action',
+      );
+    if (
+      manager &&
+      existing &&
+      body.status === 'ABSENT' &&
+      (existing.checkIn || existing.checkOut)
+    )
+      throw new ConflictException(
+        'Review and clear existing manual punches before marking this day absent',
+      );
+    if (previewOnly) return { employee: emp, existing };
 
     if (existing) {
       this.assertBranchAllowed(existing.branchId, allowedBranchIds);
@@ -173,11 +226,11 @@ export class AttendanceService {
         existing.overtimeHours = String(body.overtimeHours);
       if (body.remarks !== undefined) existing.remarks = body.remarks;
       this.resetApproval(existing);
-      const saved = await this.repo.save(existing);
+      const saved = await repo.save(existing);
       // Marking over an existing day is an edit and must leave the same trail
       // as PUT /:id; without it this route was a way around the audit log.
-      await this.auditRepo.save(
-        this.auditRepo.create({
+      await auditRepo.save(
+        auditRepo.create({
           attendanceId: saved.id,
           clientId: saved.clientId,
           employeeId: saved.employeeId,
@@ -191,8 +244,8 @@ export class AttendanceService {
       return saved;
     }
 
-    const created = await this.repo.save(
-      this.repo.create({
+    const created = await repo.save(
+      repo.create({
         clientId,
         branchId: emp.branchId,
         employeeId: body.employeeId,
@@ -207,8 +260,8 @@ export class AttendanceService {
         source: 'MANUAL',
       }),
     );
-    await this.auditRepo.save(
-      this.auditRepo.create({
+    await auditRepo.save(
+      auditRepo.create({
         attendanceId: created.id,
         clientId: created.clientId,
         employeeId: created.employeeId,
@@ -938,9 +991,19 @@ export class AttendanceService {
     ids: string[],
     userId: string,
     allowedBranchIds: string[] | null = null,
+    manager?: EntityManager,
+    previewOnly = false,
   ) {
-    const records = await this.repo.find({
+    if (manager && !manager.queryRunner?.isTransactionActive)
+      throw new BadRequestException('Active transaction required');
+    const repo = manager ? manager.getRepository(AttendanceEntity) : this.repo;
+    const auditRepo = manager
+      ? manager.getRepository(AttendanceAuditLogEntity)
+      : this.auditRepo;
+    const records = await repo.find({
       where: { clientId, id: In(ids) },
+      order: { id: 'ASC' },
+      ...(manager ? { lock: { mode: 'pessimistic_write' as const } } : {}),
     });
     if (!records.length) throw new NotFoundException('No records found');
     if (records.length !== ids.length) {
@@ -951,7 +1014,17 @@ export class AttendanceService {
     records.forEach((record) =>
       this.assertBranchAllowed(record.branchId, allowedBranchIds),
     );
-    await this.assertPayrollOpen(clientId, records);
+    await this.assertPayrollOpen(clientId, records, manager);
+    if (
+      manager &&
+      records.some((r) => r.source !== 'MANUAL' || r.captureMethod !== 'MANUAL')
+    )
+      throw new BadRequestException(
+        'Assistant approval is limited to manual attendance',
+      );
+    if (manager && records.some((r) => r.approvalStatus !== 'PENDING'))
+      throw new BadRequestException('Only pending attendance can be approved');
+    if (previewOnly) return { records };
 
     const now = new Date();
     for (const rec of records) {
@@ -960,8 +1033,8 @@ export class AttendanceService {
       rec.approvedByUserId = userId;
       rec.approvedAt = now;
       rec.rejectionReason = null;
-      await this.auditRepo.save(
-        this.auditRepo.create({
+      await auditRepo.save(
+        auditRepo.create({
           attendanceId: rec.id,
           clientId: rec.clientId,
           employeeId: rec.employeeId,
@@ -973,7 +1046,7 @@ export class AttendanceService {
         }),
       );
     }
-    await this.repo.save(records);
+    await repo.save(records);
     return { approved: records.length };
   }
 

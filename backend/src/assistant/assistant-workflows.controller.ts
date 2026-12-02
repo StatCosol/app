@@ -27,6 +27,14 @@ class PrepareWorkflowBody extends PreparePaymentBody {
     'registrations.review-request',
     'requests.create',
     'preferences.set',
+    'audits.review-report',
+    'audits.assign-auditor',
+    'attendance.approve-manual',
+    'admin.configure-compliance-item',
+    'payroll.create-draft',
+    'payroll.review-run',
+    'attendance.record-manual',
+    'compliance.review-task',
   ])
   action: string;
 }

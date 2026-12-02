@@ -1,22 +1,26 @@
 {
-  "status": "IN_DEVELOPMENT_NOT_DEPLOYED",
+  "status": "READY_FOR_REVIEW_PENDING_RELEASE_CHECKS",
   "liveMutationsEnabled": false,
   "foundation": {
     "confirmationProtocol": "IMPLEMENTED",
     "isolatedUnitTests": {
-      "assistantHelpdeskAndBillingPassed": 359,
-      "browserPassed": 9,
-      "failed": 0
+      "fullBackendPassed": 4455,
+      "fullBackendSkipped": 1,
+      "fullBackendSuitesPassed": 419,
+      "focusedAssistantAndCompliancePassed": 177,
+      "browserPassed": 14,
+      "failed": 0,
+      "coverageThresholds": "PASSED"
     },
     "typeCheck": "PASSED",
     "changedFileLint": "PASSED",
     "durableTransactionStore": "IMPLEMENTED_NOT_MIGRATED",
-    "databaseConcurrencyAndRollbackTests": "PASSED_LOCAL_POSTGRESQL",
+    "databaseConcurrencyAndRollbackTests": "PASSED_LOCAL_POSTGRESQL_ALL_THREE_SCRIPTS",
     "authenticatedConfirmationEndpoints": "IMPLEMENTED_JWT_AND_ROLE_GUARDED",
     "previewAndConfirmationUI": "IMPLEMENTED_BROWSER_TESTS_PASSED",
     "productionBuilds": "PASSED",
     "enablement": "ASK_STATCO_ACTIONS_ENABLED=true; disabled by default",
-    "releaseChecks": "PREVIOUS_PUSH_PASSED; NEW_WORKFLOW_BATCH_PENDING"
+    "releaseChecks": "NEW_COMMIT_PENDING"
   },
   "modules": [
     {
@@ -30,18 +34,33 @@
     },
     {
       "name": "Payroll",
-      "firstWorkflow": "Prepare draft and submit for approval",
-      "status": "PENDING"
+      "firstWorkflow": "Create scoped employee draft; submit processed run; CCO approve/reject; authorized revert",
+      "status": "CONNECTED_AND_LOCALLY_TESTED_NOT_DEPLOYED",
+      "pending": [
+        "Release checks",
+        "Authorized reviewer approval",
+        "Post-deployment isolated validation"
+      ]
     },
     {
       "name": "Attendance",
-      "firstWorkflow": "Preview scoped attendance submission",
-      "status": "PENDING"
+      "firstWorkflow": "Submit/correct manual attendance and approve pending manual records",
+      "status": "CONNECTED_AND_LOCALLY_TESTED_NOT_DEPLOYED",
+      "pending": [
+        "Release checks",
+        "Authorized reviewer approval",
+        "Post-deployment isolated validation"
+      ]
     },
     {
       "name": "Compliance",
-      "firstWorkflow": "Submit evidence and correction",
-      "status": "PENDING"
+      "firstWorkflow": "Submit uploaded evidence; CRM correction; resubmit and approve",
+      "status": "CONNECTED_AND_LOCALLY_TESTED_NOT_DEPLOYED",
+      "pending": [
+        "Release checks",
+        "Authorized reviewer approval",
+        "Post-deployment isolated validation"
+      ]
     },
     {
       "name": "Registrations",
@@ -55,8 +74,13 @@
     },
     {
       "name": "Audits",
-      "firstWorkflow": "Preview assignment and route report approval",
-      "status": "PENDING"
+      "firstWorkflow": "Assign an existing audit; CRM report approval and separate archived publication",
+      "status": "CONNECTED_AND_LOCALLY_TESTED_NOT_DEPLOYED",
+      "pending": [
+        "Release checks",
+        "Authorized reviewer approval",
+        "Post-deployment isolated validation"
+      ]
     },
     {
       "name": "Employees and contractors",
@@ -75,8 +99,13 @@
     },
     {
       "name": "Administration",
-      "firstWorkflow": "Authorized settings changes",
-      "status": "PENDING"
+      "firstWorkflow": "Admin-only compliance-master name, active flag and frequency",
+      "status": "CONNECTED_AND_LOCALLY_TESTED_NOT_DEPLOYED",
+      "pending": [
+        "Release checks",
+        "Authorized reviewer approval",
+        "Post-deployment isolated validation"
+      ]
     }
   ],
   "learning": {
@@ -102,5 +131,32 @@
     "Preserve role and approval requirements",
     "No automatic retry of uncertain external side effects",
     "Do not report a workflow completed before persisted results are verified"
-  ]
+  ],
+  "releaseScope": {
+    "supportedActionNames": [
+      "billing.record-payment",
+      "requests.create",
+      "support.change-status",
+      "registrations.review-request",
+      "preferences.set",
+      "payroll.create-draft",
+      "payroll.review-run",
+      "attendance.record-manual",
+      "attendance.approve-manual",
+      "compliance.review-task",
+      "audits.assign-auditor",
+      "audits.review-report",
+      "admin.configure-compliance-item"
+    ],
+    "existingPageOperations": [
+      "Payroll calculation/import",
+      "Evidence upload and report download"
+    ],
+    "notClaimed": [
+      "Every module CRUD operation",
+      "Autonomous production software changes",
+      "Live workflow verification"
+    ],
+    "reviewGuide": "docs/reviews/ask-statco-935-release.md"
+  }
 }

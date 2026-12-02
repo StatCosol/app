@@ -1,3 +1,4 @@
+import { WORKFLOW_TOOLS } from './workflow-tool-definitions';
 import { HttpException } from '@nestjs/common';
 import 'reflect-metadata';
 import { ValidationPipe } from '@nestjs/common';
@@ -120,6 +121,7 @@ describe('Ask StatCo service', () => {
     expect(workflows.confirm).not.toHaveBeenCalled();
   });
   it.each([
+    ...WORKFLOW_TOOLS.map((t) => [t.name, t.action]),
     ['prepare_support_status', 'support.change-status'],
     ['prepare_registration_review', 'registrations.review-request'],
     ['prepare_request_submission', 'requests.create'],
