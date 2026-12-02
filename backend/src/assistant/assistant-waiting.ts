@@ -6,6 +6,7 @@ import {
   scopePredicate,
 } from './assistant-scope.service';
 import { actualAuditRequestSql } from '../helpdesk/actual-audit-request';
+import { ModuleLookup, scopeHasModule } from './assistant-modules';
 import type { ServiceModuleCode } from '../service-entitlements/service-entitlements.constants';
 import type {
   AssistantToolDefinition,
@@ -211,7 +212,7 @@ export async function waitingItems(
    * and contractor users, as the route guard does; StatCo staff are not
    * limited by a client's package. Without it, guarded areas stay hidden.
    */
-  entitled?: (clientId: string, module: ServiceModuleCode) => Promise<boolean>,
+  entitled?: ModuleLookup,
 ): Promise<{ today: string; areas: WaitingAreaResult[] }> {
   const today = operationalDate();
   const only = WAITING_AREAS.includes(args.area as WaitingArea)
@@ -222,17 +223,8 @@ export async function waitingItems(
   for (const spec of AREAS) {
     if (only && spec.area !== only) continue;
     if (!spec.roles.includes(scope.role) || scope.kind === 'NONE') continue;
-    const required = spec.module?.(scope.role) ?? null;
-    if (
-      required &&
-      (scope.kind === 'CLIENT' ||
-        scope.kind === 'BRANCHES' ||
-        scope.kind === 'CONTRACTOR')
-    ) {
-      if (!entitled || !scope.clientId) continue;
-      if (!(await entitled(scope.clientId, required).catch(() => false)))
-        continue;
-    }
+    if (!(await scopeHasModule(scope, spec.module?.(scope.role), entitled)))
+      continue;
     // A leave request carries its start date, which is not a deadline.
     const hasDeadline = spec.area !== 'LEAVE';
     if (overdueOnly && !hasDeadline) continue;

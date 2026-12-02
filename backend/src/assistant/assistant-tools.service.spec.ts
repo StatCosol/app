@@ -27,6 +27,9 @@ const HOSTILE_ARGS = {
   days: 30,
 };
 
+/** These tests are about scope: the company has every service module. */
+const EVERY_MODULE = { hasModule: async () => true } as any;
+
 function harness() {
   const calls: { sql: string; params: unknown[] }[] = [];
   const db = {
@@ -35,7 +38,11 @@ function harness() {
       return [];
     }),
   };
-  return { service: new AssistantToolsService(db as any), calls, db };
+  return {
+    service: new AssistantToolsService(db as any, EVERY_MODULE),
+    calls,
+    db,
+  };
 }
 
 /** Bound values that can select rows by identity (free-text LIKE patterns excluded). */
@@ -236,12 +243,10 @@ describe('Ask StatCo lookups are scope-filtered', () => {
       ]),
     };
     const refs = new CitationCollector();
-    const out: any = await new AssistantToolsService(db as any).run(
-      'compliance_due',
-      {},
-      clientA,
-      refs,
-    );
+    const out: any = await new AssistantToolsService(
+      db as any,
+      EVERY_MODULE,
+    ).run('compliance_due', {}, clientA, refs);
     expect(out.items[0].ref).toBe('R1');
     expect(refs.all()[0]).toMatchObject({
       ref: 'R1',
