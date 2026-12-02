@@ -1,6 +1,44 @@
 /** These are fixed server-owned tools, never arbitrary endpoints or method names. */
 export const WORKFLOW_TOOLS = [
   {
+    action: 'leave.decide',
+    name: 'prepare_leave_decision',
+    description:
+      "Preview approving or rejecting one leave request that is awaiting approval. Use the id of the item from waiting_items; never guess an id. Only after the user names the request and the decision. A rejection needs the reason in the user's own words. Does not execute.",
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['id', 'decision', 'remarks'],
+      properties: {
+        id: { type: 'string' },
+        decision: { type: 'string', enum: ['APPROVE', 'REJECT'] },
+        remarks: {
+          type: 'string',
+          description: 'Reason when rejecting; may be empty when approving',
+        },
+      },
+    },
+  },
+  {
+    action: 'nominations.decide',
+    name: 'prepare_nomination_decision',
+    description:
+      "Preview approving or rejecting one nomination that is awaiting approval. Use the id of the item from waiting_items; never guess an id. Only after the user names the request and the decision. A rejection needs the reason in the user's own words. Does not execute.",
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['id', 'decision', 'remarks'],
+      properties: {
+        id: { type: 'string' },
+        decision: { type: 'string', enum: ['APPROVE', 'REJECT'] },
+        remarks: {
+          type: 'string',
+          description: 'Reason when rejecting; may be empty when approving',
+        },
+      },
+    },
+  },
+  {
     action: 'audits.assign-auditor',
     name: 'prepare_audit_assignment',
     description:

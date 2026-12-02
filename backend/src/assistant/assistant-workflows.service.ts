@@ -26,6 +26,10 @@ import { AuditListingService } from '../audits/audit-listing.service';
 import { AuditAssignmentAction } from './audit-assignment-action';
 import { AttendanceApprovalAction } from './attendance-approval-action';
 import { ComplianceAction } from './compliance-action';
+import {
+  LeaveDecisionAction,
+  NominationDecisionAction,
+} from './approval-actions';
 
 @Injectable()
 export class AssistantWorkflowsService {
@@ -45,6 +49,8 @@ export class AssistantWorkflowsService {
       new AuditReviewAction(),
       new AdminItemAction(),
       new ComplianceAction(),
+      new LeaveDecisionAction(),
+      new NominationDecisionAction(),
       new PayrollDraftAction(),
       ...(payrollApproval ? [new PayrollDecisionAction(payrollApproval)] : []),
       ...(attendance
@@ -78,6 +84,9 @@ export class AssistantWorkflowsService {
       'preferences.set',
       ...(['CLIENT', 'CONTRACTOR', 'CRM'].includes(user.roleCode)
         ? ['compliance.review-task']
+        : []),
+      ...(user.roleCode === 'CLIENT'
+        ? ['leave.decide', 'nominations.decide']
         : []),
       ...(this.attendance && user.roleCode === 'CLIENT'
         ? ['attendance.record-manual', 'attendance.approve-manual']

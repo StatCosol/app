@@ -255,6 +255,7 @@ export async function waitingItems(
                 }),
               }
             : {}),
+          id: String(r.id),
           title,
           status: r.status,
           [hasDeadline ? 'dueDate' : 'fromDate']: due,
