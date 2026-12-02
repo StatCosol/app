@@ -88,6 +88,7 @@ jobs:
           node scripts/validate-assistant-actions-db.cjs
           node scripts/validate-assistant-helpdesk-db.cjs
           node scripts/validate-assistant-modules-db.cjs
+          node scripts/validate-assistant-approvals-db.cjs
       - name: Reminder schema recovery and dashboard health PostgreSQL regressions
         env:
           DIGEST_TEST_DB_URL: postgresql://postgres:postgres@localhost:5432/statcompy_ci

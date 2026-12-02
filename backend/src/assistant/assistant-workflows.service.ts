@@ -26,6 +26,14 @@ import { AuditListingService } from '../audits/audit-listing.service';
 import { AuditAssignmentAction } from './audit-assignment-action';
 import { AttendanceApprovalAction } from './attendance-approval-action';
 import { ComplianceAction } from './compliance-action';
+import {
+  LeaveDecisionAction,
+  NominationDecisionAction,
+} from './approval-actions';
+import { ModuleLookup, withModuleGate } from './assistant-modules';
+import { ServiceEntitlementsService } from '../service-entitlements/service-entitlements.service';
+import { ContractorAttendanceAction } from './contractor-attendance-action';
+import { ContractorComputationService } from '../contractor/contractor-computation.service';
 
 @Injectable()
 export class AssistantWorkflowsService {
@@ -38,13 +46,26 @@ export class AssistantWorkflowsService {
     @Optional() private readonly payrollApproval?: PayrollApprovalService,
     @Optional() private readonly attendance?: AttendanceService,
     @Optional() private readonly auditListing?: AuditListingService,
+    @Optional() entitlements?: ServiceEntitlementsService,
+    @Optional()
+    private readonly contractorAttendance?: ContractorComputationService,
   ) {
-    this.engine = new AssistantActions(new PostgresActionStore(db), [
+    // Without the entitlement service the module cannot be confirmed: refuse.
+    const employeeCompliance = (clientId: string) =>
+      entitlements
+        ? entitlements.hasModule(clientId, 'EMPLOYEE_COMPLIANCE')
+        : Promise.resolve(false);
+    const entitled: ModuleLookup | undefined = entitlements
+      ? (clientId, module) => entitlements.hasModule(clientId, module)
+      : undefined;
+    const adapters = [
       new InvoicePaymentAction(payments),
       new PreferenceAction(),
       new AuditReviewAction(),
       new AdminItemAction(),
       new ComplianceAction(),
+      new LeaveDecisionAction(employeeCompliance),
+      new NominationDecisionAction(employeeCompliance),
       new PayrollDraftAction(),
       ...(payrollApproval ? [new PayrollDecisionAction(payrollApproval)] : []),
       ...(attendance
@@ -54,6 +75,9 @@ export class AssistantWorkflowsService {
           ]
         : []),
       ...(auditListing ? [new AuditAssignmentAction(auditListing)] : []),
+      ...(contractorAttendance
+        ? [new ContractorAttendanceAction(contractorAttendance)]
+        : []),
       ...(helpdesk
         ? [
             new HelpdeskAction(helpdesk, false),
@@ -61,7 +85,11 @@ export class AssistantWorkflowsService {
             new HelpdeskCreateAction(helpdesk),
           ]
         : []),
-    ]);
+    ];
+    this.engine = new AssistantActions(
+      new PostgresActionStore(db),
+      adapters.map((adapter) => withModuleGate(adapter, entitled)),
+    );
   }
   available(user: ReqUser): boolean {
     return this.actions(user).length > 0;
@@ -78,6 +106,16 @@ export class AssistantWorkflowsService {
       'preferences.set',
       ...(['CLIENT', 'CONTRACTOR', 'CRM'].includes(user.roleCode)
         ? ['compliance.review-task']
+        : []),
+      ...(user.roleCode === 'CLIENT'
+        ? ['leave.decide', 'nominations.decide']
+        : []),
+      // Branch reviewers only, as on the attendance approval page.
+      ...(this.contractorAttendance &&
+      (user.roleCode === 'BRANCH_DESK' ||
+        (user.roleCode === 'CLIENT' &&
+          String(user.userType || '').toUpperCase() === 'BRANCH'))
+        ? ['contractor-attendance.decide']
         : []),
       ...(this.attendance && user.roleCode === 'CLIENT'
         ? ['attendance.record-manual', 'attendance.approve-manual']

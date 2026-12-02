@@ -15,6 +15,12 @@ import { EmployeeNominationMemberEntity } from '../employees/entities/employee-n
 import { LeaveApplicationEntity } from './entities/leave-application.entity';
 import { LeaveBalanceEntity } from './entities/leave-balance.entity';
 import { LeaveLedgerEntity } from './entities/leave-ledger.entity';
+import {
+  applyLeaveApproval,
+  applyLeaveRejection,
+  applyNominationDecision,
+  assertClientBranchScope,
+} from './approval-decisions';
 import { LeavePolicyEntity } from './entities/leave-policy.entity';
 import { PayrollPayslipArchiveEntity } from '../payroll/entities/payroll-payslip-archive.entity';
 import { PayrollRunEntity } from '../payroll/entities/payroll-run.entity';
@@ -1682,17 +1688,7 @@ export class EssService {
     clientId?: string,
     allowedBranchIds?: string[] | 'ALL',
   ) {
-    if (clientId && row.clientId !== clientId) {
-      throw new ForbiddenException('Not in client scope');
-    }
-    if (
-      allowedBranchIds &&
-      allowedBranchIds !== 'ALL' &&
-      row.branchId &&
-      !allowedBranchIds.includes(row.branchId)
-    ) {
-      throw new ForbiddenException('Not in branch scope');
-    }
+    assertClientBranchScope(row, clientId, allowedBranchIds);
   }
 
   async approveNomination(
@@ -1706,10 +1702,9 @@ export class EssService {
     this.assertClientBranchScope(nom, clientId, allowedBranchIds);
     if (nom.status !== 'SUBMITTED')
       throw new BadRequestException('Not in SUBMITTED status');
-    nom.status = 'APPROVED';
-    nom.approvedAt = new Date();
-    nom.approvedByUserId = userId;
-    await this.nomRepo.save(nom);
+    await this.ds.transaction((mgr) =>
+      applyNominationDecision(mgr, nomId, 'APPROVE', userId),
+    );
     return { ok: true };
   }
 
@@ -1725,11 +1720,9 @@ export class EssService {
     this.assertClientBranchScope(nom, clientId, allowedBranchIds);
     if (nom.status !== 'SUBMITTED')
       throw new BadRequestException('Not in SUBMITTED status');
-    nom.status = 'REJECTED';
-    nom.approvedAt = new Date();
-    nom.approvedByUserId = userId;
-    nom.rejectionReason = reason || null;
-    await this.nomRepo.save(nom);
+    await this.ds.transaction((mgr) =>
+      applyNominationDecision(mgr, nomId, 'REJECT', userId, reason),
+    );
     return { ok: true };
   }
 
@@ -1941,72 +1934,10 @@ export class EssService {
     if (app.status !== 'SUBMITTED')
       throw new BadRequestException('Not in SUBMITTED status');
 
+    // The claim, the balance debit and the ledger row are written together;
+    // see applyLeaveApproval for why the transition itself is the guard.
     return this.ds.transaction(async (mgr) => {
-      /*
-       * Claim the application before debiting anything.
-       *
-       * The status check above happens outside this transaction and the write
-       * used to be an unconditional save(), so two approvals racing on the same
-       * application both read SUBMITTED, both proceeded, and both debited the
-       * balance and wrote a ledger row — the employee lost twice the leave they
-       * took. Making the transition itself the guard means the second one
-       * matches no row and stops here, before the debit.
-       */
-      const claimed = await mgr
-        .createQueryBuilder()
-        .update(LeaveApplicationEntity)
-        .set({
-          status: 'APPROVED',
-          approverUserId: userId,
-          actionedAt: new Date(),
-        })
-        .where('id = :id AND status = :expected', {
-          id: leaveId,
-          expected: 'SUBMITTED',
-        })
-        .execute();
-
-      if (!claimed.affected) {
-        throw new BadRequestException('Not in SUBMITTED status');
-      }
-
-      app.status = 'APPROVED';
-      app.approverUserId = userId;
-
-      // Debit leave balance
-      const yr = new Date(app.fromDate).getFullYear();
-      const totalDays = parseFloat(app.totalDays);
-      if (!Number.isFinite(totalDays) || totalDays <= 0) {
-        throw new BadRequestException('Invalid leave total days');
-      }
-      await mgr
-        .createQueryBuilder()
-        .update(LeaveBalanceEntity)
-        .set({
-          used: () => `used + ${totalDays}`,
-          available: () => `available - ${totalDays}`,
-          lastUpdatedAt: new Date(),
-        })
-        .where('employee_id = :eid AND year = :yr AND leave_type = :lt', {
-          eid: app.employeeId,
-          yr,
-          lt: app.leaveType,
-        })
-        .execute();
-
-      // Ledger entry
-      const ledger = mgr.create(LeaveLedgerEntity, {
-        employeeId: app.employeeId,
-        clientId: app.clientId,
-        leaveType: app.leaveType,
-        entryDate: app.fromDate,
-        qty: String(-totalDays),
-        refType: 'APPLICATION',
-        refId: app.id,
-        remarks: `Leave approved ${app.fromDate} to ${app.toDate}`,
-      });
-      await mgr.save(ledger);
-
+      await applyLeaveApproval(mgr, app, userId);
       return { ok: true };
     });
   }
@@ -2023,11 +1954,9 @@ export class EssService {
     this.assertClientBranchScope(app, clientId, allowedBranchIds);
     if (app.status !== 'SUBMITTED')
       throw new BadRequestException('Not in SUBMITTED status');
-    app.status = 'REJECTED';
-    app.approverUserId = userId;
-    app.actionedAt = new Date();
-    app.rejectionReason = reason || null;
-    await this.leaveAppRepo.save(app);
+    await this.ds.transaction((mgr) =>
+      applyLeaveRejection(mgr, leaveId, userId, reason),
+    );
     return { ok: true };
   }
 

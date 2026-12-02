@@ -129,6 +129,8 @@ describe('Confirmed module action inputs and capabilities', () => {
         'attendance.record-manual',
         'attendance.approve-manual',
         'compliance.review-task',
+        'leave.decide',
+        'nominations.decide',
       ],
       CRM: [
         'audits.assign-auditor',

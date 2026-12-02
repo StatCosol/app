@@ -82,8 +82,13 @@ export class ContractorPayrollWorkflowService {
     >,
     calculate: () => Promise<ContractorMcdComputationEntity[]>,
     beforeCalculate?: (manager: EntityManager) => Promise<void>,
+    /**
+     * Join the caller's transaction instead of opening one. The caller then
+     * owns the commit and must run precheckQuietly once it has committed.
+     */
+    joined?: EntityManager,
   ) {
-    const result = await this.repo.manager.transaction(async (manager) => {
+    const work = async (manager: EntityManager) => {
       await this.lock(manager, key);
       const [previous]: PayrollVersion[] = await manager.query(
         `SELECT * FROM contractor_payroll_versions WHERE client_id=$1 AND contractor_user_id=$2
@@ -146,16 +151,17 @@ export class ContractorPayrollWorkflowService {
         'Attendance calculated into a new draft version',
       );
       return { saved, version: this.summary(version, user) };
-    });
-    // Pre-release check on the freshly computed version (never fails compute).
-    if (this.precheck && result.version?.id) {
-      await this.precheck.checkQuietly(
-        'CONTRACTOR_VERSION',
-        result.version.id,
-        user,
-      );
-    }
+    };
+    if (joined) return work(joined);
+    const result = await this.repo.manager.transaction(work);
+    await this.precheckQuietly(user, result.version?.id);
     return result;
+  }
+
+  /** Pre-release check on a freshly computed version (never fails compute). */
+  async precheckQuietly(user: ReqUser, versionId?: string | null) {
+    if (this.precheck && versionId)
+      await this.precheck.checkQuietly('CONTRACTOR_VERSION', versionId, user);
   }
 
   /** Load a version the caller may see (same scope rules as the workflow). */
