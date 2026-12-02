@@ -1,6 +1,6 @@
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { EntityManager } from 'typeorm';
-import { IsIn, IsString, IsUUID, MaxLength, MinLength } from 'class-validator';
+import { IsIn, IsString, IsUUID, MaxLength } from 'class-validator';
 import { ContractorComputationService } from '../contractor/contractor-computation.service';
 import {
   ActionActor,
@@ -14,7 +14,8 @@ import { revisionOf, strictActionInput } from './governance-actions';
 class ReviewInput {
   @IsUUID() id: string;
   @IsIn(['APPROVE', 'RETURN']) decision: 'APPROVE' | 'RETURN';
-  @IsString() @MinLength(5) @MaxLength(2000) remarks: string;
+  // The length floor is checked in validate() so the user is told what is missing.
+  @IsString() @MaxLength(2000) remarks: string;
 }
 
 interface SubmittedRow {

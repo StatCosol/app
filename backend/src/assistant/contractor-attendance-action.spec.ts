@@ -93,7 +93,7 @@ describe('Ask StatCo contractor attendance decision', () => {
     const { action } = harness();
     expect(() => action.validate(input())).not.toThrow();
     expect(() => action.validate(input({ decision: 'REJECT' }))).toThrow();
-    expect(() => action.validate(input({ remarks: 'ok' }))).toThrow();
+    expect(() => action.validate(input({ remarks: 'ok' }))).toThrow(/remarks/);
     expect(() => action.validate(input({ remarks: '      ' }))).toThrow(
       /remarks/,
     );
