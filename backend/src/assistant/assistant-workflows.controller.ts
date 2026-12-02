@@ -37,6 +37,7 @@ class PrepareWorkflowBody extends PreparePaymentBody {
     'compliance.review-task',
     'leave.decide',
     'nominations.decide',
+    'contractor-attendance.decide',
   ])
   action: string;
 }
