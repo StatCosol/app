@@ -30,6 +30,7 @@ import {
   LeaveDecisionAction,
   NominationDecisionAction,
 } from './approval-actions';
+import { ModuleLookup, withModuleGate } from './assistant-modules';
 import { ServiceEntitlementsService } from '../service-entitlements/service-entitlements.service';
 import { ContractorAttendanceAction } from './contractor-attendance-action';
 import { ContractorComputationService } from '../contractor/contractor-computation.service';
@@ -54,7 +55,10 @@ export class AssistantWorkflowsService {
       entitlements
         ? entitlements.hasModule(clientId, 'EMPLOYEE_COMPLIANCE')
         : Promise.resolve(false);
-    this.engine = new AssistantActions(new PostgresActionStore(db), [
+    const entitled: ModuleLookup | undefined = entitlements
+      ? (clientId, module) => entitlements.hasModule(clientId, module)
+      : undefined;
+    const adapters = [
       new InvoicePaymentAction(payments),
       new PreferenceAction(),
       new AuditReviewAction(),
@@ -81,7 +85,11 @@ export class AssistantWorkflowsService {
             new HelpdeskCreateAction(helpdesk),
           ]
         : []),
-    ]);
+    ];
+    this.engine = new AssistantActions(
+      new PostgresActionStore(db),
+      adapters.map((adapter) => withModuleGate(adapter, entitled)),
+    );
   }
   available(user: ReqUser): boolean {
     return this.actions(user).length > 0;

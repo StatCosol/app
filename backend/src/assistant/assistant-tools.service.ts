@@ -8,6 +8,11 @@ import {
   scopePredicate,
 } from './assistant-scope.service';
 import { WAITING_TOOL, waitingItems } from './assistant-waiting';
+import {
+  LOOKUP_MODULES,
+  ModuleLookup,
+  scopeHasModule,
+} from './assistant-modules';
 import { ServiceEntitlementsService } from '../service-entitlements/service-entitlements.service';
 
 /** Record kinds the UI knows how to open. */
@@ -261,6 +266,19 @@ export class AssistantToolsService {
       return {
         unavailable: 'This information is not available for your role.',
       };
+    const entitled: ModuleLookup | undefined = this.entitlements
+      ? (clientId, module) => this.entitlements!.hasModule(clientId, module)
+      : undefined;
+    if (
+      !(await scopeHasModule(
+        scope,
+        LOOKUP_MODULES[name]?.(scope.role),
+        entitled,
+      ))
+    )
+      return {
+        unavailable: 'This is not part of the services your company uses.',
+      };
     const args = rawArgs && typeof rawArgs === 'object' ? rawArgs : {};
     switch (name) {
       case 'my_work':
@@ -286,16 +304,7 @@ export class AssistantToolsService {
       case 'my_payslips':
         return this.myPayslips(scope, refs);
       case 'waiting_items':
-        return waitingItems(
-          this.db,
-          scope,
-          args,
-          refs,
-          this.entitlements
-            ? (clientId, module) =>
-                this.entitlements!.hasModule(clientId, module)
-            : undefined,
-        );
+        return waitingItems(this.db, scope, args, refs, entitled);
       default:
         return { error: `Unknown lookup ${name}` };
     }
