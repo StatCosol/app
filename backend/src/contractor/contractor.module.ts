@@ -167,6 +167,11 @@ import { PayrollClientSetupEntity } from '../payroll/entities/payroll-client-set
     ClraAccessService,
     ContractorComputationService,
   ],
-  exports: [ContractorDocumentsService, ContractorRequiredDocumentsService],
+  exports: [
+    ContractorDocumentsService,
+    ContractorRequiredDocumentsService,
+    // Ask StatCo's confirmed attendance review calls the same service the page does.
+    ContractorComputationService,
+  ],
 })
 export class ContractorModule {}

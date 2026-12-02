@@ -25,6 +25,15 @@ export interface ActionResult {
   recordIds: string[];
 }
 
+/**
+ * What execute may hand back besides the stored result: work that must only
+ * run once the transaction has committed (notifications, follow-up checks).
+ * It is never stored, and a failure in it never undoes the committed action.
+ */
+export type ExecutedAction = ActionResult & {
+  afterCommit?: () => Promise<void>;
+};
+
 export interface ActionProposal {
   id: string;
   actor: ActionActor;
@@ -50,7 +59,7 @@ export interface ActionAdapter<Tx> {
     actor?: ActionActor,
   ): Promise<ActionPreview>;
   /** Invoke domain logic, retaining approval requirements and balance invariants. */
-  execute(tx: Tx, actor: ActionActor, input: unknown): Promise<ActionResult>;
+  execute(tx: Tx, actor: ActionActor, input: unknown): Promise<ExecutedAction>;
 }
 
 export interface ActionStore<Tx> {
@@ -149,7 +158,8 @@ export class AssistantActions<Tx> {
 
   /** No replacement payload is accepted here: execute exactly the saved proposal. */
   async confirm(actor: ActionActor, id: string): Promise<ActionResult> {
-    return this.store.transaction(async (tx) => {
+    let afterCommit: (() => Promise<void>) | undefined;
+    const outcome = await this.store.transaction(async (tx) => {
       const proposal = await this.owned(tx, id, actor);
       const adapter = this.adapter(proposal.action);
       await adapter.authorize(tx, actor, proposal.input);
@@ -173,7 +183,12 @@ export class AssistantActions<Tx> {
       if (previewKey(current) !== previewKey(proposal.preview)) {
         throw new ConflictException('Records changed; review a fresh preview');
       }
-      const result = await adapter.execute(tx, actor, proposal.input);
+      const { afterCommit: later, ...result } = await adapter.execute(
+        tx,
+        actor,
+        proposal.input,
+      );
+      afterCommit = later;
       if (!['COMPLETED', 'AWAITING_APPROVAL'].includes(result.status)) {
         throw new Error('Invalid action result');
       }
@@ -183,6 +198,10 @@ export class AssistantActions<Tx> {
       await this.store.audit(tx, proposal, 'CONFIRMED');
       return result;
     });
+    // Only reached when this call committed the action (a replay returns the
+    // stored result above without executing, so nothing is sent twice).
+    if (afterCommit) await afterCommit().catch(() => undefined);
+    return outcome;
   }
 
   async cancel(actor: ActionActor, id: string): Promise<void> {

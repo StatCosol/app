@@ -61,7 +61,11 @@ async function main() {
     }
 
     const source = { query: async (sql, p) => (await db.query(sql, p)).rows };
-    const tools = new AssistantToolsService(source);
+    // Company lookups follow the company's service modules. These scope checks run
+    // for a company with every module; the module-off case is asserted below.
+    const modulesOff = new Set();
+    const entitlements = { hasModule: async (_clientId, module) => !modulesOff.has(module) };
+    const tools = new AssistantToolsService(source, entitlements);
     const run = (name, scope, args = {}) => tools.run(name, args, scope, new CitationCollector());
     const text = (o) => JSON.stringify(o);
 
@@ -78,6 +82,17 @@ async function main() {
     const score = await run('compliance_score', clientA, m);
     assert.equal(score.overdue, 2); assert.equal(score.biggestGaps.length, 2);
     assert.equal((await run('find_document', clientA, { text: 'factory' })).registrations.length, 2);
+
+    // A company without a module gets nothing from that module's lookups; the rest still answer.
+    modulesOff.add('EMPLOYEE_COMPLIANCE');
+    for (const name of ['compliance_due', 'expiring_registrations', 'compliance_score', 'find_document'])
+      assert.ok((await run(name, clientA, { text: 'factory' })).unavailable, `${name} ignored the module`);
+    assert.equal((await run('open_corrections', clientA)).total, 2, 'audit lookups need a different module');
+    assert.ok(!(await run('my_work', clientA)).unavailable, 'the work queue has no module gate');
+    modulesOff.add('CONTRACTOR_AUDIT');
+    assert.ok((await run('open_corrections', clientA)).unavailable);
+    assert.ok((await run('audit_status', clientA)).unavailable);
+    modulesOff.clear();
 
     // Branch user: mapping to another company's branch is dropped; only A-One.
     const scopes = new AssistantScopeService({ getScope: async () => ({}) }, source);

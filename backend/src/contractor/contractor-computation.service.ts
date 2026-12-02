@@ -42,7 +42,7 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import * as ExcelJS from 'exceljs';
-import { IsNull, Repository } from 'typeorm';
+import { EntityManager, IsNull, Repository } from 'typeorm';
 import { AccessScopeService, ReqUser } from '../access/access-scope.service';
 import { BranchContractorEntity } from '../branches/entities/branch-contractor.entity';
 import { BranchEntity } from '../branches/entities/branch.entity';
@@ -1349,6 +1349,11 @@ export class ContractorComputationService {
       sunday_coff_days?: number;
       coff_days_availed?: number;
     }>,
+    /**
+     * Ask StatCo's confirmed action: run inside its transaction, or only
+     * check and describe the decision. The approvals page passes neither.
+     */
+    joined: { manager?: EntityManager; previewOnly?: boolean } = {},
   ) {
     if (!this.isAttendanceApprover(user))
       throw new ForbiddenException(
@@ -1364,7 +1369,7 @@ export class ContractorComputationService {
       throw new BadRequestException(
         'Provide review remarks (5 to 2000 characters)',
       );
-    const [batch] = await this.computationRepo.manager.query(
+    let [batch] = await (joined.manager ?? this.computationRepo.manager).query(
       'SELECT * FROM contractor_attendance_batches WHERE id=$1',
       [id],
     );
@@ -1377,6 +1382,18 @@ export class ContractorComputationService {
         'Attendance is outside your assigned branch',
       );
     await this.scope.assertBranchAllowed(user, batch.branch_id);
+    if (joined.manager) {
+      // Lock in the order the approvals page does: the payroll period first,
+      // then the attendance row. The other order lets a confirmation and a
+      // page review of the same batch each hold what the other needs, and
+      // PostgreSQL aborts one as a deadlock instead of "already reviewed".
+      await this.workflow.lock(joined.manager, batch);
+      [batch] = await joined.manager.query(
+        'SELECT * FROM contractor_attendance_batches WHERE id=$1 FOR UPDATE',
+        [id],
+      );
+      if (!batch) throw new NotFoundException('Attendance batch not found');
+    }
     let approvedRows = batch.rows_snapshot;
     if (decision === 'approve' && adjustments !== undefined) {
       if (
@@ -1446,6 +1463,19 @@ export class ContractorComputationService {
         };
       });
     }
+    if (joined.manager || joined.previewOnly) {
+      if (!batch.is_current || batch.status !== 'PENDING')
+        throw new ConflictException(
+          'Attendance was already reviewed or replaced. Refresh the queue.',
+        );
+      if (joined.previewOnly)
+        return {
+          id,
+          status: batch.status as string,
+          batch,
+          rows: approvedRows,
+        };
+    }
     // Expired C-off converted to double wages, per employee code, filled while
     // settling the C-off ledger inside the approval transaction.
     const convertedCoff = new Map<string, number>();
@@ -1478,10 +1508,12 @@ export class ContractorComputationService {
         );
     };
     if (decision === 'return') {
-      await this.computationRepo.manager.transaction(async (manager) => {
+      const sendBack = async (manager: EntityManager) => {
         await this.workflow.lock(manager, batch);
         await review(manager);
-      });
+      };
+      if (joined.manager) await sendBack(joined.manager);
+      else await this.computationRepo.manager.transaction(sendBack);
       return { id, status: 'RETURNED' };
     }
     const result = await this.workflow.saveDraft(
@@ -1512,32 +1544,49 @@ export class ContractorComputationService {
         return output;
       },
       review,
+      joined.manager,
     );
-    // saveDraft resolves after the approval and payroll transaction commits.
-    const mismatches = result.saved.filter(
-      (row) => row.matchStatus !== 'MATCHED',
-    );
-    if (mismatches.length) {
-      await this.notifyCrm(
-        batch.client_id,
-        batch.branch_id,
-        batch.contractor_user_id,
-        batch.period_month,
-        mismatches,
+    // Everything below needs the approval and payroll rows committed.
+    const afterCommit = async () => {
+      const mismatches = result.saved.filter(
+        (row) => row.matchStatus !== 'MATCHED',
       );
-    }
-    await this.reconciliation
-      ?.checkPeriod(
-        batch.client_id,
-        batch.branch_id,
-        batch.contractor_user_id,
-        batch.period_month,
-      )
-      .catch(() =>
-        this.logger.warn(
-          'Payroll document checks need a retry from the auditor portal',
-        ),
-      );
+      if (mismatches.length) {
+        await this.notifyCrm(
+          batch.client_id,
+          batch.branch_id,
+          batch.contractor_user_id,
+          batch.period_month,
+          mismatches,
+        );
+      }
+      await this.reconciliation
+        ?.checkPeriod(
+          batch.client_id,
+          batch.branch_id,
+          batch.contractor_user_id,
+          batch.period_month,
+        )
+        .catch(() =>
+          this.logger.warn(
+            'Payroll document checks need a retry from the auditor portal',
+          ),
+        );
+    };
+    if (joined.manager)
+      // The caller commits, then runs this.
+      return {
+        id,
+        status: 'APPROVED',
+        total: result.saved.length,
+        version: result.version,
+        afterCommit: async () => {
+          await this.workflow.precheckQuietly(user, result.version?.id);
+          await afterCommit();
+        },
+      };
+    // saveDraft resolved after the approval and payroll transaction committed.
+    await afterCommit();
     return {
       id,
       status: 'APPROVED',
