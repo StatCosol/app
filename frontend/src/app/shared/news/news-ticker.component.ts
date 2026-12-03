@@ -1,4 +1,4 @@
-import { Component, OnInit, OnDestroy, ChangeDetectionStrategy } from '@angular/core';
+import { Component, OnInit, OnDestroy, ChangeDetectionStrategy, ElementRef, ViewChild } from '@angular/core';
 
 import { Router } from '@angular/router';
 import { NewsService, NewsItem } from '../../shared/services/news.service';
@@ -22,8 +22,8 @@ import { Subject, takeUntil } from 'rxjs';
       </div>
       <div class="ticker-track">
         @if (newsItems.length) {
-<div class="ticker-scroll" [style.animation-duration]="scrollDuration">
-          @for (item of doubledItems; track item; let i = $index) {
+<div class="ticker-scroll" #scrollTrack>
+          @for (item of doubledItems; track i; let i = $index) {
 
             <span
               class="ticker-item"
@@ -87,6 +87,16 @@ import { Subject, takeUntil } from 'rxjs';
       height: 100%;
       white-space: nowrap;
       animation: ticker-move linear infinite;
+      animation-duration: 120s;
+      width: max-content;
+    }
+
+    .news-ticker-bar:hover .ticker-scroll,
+    .news-ticker-bar:focus-within .ticker-scroll { animation-play-state: paused; }
+
+    @media (prefers-reduced-motion: reduce) {
+      .ticker-scroll { animation: none; }
+      .ticker-track { overflow-x: auto; }
     }
 
     .ticker-item {
@@ -123,7 +133,20 @@ import { Subject, takeUntil } from 'rxjs';
 export class NewsTickerComponent implements OnInit, OnDestroy {
   newsItems: NewsItem[] = [];
   doubledItems: NewsItem[] = [];
-  scrollDuration = '20s';
+  // Measure the actual rendered text: longer headlines must not move faster.
+  private resizeObserver?: ResizeObserver;
+  @ViewChild('scrollTrack') set scrollTrack(ref: ElementRef<HTMLElement> | undefined) {
+    this.resizeObserver?.disconnect();
+    if (!ref) return;
+    const track = ref.nativeElement;
+    const updateSpeed = () => {
+      const distance = track.scrollWidth / 2;
+      track.style.animationDuration = `${Math.max(30, distance / 20)}s`;
+    };
+    updateSpeed();
+    this.resizeObserver = new ResizeObserver(updateSpeed);
+    this.resizeObserver.observe(track);
+  }
   loading = true;
   loadFailed = false;
 
@@ -143,7 +166,6 @@ export class NewsTickerComponent implements OnInit, OnDestroy {
           this.loadFailed = false;
           this.newsItems = items;
           this.doubledItems = [...items, ...items];
-          this.scrollDuration = Math.max(10, items.length * 5) + 's';
         },
         error: () => {
           this.loading = false;
@@ -178,6 +200,7 @@ export class NewsTickerComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.resizeObserver?.disconnect();
     this.destroy$.next();
     this.destroy$.complete();
   }
