@@ -11,8 +11,9 @@
 - [x] Backend production build.
 - [x] 57 focused precheck, anomaly and attendance-pay tests.
 - [x] Disposable PostgreSQL tests against current employee columns, selected-run salary components, tenant/run ownership and concurrent deletion/reassignment.
-- [ ] Broader payroll regression suite.
-- [ ] PR release checks and authorized review.
+- [x] Broader regression suite: 4,546 tests passed across 425 suites; one test/suite skipped. The payroll path pattern also matched the checkout directory, so this run covered the full backend suite.
+- [ ] PR #945 release checks and authorized review. Backend, frontend, payroll-transition and security checks passed on e72ed3bd7; final Docker check pending at this update.
 - [ ] Live read-only verification after deployment.
 
 No production data was modified, payroll reprocessed, bank details invented, balances altered or FaceDesk data touched. Existing salary structures and client wage classifications require separate verification before correcting or releasing the affected live run. The files supplied for this defect are Logiq November payroll; Vedha reconciliation remains separate.
+
