@@ -54,6 +54,7 @@ async function main() {
       CREATE TABLE employees(id uuid PRIMARY KEY, client_id uuid NOT NULL,
         branch_id uuid, employee_code varchar(50), name varchar(250),
         is_active boolean DEFAULT true, date_of_joining date, monthly_gross numeric);
+      CREATE TABLE payroll_run_component_values(run_id uuid,run_employee_id uuid,component_code text,amount numeric);
     `);
     const [a, b] = await ds.getRepository(ClientEntity).save([
       { clientCode: 'TEST-A', clientName: 'Synthetic A' },
@@ -72,30 +73,33 @@ async function main() {
     await assert.rejects(service.detectAnomalies(randomUUID(), run.id), error => error.status === 404);
     assert.equal(await anomalyRepo.count(), 0);
 
-    // Current employee metadata has no salary columns used by these legacy rules.
-    // A schema mismatch must not be reported as an empty successful scan.
+    // Current employee metadata has no legacy salary columns. The scan must use
+    // actual run component values and succeed against the real column layout.
     const columns = getMetadataArgsStorage().columns.filter(c => c.target === EmployeeEntity).map(c => c.options.name);
     assert.ok(!columns.includes('basic_salary') && !columns.includes('gross_salary'));
-    await assert.rejects(service.detectAnomalies(a.id, run.id.toUpperCase()), error => error.driverError?.code === '42703');
+    assert.deepEqual(await service.detectAnomalies(a.id, run.id.toUpperCase()), []);
     assert.equal(await anomalyRepo.count(), 0);
 
-    // Compatibility fixture ONLY: exercise all result types and scope filters;
-    // this is not a migration or a claim that production has these columns.
-    await db.exec('ALTER TABLE employees ADD COLUMN basic_salary numeric, ADD COLUMN gross_salary numeric');
+    // Exercise all result types and scope filters using selected-run components.
     const employees = Array.from({ length: 5 }, () => randomUUID());
     for (let i = 0; i < employees.length; i++) {
       const clientId = i === 4 ? b.id : a.id;
-      await db.query(`INSERT INTO employees(id,client_id,employee_code,name,date_of_joining,basic_salary,gross_salary,is_active)
-        VALUES ($1,$2,$3,'Synthetic employee',CURRENT_DATE-60,5000,30000,$4)`,
+      await db.query(`INSERT INTO employees(id,client_id,employee_code,name,date_of_joining,monthly_gross,is_active)
+        VALUES ($1,$2,$3,'Synthetic employee',CURRENT_DATE-60,30000,$4)`,
         [employees[i], clientId, `E${i}`, i !== 3]);
       await ds.getRepository(EmployeeStatutoryEntity).save({ employeeId: employees[i], clientId, pfWages: '6000' });
     }
     const memberRepo = ds.getRepository(PayrollRunEmployeeEntity);
     for (const [index, employeeId, clientId] of [[0, employees[0], a.id], [1, null, a.id], [3, employees[3], a.id], [4, employees[4], b.id]]) {
-      await memberRepo.save({ runId: run.id, clientId, employeeId, employeeCode: `E${index}`, employeeName: 'Synthetic member' });
+      const member = await memberRepo.save({ runId: run.id, clientId, employeeId, employeeCode: `E${index}`, employeeName: 'Synthetic member' });
+      await db.query(`INSERT INTO payroll_run_component_values VALUES ($1,$2,'BASIC',5000),($1,$2,'GROSS',30000)`, [run.id, member.id]);
     }
     const results = await service.detectAnomalies(a.id.toUpperCase(), run.id.toUpperCase());
     assert.equal(results.length, 8);
+    const savedCount = await anomalyRepo.count();
+    const readOnly = await service.detectAnomalies(a.id, run.id, { persist: false });
+    assert.equal(readOnly.length, results.length);
+    assert.equal(await anomalyRepo.count(), savedCount, 'Precheck scan must not persist anomaly records');
     assert.deepEqual(new Set(results.map(r => r.employeeId)), new Set(employees.slice(0, 2)));
     assert.equal(new Set(results.map(r => r.anomalyType)).size, 4);
     for (const result of results) {
@@ -105,7 +109,7 @@ async function main() {
     }
     assert.deepEqual(await service.detectAnomalies(a.id, empty.id), []);
     const companyResults = await service.detectAnomalies(a.id);
-    assert.equal(companyResults.length, 12);
+    assert.equal(companyResults.length, 3); // No selected run: do not invent salary components.
     for (const row of companyResults) assert.equal(row.payrollRunId, null);
 
     const beforeRaces = await anomalyRepo.count();
@@ -186,7 +190,7 @@ async function main() {
     await ds.getRepository(ClientEntity).update(a.id, { isDeleted: true });
     await assert.rejects(service.detectAnomalies(a.id, run.id), error => error.status === 404);
     assert.equal(await anomalyRepo.count(), beforeFailure);
-    console.log('PASS: AI anomaly ownership, uppercase UUIDs, run membership/code fallback, all result references, concurrent deletion/reassignment rejection, deletion blocked until findings commit, current-schema failure and late-query failure without partial writes.');
+    console.log('PASS: current-schema component reads, read-only precheck, AI anomaly ownership, uppercase UUIDs, run membership/code fallback, all result references, concurrent deletion/reassignment rejection, deletion blocked until findings commit and late-query failure without partial writes.');
   } finally {
     if (ds?.isInitialized) await ds.destroy();
     await db.close();

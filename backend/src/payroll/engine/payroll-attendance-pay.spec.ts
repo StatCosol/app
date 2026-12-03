@@ -159,6 +159,20 @@ describe('Regular payroll from approved attendance', () => {
     expect(emp.grossEarnings).toBe('0');
   });
 
+  it('does not process positive payable days with an empty resolved salary structure', async () => {
+    const { svc } = fixture({ present: 26 });
+    svc.compValRepo.find.mockResolvedValue([]);
+    svc.rulesetResolver = { resolveAndLoad: jest.fn().mockResolvedValue(null) };
+    svc.structureResolver.resolve.mockResolvedValue({
+      structure: { id: 'empty' },
+      items: [],
+    });
+    const result = await svc.processWithEngine('run');
+    expect(result.status).toBe('DRAFT');
+    expect(result.errors.join(' ')).toContain('salary earnings are zero');
+    expect(svc.persistComponentValues).not.toHaveBeenCalled();
+  });
+
   it('pays part of the month for part attendance', async () => {
     const { svc, emp } = fixture({ present: 13 });
     await svc.processWithEngine('run');
