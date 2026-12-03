@@ -6,6 +6,7 @@ import OpenAI from 'openai';
 import * as crypto from 'crypto';
 import { AiConfigurationEntity } from './entities/ai-configuration.entity';
 import { AiCostTrackingService } from './ai-cost-tracking.service';
+import { AiFailureKind, aiFailureKind } from './ai-failure';
 import { DEV_AI_ENCRYPTION_PASSPHRASE } from '../config/runtime.constants';
 
 const ALGO = 'aes-256-gcm';
@@ -239,6 +240,9 @@ export class AiCoreService {
     messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[],
     tools: OpenAI.Chat.Completions.ChatCompletionTool[],
     context?: { clientId?: string; userId?: string; module?: string },
+    // Filled in when the provider call fails, so the caller can tell a user
+    // "the AI account needs attention" apart from "try again in a moment".
+    report?: { failure?: AiFailureKind },
   ): Promise<{
     message: OpenAI.Chat.Completions.ChatCompletionMessage;
     model: string;
@@ -279,6 +283,7 @@ export class AiCoreService {
       this.logger.error(
         `AI tool chat failed: status=${err?.status} code=${err?.code} msg=${err?.message}`,
       );
+      if (report) report.failure = aiFailureKind(err);
       return null;
     }
   }

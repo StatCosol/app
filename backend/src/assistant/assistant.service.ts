@@ -11,6 +11,7 @@ import { ConfigService } from '@nestjs/config';
 import type OpenAI from 'openai';
 import { ReqUser } from '../access/access-scope.service';
 import { AiCoreService } from '../ai/ai-core.service';
+import type { AiFailureKind } from '../ai/ai-failure';
 import { AiRequestLogService } from '../ai/ai-request-log.service';
 import { operationalDate } from '../common/operational-date';
 import { AssistantRateLimiter } from './assistant-rate-limiter';
@@ -57,6 +58,9 @@ const DISABLED_MESSAGE =
   'Ask StatCo is switched off for this workspace right now.';
 const ERROR_MESSAGE =
   "Sorry, I couldn't answer that just now. Please try again in a moment, or open the page from the menu.";
+
+export const AI_ACCOUNT_MESSAGE =
+  'Ask StatCo cannot answer right now because the AI service account behind it needs attention (for example, it has run out of credit). Trying again will not help until that is fixed. Please let your StatCo administrator know. Everything else in StatCo works as usual, and nothing was changed by this request.';
 
 const ROLE_LABELS: Record<AssistantRole, string> = {
   ADMIN: 'a StatCo administrator',
@@ -549,11 +553,20 @@ export class AssistantService {
     for (let round = 0; round < MAX_ROUNDS; round++) {
       // Last round: no tools, force a written answer from what was gathered.
       const offerTools = round < MAX_ROUNDS - 1 ? toolDefs : [];
-      const turn = await this.ai.chatWithTools(messages, offerTools, context);
+      const report: { failure?: AiFailureKind } = {};
+      const turn = await this.ai.chatWithTools(
+        messages,
+        offerTools,
+        context,
+        report,
+      );
       if (!turn)
         return {
           status: 'ERROR',
-          answer: ERROR_MESSAGE,
+          // "Try again in a moment" is wrong advice when the AI account has
+          // no credit or its key was revoked: nothing changes until it is fixed.
+          answer:
+            report.failure === 'ACCOUNT' ? AI_ACCOUNT_MESSAGE : ERROR_MESSAGE,
           citations: [],
           toolsUsed,
           tokens,

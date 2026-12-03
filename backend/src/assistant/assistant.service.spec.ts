@@ -5,6 +5,7 @@ import { ValidationPipe } from '@nestjs/common';
 import { AssistantRateLimiter } from './assistant-rate-limiter';
 import {
   AssistantService,
+  AI_ACCOUNT_MESSAGE,
   AI_NOT_CONFIGURED_MESSAGE,
 } from './assistant.service';
 import { AskAssistantDto } from './dto/ask-assistant.dto';
@@ -314,6 +315,39 @@ describe('Ask StatCo service', () => {
       expect.objectContaining({ status: 'ERROR' }),
       expect.anything(),
     );
+  });
+
+  it('says the AI account needs attention, not "try again", when the provider refuses the account', async () => {
+    const { service, ai, log } = make();
+    ai.chatWithTools.mockImplementationOnce(
+      async (_m: unknown, _t: unknown, _c: unknown, report: any) => {
+        report.failure = 'ACCOUNT';
+        return null;
+      },
+    );
+    const out = await service.ask(user, { question: 'Mark invoice paid' });
+    expect(out.status).toBe('ERROR');
+    expect(out.answer).toBe(AI_ACCOUNT_MESSAGE);
+    expect(out.answer).not.toMatch(/try again in a moment/i);
+    expect(out.answer).toMatch(/administrator/i);
+    expect(out.actions).toBeUndefined();
+    expect(log.completeRequest).toHaveBeenCalledWith(
+      'log-1',
+      expect.objectContaining({ status: 'ERROR' }),
+      expect.anything(),
+    );
+  });
+
+  it('keeps the "try again" wording for a temporary AI failure', async () => {
+    const { service, ai } = make();
+    ai.chatWithTools.mockImplementationOnce(
+      async (_m: unknown, _t: unknown, _c: unknown, report: any) => {
+        report.failure = 'TEMPORARY';
+        return null;
+      },
+    );
+    const out = await service.ask(user, { question: 'What is overdue?' });
+    expect(out.answer).toMatch(/try again in a moment/i);
   });
 
   it('rate-limits each user with a 429 and a readable message', async () => {
