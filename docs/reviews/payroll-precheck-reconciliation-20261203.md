@@ -17,3 +17,14 @@
 
 No production data was modified, payroll reprocessed, bank details invented, balances altered or FaceDesk data touched. Existing salary structures and client wage classifications require separate verification before correcting or releasing the affected live run. The files supplied for this defect are Logiq November payroll; Vedha reconciliation remains separate.
 
+## Follow-up: warnings still displayed after deployment
+
+PR #945 deployed successfully at 20:43 IST on 3 December. The supplied screenshot shows a later check at 20:50 with PF/ESI missing warnings. The first fix handled PF/ESI but omitted the engine's PF_EMP/ESI_EMP outputs. The loader now prefers these engine outputs, including explicit zero, and supports PF_WAGES/ESI_WAGES when singular wage-base codes are absent. Legacy PF/ESI and summary-column fallbacks remain; aliases are not summed.
+
+- [x] 26 focused tests, including both code families, explicit zero, conflicting legacy aliases, wage-base aliases and the real missing-deduction rules.
+- [x] Backend production build.
+- [ ] Follow-up PR release checks, review and deployment.
+- [ ] Re-run the live precheck after deployment; verify false warnings disappear while genuine bank, zero-pay and wage findings remain.
+
+No live reprocessing or data changes were performed for this follow-up.
+

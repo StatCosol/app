@@ -6,6 +6,7 @@ import {
 import { PayrollPrecheckService } from './payroll-precheck.service';
 import { PayrollPrecheckController } from './payroll-precheck.controller';
 import { PayrollApprovalService } from '../payroll-approval.service';
+import { runPrecheckRules } from './precheck-rules';
 import {
   DEFAULT_PRECHECK_SETTINGS,
   PrecheckReport,
@@ -89,9 +90,14 @@ function makeService(
 }
 
 describe('PayrollPrecheckService — release gate', () => {
-  it.each([1800, 0])(
-    'reads calculated PF/ESI components including explicit zero (%s)',
-    async (pf) => {
+  it.each([
+    ['PF', 'ESI', 'PF_WAGE', 'ESI_WAGE', 1800],
+    ['PF', 'ESI', 'PF_WAGE', 'ESI_WAGE', 0],
+    ['PF_EMP', 'ESI_EMP', 'PF_WAGES', 'ESI_WAGES', 1800],
+    ['PF_EMP', 'ESI_EMP', 'PF_WAGES', 'ESI_WAGES', 0],
+  ])(
+    'reads calculated %s/%s and %s/%s including explicit zero (%s)',
+    async (pfCode, esiCode, pfWageCode, esiWageCode, pf) => {
       const ds = {
         query: jest
           .fn()
@@ -112,11 +118,42 @@ describe('PayrollPrecheckService — release gate', () => {
               lop_days: 0,
               pf_employee: 999,
               esi_employee: 999,
+              pf_registered: true,
+              esi_registered: true,
             },
           ])
           .mockResolvedValueOnce([
-            { run_employee_id: 'member', component_code: 'PF', amount: pf },
-            { run_employee_id: 'member', component_code: 'ESI', amount: 105 },
+            { run_employee_id: 'member', component_code: pfCode, amount: pf },
+            {
+              run_employee_id: 'member',
+              component_code: esiCode,
+              amount: pf === 0 ? 0 : 113,
+            },
+            {
+              run_employee_id: 'member',
+              component_code: pfWageCode,
+              amount: 15000,
+            },
+            {
+              run_employee_id: 'member',
+              component_code: esiWageCode,
+              amount: 15000,
+            },
+            // Old aliases must neither override nor double-count engine outputs.
+            ...(pfCode === 'PF_EMP'
+              ? [
+                  {
+                    run_employee_id: 'member',
+                    component_code: 'PF',
+                    amount: 999,
+                  },
+                  {
+                    run_employee_id: 'member',
+                    component_code: 'ESI',
+                    amount: 999,
+                  },
+                ]
+              : []),
           ])
           .mockResolvedValueOnce([]),
       };
@@ -130,10 +167,19 @@ describe('PayrollPrecheckService — release gate', () => {
       jest.spyOn(svc as any, 'lookupMinWage').mockResolvedValue(null);
       const loaded = await (svc as any).loadEmployeeRun(RUN);
       expect(loaded.rows[0].pf.employee).toBe(pf);
-      expect(loaded.rows[0].esi.employee).toBe(105);
+      expect(loaded.rows[0].esi.employee).toBe(pf === 0 ? 0 : 113);
+      expect(loaded.rows[0].pf.wage).toBe(15000);
+      expect(loaded.rows[0].esi.wage).toBe(15000);
       expect(ds.query.mock.calls[2][1][1]).toEqual(
-        expect.arrayContaining(['PF', 'ESI']),
+        expect.arrayContaining([pfCode, esiCode, pfWageCode, esiWageCode]),
       );
+      const codes = runPrecheckRules(loaded.rows, loaded.ctx).map(
+        (f) => f.ruleCode,
+      );
+      for (const code of ['PF_NOT_DEDUCTED', 'ESI_NOT_DEDUCTED']) {
+        if (pf === 0) expect(codes).toContain(code);
+        else expect(codes).not.toContain(code);
+      }
     },
   );
   it('blocks while a HIGH finding is unacknowledged', async () => {
