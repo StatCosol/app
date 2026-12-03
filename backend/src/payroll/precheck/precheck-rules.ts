@@ -168,8 +168,10 @@ export function checkNetPay(row: PrecheckRow): PrecheckFindingDraft[] {
       finding(
         row,
         'NET_PAY_ZERO',
-        'MEDIUM',
-        'Included in the run with no pay at all (gross and net ₹0).',
+        row.paidDays > 0 ? 'HIGH' : 'MEDIUM',
+        row.paidDays > 0
+          ? `Included with ${row.paidDays} payable day(s) but no earnings. Review the salary structure and calculation errors before release.`
+          : 'Included in the run with no pay at all (gross and net ₹0).',
         { net: 0, gross: 0, paidDays: row.paidDays },
         [0, row.paidDays],
       ),

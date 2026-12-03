@@ -54,6 +54,14 @@ const codes = (r: PrecheckRow, c = ctx()) =>
   runPrecheckRules([r], c).map((f) => `${f.ruleCode}:${f.severity}`);
 
 describe('payroll pre-release rules', () => {
+  it('blocks zero earnings with payable days but keeps a no-days review warning', () => {
+    expect(codes(row({ gross: 0, net: 0, paidDays: 30 }))).toContain(
+      'NET_PAY_ZERO:HIGH',
+    );
+    expect(codes(row({ gross: 0, net: 0, paidDays: 0 }))).toContain(
+      'NET_PAY_ZERO:MEDIUM',
+    );
+  });
   it('a clean Delhi employee raises nothing', () => {
     expect(codes(row())).toEqual([]);
   });

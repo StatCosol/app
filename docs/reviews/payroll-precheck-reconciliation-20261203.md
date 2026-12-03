@@ -1,0 +1,18 @@
+# Payroll precheck reconciliation — 3 December 2026
+
+## Confirmed defects and corrections
+
+- The paysheet uses calculated PF/ESI components; the precheck instead read legacy employee-run summary fields. The loader now uses calculated PF/ESI, preserving explicit zero and falling back to summary fields only when the component is absent.
+- AI anomaly queries referenced nonexistent employee basic_salary/gross_salary columns. Salary checks now read BASIC/GROSS components from the selected, client-scoped run. Unknown salary values remain unknown when no run is selected. Existing registration checks remain available. The low-basic heuristic is explicitly advisory, not a statutory minimum-wage finding; wage-base differences are not described as employee/employer contributions.
+- A worker with payable days and zero earnings must not appear successfully calculated. The engine rejects this within the employee transaction, and the release precheck raises a HIGH finding for existing zero-pay rows with positive payable days. All-absent/no-payable-days cases remain valid zero calculations with review warnings.
+
+## Validation
+
+- [x] Backend production build.
+- [x] 57 focused precheck, anomaly and attendance-pay tests.
+- [x] Disposable PostgreSQL tests against current employee columns, selected-run salary components, tenant/run ownership and concurrent deletion/reassignment.
+- [ ] Broader payroll regression suite.
+- [ ] PR release checks and authorized review.
+- [ ] Live read-only verification after deployment.
+
+No production data was modified, payroll reprocessed, bank details invented, balances altered or FaceDesk data touched. Existing salary structures and client wage classifications require separate verification before correcting or releasing the affected live run. The files supplied for this defect are Logiq November payroll; Vedha reconciliation remains separate.

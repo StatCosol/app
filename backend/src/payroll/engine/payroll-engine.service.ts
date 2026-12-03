@@ -1623,6 +1623,11 @@ export class PayrollEngineService {
         values,
         components,
       });
+      if (payableDays > 0 && gross <= 0) {
+        throw new BadRequestException(
+          'Payable days exist but salary earnings are zero. Correct the salary structure or supplied earnings before processing.',
+        );
+      }
       values['PF_WAGE'] = pfWage;
       values['GROSS'] = gross;
 

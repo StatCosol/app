@@ -51,17 +51,28 @@ export class AiPayrollAnomalyService {
           (pre.employee_id IS NULL AND pre.employee_code = e.employee_code))
     ))`;
     const anomalies: Partial<AiPayrollAnomalyEntity>[] = [];
+    // Salary amounts belong to the selected run, not nonexistent employee-master
+    // columns. With no selected run, unknown salary components remain NULL.
+    const salaryJoin = `LEFT JOIN LATERAL (
+      SELECT MAX(cv.amount::numeric) FILTER (WHERE cv.component_code='BASIC') AS basic_salary,
+             MAX(cv.amount::numeric) FILTER (WHERE cv.component_code='GROSS') AS gross_salary
+      FROM payroll_run_employees re
+      JOIN payroll_run_component_values cv ON cv.run_employee_id=re.id AND cv.run_id=re.run_id
+      WHERE re.run_id=$2::uuid AND re.client_id=e.client_id
+        AND (re.employee_id=e.id OR (re.employee_id IS NULL AND re.employee_code=e.employee_code))
+    ) salary ON true`;
 
-    // 1. Min wage violations
+    // 1. Low earned-basic review; statutory wage checks live in payroll precheck.
     const minWageViolations = await this.dataSource.query(
       `
-      SELECT e.id as employee_id, e.name, e.basic_salary, e.gross_salary,
+      SELECT e.id as employee_id, e.name, salary.basic_salary, salary.gross_salary,
              b.id as branch_id, b.statecode
       FROM employees e
+      ${salaryJoin}
       LEFT JOIN client_branches b ON b.id = e.branch_id
       WHERE e.client_id = $1 AND e.is_active = TRUE
         ${runScope}
-        AND e.basic_salary IS NOT NULL AND e.basic_salary < 8000
+        AND salary.basic_salary IS NOT NULL AND salary.basic_salary < 8000
     `,
       [clientId, runId],
     );
@@ -72,16 +83,16 @@ export class AiPayrollAnomalyService {
         branchId: emp.branch_id,
         employeeId: emp.employee_id,
         payrollRunId: runId,
-        anomalyType: 'MIN_WAGE_VIOLATION',
-        severity: 'HIGH',
-        description: `Employee ${emp.name} — Basic salary ₹${emp.basic_salary} may be below minimum wage threshold for ${emp.statecode || 'the state'}.`,
+        anomalyType: 'LOW_BASIC_REVIEW',
+        severity: 'LOW',
+        description: `Employee ${emp.name} — earned basic in the selected run is ₹${emp.basic_salary}. Review payable days and salary breakup; this is not a statutory minimum-wage determination.`,
         details: {
           employeeName: emp.name,
           basicSalary: emp.basic_salary,
           state: emp.statecode,
         },
         recommendation:
-          'Review and adjust salary to meet applicable minimum wage under the Minimum Wages Act / Code on Wages.',
+          'Use the applicable published rate and payable days in the deterministic minimum-wage precheck before deciding whether any adjustment is required.',
       });
     }
 
@@ -89,19 +100,20 @@ export class AiPayrollAnomalyService {
     const pfMismatches = await this.dataSource.query(
       `
       SELECT e.id as employee_id, e.name,
-             e.basic_salary,
+             salary.basic_salary,
              esd.pf_uan, esd.pf_member_id, esd.pf_wages,
              esd.pf_wages AS employee_pf_contribution,
-             e.basic_salary AS employer_pf_contribution,
+             salary.basic_salary AS employer_pf_contribution,
              b.id as branch_id
       FROM employees e
+      ${salaryJoin}
       LEFT JOIN employee_statutory esd ON esd.employee_id = e.id
       LEFT JOIN client_branches b ON b.id = e.branch_id
       WHERE e.client_id = $1 AND e.is_active = TRUE
         ${runScope}
         AND esd.pf_wages IS NOT NULL
-        AND e.basic_salary IS NOT NULL
-        AND ABS(esd.pf_wages::numeric - e.basic_salary::numeric) > 100
+        AND salary.basic_salary IS NOT NULL
+        AND ABS(esd.pf_wages::numeric - salary.basic_salary::numeric) > 100
     `,
       [clientId, runId],
     );
@@ -112,35 +124,36 @@ export class AiPayrollAnomalyService {
         branchId: emp.branch_id,
         employeeId: emp.employee_id,
         payrollRunId: runId,
-        anomalyType: 'PF_CONTRIBUTION_MISMATCH',
+        anomalyType: 'PF_WAGE_BASE_REVIEW',
         severity: 'MEDIUM',
-        description: `Employee ${emp.name} — PF contribution mismatch: Employee ₹${emp.employee_pf_contribution} vs Employer ₹${emp.employer_pf_contribution}.`,
+        description: `Employee ${emp.name} — registered PF wages ₹${emp.employee_pf_contribution} differ from earned basic ₹${emp.employer_pf_contribution}. These are wage bases, not employee/employer contributions; check proration and covered allowances.`,
         details: {
-          employeePF: emp.employee_pf_contribution,
-          employerPF: emp.employer_pf_contribution,
+          registeredPfWages: emp.employee_pf_contribution,
+          earnedBasic: emp.employer_pf_contribution,
           basicSalary: emp.basic_salary,
           deviation: Math.abs(
             emp.employee_pf_contribution - emp.employer_pf_contribution,
           ),
         },
         recommendation:
-          'Verify PF contribution calculation. Both employee and employer should contribute 12% of basic salary (subject to wage ceiling).',
+          'Review the registered wage basis against this run; use the deterministic contribution checks for actual PF deductions.',
       });
     }
 
-    // 3. Suspicious salary changes (>30% change)
+    // 3. Salary composition review (not a month-over-month change).
     const salarySpikes = await this.dataSource.query(
       `
       SELECT e.id as employee_id, e.name,
-             e.basic_salary, e.gross_salary,
+             salary.basic_salary, salary.gross_salary,
              b.id as branch_id
       FROM employees e
+      ${salaryJoin}
       LEFT JOIN client_branches b ON b.id = e.branch_id
       WHERE e.client_id = $1 AND e.is_active = TRUE
         ${runScope}
-        AND e.gross_salary IS NOT NULL AND e.gross_salary > 0
-        AND e.basic_salary IS NOT NULL
-        AND (e.basic_salary::numeric / NULLIF(e.gross_salary::numeric, 0)) < 0.3
+        AND salary.gross_salary IS NOT NULL AND salary.gross_salary > 0
+        AND salary.basic_salary IS NOT NULL
+        AND (salary.basic_salary::numeric / NULLIF(salary.gross_salary::numeric, 0)) < 0.3
     `,
       [clientId, runId],
     );
@@ -153,14 +166,14 @@ export class AiPayrollAnomalyService {
         anomalyType: 'SUSPICIOUS_SALARY_STRUCTURE',
         payrollRunId: runId,
         severity: 'MEDIUM',
-        description: `Employee ${emp.name} — Basic salary (₹${emp.basic_salary}) is less than 30% of gross (₹${emp.gross_salary}). May be structured to minimize PF contributions.`,
+        description: `Employee ${emp.name} — earned basic (₹${emp.basic_salary}) is less than 30% of earned gross (₹${emp.gross_salary}) in this run. Review the component breakup and proration; this ratio alone does not establish a compliance violation.`,
         details: {
           basicSalary: emp.basic_salary,
           grossSalary: emp.gross_salary,
           basicPercent: Math.round((emp.basic_salary / emp.gross_salary) * 100),
         },
         recommendation:
-          'Review salary structure. EPFO may consider allowances as part of basic wages for PF calculation under the Surya Roshni judgment.',
+          'Review the saved salary structure and covered allowances. Use the deterministic PF calculation checks to assess the deduction.',
       });
     }
 

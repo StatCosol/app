@@ -89,6 +89,53 @@ function makeService(
 }
 
 describe('PayrollPrecheckService — release gate', () => {
+  it.each([1800, 0])(
+    'reads calculated PF/ESI components including explicit zero (%s)',
+    async (pf) => {
+      const ds = {
+        query: jest
+          .fn()
+          .mockResolvedValueOnce([
+            {
+              id: RUN,
+              client_id: CLIENT,
+              period_year: 2026,
+              period_month: 11,
+              payroll_category: 'REGULAR',
+            },
+          ])
+          .mockResolvedValueOnce([
+            {
+              id: 'member',
+              employee_code: 'SYNTHETIC',
+              total_days: 30,
+              lop_days: 0,
+              pf_employee: 999,
+              esi_employee: 999,
+            },
+          ])
+          .mockResolvedValueOnce([
+            { run_employee_id: 'member', component_code: 'PF', amount: pf },
+            { run_employee_id: 'member', component_code: 'ESI', amount: 105 },
+          ])
+          .mockResolvedValueOnce([]),
+      };
+      const { svc } = makeService({ ds });
+      jest
+        .spyOn(svc as any, 'getSettings')
+        .mockResolvedValue(DEFAULT_PRECHECK_SETTINGS);
+      jest
+        .spyOn(svc as any, 'clientScheduledEmployment')
+        .mockResolvedValue(null);
+      jest.spyOn(svc as any, 'lookupMinWage').mockResolvedValue(null);
+      const loaded = await (svc as any).loadEmployeeRun(RUN);
+      expect(loaded.rows[0].pf.employee).toBe(pf);
+      expect(loaded.rows[0].esi.employee).toBe(105);
+      expect(ds.query.mock.calls[2][1][1]).toEqual(
+        expect.arrayContaining(['PF', 'ESI']),
+      );
+    },
+  );
   it('blocks while a HIGH finding is unacknowledged', async () => {
     const { svc } = makeService();
     jest
