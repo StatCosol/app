@@ -23,6 +23,7 @@ import { AuditorObservationsService } from '../../../core/auditor-observations.s
 import { AuditCopilotService, CopilotSummaryDraft } from '../../../core/audit-copilot.service';
 import { ToastService } from '../../../shared/toast/toast.service';
 import { AuditContextComponent } from '../audit-context.component';
+import { auditContext } from '../audit-context';
 
 @Component({
   standalone: true,
@@ -251,6 +252,46 @@ export class AuditorReportBuilderComponent implements OnInit, OnDestroy {
 
     this.draft.findings = findings;
     this.draft.recommendations = recommendations;
+  }
+
+  /** True while a section the audit can supply is still blank. */
+  get canFillFromAudit(): boolean {
+    const d = this.draft;
+    if (!d || !this.canEdit) return false;
+    return !d.scope.trim() || !d.methodology.trim() ||
+      (this.observations.length > 0 && (!d.findings.trim() || !d.recommendations.trim()));
+  }
+
+  /**
+   * Fills blank sections from what was already recorded: scope from the audit,
+   * a standard method statement, findings and recommendations from the
+   * selected observations. Anything the auditor has typed is left alone.
+   */
+  fillEmptySectionsFromAudit(): void {
+    const d = this.draft;
+    if (!d || !this.canEdit) return;
+    const filled: string[] = [];
+    const c = auditContext(this.audit);
+    if (!d.scope.trim()) {
+      const contractor = c.contractor === 'Not a contractor audit' || c.contractor === 'Contractor not specified' ? '' : `, contractor ${c.contractor}`;
+      d.scope = `${c.type} of ${c.client}, ${c.branch}${contractor}, for the period ${c.period} (audit reference ${c.code}).`;
+      filled.push('Scope');
+    }
+    if (!d.methodology.trim()) {
+      d.methodology = 'Documents and records submitted for the audit were reviewed, and each point on the audit checklist was verified against the evidence provided or by site inspection. Each point was recorded as complied, non-complied or not applicable with the auditor\'s remarks. Non-compliances were recorded as observations with their risk and a recommended corrective action.';
+      filled.push('Methodology');
+    }
+    const selected = this.observations.filter((o) => d.selectedObservationIds.includes(String(o.id)));
+    if (selected.length && !d.findings.trim()) {
+      d.findings = selected.map((o, idx) => `${idx + 1}. ${o.observation || '-'} (Risk: ${o.risk || 'LOW'})`).join('\n');
+      filled.push('Findings');
+    }
+    if (selected.length && !d.recommendations.trim()) {
+      d.recommendations = selected.map((o, idx) => `${idx + 1}. ${o.recommendation || 'No recommendation captured'}`).join('\n');
+      filled.push('Recommendations');
+    }
+    if (filled.length) this.toast.success(`Filled ${filled.join(', ')}. Review the text before saving.`);
+    else this.toast.info('Nothing to fill: these sections already have text.');
   }
 
   draftSummaryWithCopilot(): void {
