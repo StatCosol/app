@@ -1,4 +1,26 @@
 /* Shared action presentation for native controls across portal modules. */
+// The shared overlay escapes ancestor overflow and stacking contexts.
+.action-tooltips-ready :is(button, a).compact-action::after,
+.action-tooltips-ready ui-button .action-tooltip { display: none !important; }
+.statco-action-tooltip {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  border: 0;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: #172033;
+  color: #fff;
+  font: 500 12px/1.4 system-ui, sans-serif;
+  width: max-content;
+  max-width: min(240px, calc(100vw - 16px));
+  max-height: calc(100vh - 16px);
+  overflow-wrap: anywhere;
+  box-sizing: border-box;
+  pointer-events: none;
+  z-index: 2147483647;
+}
+.statco-action-tooltip[hidden] { display: none !important; }
 .compact-action-label { display: none; }
 /* Plain action controls in older pages inherit the same height. Rich cards,
    prompts and sidebar navigation retain their content-driven layout. */
