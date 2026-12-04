@@ -274,6 +274,12 @@ export class AuditFieldworkComponent implements OnChanges, OnDestroy {
       return 'Add remarks (at least 5 characters) to save your decision.';
     return '';
   }
+  /** Verifying a point with nothing attached is allowed, but the auditor is told. */
+  get noEvidenceWarning(): string {
+    if (!this.auditor || !this.canEdit || this.draft?.decision !== 'COMPLIED') return '';
+    if (this.selected?.evidence?.length) return '';
+    return 'No document or photo is attached to this point. If you save it as verified, your remarks will be the only record.';
+  }
   /** Where the selected point sits among the points shown, e.g. 3 of 45. */
   get position() {
     const index = this.visible.findIndex((i) => i.id === this.selectedId);

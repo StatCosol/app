@@ -27,10 +27,10 @@ describe('Auditor submission guidance', () => {
     c.reportHeld = true; expect(c.currentFocus.title).toBe('Report on hold');
     c.reportHeld = false; c.reportStatus = 'APPROVED'; expect(c.currentFocus.title).toBe('Ready to close audit');
   });
-  it('opens the tab containing the score action', () => {
+  it('does not make the score a step: submitting calculates it', () => {
     const c = workspace(); c.audit = { status: 'IN_PROGRESS', score: null }; c.checklistItems = [{ status: 'COMPLIED' }];
     c.checklistSummary = { pending: 0 }; c.checklistTemplate = [];
-    expect(c.currentFocus.title).toBe('Calculate the severity score'); expect(c.currentFocus.tab).toBe('info');
+    expect(c.currentFocus.title).toBe('Audit is ready for final review'); expect(c.currentFocus.tab).toBe('submit');
   });
   it('lists every reason submission is blocked, with the tab that clears it', () => {
     const c = workspace(); c.audit = { status: 'IN_PROGRESS' };

@@ -152,6 +152,27 @@ export class AuditorStatutoryEntryComponent implements OnInit {
   get visible() {
     return this.filtered.slice((this.page - 1) * this.pageSize, this.page * this.pageSize);
   }
+  get cataloguePoints() {
+    return this.categories.reduce((n, c) => n + c.count, 0);
+  }
+  /**
+   * Categories are stored under the name of the sheet they were supplied in
+   * ("Telangana Factory_Part B_2018", "PESO 2018", "Telengana_Excise_2018"). Shown
+   * as "Telangana Factory – Part B (2018)", "PESO (2018)", "Telangana – Excise (2018)";
+   * the stored name is what is saved and filtered on.
+   */
+  categoryLabel(name: string): string {
+    const text = String(name || '').replace(/Telengana/g, 'Telangana').trim();
+    const dated = /^(.*\S)[ _]+((?:19|20)\d\d)$/.exec(text);
+    const parts = (dated ? dated[1] : text).split('_').map((p) => p.trim()).filter(Boolean);
+    return parts.join(' – ') + (dated ? ` (${dated[2]})` : '');
+  }
+  get missingLabels(): string {
+    return this.missing.map((name) => this.categoryLabel(name)).join(', ');
+  }
+  selectAllScope(on: boolean) {
+    this.scope = on ? this.categories.map((c) => c.name) : [];
+  }
   get scopeCount() {
     return this.categories
       .filter((c) => this.scope.includes(c.name))
@@ -178,7 +199,7 @@ export class AuditorStatutoryEntryComponent implements OnInit {
       this.types = catalogue.types;
       this.missing = catalogue.missingCategories;
       this.assignments = assignments;
-      this.scope = this.categories.map((c) => c.name);
+      this.scope = [];
       const requested = this.route.snapshot.queryParamMap.get('auditId');
       const selected = this.assignments.find((a) => a.id === requested);
       if (selected) {
@@ -255,7 +276,7 @@ export class AuditorStatutoryEntryComponent implements OnInit {
     this.showSubmit = false;
     this.auditeeName = '';
     this.scopeAcknowledged = false;
-    this.scope = this.categories.map((c) => c.name);
+    this.scope = [];
     if (id) await this.load();
   }
   async load() {

@@ -364,6 +364,9 @@
                   </button></span
                 >
               </div>
+              @if (noEvidenceWarning) {
+                <p class="review-blocker" role="status">{{ noEvidenceWarning }}</p>
+              }
               @if (reviewBlocker) {
                 <p class="review-blocker" role="status">{{ reviewBlocker }}</p>
               }
