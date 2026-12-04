@@ -18,7 +18,7 @@ describe('Auditor menu during navigation completion', () => {
     router.url = '/auditor/analytics/repeat-ncs';
     events.next(new NavigationEnd(2, router.url, router.url));
     expect(work.expanded).toBe(true);
-    expect(sidebar.navGroups.find(g => g.label === 'Insights & Reports')?.expanded).toBe(true);
+    expect(sidebar.navGroups.find(g => g.label === 'Insights')?.expanded).toBe(true);
     expect(sidebar.navGroups.find(g => g.label === 'Overview')?.expanded).toBe(false);
     sidebar.ngOnDestroy();
   });

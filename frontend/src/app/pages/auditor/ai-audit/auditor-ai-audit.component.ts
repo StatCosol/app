@@ -34,7 +34,7 @@ import {
   template: `
     <div class="max-w-7xl mx-auto px-4 sm:px-6 py-6">
       <ui-page-header title="AI Audit Insights"
-                      subtitle="Generate DTSS-style audit observations, review process flows and resolve issues">
+                      subtitle="Generate draft audit observations, review them and resolve issues">
         <div slot="actions" class="flex items-center gap-3">
           <ui-button variant="secondary" [disabled]="loading" (clicked)="loadObservations()" icon="refresh" [iconOnly]="true" label="Refresh">Refresh</ui-button>
           <ui-button variant="primary" (clicked)="showGenerate = !showGenerate">

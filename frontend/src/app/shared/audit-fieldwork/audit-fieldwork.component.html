@@ -3,13 +3,9 @@
     <div>
       <span class="eyebrow">AUDITXPERT / {{ auditor ? 'FIELDWORK' : 'AUDIT EVIDENCE' }}</span>
       <h2>{{ auditor ? 'Evidence & site inspection' : 'Documents for your audit' }}</h2>
-      <p>
-        {{
-          auditor
-            ? 'Review client documents. Capture site observations, photos and your decision at each audit point.'
-            : 'Choose an audit point, upload supporting documents and track the auditor’s feedback.'
-        }}
-      </p>
+      @if (!auditor) {
+        <p>Choose an audit point, upload supporting documents and track the auditor’s feedback.</p>
+      }
     </div>
     <button type="button" class="fw-button" (click)="load()" [disabled]="loading || busy">
       Refresh evidence
@@ -25,6 +21,7 @@
     <p class="notice" role="status">Loading audit evidence…</p>
   }
   @if (audit) {
+    @if (!auditor) {
     <div class="scope">
       <strong>{{ audit.clientName }}</strong
       ><span>{{ audit.branchName || 'Company-wide audit' }}</span
@@ -32,6 +29,7 @@
       ><span>{{ audit.period }}</span
       ><span>{{ audit.code }}</span>
     </div>
+    }
     <div class="fw-metrics">
       <div>
         <strong>{{ counts.total }}</strong
