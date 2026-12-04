@@ -210,6 +210,10 @@ export class AuditsService {
     return this.http.post(`${this.auditorBase}/${auditId}/documents/${docId}/review`, { decision, remarks, sourceTable });
   }
 
+  auditorReverseDocumentApproval(auditId: string, docId: string, sourceTable: string, reviewId: string, reason: string): Observable<any> {
+    return this.http.post(`${this.auditorBase}/${auditId}/documents/${docId}/reverse-approval`, { sourceTable, reviewId, reason });
+  }
+
   // Auditor: submit audit (complete + score)
   auditorSubmitAudit(auditId: string): Observable<any> {
     return this.http.post(`${this.auditorBase}/${auditId}/submit`, {});

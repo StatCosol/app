@@ -487,6 +487,23 @@ export class AuditorAuditsController {
     );
   }
 
+  @Post(':id/documents/:docId/reverse-approval')
+  async reverseDocumentApproval(
+    @CurrentUser() user: ReqUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('docId', ParseUUIDPipe) docId: string,
+    @Body() body: { sourceTable: string; reviewId: string; reason: string },
+  ) {
+    return this.svc.reverseDocumentApproval(
+      user,
+      id,
+      docId,
+      body.sourceTable,
+      body.reviewId,
+      body.reason,
+    );
+  }
+
   @ApiOperation({ summary: 'Submit audit (mark complete + calculate score)' })
   @Post(':id/submit')
   async submitAudit(

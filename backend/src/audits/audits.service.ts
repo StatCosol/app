@@ -809,6 +809,24 @@ export class AuditsService implements OnModuleInit {
     return this.documentReviewService.listDocumentsForAudit(user, auditId);
   }
 
+  async reverseDocumentApproval(
+    user: ReqUser,
+    auditId: string,
+    docId: string,
+    sourceTable: string,
+    reviewId: string,
+    reason: string,
+  ) {
+    return this.documentReviewService.reverseApproval(
+      user,
+      auditId,
+      docId,
+      sourceTable,
+      reviewId,
+      reason,
+    );
+  }
+
   async reviewDocumentForAudit(
     user: ReqUser,
     auditId: string,

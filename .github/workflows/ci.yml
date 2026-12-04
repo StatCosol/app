@@ -231,6 +231,12 @@ jobs:
         run: node scripts/verify-ai-payroll-anomalies-db.cjs
       - name: Payslip PDF layout regressions
         run: node scripts/verify-payslip-layout.cjs
+      - name: Audit approval reversal PostgreSQL regressions
+        env:
+          AUDITXPERT_TEST_PORT: 5432
+          AUDITXPERT_TEST_USER: postgres
+          AUDITXPERT_TEST_PASSWORD: postgres
+        run: node scripts/verify-audit-document-reversal.cjs
       - name: Auditor observation PDF scope regressions
         run: node scripts/verify-auditor-observation-pdf.cjs
       - name: Boot check (entity metadata + DB connect)
