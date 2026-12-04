@@ -54,9 +54,14 @@ describe('Auditor submission guidance', () => {
     ];
     c.observations = [{ observation: 'building stability certificate not renewed' }];
     expect(c.pointsWithoutFinding.map(i => i.id)).toEqual(['1']);
-    c.observationForm.risk = 'HIGH';
+    // Left over from another point, typed or drafted: none of it may follow the new finding.
+    c.observationForm = { categoryId: 'cat', observation: 'Old', consequences: 'Old penalty', complianceRequirements: 'Old rule', elaboration: 'Old', clause: 'Sec 6', recommendation: 'Old action', risk: 'HIGH' };
+    const decide = vi.fn(() => ({ subscribe: vi.fn() }));
+    (c as any).copilotApi = { decide }; c.auditId = 'a1'; c.copilotDraft = { id: 'd1' } as any; c.copilotItemId = '2'; c.aiDraft = { aiModel: 'x' } as any;
     c.startFindingFromPoint(c.pointsWithoutFinding[0]);
-    expect(c.observationForm).toEqual(expect.objectContaining({ observation: 'Fire Safety Certificate', elaboration: 'Expired in March', risk: 'HIGH' }));
+    expect(c.observationForm).toEqual({ categoryId: '', observation: 'Fire Safety Certificate', consequences: '', complianceRequirements: '', elaboration: 'Expired in March', clause: '', recommendation: '', risk: 'MEDIUM' });
+    expect(decide).toHaveBeenCalledWith('a1', 'd1', { decision: 'REJECT' });
+    expect(c.copilotDraft).toBeNull(); expect(c.copilotItemId).toBe(''); expect(c.aiDraft).toBeNull();
   });
   it('has no blockers exactly when the audit can be submitted', () => {
     const c = workspace(); c.audit = { status: 'IN_PROGRESS' };

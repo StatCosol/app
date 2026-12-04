@@ -517,16 +517,26 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
     });
   }
 
-  /** Puts the point and the auditor's own remarks into the finding form, ready to edit and add. */
+  /**
+   * Starts a fresh finding from the point and the auditor's own remarks.
+   * The whole form is reset: a clause, recommendation or category typed or
+   * drafted for another point must not be saved against this one.
+   */
   startFindingFromPoint(item: any): void {
     const label = String(item?.itemLabel || '').trim();
     if (!label) return;
-    this.copilotDraft = null;
+    this.discardCopilotDraft();
+    this.copilotItemId = '';
     this.aiDraft = null;
     this.observationForm = {
-      ...this.observationForm,
+      categoryId: '',
       observation: label,
+      consequences: '',
+      complianceRequirements: '',
       elaboration: String(item.remarks || '').trim(),
+      clause: '',
+      recommendation: '',
+      risk: 'MEDIUM',
     };
     this.toast.info('Point placed in the form below. Add the risk and recommendation, then add the finding.');
   }
