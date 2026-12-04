@@ -3,6 +3,7 @@ import { RouterOutlet } from '@angular/router';
 import { ToastHostComponent } from './shared/toast/toast-host.component';
 import { ConfirmDialogComponent } from './shared/ui/confirm-dialog/confirm-dialog.component';
 import { IdleTimeoutService } from './core/idle-timeout.service';
+import { ActionTooltipService } from './core/action-tooltip.service';
 import { AskStatcoComponent } from './shared/components/ask-statco/ask-statco.component';
 
 @Component({
@@ -22,7 +23,8 @@ import { AskStatcoComponent } from './shared/components/ask-statco/ask-statco.co
   `,
 })
 export class AppComponent {
-  constructor(private idleTimeout: IdleTimeoutService) {
+  constructor(private idleTimeout: IdleTimeoutService, tooltips: ActionTooltipService) {
     this.idleTimeout.start();
+    tooltips.start();
   }
 }

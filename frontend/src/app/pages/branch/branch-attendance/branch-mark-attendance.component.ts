@@ -103,14 +103,14 @@ const STANDARD_HOURS = 9;
           />
           <button
             type="button"
-            class="compact-action btn ghost"
+            class="standard-action btn ghost"
             (click)="downloadMonthlyExcel()"
             [disabled]="exporting"
 
-           title="Download Excel" aria-label="Download Excel" data-action-label="Download Excel" data-action-icon="download"><ui-icon name="download" [size]="20" /><span class="compact-action-label">
+          ><ui-icon name="download" [size]="20" /><span>
             {{ exporting ? 'Exporting…' : 'Download Excel' }}
           </span></button>
-          <button type="button" class="compact-action btn ghost" (click)="load()" [disabled]="loading" title="Refresh" aria-label="Refresh" data-action-label="Refresh" data-action-icon="refresh"><ui-icon name="refresh" [size]="20" /></button>
+          <button type="button" class="standard-action btn ghost" (click)="load()" [disabled]="loading"><ui-icon name="refresh" [size]="20" /><span>{{ loading ? 'Refreshing…' : 'Refresh' }}</span></button>
           @if (!readOnly) {
           <button
             type="button"
@@ -280,10 +280,10 @@ const STANDARD_HOURS = 9;
   `,
   styles: [`
     .page { max-width: 1280px; margin: 0 auto; padding: 16px; }
-    .head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 12px; }
+    .head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 12px; }
     .head h1 { font-size: 18px; font-weight: 700; color: #0f172a; margin: 0; }
     .head p { margin: 4px 0 0; font-size: 12px; color: #5b6472; max-width: 720px; }
-    .head-actions { display: flex; gap: 8px; }
+    .head-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; max-width: 100%; }
     .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px; box-shadow: 0 1px 3px rgba(0,0,0,.04); margin-bottom: 12px; }
     .no-pad { padding: 0; overflow: hidden; }
     .toolbar { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; }
