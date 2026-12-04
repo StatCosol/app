@@ -1214,6 +1214,37 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
       });
   }
 
+  get canReverseDocumentApproval(): boolean {
+    return this.canReviewDocuments && !this.reportHeld && (!this.reportStatus || this.reportStatus === 'DRAFT');
+  }
+
+  async reverseDocumentApproval(doc: any): Promise<void> {
+    if (!this.auditId || this.reviewingDocId || !this.canReverseDocumentApproval || doc.status !== 'APPROVED' || !doc.reviewId) return;
+    const auditId = this.auditId;
+    const reviewId = doc.reviewId;
+    const result = await this.dialog.prompt('Reverse document approval',
+      'This returns the document for correction. The original approval remains in the review history. Enter the reason for changing your decision.',
+      { placeholder: 'Reason for reversal', confirmText: 'Reverse approval' });
+    if (!result.confirmed || this.auditId !== auditId || doc.reviewId !== reviewId || this.reviewingDocId || !this.canReverseDocumentApproval) return;
+    const reason = (result.value || '').trim();
+    if (reason.length < 5 || reason.length > 2000) { this.toast.warning('Enter a reason of 5 to 2000 characters'); return; }
+    this.reviewingDocId = doc.id;
+    this.auditsApi.auditorReverseDocumentApproval(auditId, doc.id, doc.sourceTable || 'contractor_documents', reviewId, reason)
+      .pipe(takeUntil(this.scopeChanged$), takeUntil(this.destroy$), finalize(() => {
+        this.reviewingDocId = null;
+        this.cdr.markForCheck();
+      })).subscribe({
+        next: () => {
+          this.toast.success('Approval reversed. The document is awaiting correction.');
+          this.refreshCockpit();
+          this.loadAuditDocuments();
+          this.loadNonCompliances();
+          this.loadChecklist();
+        },
+        error: err => this.toast.error(err?.error?.message || 'Could not reverse approval'),
+      });
+  }
+
   reviewDocument(doc: any, decision: 'COMPLIED' | 'NON_COMPLIED'): void {
     if (!this.auditId || this.reviewingDocId || !this.canReviewDocuments) return;
     if (doc.payrollCheck && !this.automationVerified[doc.id]) {

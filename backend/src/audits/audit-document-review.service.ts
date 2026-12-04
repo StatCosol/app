@@ -5,6 +5,7 @@ import {
 } from '../common/actual-records';
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   Logger,
@@ -21,6 +22,7 @@ import { AuditDocumentReviewEntity } from './entities/audit-document-review.enti
 import { AuditNonComplianceEntity } from './entities/audit-non-compliance.entity';
 import { RejectionMailService } from '../email/rejection-mail.service';
 import { AuditListingService } from './audit-listing.service';
+import { auditContentWritable } from './audit-content-writable';
 
 @Injectable()
 export class AuditDocumentReviewService {
@@ -206,6 +208,7 @@ export class AuditDocumentReviewService {
                 : 'NOT_APPLICABLE'
             : 'SUBMITTED',
           reviewNotes: review?.auditorRemark || '',
+          reviewId: review?.id || null,
           reviewedAt: review?.reviewedAt || null,
           reviewedByUserId: review?.reviewedBy || null,
         };
@@ -219,6 +222,177 @@ export class AuditDocumentReviewService {
       branchDocuments: withAuditReview(branchDocs),
       contractorDocuments: withAuditReview(contractorDocs),
     };
+  }
+
+  async reverseApproval(
+    user: ReqUser,
+    auditId: string,
+    docId: string,
+    sourceTable: string,
+    expectedReviewId: string,
+    reason: string,
+  ) {
+    this.assertAuditor(user);
+    if (!['branch_documents', 'contractor_documents'].includes(sourceTable)) {
+      throw new BadRequestException('Invalid document source');
+    }
+    if (
+      typeof reason !== 'string' ||
+      reason.trim().length < 5 ||
+      reason.length > 2000
+    ) {
+      throw new BadRequestException(
+        'Enter a reversal reason of 5 to 2000 characters',
+      );
+    }
+    if (typeof expectedReviewId !== 'string' || !expectedReviewId) {
+      throw new BadRequestException(
+        'Reload the document before reversing approval',
+      );
+    }
+    const remark = `Approval reversed: ${reason.trim()}`;
+    const result = await this.dataSource.transaction(async (manager) => {
+      const [audit] = await manager.query(
+        'SELECT * FROM audits WHERE id=$1 FOR UPDATE',
+        [auditId],
+      );
+      if (!audit) throw new NotFoundException('Audit not found');
+      if (audit.assigned_auditor_id !== user.userId)
+        throw new ForbiddenException('Not your audit');
+      const [report] = await manager.query(
+        'SELECT status,held_at FROM audit_reports WHERE audit_id=$1 ORDER BY updated_at DESC,created_at DESC LIMIT 1',
+        [auditId],
+      );
+      if (!auditContentWritable(audit.status, report)) {
+        throw new BadRequestException(
+          'Start a new draft revision before changing this approval',
+        );
+      }
+      // Source is whitelisted above; all scope checks use the transaction connection.
+      const [doc] = await manager.query(
+        `SELECT * FROM ${sourceTable} WHERE id=$1 FOR UPDATE`,
+        [docId],
+      );
+      if (!doc) throw new NotFoundException('Document not found');
+      const [year, month] = String(audit.period_code || '')
+        .split('-')
+        .map(Number);
+      const periodYear = year || audit.period_year;
+      const periodMatches =
+        sourceTable === 'branch_documents'
+          ? (!periodYear || Number(doc.period_year) === Number(periodYear)) &&
+            (!month || Number(doc.period_month) === month)
+          : doc.audit_id === auditId ||
+            (!!periodYear &&
+              !!month &&
+              doc.doc_month ===
+                `${periodYear}-${String(month).padStart(2, '0')}`);
+      if (
+        doc.client_id !== audit.client_id ||
+        (audit.branch_id && doc.branch_id !== audit.branch_id) ||
+        (sourceTable === 'branch_documents' && !audit.branch_id) ||
+        (sourceTable === 'contractor_documents' &&
+          audit.contractor_user_id &&
+          doc.contractor_user_id !== audit.contractor_user_id) ||
+        !periodMatches
+      ) {
+        throw new ForbiddenException(
+          'Document is not in this audit branch, contractor and period',
+        );
+      }
+      const reviews = manager.getRepository(AuditDocumentReviewEntity);
+      const previous = await reviews.findOne({
+        where: { auditId, documentId: docId, sourceTable },
+        order: { version: 'DESC' },
+      });
+      if (
+        !previous ||
+        previous.id !== expectedReviewId ||
+        previous.complianceMark !== 'COMPLIED' ||
+        doc.status !== 'APPROVED'
+      ) {
+        throw new ConflictException(
+          'The document decision changed. Reload before reversing approval',
+        );
+      }
+      const ncs = manager.getRepository(AuditNonComplianceEntity);
+      const open = await ncs.findOne({
+        where: {
+          auditId,
+          documentId: docId,
+          sourceTable,
+          status: In([
+            'NC_RAISED',
+            'AWAITING_REUPLOAD',
+            'REUPLOADED',
+            'REVERIFICATION_PENDING',
+          ]),
+        },
+      });
+      if (open)
+        throw new ConflictException(
+          'This document already has an open correction. Review that correction first',
+        );
+      const review = await reviews.save(
+        reviews.create({
+          auditId,
+          documentId: docId,
+          sourceTable,
+          complianceMark: 'NON_COMPLIED',
+          auditorRemark: remark,
+          version: previous.version + 1,
+          reviewedBy: user.userId,
+          reviewedAt: new Date(),
+        }),
+      );
+      const docName = doc.title || doc.file_name || 'Document';
+      const nc = await ncs.save(
+        ncs.create({
+          auditId,
+          documentId: docId,
+          sourceTable,
+          documentReviewId: review.id,
+          documentName: docName,
+          requestedToRole:
+            sourceTable === 'contractor_documents' ? 'CONTRACTOR' : 'CLIENT',
+          requestedToUserId:
+            sourceTable === 'contractor_documents'
+              ? doc.contractor_user_id
+              : null,
+          remark,
+          status: 'NC_RAISED',
+        }),
+      );
+      if (sourceTable === 'branch_documents') {
+        await manager.query(
+          "UPDATE branch_documents SET status='REJECTED',remarks=$2,reviewed_by=$3,reviewed_at=NOW(),reviewer_role='AUDITOR' WHERE id=$1",
+          [docId, remark, user.userId],
+        );
+      } else {
+        await manager.query(
+          "UPDATE contractor_documents SET status='REJECTED',review_notes=$2,reviewed_by_user_id=$3,reviewed_at=NOW(),audit_id=$4 WHERE id=$1",
+          [docId, remark, user.userId, auditId],
+        );
+      }
+      await manager.query(
+        "UPDATE audits SET status='CORRECTION_PENDING',updated_at=NOW() WHERE id=$1",
+        [auditId],
+      );
+      await manager.query(
+        `UPDATE audit_checklist_items SET status='NON_COMPLIED',automated_remarks=$4,automation_reviewed=false,updated_at=NOW()
+        WHERE audit_id=$1 AND linked_doc_id=$2 AND linked_doc_table=$3 AND status <> 'NOT_APPLICABLE' AND evidence_revision=0`,
+        [auditId, docId, sourceTable, remark],
+      );
+      await this.ncEngine.createTaskForNc(nc.id, manager);
+      return {
+        ncId: nc.id,
+        reviewId: review.id,
+        docId,
+        status: 'REJECTED',
+        docName,
+      };
+    });
+    return result;
   }
 
   // ─── Auditor: Review Document (COMPLIED / NON_COMPLIED) ───────
@@ -262,6 +436,15 @@ export class AuditDocumentReviewService {
     if (!scopedDocuments.some((doc) => doc.id === docId)) {
       throw new ForbiddenException(
         'Document is not in this audit branch, contractor and period',
+      );
+    }
+    if (
+      scopedDocuments.some(
+        (doc) => doc.id === docId && doc.status === 'APPROVED',
+      )
+    ) {
+      throw new ConflictException(
+        'Use Reverse approval with a reason to change an approved document',
       );
     }
 

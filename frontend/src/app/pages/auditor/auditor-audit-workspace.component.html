@@ -394,6 +394,8 @@
 }
                   @if (doc.status === 'APPROVED') {
 <span class="text-emerald-600 font-semibold text-xs">Approved</span>
+<button type="button" class="standard-action btn btn-ghost" [disabled]="!canReverseDocumentApproval || !!reviewingDocId || !doc.reviewId" (click)="reverseDocumentApproval(doc)">Reverse approval</button>
+@if (!canReverseDocumentApproval) { <small class="block">Start a new draft revision before changing this approval.</small> }
 }
                   @if (doc.status === 'REJECTED') {
 <span class="text-red-600 font-semibold text-xs">Rejected</span>
@@ -485,6 +487,8 @@
 }
                   @if (doc.status === 'APPROVED') {
 <span class="text-emerald-600 font-semibold text-xs">Approved</span>
+<button type="button" class="standard-action btn btn-ghost" [disabled]="!canReverseDocumentApproval || !!reviewingDocId || !doc.reviewId" (click)="reverseDocumentApproval(doc)">Reverse approval</button>
+@if (!canReverseDocumentApproval) { <small class="block">Start a new draft revision before changing this approval.</small> }
 }
                   @if (doc.status === 'REJECTED') {
 <span class="text-red-600 font-semibold text-xs">Rejected</span>
