@@ -49,20 +49,26 @@ export class ActionTooltipService implements OnDestroy {
       });
       listen(this.document, 'scroll', () => this.hide());
       listen(win, 'resize', () => this.hide());
-      this.observer = new MutationObserver(() => {
+      this.observer = new MutationObserver(records => {
         if (this.owner && !this.owner.isConnected) this.hide();
+        else if (this.owner && records.some(record => record.type === 'attributes' && record.target === this.owner)) {
+          this.show(this.owner);
+        }
       });
-      this.observer.observe(this.document.body, { childList: true, subtree: true });
+      this.observer.observe(this.document.body, {
+        childList: true, subtree: true, attributes: true,
+        attributeFilter: ['data-action-label', 'aria-label', 'title'],
+      });
     });
   }
 
   private show(target: HTMLElement): void {
-    if (this.owner === target) return;
-    this.hide();
+    if (this.owner !== target) this.hide();
     const label = target.getAttribute('data-action-label') || target.getAttribute('aria-label') || target.title;
     const tip = this.tooltip;
     const win = this.document.defaultView;
-    if (!label?.trim() || !tip || !win) return;
+    if (!label?.trim() || !tip || !win) { this.hide(); return; }
+    if (this.owner === target && tip.textContent === label) return;
     this.owner = target;
     tip.textContent = label;
     tip.hidden = false;
