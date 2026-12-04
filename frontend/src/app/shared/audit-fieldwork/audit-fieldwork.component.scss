@@ -399,6 +399,26 @@ summary:focus-visible {
 .review-footer label {
   flex: 1;
 }
+.review-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.review-blocker {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: #8a5a00;
+}
+.point-stepper {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  font-size: 13px;
+  color: #3d5c64;
+  border-top: 1px solid #e8efed;
+}
 .checkbox {
   display: flex !important;
   gap: 10px;

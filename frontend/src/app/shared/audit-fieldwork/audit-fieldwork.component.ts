@@ -6,7 +6,9 @@ import {
   OnChanges,
   OnDestroy,
   ChangeDetectorRef,
-  ChangeDetectionStrategy
+  ChangeDetectionStrategy,
+  ElementRef,
+  Optional,
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -95,6 +97,7 @@ export class AuditFieldworkComponent implements OnChanges, OnDestroy {
     private http: HttpClient,
     private files: ProtectedFileService,
     private cdr: ChangeDetectorRef,
+    @Optional() private host?: ElementRef<HTMLElement>,
   ) {}
   ngOnChanges() {
     this.generation++;
@@ -263,10 +266,45 @@ export class AuditFieldworkComponent implements OnChanges, OnDestroy {
       this.message = 'Evidence uploaded. The auditor can now review this point.';
     });
   }
-  saveReview() {
+  /** Why the review cannot be saved yet, in words the auditor can act on. */
+  get reviewBlocker(): string {
+    if (!this.canEdit) return '';
+    if (this.busy || this.loading) return '';
+    if ((this.draft?.remarks || '').trim().length < 5)
+      return 'Add remarks (at least 5 characters) to save your decision.';
+    return '';
+  }
+  /** Where the selected point sits among the points shown, e.g. 3 of 45. */
+  get position() {
+    const index = this.visible.findIndex((i) => i.id === this.selectedId);
+    return { index, total: this.visible.length };
+  }
+  /** The next point still waiting for a decision, searching forward and wrapping round. */
+  nextUnreviewedId(fromId = this.selectedId): string {
+    const rows = this.visible;
+    const at = rows.findIndex((i) => i.id === fromId);
+    const open = (i: AuditPoint) => i.id !== fromId && ['PENDING', 'UPLOADED'].includes(i.status);
+    return (rows.slice(at + 1).find(open) || rows.slice(0, Math.max(at, 0)).find(open))?.id || '';
+  }
+  step(by: number) {
+    const row = this.visible[this.position.index + by];
+    if (row) {
+      this.select(row);
+      this.revealSelected();
+    }
+  }
+  private revealSelected() {
+    setTimeout(() =>
+      this.host?.nativeElement
+        ?.querySelector?.('.point.selected')
+        ?.scrollIntoView?.({ block: 'nearest' }),
+    );
+  }
+  saveReview(thenNext = false) {
     const item = this.selected,
       d = this.draft;
     if (!item || !this.auditor || !this.canEdit || this.busy || this.loading) return;
+    const nextId = thenNext ? this.nextUnreviewedId(item.id) : '';
     if (d.remarks.trim().length < 5) {
       this.error = 'Add remarks explaining the evidence checked and your decision.';
       return;
@@ -282,6 +320,15 @@ export class AuditFieldworkComponent implements OnChanges, OnDestroy {
       () => {
         delete this.drafts[item.id];
         this.message = 'Review saved with your remarks.';
+        if (!thenNext) return;
+        if (!nextId) {
+          this.message = 'Review saved. No other points are waiting for a decision in this list.';
+          return;
+        }
+        this.closePreview();
+        this.evidenceFilter = '';
+        this.selectedId = nextId;
+        this.revealSelected();
       },
     );
   }

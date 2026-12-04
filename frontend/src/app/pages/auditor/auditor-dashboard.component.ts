@@ -119,7 +119,18 @@ export class AuditorDashboardComponent implements OnInit, OnDestroy {
   private quickAuditsSub?: Subscription;
   private allActionableAudits: AuditorAuditItem[] = [];
 
+  // The select and the table below receive these as inputs. Building a new
+  // array on every render hands them a "changed" value each time, so both are
+  // rebuilt only when what they are made from changes.
+  private quickClientCache?: { audits: AuditorAuditItem[]; loading: boolean; options: Array<{value: string; label: string}> };
   get quickClientOptions(): Array<{value: string; label: string}> {
+    const cached = this.quickClientCache;
+    if (cached && cached.audits === this.allActionableAudits && cached.loading === this.quickClientsLoading) return cached.options;
+    const options = this.buildQuickClientOptions();
+    this.quickClientCache = { audits: this.allActionableAudits, loading: this.quickClientsLoading, options };
+    return options;
+  }
+  private buildQuickClientOptions(): Array<{value: string; label: string}> {
     const clients = new Map<string, {name: string; count: number}>();
     for (const audit of this.allActionableAudits) {
       if (!audit.clientId) continue;
@@ -146,9 +157,14 @@ export class AuditorDashboardComponent implements OnInit, OnDestroy {
   // Working queue is paged in the browser so the page, not the table, scrolls.
   readonly queuePageSize = 10;
   queuePage = 1;
+  private pagedCache?: { audits: AuditorAuditItem[]; page: number; rows: AuditorAuditItem[] };
   get pagedAudits(): AuditorAuditItem[] {
+    const cached = this.pagedCache;
+    if (cached && cached.audits === this.myAudits && cached.page === this.queuePage) return cached.rows;
     const start = (this.queuePage - 1) * this.queuePageSize;
-    return this.myAudits.slice(start, start + this.queuePageSize);
+    const rows = this.myAudits.slice(start, start + this.queuePageSize);
+    this.pagedCache = { audits: this.myAudits, page: this.queuePage, rows };
+    return rows;
   }
 
   // Upcoming = not yet due, nearest first. Overdue work already sits in the

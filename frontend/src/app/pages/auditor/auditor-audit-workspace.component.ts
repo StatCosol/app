@@ -461,12 +461,16 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
 
   get progressSteps(): ProgressStep[] {
     const status = this.statusKey(this.audit?.status);
-    const draftReady = this.reportStage === 'DRAFT' || this.reportStage === 'FINAL';
+    // A step counts as done only when it is finished. An audit that has merely
+    // been started, with an empty report draft, used to show 3 of 4.
+    const closed = ['COMPLETED', 'CLOSED'].includes(status);
+    const fieldworkDone = closed || status === 'SUBMITTED';
+    const reportDone = closed || this.isReportFinalized;
     return [
-      { label: 'Planned', done: status !== 'CANCELLED', active: status === 'PLANNED' },
-      { label: 'Fieldwork', done: !['PLANNED','CANCELLED'].includes(status), active: status === 'IN_PROGRESS' },
-      { label: 'Report Draft', done: draftReady, active: status === 'IN_PROGRESS' && draftReady },
-      { label: 'Closed', done: ['COMPLETED','CLOSED'].includes(status), active: ['COMPLETED','CLOSED'].includes(status) },
+      { label: 'Assigned', done: status !== 'CANCELLED', active: status === 'PLANNED' },
+      { label: 'Fieldwork submitted', done: fieldworkDone, active: ['IN_PROGRESS', 'CORRECTION_PENDING', 'REVERIFICATION_PENDING'].includes(status) },
+      { label: 'Report submitted', done: reportDone, active: fieldworkDone && !reportDone },
+      { label: 'Closed', done: closed, active: closed },
     ];
   }
 
@@ -1136,6 +1140,40 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
 
   get canSubmitReviewRound(): boolean {
     return !this.loadingDocs && !this.documentsError && !this.loadingChecklist && !this.checklistError && this.checklistItems.length > 0 && !this.checklistTemplate.length && !(this.checklistSummary.pending || 0) && !this.checklistItems.some(item => item.automatedRemarks && !item.automationReviewed) && this.pendingReviewCount === 0 && this.unresolvedCorrectionCount === 0;
+  }
+
+  /**
+   * Everything still standing between this audit and submission, each with the
+   * tab that clears it. Built from the same conditions as canSubmitReviewRound,
+   * so "Blocked" always comes with the reasons.
+   */
+  get submitBlockers(): Array<{ text: string; tab: WorkspaceTabKey; button: string }> {
+    const out: Array<{ text: string; tab: WorkspaceTabKey; button: string }> = [];
+    const n = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
+    if (this.checklistError) {
+      out.push({ text: 'The audit checklist could not be loaded.', tab: 'checklist', button: 'Open checklist' });
+    } else if (!this.loadingChecklist) {
+      const pending = Number(this.checklistSummary.pending || 0);
+      if (!this.checklistItems.length || this.checklistTemplate.length)
+        out.push({ text: 'The audit checklist has not been started.', tab: 'checklist', button: 'Open checklist' });
+      else if (pending > 0)
+        out.push({ text: `${n(pending, 'checklist point still needs', 'checklist points still need')} a decision.`, tab: 'checklist', button: 'Open checklist' });
+      const unchecked = this.checklistItems.filter(item => item.automatedRemarks && !item.automationReviewed).length;
+      if (unchecked > 0)
+        out.push({ text: `${n(unchecked, 'generated suggestion needs', 'generated suggestions need')} your cross-check.`, tab: 'checklist', button: 'Open checklist' });
+    }
+    if (this.documentsError) {
+      out.push({ text: 'The audit documents could not be loaded.', tab: 'documents', button: 'Open uploaded records' });
+    } else if (!this.loadingDocs && this.pendingReviewCount > 0) {
+      out.push({ text: `${n(this.pendingReviewCount, 'uploaded document still needs', 'uploaded documents still need')} your decision.`, tab: 'documents', button: 'Open uploaded records' });
+    }
+    const corrected = this.correctedPendingReviewCount;
+    const waiting = this.unresolvedCorrectionCount - corrected;
+    if (corrected > 0)
+      out.push({ text: `${n(corrected, 'corrected upload is', 'corrected uploads are')} waiting for you to verify.`, tab: 'corrected', button: 'Open corrections' });
+    if (waiting > 0)
+      out.push({ text: `${n(waiting, 'rejected item is', 'rejected items are')} still with the client or contractor for correction.`, tab: 'corrected', button: 'View corrections' });
+    return out;
   }
 
   get submitReviewGuardMessage(): string | null {

@@ -32,4 +32,38 @@ describe('Auditor submission guidance', () => {
     c.checklistSummary = { pending: 0 }; c.checklistTemplate = [];
     expect(c.currentFocus.title).toBe('Calculate the severity score'); expect(c.currentFocus.tab).toBe('info');
   });
+  it('lists every reason submission is blocked, with the tab that clears it', () => {
+    const c = workspace(); c.audit = { status: 'IN_PROGRESS' };
+    c.checklistItems = [{ status: 'PENDING' }, { status: 'COMPLIED', automatedRemarks: 'x', automationReviewed: false }];
+    c.checklistSummary = { pending: 1 }; c.checklistTemplate = [];
+    c.nonCompliances = [{ status: 'REUPLOADED' }, { status: 'NC_RAISED' }, { status: 'CLOSED' }];
+    const blockers = c.submitBlockers;
+    expect(blockers.map(b => b.tab)).toEqual(['checklist', 'checklist', 'corrected', 'corrected']);
+    expect(blockers[0].text).toBe('1 checklist point still needs a decision.');
+    expect(blockers[1].text).toContain('1 generated suggestion needs');
+    expect(blockers[2].text).toContain('1 corrected upload is waiting');
+    expect(blockers[3].text).toContain('1 rejected item is still with the client');
+    expect(c.canSubmitReviewRound).toBe(false);
+  });
+  it('has no blockers exactly when the audit can be submitted', () => {
+    const c = workspace(); c.audit = { status: 'IN_PROGRESS' };
+    c.checklistItems = [{ status: 'COMPLIED' }]; c.checklistSummary = { pending: 0 }; c.checklistTemplate = [];
+    c.nonCompliances = [];
+    expect(c.canSubmitReviewRound).toBe(true);
+    expect(c.submitBlockers).toEqual([]);
+    c.checklistItems = [];
+    expect(c.submitBlockers.map(b => b.text)).toEqual(['The audit checklist has not been started.']);
+    expect(c.canSubmitReviewRound).toBe(false);
+  });
+  it('counts a progress step only when it is finished', () => {
+    const c = workspace(); c.audit = { status: 'IN_PROGRESS' }; c.reportStage = 'DRAFT';
+    // Started fieldwork with an empty report draft used to read 3 of 4.
+    expect(c.completedProgressStepCount).toBe(1);
+    c.audit = { status: 'SUBMITTED' };
+    expect(c.completedProgressStepCount).toBe(2);
+    c.reportStage = 'FINAL';
+    expect(c.completedProgressStepCount).toBe(3);
+    c.audit = { status: 'CLOSED' };
+    expect(c.completedProgressStepCount).toBe(4);
+  });
 });

@@ -48,4 +48,21 @@ describe('Auditor dashboard usability', () => {
     expect(again.showAlertPopup).toBe(false);
     expect(again.alertItems.length).toBe(1);
   });
+
+  it('hands the table and the client picker the same array until their data changes', () => {
+    component.myAudits = Array.from({ length: 23 }, (_, i) => ({ id: String(i) }) as any);
+    const page = component.pagedAudits;
+    expect(component.pagedAudits).toBe(page);
+    component.queuePage = 2;
+    expect(component.pagedAudits).not.toBe(page);
+    component.myAudits = [...component.myAudits];
+    component.queuePage = 1;
+    expect(component.pagedAudits).not.toBe(page);
+
+    (component as any).allActionableAudits = [{ clientId: 'c1', clientName: 'One' }];
+    const options = component.quickClientOptions;
+    expect(component.quickClientOptions).toBe(options);
+    (component as any).allActionableAudits = [{ clientId: 'c2', clientName: 'Two' }];
+    expect(component.quickClientOptions.map((o) => o.value)).toEqual(['', 'c2']);
+  });
 });
