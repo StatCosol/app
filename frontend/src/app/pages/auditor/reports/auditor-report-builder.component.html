@@ -112,6 +112,13 @@
           }
         </div>
 
+        @if (canFillFromAudit) {
+          <div class="copilot-summary">
+            <button type="button" class="btn btn-secondary" (click)="fillEmptySectionsFromAudit()">Fill empty sections from this audit</button>
+            <p class="hint">Fills Scope, Methodology, Findings and Recommendations from what is already recorded. Text you have typed is not changed.</p>
+          </div>
+        }
+
         <label class="field">
           Scope
           <textarea autocomplete="off" id="arb-scope" rows="3" name="scope" [(ngModel)]="model.scope" [disabled]="!canEdit"></textarea>

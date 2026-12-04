@@ -767,6 +767,20 @@
         </header>
         <p class="section-intro">Capture issues, risks, legal references, and corrective actions before final submission.</p>
 
+        @if (pointsWithoutFinding.length) {
+          <div class="points-without-finding" role="status">
+            <strong>{{ pointsWithoutFinding.length === 1 ? '1 checklist point is' : pointsWithoutFinding.length + ' checklist points are' }} marked Correction needed with no finding yet</strong>
+            <ul>
+              @for (item of pointsWithoutFinding; track item.id) {
+                <li>
+                  <span><b>{{ item.itemLabel }}</b>@if (item.remarks) { — {{ item.remarks }} }</span>
+                  <button type="button" class="link-button" [disabled]="busy" (click)="startFindingFromPoint(item)">Start a finding</button>
+                </li>
+              }
+            </ul>
+          </div>
+        }
+
         <div class="form-grid">
           <label>
             Category

@@ -504,6 +504,43 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
     return this.checklistItems.filter((item) => item.status === 'NON_COMPLIED');
   }
 
+  /**
+   * Checklist points marked Correction needed that no finding mentions yet.
+   * A finding carries no link to its checklist point, so a point counts as
+   * covered when a finding's text contains the point's name.
+   */
+  get pointsWithoutFinding(): any[] {
+    const logged = this.observations.map((o) => `${o.observation || ''} ${o.elaboration || ''}`.toLowerCase());
+    return this.nonCompliedItems.filter((item) => {
+      const label = String(item.itemLabel || '').trim().toLowerCase();
+      return label && !logged.some((text) => text.includes(label));
+    });
+  }
+
+  /**
+   * Starts a fresh finding from the point and the auditor's own remarks.
+   * The whole form is reset: a clause, recommendation or category typed or
+   * drafted for another point must not be saved against this one.
+   */
+  startFindingFromPoint(item: any): void {
+    const label = String(item?.itemLabel || '').trim();
+    if (!label) return;
+    this.discardCopilotDraft();
+    this.copilotItemId = '';
+    this.aiDraft = null;
+    this.observationForm = {
+      categoryId: '',
+      observation: label,
+      consequences: '',
+      complianceRequirements: '',
+      elaboration: String(item.remarks || '').trim(),
+      clause: '',
+      recommendation: '',
+      risk: 'MEDIUM',
+    };
+    this.toast.info('Point placed in the form below. Add the risk and recommendation, then add the finding.');
+  }
+
   onCopilotApplied(): void {
     this.fieldworkVersion++;
     this.loadChecklist();
