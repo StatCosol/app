@@ -140,3 +140,22 @@
   overflow-wrap: break-word;
   word-break: normal;
 }
+
+.dashboard-filters > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  cursor: pointer;
+  list-style: none;
+}
+.dashboard-filters > summary::-webkit-details-marker {
+  display: none;
+}
+.dashboard-filters > summary .card-title::before {
+  content: '▸ ';
+}
+.dashboard-filters[open] > summary .card-title::before {
+  content: '▾ ';
+}

@@ -241,7 +241,7 @@
 }
           </div>
           <header class="section-head mt">
-            <h2>Report Progress</h2>
+            <h2>Audit Progress</h2>
             <span>{{ completedProgressStepCount }}/{{ progressSteps.length }}</span>
           </header>
           <div class="stepper">
@@ -582,7 +582,21 @@
         <header class="section-head">
           <h2>Final Review And Submission</h2>
         </header>
-        <p class="section-intro">Use this area only after document decisions and correction loops are complete.</p>
+        <p class="section-intro">Submit once every checklist point and uploaded document has your decision and all corrections are cleared.</p>
+
+        @if (canReviewDocuments && submitBlockers.length) {
+          <div class="submit-blockers" role="status">
+            <strong>{{ submitBlockers.length === 1 ? 'One thing is' : submitBlockers.length + ' things are' }} left before you can submit</strong>
+            <ul>
+              @for (blocker of submitBlockers; track blocker.text) {
+                <li>
+                  <span>{{ blocker.text }}</span>
+                  <button type="button" class="link-button" (click)="switchTab(blocker.tab)">{{ blocker.button }}</button>
+                </li>
+              }
+            </ul>
+          </div>
+        }
 
         @if (['COMPLETED', 'CLOSED'].includes(statusKey(auditDetail.status))) {
 <div class="py-3">

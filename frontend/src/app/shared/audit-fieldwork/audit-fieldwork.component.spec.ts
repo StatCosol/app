@@ -251,4 +251,63 @@ describe('Audit fieldwork', () => {
     expect(c.visible.map((i) => i.id)).toEqual(['doc']);
     c.ngOnDestroy();
   });
+  it('saves and moves to the next point still waiting for a decision', () => {
+    const { c, http } = setup();
+    const rows = [point('a'), { ...point('b'), status: 'COMPLIED' }, point('c')];
+    http.get.mockReturnValue(of(response(rows as any)));
+    c.load();
+    expect(c.position).toEqual({ index: 0, total: 3 });
+    c.draft.remarks = 'Exit verified on site';
+    c.draft.decision = 'COMPLIED';
+    http.get.mockReturnValue(of(response([{ ...point('a'), status: 'COMPLIED' }, rows[1], rows[2]] as any)));
+    c.saveReview(true);
+    expect(http.post).toHaveBeenCalledWith(expect.stringContaining('/items/a/review'), expect.anything());
+    // 'b' already has a decision, so the auditor lands on 'c'.
+    expect(c.selectedId).toBe('c');
+    c.ngOnDestroy();
+  });
+  it('wraps round to an earlier open point, and stays put when nothing is left', () => {
+    const { c, http } = setup();
+    http.get.mockReturnValue(of(response([point('a'), { ...point('b'), status: 'COMPLIED' }, point('c')] as any)));
+    c.load();
+    expect(c.nextUnreviewedId('c')).toBe('a');
+    http.get.mockReturnValue(of(response([{ ...point('a'), status: 'COMPLIED' }, point('z')] as any)));
+    c.load();
+    c.select(c.items[1]);
+    c.draft.remarks = 'Last point checked';
+    c.saveReview(true);
+    expect(c.selectedId).toBe('z');
+    expect(c.message).toContain('No other points');
+    c.ngOnDestroy();
+  });
+  it('plain save keeps the auditor on the same point', () => {
+    const { c, http } = setup();
+    http.get.mockReturnValue(of(response([point('a'), point('b')] as any)));
+    c.load();
+    c.draft.remarks = 'Checked the register';
+    c.saveReview();
+    expect(c.selectedId).toBe('a');
+    c.ngOnDestroy();
+  });
+  it('says why the review cannot be saved yet', () => {
+    const { c } = setup();
+    expect(c.reviewBlocker).toContain('Add remarks');
+    c.draft.remarks = 'Checked';
+    expect(c.reviewBlocker).toBe('');
+    c.canEdit = false;
+    c.draft.remarks = '';
+    expect(c.reviewBlocker).toBe('');
+    c.ngOnDestroy();
+  });
+  it('steps to the previous and next point in the list shown', () => {
+    const { c, http } = setup();
+    http.get.mockReturnValue(of(response([point('a'), point('b'), point('c')] as any)));
+    c.load();
+    c.step(1);
+    expect(c.selectedId).toBe('b');
+    c.step(-1);
+    c.step(-1);
+    expect(c.selectedId).toBe('a');
+    c.ngOnDestroy();
+  });
 });

@@ -136,6 +136,27 @@
             <option value="COMPLIED">Verified</option>
           </select></label
         >
+        @if (position.total > 1 && position.index >= 0) {
+          <div class="point-stepper">
+            <button
+              type="button"
+              class="text-button"
+              (click)="step(-1)"
+              [disabled]="busy || position.index === 0"
+            >
+              Previous
+            </button>
+            <span>Point {{ position.index + 1 }} of {{ position.total }}</span>
+            <button
+              type="button"
+              class="text-button"
+              (click)="step(1)"
+              [disabled]="busy || position.index === position.total - 1"
+            >
+              Next
+            </button>
+          </div>
+        }
         <div class="points" aria-label="Select an audit point">
           @for (item of visible; track item.id) {
             <button
@@ -327,15 +348,27 @@
                     <option value="NON_COMPLIED">Correction needed / non-complied</option>
                     <option value="NOT_APPLICABLE">Not applicable</option>
                   </select></label
-                ><button
-                  type="button"
-                  class="fw-button primary"
-                  (click)="saveReview()"
-                  [disabled]="!canEdit || busy || loading || draft.remarks.trim().length < 5"
+                ><span class="review-actions"
+                  ><button
+                    type="button"
+                    class="fw-button"
+                    (click)="saveReview()"
+                    [disabled]="!canEdit || busy || loading || draft.remarks.trim().length < 5"
+                  >
+                    Save</button
+                  ><button
+                    type="button"
+                    class="fw-button primary"
+                    (click)="saveReview(true)"
+                    [disabled]="!canEdit || busy || loading || draft.remarks.trim().length < 5"
+                  >
+                    Save and next point
+                  </button></span
                 >
-                  Save verification
-                </button>
               </div>
+              @if (reviewBlocker) {
+                <p class="review-blocker" role="status">{{ reviewBlocker }}</p>
+              }
             </section>
           }
           @if (!auditor && point.remarks && point.status !== 'NON_COMPLIED') {
