@@ -101,13 +101,15 @@
         <section class="scope">
           <h2>Choose the audit scope</h2>
           <p>
-            17 supplied categories contain 1,121 points. Select the categories included in this
-            audit. The scope is fixed once started.
+            Tick only the categories this audit covers.
+            {{ categories.length }} categories are available, {{ cataloguePoints | number }} points
+            in all. <strong>The scope cannot be changed once the audit is started.</strong>
           </p>
-          <p class="notice">
-            Source still required: {{ missing.join(', ') }}. These categories cannot be audited here
-            yet.
-          </p>
+          @if (missing.length) {
+            <p class="notice">
+              Not available here yet: {{ missingLabels }}. These are left out of this audit.
+            </p>
+          }
           <label>Auditee name<input [(ngModel)]="auditeeName" maxlength="200" required /></label>
           <label
             >Audit mode<select [(ngModel)]="auditMode">
@@ -124,6 +126,14 @@
           }
           <fieldset>
             <legend>Included categories</legend>
+            <p class="scope-tools">
+              <button type="button" (click)="selectAllScope(true)" [disabled]="busy">Select all</button>
+              <button type="button" (click)="selectAllScope(false)" [disabled]="busy || !scope.length">Clear</button>
+              <span role="status"
+                >{{ scope.length }} of {{ categories.length }} categories selected ·
+                {{ scopeCount | number }} points</span
+              >
+            </p>
             <div class="category-grid">
               @for (c of categories; track c.name) {
                 <label class="check"
@@ -131,7 +141,7 @@
                     type="checkbox"
                     [checked]="scope.includes(c.name)"
                     (change)="toggleScope(c.name, $any($event.target).checked)"
-                  />{{ c.name }} <span>{{ c.count }}</span></label
+                  />{{ categoryLabel(c.name) }} <span>{{ c.count }}</span></label
                 >
               }
             </div>
@@ -146,7 +156,7 @@
             (click)="configure()"
             [disabled]="busy || !auditeeName.trim() || !scope.length || !scopeAcknowledged"
           >
-            Start {{ scopeCount }} audit points
+            {{ scope.length ? 'Start with ' + (scopeCount | number) + ' audit points' : 'Select at least one category' }}
           </button>
         </section>
       }
@@ -179,7 +189,7 @@
           >Category<select [(ngModel)]="category" (ngModelChange)="page = 1">
             <option value="">All selected categories</option>
             @for (c of session.categories; track c) {
-              <option [value]="c">{{ c }}</option>
+              <option [value]="c">{{ categoryLabel(c) }}</option>
             }
           </select></label
         >
@@ -208,7 +218,7 @@
         <article class="point" [class.unsaved]="dirty.has(p.id)">
           <header>
             <div>
-              <p class="eyebrow">{{ p.category }} · POINT {{ p.serial }}</p>
+              <p class="eyebrow">{{ categoryLabel(p.category) }} · POINT {{ p.serial }}</p>
               <h2>{{ p.description }}</h2>
             </div>
             <span class="risk">{{ p.riskType }} · {{ p.maxMarks }} marks</span>

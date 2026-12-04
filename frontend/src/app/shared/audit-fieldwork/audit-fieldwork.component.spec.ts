@@ -289,6 +289,21 @@ describe('Audit fieldwork', () => {
     expect(c.selectedId).toBe('a');
     c.ngOnDestroy();
   });
+  it('warns when a point is being verified with nothing attached', () => {
+    const { c, http } = setup();
+    http.get.mockReturnValue(of(response([point('a')] as any)));
+    c.auditor = true;
+    c.load();
+    expect(c.noEvidenceWarning).toBe('');
+    c.draft.decision = 'COMPLIED';
+    expect(c.noEvidenceWarning).toContain('No document or photo');
+    c.draft.decision = 'NON_COMPLIED';
+    expect(c.noEvidenceWarning).toBe('');
+    c.draft.decision = 'COMPLIED';
+    c.items[0].evidence = [{ id: 'e1' } as any];
+    expect(c.noEvidenceWarning).toBe('');
+    c.ngOnDestroy();
+  });
   it('says why the review cannot be saved yet', () => {
     const { c } = setup();
     expect(c.reviewBlocker).toContain('Add remarks');

@@ -442,15 +442,6 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
     if (!this.checklistItems.length || this.checklistSummary.pending || this.checklistError || this.checklistItems.some(item => item.automatedRemarks && !item.automationReviewed)) {
       return { title: 'Complete the audit checklist', detail: 'Record decisions and remarks, and verify generated suggestions for each checkpoint.', tab: 'checklist', button: 'Open checklist' };
     }
-    if (!this.hasScore) {
-      return {
-        title: 'Calculate the severity score',
-        detail: 'All document reviews are complete. Calculate the score before final submission.',
-        tab: 'info',
-        button: 'Open score calculation',
-      };
-    }
-
     return {
       title: 'Audit is ready for final review',
       detail: 'You can add a final remark and submit the audit now.',
@@ -611,7 +602,7 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
       {
         label: 'Severity Score',
         passed: this.hasScore,
-        detail: this.hasScore ? `Score ${this.audit?.score}` : 'Severity score not calculated',
+        detail: this.hasScore ? `Score ${this.audit?.score}` : 'Calculated when the audit is submitted',
       },
     ];
   }
