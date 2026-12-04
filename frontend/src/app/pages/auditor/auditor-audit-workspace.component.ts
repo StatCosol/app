@@ -1215,7 +1215,8 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
   }
 
   get canReverseDocumentApproval(): boolean {
-    return this.canReviewDocuments && !this.reportHeld && (!this.reportStatus || this.reportStatus === 'DRAFT');
+    const editable = this.canReviewDocuments || (this.statusKey(this.audit?.status) === 'SUBMITTED' && this.reportStatus === 'DRAFT');
+    return editable && !this.reportHeld && (!this.reportStatus || this.reportStatus === 'DRAFT');
   }
 
   async reverseDocumentApproval(doc: any): Promise<void> {

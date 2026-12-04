@@ -47,6 +47,8 @@ describe('Audit approval reversal', () => {
         entity === AuditDocumentReviewEntity ? reviews : ncs,
       ),
       query: jest.fn(async (sql: string) => {
+        if (sql.includes('FROM users u'))
+          return over.noRecipient ? [] : [{ id: 'client-user' }];
         if (sql.startsWith('SELECT * FROM audits')) return [audit];
         if (sql.includes('FROM audit_reports'))
           return over.report ? [over.report] : [];
@@ -101,6 +103,12 @@ describe('Audit approval reversal', () => {
         }),
       );
       expect(h.ncs.save).toHaveBeenCalledTimes(1);
+      expect(h.ncs.save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          requestedToUserId:
+            source === 'branch_documents' ? 'client-user' : 'vendor',
+        }),
+      );
       expect(h.engine.createTaskForNc).toHaveBeenCalledWith('nc', h.manager);
       expect(
         h.manager.query.mock.calls.some(([sql]) =>
@@ -110,6 +118,13 @@ describe('Audit approval reversal', () => {
       expect(h.manager.query.mock.calls[0][0]).toContain('FOR UPDATE');
     },
   );
+
+  it('rejects branch reversal without a recipient before saving any decision', async () => {
+    const h = setup({ noRecipient: true });
+    await expect(h.run('branch_documents')).rejects.toThrow('No client user');
+    expect(h.reviews.save).not.toHaveBeenCalled();
+    expect(h.ncs.save).not.toHaveBeenCalled();
+  });
 
   it.each([
     { audit: { assigned_auditor_id: 'other' } },

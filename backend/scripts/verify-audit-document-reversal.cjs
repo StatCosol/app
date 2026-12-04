@@ -7,21 +7,40 @@ const { PGlite } = require('./auditxpert-test-db.cjs');
 const { AuditDocumentReviewService } = require('../dist/src/audits/audit-document-review.service');
 const { AuditDocumentReviewEntity } = require('../dist/src/audits/entities/audit-document-review.entity');
 const { AuditNonComplianceEntity } = require('../dist/src/audits/entities/audit-non-compliance.entity');
+const { AuditResubmissionEntity } = require('../dist/src/audits/entities/audit-resubmission.entity');
+const { AuditEntity } = require('../dist/src/audits/entities/audit.entity');
+const { AuditNcService } = require('../dist/src/audits/audit-nc.service');
 
 async function main() {
   const db = new PGlite(); let ds;
   try {
     await db.ready;
-    ds = new DataSource({ type:'postgres', host:'127.0.0.1', port:Number(process.env.AUDITXPERT_TEST_PORT || 55439), username:process.env.AUDITXPERT_TEST_USER || 'monthly_close_test', password:process.env.AUDITXPERT_TEST_PASSWORD, database:db.name, extra:{max:1}, synchronize:true, entities:[AuditDocumentReviewEntity, AuditNonComplianceEntity] });
+    ds = new DataSource({ type:'postgres', host:'127.0.0.1', port:Number(process.env.AUDITXPERT_TEST_PORT || 55439), username:process.env.AUDITXPERT_TEST_USER || 'monthly_close_test', password:process.env.AUDITXPERT_TEST_PASSWORD, database:db.name, extra:{max:1}, synchronize:true, entities:[AuditDocumentReviewEntity, AuditNonComplianceEntity, AuditResubmissionEntity] });
     await ds.initialize();
     await ds.query(`CREATE TABLE audits(id uuid PRIMARY KEY, assigned_auditor_id uuid,client_id uuid,branch_id uuid,contractor_user_id uuid,period_code text,status text,updated_at timestamptz);
       CREATE TABLE audit_reports(audit_id uuid,status text,held_at timestamptz,updated_at timestamptz,created_at timestamptz,saved_pdf text);
       CREATE TABLE contractor_documents(id uuid PRIMARY KEY,client_id uuid,branch_id uuid,contractor_user_id uuid,doc_month text,audit_id uuid,status text,file_name text,review_notes text,reviewed_by_user_id uuid,reviewed_at timestamptz);
       CREATE TABLE branch_documents(id uuid PRIMARY KEY,client_id uuid,branch_id uuid,period_year int,period_month int,status text,file_name text,remarks text,reviewed_by uuid,reviewed_at timestamptz,reviewer_role text);
-      CREATE TABLE audit_checklist_items(audit_id uuid,linked_doc_id uuid,linked_doc_table text,status text,automated_remarks text,automation_reviewed boolean,evidence_revision int,updated_at timestamptz);
+      CREATE TABLE audit_checklist_items(id uuid DEFAULT gen_random_uuid(),audit_id uuid,linked_doc_id uuid,linked_doc_table text,status text,automated_remarks text,automation_reviewed boolean,evidence_revision int,updated_at timestamptz);
+      CREATE TABLE audit_item_reviews(item_id uuid);
+      CREATE TABLE roles(id uuid PRIMARY KEY,code text);
+      CREATE TABLE users(id uuid PRIMARY KEY,client_id uuid,role_id uuid,deleted_at timestamptz);
       CREATE TABLE synthetic_tasks(nc_id uuid);`);
     const auditor = randomUUID(), client = randomUUID(), branch = randomUUID(), vendor = randomUUID();
     const user = { userId:auditor,roleCode:'AUDITOR' };
+    const clientUser=randomUUID(), role=randomUUID();
+    await ds.query("INSERT INTO roles VALUES($1,'CLIENT')",[role]);
+    await ds.query('INSERT INTO users VALUES($1,$2,$3,NULL)',[clientUser,client,role]);
+    // Exercise the real upload service with the fixture audit's minimal columns.
+    const corrections=Object.assign(Object.create(AuditNcService.prototype),{
+      dataSource:{transaction:callback=>ds.transaction(manager=>callback({
+        getRepository:entity=>entity===AuditEntity ? {
+          findOne:async options=>{const [row]=await manager.query('SELECT id,status FROM audits WHERE id=$1 FOR UPDATE',[options.where.id]);return row;},
+          save:async audit=>{await manager.query('UPDATE audits SET status=$2 WHERE id=$1',[audit.id,audit.status]);return audit;},
+        }:manager.getRepository(entity),
+      }))},
+      followUps:{enqueue:async()=> 'synthetic-job',run:async()=> 'SUCCEEDED'},
+    });
     let taskFails = false;
     const engine = { createTaskForNc: async (id, manager) => {
       assert(manager, 'must reuse the transaction with a one-connection pool');
@@ -40,11 +59,28 @@ async function main() {
     }
     for(const source of ['branch_documents','contractor_documents']) {
       const f=await fixture(source);
+      if(source==='branch_documents') {
+        await ds.query("UPDATE audits SET status='SUBMITTED' WHERE id=$1",[f.auditId]);
+        await ds.query("INSERT INTO audit_reports VALUES($1,'DRAFT',NULL,NOW(),NOW(),NULL)",[f.auditId]);
+      }
+      const manual=randomUUID(), automatic=randomUUID();
+      await ds.query("INSERT INTO audit_checklist_items(id,audit_id,linked_doc_id,linked_doc_table,status,automated_remarks,automation_reviewed,evidence_revision) VALUES($1,$3,$4,$5,'COMPLIED','manual retained',true,0),($2,$3,$4,$5,'COMPLIED','old automation',true,0)",[manual,automatic,f.auditId,f.docId,source]);
+      await ds.query('INSERT INTO audit_item_reviews VALUES($1)',[manual]);
       const outcomes=await Promise.allSettled([f.reverse(), f.reverse()]);
       assert.equal(outcomes.filter(x=>x.status==='fulfilled').length,1);
       const reviews=await ds.query('SELECT compliance_mark,version FROM audit_document_reviews WHERE audit_id=$1 ORDER BY version',[f.auditId]);
       assert.deepEqual(reviews,[{compliance_mark:'COMPLIED',version:1},{compliance_mark:'NON_COMPLIED',version:2}]);
       assert.equal((await ds.query('SELECT * FROM audit_non_compliances WHERE audit_id=$1',[f.auditId])).length,1);
+      const [nc]=await ds.query('SELECT * FROM audit_non_compliances WHERE audit_id=$1',[f.auditId]);
+      assert.equal(nc.requested_to_user_id,source==='branch_documents'?clientUser:vendor);
+      const [manualItem]=await ds.query('SELECT status,automated_remarks FROM audit_checklist_items WHERE id=$1',[manual]);
+      assert.deepEqual(manualItem,{status:'COMPLIED',automated_remarks:'manual retained'});
+      assert.equal((await ds.query('SELECT status FROM audit_checklist_items WHERE id=$1',[automatic]))[0].status,'NON_COMPLIED');
+      const file={path:'TEST-correction.pdf',originalname:'TEST-correction.pdf',mimetype:'application/pdf',size:10};
+      await assert.rejects(corrections.uploadCorrectedFile({userId:randomUUID(),roleCode:'CLIENT'},nc.id,file),/Not your NC/);
+      const uploaded=await corrections.uploadCorrectedFile({userId:nc.requested_to_user_id,roleCode:source==='branch_documents'?'CLIENT':'CONTRACTOR'},nc.id,file);
+      assert.equal(uploaded.status,'REUPLOADED');
+      assert.equal((await ds.query('SELECT resubmitted_by FROM audit_resubmissions WHERE id=$1',[uploaded.resubmissionId]))[0].resubmitted_by,nc.requested_to_user_id);
     }
     const f=await fixture('contractor_documents');taskFails=true;
     await assert.rejects(f.reverse(),/synthetic task failure/);
@@ -55,7 +91,7 @@ async function main() {
     await ds.query("INSERT INTO audit_reports VALUES($1,'PUBLISHED',NULL,NOW(),NOW(),'immutable-issued-copy')",[f.auditId]);
     await assert.rejects(f.reverse(),/draft revision/);
     assert.equal((await ds.query('SELECT saved_pdf FROM audit_reports WHERE audit_id=$1',[f.auditId]))[0].saved_pdf,'immutable-issued-copy');
-    console.log('PASS: branch/vendor reversals, concurrent duplicate guard, one-connection transaction, rollback and issued-report protection');
+    console.log('PASS: assigned recipient correction uploads, wrong-user rejection, explicit checklist preservation, submitted draft reversal, concurrent duplicate guard, one-connection transaction, rollback and issued-report protection');
   } finally { if(ds?.isInitialized) await ds.destroy(); await db.close(); }
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});

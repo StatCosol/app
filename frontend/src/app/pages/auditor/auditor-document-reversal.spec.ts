@@ -19,6 +19,13 @@ function setup() {
 }
 
 describe('Reverse document approval', () => {
+  it('allows submitted audits with a draft report but not a held draft', async () => {
+    const h = setup(); h.vm.audit = { status: 'SUBMITTED' };
+    await h.vm.reverseDocumentApproval(h.doc);
+    expect(h.api.auditorReverseDocumentApproval).toHaveBeenCalledTimes(1);
+    h.vm.reportHeld = true;
+    expect(h.vm.canReverseDocumentApproval).toBe(false);
+  });
   it('confirms a reason and sends the displayed review identity', async () => {
     const h = setup();
     await h.vm.reverseDocumentApproval(h.doc);

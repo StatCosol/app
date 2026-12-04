@@ -333,6 +333,20 @@ export class AuditDocumentReviewService {
         throw new ConflictException(
           'This document already has an open correction. Review that correction first',
         );
+      let requestedToUserId = doc.contractor_user_id;
+      if (sourceTable === 'branch_documents') {
+        const [recipient] = await manager.query(
+          `SELECT u.id FROM users u JOIN roles r ON r.id=u.role_id
+           WHERE u.client_id=$1 AND r.code='CLIENT' AND u.deleted_at IS NULL
+           ORDER BY u.id LIMIT 1`,
+          [audit.client_id],
+        );
+        if (!recipient)
+          throw new BadRequestException(
+            'No client user is available to receive this correction request',
+          );
+        requestedToUserId = recipient.id;
+      }
       const review = await reviews.save(
         reviews.create({
           auditId,
@@ -355,10 +369,7 @@ export class AuditDocumentReviewService {
           documentName: docName,
           requestedToRole:
             sourceTable === 'contractor_documents' ? 'CONTRACTOR' : 'CLIENT',
-          requestedToUserId:
-            sourceTable === 'contractor_documents'
-              ? doc.contractor_user_id
-              : null,
+          requestedToUserId,
           remark,
           status: 'NC_RAISED',
         }),
@@ -380,7 +391,8 @@ export class AuditDocumentReviewService {
       );
       await manager.query(
         `UPDATE audit_checklist_items SET status='NON_COMPLIED',automated_remarks=$4,automation_reviewed=false,updated_at=NOW()
-        WHERE audit_id=$1 AND linked_doc_id=$2 AND linked_doc_table=$3 AND status <> 'NOT_APPLICABLE' AND evidence_revision=0`,
+        WHERE audit_id=$1 AND linked_doc_id=$2 AND linked_doc_table=$3 AND status <> 'NOT_APPLICABLE' AND evidence_revision=0
+          AND NOT EXISTS (SELECT 1 FROM audit_item_reviews r WHERE r.item_id=audit_checklist_items.id)`,
         [auditId, docId, sourceTable, remark],
       );
       await this.ncEngine.createTaskForNc(nc.id, manager);
