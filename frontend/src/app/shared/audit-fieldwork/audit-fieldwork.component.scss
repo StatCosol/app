@@ -191,8 +191,13 @@ summary:focus-visible {
   resize: vertical;
   line-height: 1.6;
 }
+.point-list {
+  position: sticky;
+  top: 12px;
+}
 .points {
-  max-height: 700px;
+  /* Sized so the whole pinned list, search and filter included, fits in the window. */
+  max-height: max(260px, calc(100vh - 392px));
   overflow: auto;
   border-top: 1px solid #e8efed;
 }
@@ -553,6 +558,9 @@ details summary {
   }
   .fw-layout {
     grid-template-columns: 1fr;
+  }
+  .point-list {
+    position: static;
   }
   .points {
     max-height: 280px;

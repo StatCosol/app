@@ -193,6 +193,10 @@ export class AuditorStatutoryEntryComponent implements OnInit {
       this.loading = false;
     }
   }
+  /** IN_PROGRESS -> "In progress": stored codes are not shown as they are. */
+  label(value: unknown): string {
+    return String(value || '').toLowerCase().replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
+  }
   fail(e: any) {
     this.error =
       e?.error?.message instanceof Array

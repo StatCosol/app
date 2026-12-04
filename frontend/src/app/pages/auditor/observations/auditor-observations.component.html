@@ -129,7 +129,7 @@
                 <div class="minor">{{ row.clause || '-' }} | {{ formatDate(row.createdAt) }}</div>
               </td>
               <td><span [class]="riskClass(row.risk)">{{ row.risk || 'LOW' }}</span></td>
-              <td><span [class]="statusClass(row.status)">{{ row.status || 'OPEN' }}</span></td>
+              <td><span [class]="statusClass(row.status)">{{ statusLabel(row.status) }}</span></td>
               <td><span [class]="ageClass(row)">{{ ageDaysFor(row) }}d</span></td>
             </tr>
 }
@@ -150,7 +150,7 @@
 <article class="card">
         <header class="section-head">
           <h2>Branch Response Panel</h2>
-          <span [class]="statusClass(item.status)">{{ item.status || 'OPEN' }}</span>
+          <span [class]="statusClass(item.status)">{{ statusLabel(item.status) }}</span>
         </header>
 
         <div class="kv-grid">

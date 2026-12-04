@@ -1,6 +1,6 @@
 <div class="page-wrap">
   <header class="page-head card">
-    <div><h1>Select Audit Scope</h1><p>Select the audit scope, review uploaded documents, and record your verified remarks.</p></div>
+    <div><h1>Start a New Audit</h1><p>Select the audit scope, review uploaded documents, and record your verified remarks.</p></div>
     <a class="btn btn-secondary" routerLink="/auditor/audits">Assigned audits</a>
   </header>
   @if (error) { <div class="card" role="alert">{{ error }} @if (!busy) { <button class="standard-action btn btn-ghost" type="button" (click)="load()" title="Reload options" aria-label="Reload options" data-action-label="Reload options" data-action-icon="refresh"><ui-icon name="refresh" [size]="20" /> <span>Reload options</span></button> }</div> }

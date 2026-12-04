@@ -2,7 +2,7 @@
   <header>
     <div>
       <p class="eyebrow">AUDITXPERT</p>
-      <h1>Auditor level entry</h1>
+      <h1>Statutory audit entry</h1>
       <p>Review the legal requirements, record your findings and save each compliance point.</p>
     </div>
     <a routerLink="/auditor/audits">Assigned audits</a>
@@ -83,7 +83,7 @@
       ><span
         >Auditor <strong>{{ audit.auditorName }}</strong></span
       ><span
-        >Status <strong>{{ audit.status.replaceAll('_', ' ') }}</strong></span
+        >Status <strong>{{ label(audit.status) }}</strong></span
       >
       @if (session) {
         <span
@@ -313,7 +313,7 @@
                 <option value="NON_COMPLIED">Non-complied</option>
                 <option value="NOT_APPLICABLE">Not applicable</option></select
               ><small
-                >Saved: {{ saved[p.id]?.status?.replaceAll('_', ' ') || 'PENDING' }}</small
+                >Saved: {{ label(saved[p.id]?.status || 'PENDING') }}</small
               ></label
             >
             <label
