@@ -785,7 +785,20 @@
                 </li>
               }
             </ul>
+            <p class="bulk-create">
+              <button type="button" class="btn btn-secondary" [disabled]="busy || !canChangeObservations" (click)="createObservationsForPoints()">
+                {{ pointsWithoutFinding.length === 1 ? 'Create an observation for this point' : 'Create observations for all ' + pointsWithoutFinding.length + ' points' }}
+              </button>
+              <span>Each is created from the point and your remark, at Medium risk. Use Edit in the list below to complete it.</span>
+            </p>
           </div>
+        }
+
+        @if (editingObservationId) {
+          <p class="finding-link" role="status">
+            You are editing a saved observation.
+            <button type="button" class="link" [disabled]="busy" (click)="cancelObservationEdit()">Cancel editing</button>
+          </p>
         }
 
         @if (findingPoint; as linkedPoint) {
@@ -887,7 +900,7 @@
           <button type="button" class="standard-action btn btn-secondary" [disabled]="busy || aiDrafting || !canGenerateAiDraft" (click)="generateAiDraft()" title="Generate with AI" aria-label="Generate with AI" data-action-label="Generate with AI" data-action-icon="document-plus"><ui-icon name="document-plus" [size]="20" /><span class="audit-action-label">
             {{ aiDrafting ? 'Generating AI Draft...' : 'Generate with AI' }}
           </span></button>
-          <button type="button" class="standard-action btn btn-primary" [disabled]="busy || !canSubmitObservation" (click)="submitObservation()" title="Add Observation" aria-label="Add Observation" data-action-label="Add Observation" data-action-icon="plus"><ui-icon name="plus" [size]="20" /> <span>Add Observation</span></button>
+          <button type="button" class="standard-action btn btn-primary" [disabled]="busy || !canSubmitObservation" (click)="submitObservation()" [title]="editingObservationId ? 'Save changes' : 'Add Observation'" [attr.aria-label]="editingObservationId ? 'Save changes' : 'Add Observation'" data-action-label="Add Observation" data-action-icon="plus"><ui-icon name="plus" [size]="20" /> <span>{{ editingObservationId ? 'Save changes' : 'Add Observation' }}</span></button>
         </div>
 
         <div class="risk-summary">
@@ -905,6 +918,7 @@
                 <th>Observation</th>
                 <th>Risk</th>
                 <th>Status</th>
+                <th><span class="sr-only">Actions</span></th>
               </tr>
             </thead>
             <tbody>
@@ -917,6 +931,12 @@
                 </td>
                 <td><span [class]="riskClass(obs.risk)">{{ obs.risk || 'LOW' }}</span></td>
                 <td><span [class]="statusClass(obs.status)">{{ formatLabel(obs.status || 'OPEN') }}</span></td>
+                <td>
+                  @if (canEditObservation(obs)) {
+                    <button type="button" class="link-button" [disabled]="busy" (click)="editObservation(obs)" [attr.aria-label]="'Edit observation: ' + (obs.observation || '')">Edit</button>
+                  }
+                  @if (!obs.recommendation) { <div class="minor">No recommendation yet</div> }
+                </td>
               </tr>
 }
             </tbody>

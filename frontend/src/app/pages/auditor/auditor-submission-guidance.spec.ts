@@ -92,6 +92,32 @@ describe('Auditor submission guidance', () => {
     expect(c.submitBlockers.some(b => /observation/i.test(b.text))).toBe(false);
     expect(c.workspaceTabs.find(t => t.key === 'findings')?.label).toBe('Observations');
   });
+  it('creates observations for the points without one, and loads a saved observation for editing', () => {
+    const c: any = workspace(); c.audit = { status: 'IN_PROGRESS' }; c.auditId = 'audit-1';
+    c.checklistItems = [{ id: '1', status: 'NON_COMPLIED', itemLabel: 'Fire NOC' }, { id: '2', status: 'NON_COMPLIED', itemLabel: 'Form XII' }];
+    c.observations = [{ id: 'o1', checklistItemId: '2', observation: 'Form XII', risk: null, status: 'OPEN', elaboration: 'Not kept' }];
+    const bulk$ = new Subject<any>(); const update$ = new Subject<any>();
+    c.observationsApi = { createFromChecklistPoints: vi.fn(() => bulk$), update: vi.fn(() => update$) };
+    c.toast = { success: vi.fn(), info: vi.fn(), error: vi.fn() };
+    c.loadObservations = vi.fn(); c.loadChecklist = vi.fn();
+    c.createObservationsForPoints();
+    expect(c.observationsApi.createFromChecklistPoints).toHaveBeenCalledWith('audit-1', ['1']);
+    bulk$.next({ created: 1 }); bulk$.complete();
+    expect(c.toast.success).toHaveBeenCalledWith(expect.stringContaining('1 observation created'));
+    expect(c.loadObservations).toHaveBeenCalled(); expect(c.busy).toBe(false);
+
+    c.findingPointId = '1';
+    c.editObservation(c.observations[0]);
+    expect(c.editingObservationId).toBe('o1'); expect(c.findingPointId).toBe('');
+    expect(c.observationForm).toMatchObject({ observation: 'Form XII', elaboration: 'Not kept', risk: 'MEDIUM', recommendation: '' });
+    c.observationForm.risk = 'HIGH'; c.observationForm.recommendation = ' Maintain the register ';
+    c.submitObservation();
+    expect(c.observationsApi.update).toHaveBeenCalledWith('o1', expect.objectContaining({ risk: 'HIGH', recommendation: 'Maintain the register', observation: 'Form XII' }));
+    expect(c.observationsApi.update.mock.calls[0][1]).not.toHaveProperty('categoryId');
+    update$.next({}); update$.complete();
+    expect(c.editingObservationId).toBe(''); expect(c.observationForm.observation).toBe('');
+    expect(c.canEditObservation({ id: 'o2', status: 'CLOSED' })).toBe(false);
+  });
   it('has no blockers exactly when the audit can be submitted', () => {
     const c = workspace(); c.audit = { status: 'IN_PROGRESS' };
     c.checklistItems = [{ status: 'COMPLIED' }]; c.checklistSummary = { pending: 0 }; c.checklistTemplate = [];

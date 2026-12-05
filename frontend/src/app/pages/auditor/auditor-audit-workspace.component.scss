@@ -61,6 +61,24 @@
   cursor: pointer;
 }
 
+.points-without-finding .bulk-create {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  margin: 12px 0 0;
+}
+.observation-table .link-button,
+td > .link-button {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: #0b5d4b;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 .submit-blockers {
   margin: 4px 0 14px;
   padding: 12px 14px;

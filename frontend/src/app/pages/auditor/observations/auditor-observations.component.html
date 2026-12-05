@@ -5,7 +5,7 @@
     </div>
     <div class="head-controls">
       @if (selected?.auditId) { <a class="standard-action btn btn-secondary" [routerLink]="['/auditor/audits', selected.auditId, 'workspace']" title="Open assigned audit" aria-label="Open assigned audit" data-action-label="Open assigned audit" data-action-icon="eye"><ui-icon name="eye" [size]="20" /> <span>Open assigned audit</span></a> }
-      <button type="button" class="standard-action btn btn-secondary" [disabled]="loading || busy || !filteredRows.length" (click)="nextObservation()">Next finding</button>
+      <button type="button" class="standard-action btn btn-secondary" [disabled]="loading || busy || !filteredRows.length" (click)="nextObservation()">Next observation</button>
       <button type="button" class="standard-action btn btn-secondary" [disabled]="!filterAuditId" (click)="exportPdf()" title="Export PDF" aria-label="Export PDF" data-action-label="Export PDF" data-action-icon="download"><ui-icon name="download" [size]="20" /> <span>Export PDF</span></button>
     </div>
   </header>
@@ -20,18 +20,18 @@
       </select>
     </label>
     @if (directAuditView) {
-      <p>Viewing the selected audit's history, including any labelled test findings. Choose a record scope to return to its separate queue.</p>
+      <p>Viewing the selected audit's history, including any labelled test observations. Choose a record scope to return to its separate queue.</p>
     } @else if (recordScope === 'TEST') {
-      <p>Test evidence only. These findings and counts are separate from actual client work.</p>
+      <p>Test evidence only. These observations and counts are separate from actual client work.</p>
     } @else {
-      <p>Actual findings only. Synthetic test findings are excluded from this queue and its counts.</p>
+      <p>Actual observations only. Synthetic test observations are excluded from this queue and its counts.</p>
     }
   </section>
   <section class="summary-grid">
     <article class="summary-card summary-card--warn">
       <span class="label">Open</span>
       <strong>{{ openCount }}</strong>
-      <span class="sub">Needs action</span><button type="button" class="standard-action btn btn-ghost" (click)="chooseStatus('NEEDS_ACTION')" title="Review findings" aria-label="Review findings" data-action-label="Review findings" data-action-icon="eye"><ui-icon name="eye" [size]="20" /> <span>Review findings</span></button>
+      <span class="sub">Needs action</span><button type="button" class="standard-action btn btn-ghost" (click)="chooseStatus('NEEDS_ACTION')" title="Review observations" aria-label="Review observations" data-action-label="Review observations" data-action-icon="eye"><ui-icon name="eye" [size]="20" /> <span>Review observations</span></button>
     </article>
     <article class="summary-card summary-card--info">
       <span class="label">Verification Pending</span>
@@ -99,7 +99,7 @@
     <article class="card list-pane">
       <header class="section-head">
         <h2>Observation Status List</h2>
-        <span>{{ filteredRows.length }} findings · highest risk first</span>
+        <span>{{ filteredRows.length === 1 ? '1 observation' : filteredRows.length + ' observations' }} · highest risk first</span>
       </header>
 
       @if (filteredRows.length) {

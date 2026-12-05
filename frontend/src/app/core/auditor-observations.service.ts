@@ -40,6 +40,14 @@ export class AuditorObservationsService {
     return this.http.post(`${this.baseUrl}/api/v1/auditor/observations`, data);
   }
 
+  /** One observation per Correction needed checklist point that has none yet. */
+  createFromChecklistPoints(auditId: string, checklistItemIds: string[]): Observable<any> {
+    return this.http.post(
+      `${this.baseUrl}/api/v1/auditor/observations/audit/${auditId}/from-checklist-points`,
+      { checklistItemIds },
+    );
+  }
+
   update(id: string, data: any): Observable<any> {
     return this.http.put(`${this.baseUrl}/api/v1/auditor/observations/${id}`, data);
   }

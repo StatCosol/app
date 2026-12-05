@@ -1,4 +1,8 @@
 import {
+  IsArray,
+  ArrayNotEmpty,
+  ArrayMaxSize,
+  ArrayUnique,
   IsUUID,
   IsString,
   MinLength,
@@ -29,6 +33,16 @@ export class CreateObservationDto extends OmitType(UpdateObservationDto, [
   @IsNotEmpty()
   @MaxLength(20000)
   observation: string;
+}
+
+export class ObservationsFromPointsDto {
+  /** Checklist points of the audit to raise one observation each for. */
+  @IsArray()
+  @ArrayNotEmpty()
+  @ArrayMaxSize(500)
+  @ArrayUnique()
+  @IsUUID(undefined, { each: true })
+  checklistItemIds: string[];
 }
 
 export class ObservationReasonDto {

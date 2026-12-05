@@ -310,6 +310,75 @@ export class AuditorObservationsService {
     return saved;
   }
 
+  /**
+   * One observation per listed checklist point, from the point's name and the
+   * auditor's own remark. A point is skipped when it is not marked
+   * NON_COMPLIED, belongs to another audit, or already has an observation.
+   */
+  async createFromChecklistPoints(
+    user: ReqUser,
+    auditId: string,
+    checklistItemIds: string[],
+  ) {
+    return this.mutate(user, auditId, (service) =>
+      service.createDraftsFromPoints(user, auditId, checklistItemIds),
+    );
+  }
+
+  private async createDraftsFromPoints(
+    user: ReqUser,
+    auditId: string,
+    checklistItemIds: string[],
+  ) {
+    const points: Array<{
+      id: string;
+      item_label: string;
+      remarks: string | null;
+    }> = await this.auditRepo.query(
+      `SELECT i.id, i.item_label, i.remarks
+         FROM audit_checklist_items i
+        WHERE i.audit_id=$1 AND i.id = ANY($2::uuid[]) AND i.status='NON_COMPLIED'
+          AND NOT EXISTS (SELECT 1 FROM audit_observations o
+                           WHERE o.audit_id=i.audit_id AND o.checklist_item_id=i.id)
+        ORDER BY i.sort_order, i.created_at`,
+      [auditId, checklistItemIds],
+    );
+    const last = await this.observationRepo.findOne({
+      where: { auditId },
+      order: { sequenceNumber: 'DESC' },
+    });
+    let sequenceNumber = last?.sequenceNumber || 0;
+    const observations: AuditObservationEntity[] = [];
+    for (const point of points) {
+      observations.push(
+        await this.observationRepo.save(
+          this.observationRepo.create({
+            auditId,
+            checklistItemId: point.id,
+            sequenceNumber: ++sequenceNumber,
+            observation: point.item_label,
+            elaboration: String(point.remarks || '').trim() || null,
+            // Same starting value as the form; the auditor sets the real one.
+            risk: 'MEDIUM',
+            status: 'OPEN',
+            recordedByUserId: user.userId,
+          }),
+        ),
+      );
+    }
+    if (observations.length && this.lockedAudit?.branchId)
+      this.riskCache
+        .invalidateBranch(this.lockedAudit.branchId)
+        .catch((e) =>
+          this.logger.warn('Risk cache invalidation failed', e?.message),
+        );
+    return {
+      created: observations.length,
+      skipped: checklistItemIds.length - observations.length,
+      observations,
+    };
+  }
+
   async update(
     user: ReqUser,
     id: string,
