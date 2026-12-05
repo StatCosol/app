@@ -170,6 +170,62 @@ export class AuditorStatutoryEntryComponent implements OnInit {
   get missingLabels(): string {
     return this.missing.map((name) => this.categoryLabel(name)).join(', ');
   }
+  // --- changing the scope of an entry already started ---
+  editingScope = false;
+  scopeEdit: string[] = [];
+  scopeEditAcknowledged = false;
+  /** Categories with a saved answer, evidence or an auditee document: these stay in scope. */
+  get categoriesWithWork(): Set<string> {
+    const used = new Set<string>();
+    for (const p of this.items)
+      if (this.saved[p.id] || this.evidence[p.id] || this.documents[p.id] || this.dirty.has(p.id))
+        used.add(p.category);
+    return used;
+  }
+  get scopeEditCount() {
+    return this.categories
+      .filter((c) => this.scopeEdit.includes(c.name))
+      .reduce((n, c) => n + c.count, 0);
+  }
+  get scopeEditChanged() {
+    const now: string[] = this.session?.categories || [];
+    return now.length !== this.scopeEdit.length || now.some((n) => !this.scopeEdit.includes(n));
+  }
+  openScopeEdit() {
+    this.scopeEdit = [...(this.session?.categories || [])];
+    this.scopeEditAcknowledged = false;
+    this.editingScope = true;
+    this.message = '';
+  }
+  toggleScopeEdit(name: string, checked: boolean) {
+    if (!checked && this.categoriesWithWork.has(name)) return;
+    this.scopeEdit = checked
+      ? [...this.scopeEdit, name]
+      : this.scopeEdit.filter((n) => n !== name);
+  }
+  async saveScopeEdit() {
+    if (!this.scopeEdit.length || !this.scopeEditAcknowledged || this.busy) return;
+    this.busy = true;
+    this.error = '';
+    try {
+      const result = await firstValueFrom(
+        this.http.put<{ added: string[]; removed: string[] }>(`${this.base}/${this.auditId}/scope`, {
+          categories: this.scopeEdit,
+          scopeAcknowledged: true,
+        }),
+      );
+      this.editingScope = false;
+      this.busy = false;
+      await this.load();
+      this.category = '';
+      this.page = 1;
+      this.message = `Scope updated: ${result.added.length} added, ${result.removed.length} removed.`;
+    } catch (e) {
+      this.fail(e);
+    } finally {
+      this.busy = false;
+    }
+  }
   selectAllScope(on: boolean) {
     this.scope = on ? this.categories.map((c) => c.name) : [];
   }
@@ -277,6 +333,7 @@ export class AuditorStatutoryEntryComponent implements OnInit {
     this.auditeeName = '';
     this.scopeAcknowledged = false;
     this.scope = [];
+    this.editingScope = false;
     if (id) await this.load();
   }
   async load() {
