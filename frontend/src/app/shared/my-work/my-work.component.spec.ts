@@ -86,6 +86,27 @@ describe('My Work browser behavior', () => {
     expect(f.componentInstance.workContext(item).filingId).toBe('filing-a');
     f.destroy();
   });
+  it('opens an auditor\'s audit, late correction and query where each is handled', () => {
+    const f = mount();
+    http.expectOne((r) => r.url.endsWith('/tasks/workspace')).flush(response);
+    router.url = '/auditor/my-work';
+    const c = f.componentInstance;
+    const audit = { ...response.items[0], reference_type: 'AUDIT', audit_id: 'audit-a', status: 'OPEN' } as any;
+    expect(c.workArea(audit)).toBe('/auditor/audits/audit-a/workspace');
+    expect(c.workContext(audit)).toEqual({});
+    expect(c.workAreaLabel(audit)).toBe('Open audit');
+    expect(c.nextStep(audit)).toContain('has not been started');
+    const late = { ...audit, reference_type: 'AUDIT_OVERDUE_NC' };
+    expect(c.workArea(late)).toBe('/auditor/audits/audit-a/workspace');
+    expect(c.workContext(late)).toEqual({ tab: 'corrected' });
+    expect(c.workAreaLabel(late)).toBe('Open corrections');
+    // The stored "verify corrected document" task opens the same tab.
+    expect(c.workContext({ ...audit, reference_type: 'AUDIT_NON_COMPLIANCE' })).toEqual({ tab: 'corrected' });
+    const query = { ...audit, reference_type: 'NOTIFICATION_THREAD', audit_id: null };
+    expect(c.workArea(query)).toBe('/auditor/notifications');
+    expect(c.workAreaLabel(query)).toBe('Open Notifications');
+    f.destroy();
+  });
   it('keeps a single client company visible when the task queue is empty', () => {
     router.url = '/client/my-work';
     const f = mount();

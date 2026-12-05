@@ -55,6 +55,26 @@ describe('My Work request boundaries', () => {
       (await validate(Object.assign(new WorkQueryDto(), input))).length,
     ).toBeGreaterThan(0);
   });
+  it('adds an auditor\'s own audits, late corrections and unanswered queries, bound to that auditor', async () => {
+    const query = jest.fn().mockResolvedValue([{}]);
+    const service = new TaskCenterService({ query } as any);
+    await service.getWorkspace({ role: 'AUDITOR', userId: 'me' }, {});
+    const [sql, values] = query.mock.calls[0];
+    expect(sql).toContain("'AUDIT_OVERDUE_NC'");
+    expect(sql).toContain("'NOTIFICATION_THREAD'");
+    expect(sql).toContain("a.status::text IN ('PLANNED', 'IN_PROGRESS')");
+    // The auditor's id is a bound value on every derived source, never text.
+    const me = '$' + (values.lastIndexOf('me') + 1);
+    expect(sql).toContain(`a.assigned_auditor_id = ${me}::uuid`);
+    expect(sql).toContain(`n.assigned_to_user_id = ${me}::uuid`);
+    expect(sql).not.toContain("'me'");
+  });
+  it('leaves every other role on stored tasks only', async () => {
+    const query = jest.fn().mockResolvedValue([{}]);
+    const service = new TaskCenterService({ query } as any);
+    await service.getWorkspace({ role: 'CRM', userId: 'me' }, {});
+    expect(query.mock.calls[0][0]).not.toContain('AUDIT_OVERDUE_NC');
+  });
   it('binds search, company and branch values instead of putting them into SQL', async () => {
     const query = jest.fn().mockResolvedValue([{}]);
     const service = new TaskCenterService({ query } as any);

@@ -83,7 +83,7 @@ export class MyWorkComponent implements OnInit, OnDestroy {
           client: 'Tasks assigned to your client account. Track deadlines and follow up with the responsible branch or team.',
           contractor: 'Complete your assigned submissions and correct returned evidence.',
           crm: 'Review submissions and coordinate the next step with each responsible owner.',
-          auditor: 'Review assigned evidence and follow up on unresolved findings.',
+          auditor: 'Audits to start or continue, corrections that are overdue, corrected documents to verify and queries waiting for your reply.',
           payroll: 'Prioritize assigned payroll work and resolve outstanding inputs.',
           cco: 'Follow up on work within your managed companies.',
           ceo: 'Review the work assigned to your management queue.',
@@ -174,6 +174,14 @@ export class MyWorkComponent implements OnInit, OnDestroy {
   nextStep(item: WorkItem) {
     if (['CLOSED', 'CANCELLED'].includes(item.status))
       return 'This task is no longer active. Check the source record for its approval or verification history.';
+    if (item.reference_type === 'AUDIT')
+      return item.status === 'OPEN'
+        ? 'This audit has not been started. Open it, confirm its scope and begin the checklist.'
+        : 'This audit is in progress. Open it to continue the checklist, record observations and finish the audit.';
+    if (item.reference_type === 'AUDIT_OVERDUE_NC')
+      return 'The date for this correction has passed and no corrected document has been accepted. Open the audit\'s corrections to follow up.';
+    if (item.reference_type === 'NOTIFICATION_THREAD')
+      return 'This query is assigned to you and the last message is not yours. Open Notifications to read it and reply.';
     if (item.status === 'AWAITING_REUPLOAD')
       return 'Read the reviewer remarks in the source record, correct the evidence and resubmit for review.';
     if (item.status === 'REUPLOADED')
@@ -184,11 +192,29 @@ export class MyWorkComponent implements OnInit, OnDestroy {
       return 'Open the assigned audit, compare the evidence with the requirement and record your finding.';
     return 'Open the work area, locate this task and complete the next permitted step. Review any outstanding remarks first.';
   }
-  workContext(item: WorkItem) {
+  /** Says where the link goes; "Open work area" for anything without a closer name. */
+  workAreaLabel(item: WorkItem): string {
+    if (this.portal === 'auditor' && item.audit_id) {
+      if (item.reference_type === 'AUDIT') return 'Open audit';
+      if (['AUDIT_OVERDUE_NC', 'AUDIT_NON_COMPLIANCE'].includes(item.reference_type || '')) return 'Open corrections';
+    }
+    if (item.reference_type === 'NOTIFICATION_THREAD') return 'Open Notifications';
+    return 'Open work area';
+  }
+  workContext(item: WorkItem): { tab?: string; clientId?: string | null; branchId?: string | null; filingId?: string | null } {
+    if (this.portal === 'auditor' && item.audit_id) {
+      if (item.reference_type === 'AUDIT') return {};
+      if (['AUDIT_OVERDUE_NC', 'AUDIT_NON_COMPLIANCE'].includes(item.reference_type || '')) return { tab: 'corrected' };
+    }
+    if (item.reference_type === 'NOTIFICATION_THREAD') return {};
     return { clientId: item.client_id, branchId: item.branch_id,
       filingId: ['COMPLIANCE_RETURN', 'RENEWAL_FILING'].includes(item.reference_type || '') ? item.reference_id : null };
   }
   workArea(item: WorkItem): string | null {
+    if (this.portal === 'auditor') {
+      if (['AUDIT', 'AUDIT_OVERDUE_NC'].includes(item.reference_type || '') && item.audit_id) return `/auditor/audits/${item.audit_id}/workspace`;
+      if (item.reference_type === 'NOTIFICATION_THREAD') return '/auditor/notifications';
+    }
     if (this.portal === 'crm' && ['COMPLIANCE_RETURN', 'RENEWAL_FILING'].includes(item.reference_type || '')) return '/crm/returns';
     if (item.reference_type === 'AUDIT_NON_COMPLIANCE' && item.audit_id) {
       if (this.portal === 'auditor') return `/auditor/audits/${item.audit_id}/workspace`;

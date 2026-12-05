@@ -141,7 +141,7 @@
                 <p class="description">{{ item.description }}</p>
               }
               @if (workArea(item); as area) {
-                <a [routerLink]="area" [queryParams]="workContext(item)" class="compact-action" title="Open work area →" aria-label="Open work area →" data-action-label="Open work area →" data-action-icon="eye"><ui-icon name="eye" [size]="20" /></a>
+                <a [routerLink]="area" [queryParams]="workContext(item)" class="standard-action" [attr.title]="workAreaLabel(item)" [attr.aria-label]="workAreaLabel(item)" [attr.data-action-label]="workAreaLabel(item)" data-action-icon="eye"><ui-icon name="eye" [size]="20" /> {{ workAreaLabel(item) }}</a>
               }
               <small
                 >Task closure and source approval are separate. Confirm approval or verification in

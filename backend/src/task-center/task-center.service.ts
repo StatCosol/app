@@ -250,6 +250,71 @@ export class TaskCenterService {
     return { sql, values };
   }
 
+  /**
+   * Work an auditor owns that no stored task represents. Every row is tied to
+   * the signed-in auditor by the record itself (assigned auditor, assignee),
+   * so it cannot reach another auditor's audit or query.
+   */
+  private auditorDerivedSql(me: string, today: string): string {
+    const testMarker = "'^(TEST ONLY|SYNTHETIC TEST ONLY)([ _-]|$)'";
+    return `
+      SELECT a.id, 'AUDIT'::varchar AS module,
+        ((CASE WHEN a.status::text = 'PLANNED' THEN 'Start audit ' ELSE 'Continue audit ' END)
+          || COALESCE(a.audit_code, ''))::varchar AS title,
+        (INITCAP(REPLACE(a.audit_type::text, '_', ' ')) || ' audit, period ' || a.period_code)::text AS description,
+        a.id AS reference_id, 'AUDIT'::varchar AS reference_type, 'MEDIUM'::varchar AS priority,
+        'AUDITOR'::varchar AS assigned_role, a.assigned_auditor_id AS assigned_user_id,
+        a.client_id, a.branch_id, a.contractor_user_id AS contractor_id,
+        a.due_date::text AS due_date,
+        (CASE WHEN a.status::text = 'PLANNED' THEN 'OPEN' ELSE 'IN_PROGRESS' END)::varchar AS status,
+        a.created_at, a.id AS audit_id
+      FROM audits a
+      WHERE a.assigned_auditor_id = ${me}::uuid
+        AND a.status::text IN ('PLANNED', 'IN_PROGRESS')
+        AND ${actualAuditSql('a')}
+      UNION ALL
+      SELECT nc.id, 'AUDIT'::varchar,
+        ('Overdue correction: ' || COALESCE(NULLIF(nc.document_name, ''), 'audit document'))::varchar,
+        nc.remark::text,
+        nc.id, 'AUDIT_OVERDUE_NC'::varchar, 'HIGH'::varchar,
+        'AUDITOR'::varchar, a.assigned_auditor_id,
+        a.client_id, a.branch_id, a.contractor_user_id,
+        nc.vendor_window_until::text,
+        'OPEN'::varchar, nc.created_at, a.id
+      FROM audit_non_compliances nc
+      JOIN audits a ON a.id = nc.audit_id
+      WHERE a.assigned_auditor_id = ${me}::uuid
+        AND nc.status IN ('NC_RAISED', 'AWAITING_REUPLOAD')
+        AND nc.vendor_window_until IS NOT NULL
+        AND nc.vendor_window_until < ${today}::text::date
+        AND nc.closed_at IS NULL
+        AND a.status::text <> 'CANCELLED'
+        AND ${actualAuditSql('a')}
+        AND COALESCE(nc.document_name, '') !~* ${testMarker}
+        AND NOT EXISTS (
+          SELECT 1 FROM system_tasks own
+          WHERE own.reference_type = 'AUDIT_NON_COMPLIANCE' AND own.reference_id = nc.id
+            AND own.assigned_role = 'AUDITOR' AND own.status NOT IN ('CLOSED', 'CANCELLED'))
+      UNION ALL
+      SELECT n.id, 'QUERY'::varchar,
+        ('Reply to query: ' || n.subject)::varchar,
+        NULL::text,
+        n.id, 'NOTIFICATION_THREAD'::varchar, 'MEDIUM'::varchar,
+        'AUDITOR'::varchar, n.assigned_to_user_id,
+        n.client_id, n.branch_id, NULL::uuid,
+        NULL::text,
+        'OPEN'::varchar, n.created_at, NULL::uuid
+      FROM notifications n
+      WHERE n.assigned_to_user_id = ${me}::uuid
+        AND n.created_by_user_id <> ${me}::uuid
+        AND n.status NOT IN ('CLOSED', 'RESOLVED')
+        AND n.is_archived = false
+        AND n.source_key IS NULL
+        AND (SELECT m.sender_user_id FROM notification_messages m
+              WHERE m.notification_id = n.id
+              ORDER BY m.created_at DESC LIMIT 1) IS DISTINCT FROM ${me}::uuid`;
+  }
+
   async getWorkspace(
     scope: Parameters<TaskCenterService['getMyItems']>[0],
     q: WorkQueryDto,
@@ -292,7 +357,15 @@ export class TaskCenterService {
       throw new BadRequestException('Invalid page or page size');
     const limit = bind(pageSize),
       page = bind(requestedPage);
-    const sql = `WITH scoped AS (${source.sql}),
+    // An auditor's work is mostly not stored as tasks: the audits to carry
+    // out, corrections that are late and queries waiting for a reply are read
+    // from their own records and listed beside the stored tasks.
+    const scopedSql =
+      scope.role === 'AUDITOR' && scope.userId
+        ? `SELECT stored.*, NULL::uuid AS audit_id FROM (${source.sql}) stored
+           UNION ALL ${this.auditorDerivedSql(bind(scope.userId), today)}`
+        : source.sql;
+    const sql = `WITH scoped AS (${scopedSql}),
     named AS (SELECT t.*, c.client_name AS company_name, b.branchname AS branch_name,
       t.status NOT IN ('CLOSED','CANCELLED') AS active,
       t.status NOT IN ('CLOSED','CANCELLED') AND t.due_date < ${today} AS overdue,
