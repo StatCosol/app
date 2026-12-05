@@ -55,7 +55,7 @@ describe('My Work request boundaries', () => {
       (await validate(Object.assign(new WorkQueryDto(), input))).length,
     ).toBeGreaterThan(0);
   });
-  it('adds an auditor\'s own audits, late corrections and unanswered queries, bound to that auditor', async () => {
+  it("adds an auditor's own audits, late corrections and unanswered queries, bound to that auditor", async () => {
     const query = jest.fn().mockResolvedValue([{}]);
     const service = new TaskCenterService({ query } as any);
     await service.getWorkspace({ role: 'AUDITOR', userId: 'me' }, {});
@@ -69,14 +69,19 @@ describe('My Work request boundaries', () => {
     expect(sql).toContain(`n.assigned_to_user_id = ${me}::uuid`);
     expect(sql).not.toContain("'me'");
   });
-  it('holds the auditor\'s derived work to the companies currently assigned', async () => {
+  it("holds the auditor's derived work to the companies currently assigned", async () => {
     const query = jest.fn().mockResolvedValue([{}]);
     const service = new TaskCenterService({ query } as any);
     // No current company: an old audit still naming this auditor must not show.
-    await service.getWorkspace({ role: 'AUDITOR', userId: 'me', clientIds: [] }, {});
+    await service.getWorkspace(
+      { role: 'AUDITOR', userId: 'me', clientIds: [] },
+      {},
+    );
     const [sql, values] = query.mock.calls[0];
     const derived = sql.slice(sql.indexOf(') derived'));
-    const scopeParam = /derived\.client_id = ANY\(\$(\d+)::uuid\[\]\)/.exec(derived);
+    const scopeParam = /derived\.client_id = ANY\(\$(\d+)::uuid\[\]\)/.exec(
+      derived,
+    );
     expect(scopeParam).not.toBeNull();
     expect(values[Number(scopeParam![1]) - 1]).toEqual([]);
   });

@@ -365,13 +365,17 @@ export class TaskCenterService {
     // The same current company and branch scope as stored tasks applies.
     const derivedScope: string[] = ['TRUE'];
     if (scope.clientId)
-      derivedScope.push('derived.client_id = ' + bind(scope.clientId) + '::uuid');
+      derivedScope.push(
+        'derived.client_id = ' + bind(scope.clientId) + '::uuid',
+      );
     if (scope.clientIds !== undefined)
       derivedScope.push(
         'derived.client_id = ANY(' + bind(scope.clientIds) + '::uuid[])',
       );
     if (scope.branchId)
-      derivedScope.push('derived.branch_id = ' + bind(scope.branchId) + '::uuid');
+      derivedScope.push(
+        'derived.branch_id = ' + bind(scope.branchId) + '::uuid',
+      );
     else if (scope.branchIds !== undefined)
       derivedScope.push(
         'derived.branch_id = ANY(' + bind(scope.branchIds) + '::uuid[])',
