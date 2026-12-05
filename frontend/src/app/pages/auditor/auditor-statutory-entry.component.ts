@@ -191,6 +191,10 @@ export class AuditorStatutoryEntryComponent implements OnInit {
     const now: string[] = this.session?.categories || [];
     return now.length !== this.scopeEdit.length || now.some((n) => !this.scopeEdit.includes(n));
   }
+  /** Saving the scope reloads the audit, which would discard unsaved answers and review remarks. */
+  get hasUnsavedWork() {
+    return this.dirty.size > 0 || this.hasUnsavedReviewRemarks;
+  }
   openScopeEdit() {
     this.scopeEdit = [...(this.session?.categories || [])];
     this.scopeEditAcknowledged = false;
@@ -205,6 +209,10 @@ export class AuditorStatutoryEntryComponent implements OnInit {
   }
   async saveScopeEdit() {
     if (!this.scopeEdit.length || !this.scopeEditAcknowledged || this.busy) return;
+    if (this.hasUnsavedWork) {
+      this.error = 'Save your answers and document review remarks before changing the scope.';
+      return;
+    }
     this.busy = true;
     this.error = '';
     try {

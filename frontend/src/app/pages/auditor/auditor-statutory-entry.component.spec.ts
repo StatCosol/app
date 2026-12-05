@@ -1,5 +1,5 @@
 import '@angular/compiler';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { AuditorStatutoryEntryComponent } from './auditor-statutory-entry.component';
 
 const proto = AuditorStatutoryEntryComponent.prototype as any;
@@ -31,6 +31,19 @@ describe('Statutory audit entry scope', () => {
     proto.toggleScopeEdit.call(c, 'D', true);
     expect(c.scopeEdit).toEqual(['A', 'C', 'D']);
     expect(get('scopeEditChanged')).toBe(true);
+  });
+  it('does not save a scope change while answers or review remarks are unsaved', async () => {
+    const put = vi.fn();
+    const c: any = {
+      scopeEdit: ['A'], scopeEditAcknowledged: true, busy: false, error: '',
+      dirty: new Set<string>(['a1']), hasUnsavedReviewRemarks: false, http: { put },
+    };
+    Object.defineProperty(c, 'hasUnsavedWork', { get: () => Object.getOwnPropertyDescriptor(proto, 'hasUnsavedWork')!.get!.call(c) });
+    await proto.saveScopeEdit.call(c);
+    expect(put).not.toHaveBeenCalled(); expect(c.error).toMatch(/before changing the scope/);
+    c.dirty.clear(); c.hasUnsavedReviewRemarks = true; c.error = '';
+    await proto.saveScopeEdit.call(c);
+    expect(put).not.toHaveBeenCalled(); expect(c.error).toMatch(/before changing the scope/);
   });
   it('selects or clears every category, and counts the points chosen', () => {
     const c = { categories: [{ name: 'A', count: 10 }, { name: 'B', count: 5 }], scope: [] as string[] };

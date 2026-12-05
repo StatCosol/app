@@ -173,8 +173,8 @@
         <button
           type="button"
           (click)="openScopeEdit()"
-          [disabled]="busy || dirty.size > 0"
-          [title]="dirty.size ? 'Save or reload your unsaved edits before changing the scope' : 'Add or remove categories'"
+          [disabled]="busy || hasUnsavedWork"
+          [title]="hasUnsavedWork ? 'Save your answers and document review remarks before changing the scope' : 'Add or remove categories'"
         >
           Change scope
         </button>
@@ -213,11 +213,17 @@
             ><input type="checkbox" [(ngModel)]="scopeEditAcknowledged" />I confirm this audit covers
             the selected categories only.</label
           >
+          @if (hasUnsavedWork) {
+            <p class="notice" role="status">
+              You have unsaved answers or document review remarks. Save them first: changing the
+              scope reloads this audit.
+            </p>
+          }
           <button
             type="button"
             class="primary"
             (click)="saveScopeEdit()"
-            [disabled]="busy || !scopeEdit.length || !scopeEditAcknowledged || !scopeEditChanged"
+            [disabled]="busy || hasUnsavedWork || !scopeEdit.length || !scopeEditAcknowledged || !scopeEditChanged"
           >
             Save scope
           </button>
