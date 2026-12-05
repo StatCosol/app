@@ -57,4 +57,81 @@ describe('NotificationsService', () => {
   it('should be defined', () => {
     expect(service).toBeDefined();
   });
+
+  describe('who a new query is routed to', () => {
+    const route = (
+      assigned: Record<string, string | undefined>,
+      dto: Record<string, unknown>,
+      actor = 'sender',
+    ) => {
+      const query = jest.fn(async (sql: string, params?: unknown[]) => {
+        if (sql.includes('client_assignments_current'))
+          return assigned[String(params?.[1])]
+            ? [{ user_id: assigned[String(params?.[1])] }]
+            : [];
+        if (sql.includes("r.code = 'ADMIN'")) return [{ id: 'admin' }];
+        return [];
+      });
+      (service as any).dataSource.query = query;
+      return {
+        query,
+        to: (service as any).resolveAssigneeUserId(
+          dto,
+          undefined,
+          actor,
+        ) as Promise<string>,
+      };
+    };
+    const current = { CRM: 'crm-now', AUDITOR: 'auditor-now' };
+
+    it('sends an audit query to the company auditor in the current assignments', async () => {
+      const r = route(current, { queryType: 'AUDIT', clientId: 'c1' });
+      expect(await r.to).toBe('auditor-now');
+      const [sql, params] = r.query.mock.calls[0];
+      expect(sql).toContain('client_assignments_current');
+      expect(params).toEqual(['c1', 'AUDITOR']);
+    });
+
+    it('sends a compliance query to the company CRM in the current assignments', async () => {
+      const r = route(current, { queryType: 'COMPLIANCE', clientId: 'c1' });
+      expect(await r.to).toBe('crm-now');
+    });
+
+    it('never reads the legacy assignment table', async () => {
+      const legacy = (service as any).assignmentsRepo;
+      const r = route(current, { queryType: 'AUDIT', clientId: 'c1' });
+      await r.to;
+      expect(legacy.findOne).not.toHaveBeenCalled();
+    });
+
+    it('falls back to Admin when nobody is assigned', async () => {
+      const r = route({}, { queryType: 'AUDIT', clientId: 'c1' });
+      expect(await r.to).toBe('admin');
+    });
+
+    it('does not route a query back to the person raising it', async () => {
+      const r = route(
+        current,
+        { queryType: 'AUDIT', clientId: 'c1' },
+        'auditor-now',
+      );
+      expect(await r.to).toBe('admin');
+    });
+
+    it('keeps technical, general and company-less queries with Admin', async () => {
+      for (const dto of [
+        { queryType: 'TECHNICAL', clientId: 'c1' },
+        { queryType: 'GENERAL', clientId: 'c1' },
+        { queryType: 'AUDIT' },
+      ]) {
+        const r = route(current, dto);
+        expect(await r.to).toBe('admin');
+        expect(
+          r.query.mock.calls.some(([sql]) =>
+            String(sql).includes('client_assignments_current'),
+          ),
+        ).toBe(false);
+      }
+    });
+  });
 });
