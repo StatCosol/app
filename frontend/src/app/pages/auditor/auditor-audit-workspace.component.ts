@@ -559,15 +559,19 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
   draftObservationWithCopilot(): void {
     if (!this.auditId || !this.copilotItemId || this.copilotDrafting) return;
     this.copilotDrafting = true;
+    // The point the draft is requested for. The dropdown stays usable while the
+    // request is out, so its value may have moved on by the time the draft arrives.
+    const requestedItemId = this.copilotItemId;
     this.copilotApi!
-      .draftObservation(this.auditId, this.copilotItemId)
+      .draftObservation(this.auditId, requestedItemId)
       .pipe(takeUntil(this.scopeChanged$), takeUntil(this.destroy$), finalize(() => { this.copilotDrafting = false; this.cdr.markForCheck(); }))
       .subscribe({
         next: (draft) => {
           this.copilotDraft = draft;
           this.aiDraft = null;
-          // The draft is about the point picked in the dropdown.
-          this.findingPointId = this.copilotItemId;
+          // The draft is about the point it was requested for; show that point again.
+          this.findingPointId = requestedItemId;
+          this.copilotItemId = requestedItemId;
           this.observationForm = {
             ...this.observationForm,
             // Same layout as the existing AI draft: title in Observation, wording in Elaboration.

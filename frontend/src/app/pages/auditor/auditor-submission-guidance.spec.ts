@@ -1,5 +1,6 @@
 import { AuditorAuditWorkspaceComponent } from './auditor-audit-workspace.component';
 import { vi } from 'vitest';
+import { Subject } from 'rxjs';
 
 function workspace() {
   const c = new AuditorAuditWorkspaceComponent({} as any, {} as any, {} as any, {} as any, {} as any, {} as any, {} as any, {} as any, { markForCheck: vi.fn() } as any, {} as any);
@@ -66,6 +67,19 @@ describe('Auditor submission guidance', () => {
     // Once a finding is saved against the point it is covered, whatever its wording.
     c.observations = [{ observation: 'NOC lapsed', checklistItemId: '1' }];
     expect(c.pointsWithoutFinding.map(i => i.id)).toEqual(['2']);
+  });
+  it('links a co-pilot draft to the point it was requested for, not the one selected when it arrives', () => {
+    const c = workspace(); (c as any).toast = { success: vi.fn(), error: vi.fn() };
+    c.checklistItems = [{ id: 'A', status: 'NON_COMPLIED', itemLabel: 'Point A' }, { id: 'B', status: 'NON_COMPLIED', itemLabel: 'Point B' }];
+    const reply = new Subject<any>();
+    const draftObservation = vi.fn(() => reply);
+    (c as any).copilotApi = { draftObservation }; c.auditId = 'a1'; c.copilotItemId = 'A';
+    c.draftObservationWithCopilot();
+    c.copilotItemId = 'B';
+    reply.next({ id: 'd1', observation: 'Draft about A', risk: 'HIGH' }); reply.complete();
+    expect(draftObservation).toHaveBeenCalledWith('a1', 'A');
+    expect(c.findingPointId).toBe('A'); expect(c.copilotItemId).toBe('A');
+    expect(c.findingPoint?.itemLabel).toBe('Point A');
   });
   it('has no blockers exactly when the audit can be submitted', () => {
     const c = workspace(); c.audit = { status: 'IN_PROGRESS' };
