@@ -69,6 +69,17 @@ describe('My Work request boundaries', () => {
     expect(sql).toContain(`n.assigned_to_user_id = ${me}::uuid`);
     expect(sql).not.toContain("'me'");
   });
+  it('holds the auditor\'s derived work to the companies currently assigned', async () => {
+    const query = jest.fn().mockResolvedValue([{}]);
+    const service = new TaskCenterService({ query } as any);
+    // No current company: an old audit still naming this auditor must not show.
+    await service.getWorkspace({ role: 'AUDITOR', userId: 'me', clientIds: [] }, {});
+    const [sql, values] = query.mock.calls[0];
+    const derived = sql.slice(sql.indexOf(') derived'));
+    const scopeParam = /derived\.client_id = ANY\(\$(\d+)::uuid\[\]\)/.exec(derived);
+    expect(scopeParam).not.toBeNull();
+    expect(values[Number(scopeParam![1]) - 1]).toEqual([]);
+  });
   it('leaves every other role on stored tasks only', async () => {
     const query = jest.fn().mockResolvedValue([{}]);
     const service = new TaskCenterService({ query } as any);

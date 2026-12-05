@@ -360,10 +360,27 @@ export class TaskCenterService {
     // An auditor's work is mostly not stored as tasks: the audits to carry
     // out, corrections that are late and queries waiting for a reply are read
     // from their own records and listed beside the stored tasks.
+    // The record naming the auditor is not enough: an audit or query keeps
+    // the auditor's id after the company assignment is removed or rotated.
+    // The same current company and branch scope as stored tasks applies.
+    const derivedScope: string[] = ['TRUE'];
+    if (scope.clientId)
+      derivedScope.push('derived.client_id = ' + bind(scope.clientId) + '::uuid');
+    if (scope.clientIds !== undefined)
+      derivedScope.push(
+        'derived.client_id = ANY(' + bind(scope.clientIds) + '::uuid[])',
+      );
+    if (scope.branchId)
+      derivedScope.push('derived.branch_id = ' + bind(scope.branchId) + '::uuid');
+    else if (scope.branchIds !== undefined)
+      derivedScope.push(
+        'derived.branch_id = ANY(' + bind(scope.branchIds) + '::uuid[])',
+      );
     const scopedSql =
       scope.role === 'AUDITOR' && scope.userId
         ? `SELECT stored.*, NULL::uuid AS audit_id FROM (${source.sql}) stored
-           UNION ALL ${this.auditorDerivedSql(bind(scope.userId), today)}`
+           UNION ALL SELECT derived.* FROM (${this.auditorDerivedSql(bind(scope.userId), today)}) derived
+           WHERE ${derivedScope.join(' AND ')}`
         : source.sql;
     const sql = `WITH scoped AS (${scopedSql}),
     named AS (SELECT t.*, c.client_name AS company_name, b.branchname AS branch_name,
