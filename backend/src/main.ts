@@ -439,6 +439,19 @@ async function bootstrap() {
     `);
     logger.log('Schema patch: facedesk_face_settings.capture_tuning OK');
 
+    // Link from an audit finding to the checklist point it was raised from
+    // (migrations/20261205_audit_observation_checklist_item.sql). Nullable, so
+    // existing findings and every other writer are unaffected.
+    //
+    // AuditObservationEntity maps this column, so every read of a finding asks
+    // for it. Like capture_tuning above, this must not fail quietly: without
+    // the column the auditor, CRM and client finding screens would all error.
+    await ds.query(`
+      ALTER TABLE audit_observations
+        ADD COLUMN IF NOT EXISTS checklist_item_id uuid
+    `);
+    logger.log('Schema patch: audit_observations.checklist_item_id OK');
+
     // Attendance audit trail. Defined in migrations/20260617_attendance_fixes.sql
     // but that migration never reached production, so approve/reject/edit on a
     // punch returned a 500 (42P01 relation does not exist). The write is not

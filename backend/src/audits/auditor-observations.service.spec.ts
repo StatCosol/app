@@ -95,6 +95,39 @@ describe('AuditXpert assignment and verification boundaries', () => {
       expect(x.observations.remove).not.toHaveBeenCalled();
     },
   );
+  it('links a finding to a checklist point of the same audit, and refuses any other point', async () => {
+    const x = setup();
+    (x.observations as any).create = jest.fn((o) => o);
+    x.audits.query.mockImplementation(async (sql: string, params: any[]) =>
+      sql.includes('audit_checklist_items') && params[0] === 'point-a'
+        ? [{ ok: 1 }]
+        : [],
+    );
+    const saved: any = await x.service.create(user, {
+      auditId: 'audit-a',
+      observation: 'Fire NOC expired',
+      checklistItemId: 'point-a',
+    });
+    expect(saved.checklistItemId).toBe('point-a');
+    expect(x.audits.query).toHaveBeenCalledWith(
+      expect.stringContaining(
+        'audit_checklist_items WHERE id=$1 AND audit_id=$2',
+      ),
+      ['point-a', 'audit-a'],
+    );
+    await expect(
+      x.service.create(user, {
+        auditId: 'audit-a',
+        observation: 'Fire NOC expired',
+        checklistItemId: 'point-of-another-audit',
+      }),
+    ).rejects.toThrow('does not belong to this audit');
+    const free: any = await x.service.create(user, {
+      auditId: 'audit-a',
+      observation: 'Typed freely',
+    });
+    expect(free.checklistItemId).toBeNull();
+  });
   it('records a draft deletion before removing the finding', async () => {
     const x = setup();
     await x.service.delete(user, 'observation-a');

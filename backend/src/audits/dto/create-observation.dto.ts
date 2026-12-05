@@ -4,6 +4,7 @@ import {
   MinLength,
   MaxLength,
   IsNotEmpty,
+  IsOptional,
 } from 'class-validator';
 import { Transform } from 'class-transformer';
 import { OmitType } from '@nestjs/swagger';
@@ -17,6 +18,11 @@ export class CreateObservationDto extends OmitType(UpdateObservationDto, [
 
   @IsUUID()
   auditId: string;
+
+  /** Checklist point of the same audit that this finding is raised from. */
+  @IsUUID()
+  @IsOptional()
+  checklistItemId?: string;
 
   @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
