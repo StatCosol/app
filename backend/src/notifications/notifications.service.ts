@@ -8,7 +8,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, EntityManager, IsNull, Repository } from 'typeorm';
+import { DataSource, EntityManager, Repository } from 'typeorm';
 import * as fs from 'fs';
 import * as path from 'path';
 import type { Response } from 'express';
@@ -82,6 +82,7 @@ export class NotificationsService {
   private async resolveAssigneeUserId(
     dto: CreateNotificationDto,
     manager?: EntityManager,
+    actorUserId?: string,
   ): Promise<string> {
     // TECHNICAL always goes to Admin
     if (dto.queryType === 'TECHNICAL') return this.findAnyAdminUserId(manager);
@@ -89,23 +90,44 @@ export class NotificationsService {
     // If there is no client context, route to Admin as safe fallback
     if (!dto.clientId) return this.findAnyAdminUserId(manager);
 
-    const assignment = await (
-      manager?.getRepository(ClientAssignment) ?? this.assignmentsRepo
-    ).findOne({
-      where: { clientId: dto.clientId, endDate: IsNull() },
-    });
-
-    if (dto.queryType === 'COMPLIANCE') {
-      if (assignment?.crmUserId) return assignment.crmUserId;
-      return this.findAnyAdminUserId(manager);
-    }
-
-    if (dto.queryType === 'AUDIT') {
-      if (assignment?.auditorUserId) return assignment.auditorUserId;
-      return this.findAnyAdminUserId(manager);
-    }
-
+    const assignmentType =
+      dto.queryType === 'COMPLIANCE'
+        ? 'CRM'
+        : dto.queryType === 'AUDIT'
+          ? 'AUDITOR'
+          : null;
     // GENERAL -> Admin by default (keeps behaviour predictable)
+    if (!assignmentType) return this.findAnyAdminUserId(manager);
+
+    /*
+     * client_assignments_current, not the legacy client_assignments table.
+     *
+     * Assignment changes and the automatic rotation write
+     * client_assignments_current; nothing in the application writes the
+     * legacy table. Routing from it sent a query to whoever was assigned when
+     * that table was last populated, or to Admin when it held no row, instead
+     * of the company's present CRM or auditor. raise() already reads the
+     * current table; this is the same lookup.
+     */
+    const rows: Array<{ user_id: string }> = await (
+      manager ?? this.dataSource
+    ).query(
+      `
+      SELECT ca.assigned_to_user_id AS user_id
+      FROM client_assignments_current ca
+      JOIN users u ON u.id = ca.assigned_to_user_id
+      WHERE ca.client_id = $1
+        AND ca.assignment_type = $2
+        AND u.is_active = true AND u.deleted_at IS NULL
+      LIMIT 1
+      `,
+      [dto.clientId, assignmentType],
+    );
+    const assignedUserId = rows?.[0]?.user_id;
+    // A query is never routed back to the person raising it. Many internal
+    // notices are raised by the assigned CRM or auditor themselves; those keep
+    // going to Admin, as they did while the legacy table had no match.
+    if (assignedUserId && assignedUserId !== actorUserId) return assignedUserId;
     return this.findAnyAdminUserId(manager);
   }
 
@@ -142,7 +164,11 @@ export class NotificationsService {
     assignedTo: { userId: string | null; roleCode: RoleCode | null };
     status: 'OPEN' | 'CLOSED';
   }> {
-    const toUserId = await this.resolveAssigneeUserId(dto, transactionManager);
+    const toUserId = await this.resolveAssigneeUserId(
+      dto,
+      transactionManager,
+      actorUserId,
+    );
 
     const create = async (manager: EntityManager) => {
       const notification = manager.create(NotificationEntity, {
