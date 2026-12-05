@@ -109,7 +109,7 @@ add('auditor', {
   'conduct-audit': ['Choose the audit you are conducting', 'Select the client, branch and audit type. For contractor audits, select the contractor or vendor to load the correct audit documents and checklist.'],
   'audits': ['Audits assigned to you', 'Open an assigned audit and confirm its client, branch, audit type and contractor before reviewing evidence and preparing the report.'],
   'contractor-payroll': ['Verify contractor payment evidence', 'Compare wage calculations with wage registers, bank proofs and contractor bills for the selected period. Record verification only where evidence supports it.'],
-  'observations': ['Verify corrections to audit findings', 'Review responses and correction evidence against audit observations. Record verification or return the finding for further correction.'],
+  'observations': ['Verify corrections to audit observations', 'Review responses and correction evidence against audit observations. Record verification or return the observation for further correction.'],
   'analytics/overdue-ncs': ['Findings past their due date', 'Identify overdue non-compliances and open the related audit finding to review its response, correction evidence and next action.'],
   'analytics/repeat-ncs': ['Recurring non-compliance patterns', 'Compare repeated findings across audits to identify persistent risks. Open the underlying audit for evidence and corrective action.'],
   'reports': ['Audit reports and review status', 'Review your draft and submitted reports, confirm their audit scope and check review feedback. Submission is followed by CRM review before publication.'],

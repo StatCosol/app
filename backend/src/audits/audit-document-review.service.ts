@@ -826,17 +826,30 @@ export class AuditDocumentReviewService {
     if (!docRows.length) return;
     const { docType, fileName } = docRows[0];
 
-    // Avoid duplicate observation for the same document in this audit
-    const existing = await this.dataSource.query(
-      `SELECT id FROM audit_observations WHERE audit_id = $1 AND observation ILIKE $2 LIMIT 1`,
-      [auditId, `%${docType || fileName}%`],
-    );
-    if (existing.length) return;
-
     // Derive a brief, meaningful observation text
     const docLabel = docType || fileName || 'Document';
-    const observationText =
-      `${docLabel} found Non-Compliant. ${remarks}`.trim();
+    const lead = `${docLabel} found Non-Compliant.`;
+    const observationText = `${lead} ${remarks}`.trim();
+
+    // The checklist point this document was matched to, if any.
+    const [point] = await this.dataSource.query(
+      `SELECT id FROM audit_checklist_items
+        WHERE audit_id = $1 AND linked_doc_id = $2 AND linked_doc_table = $3
+        ORDER BY updated_at DESC LIMIT 1`,
+      [auditId, docId, sourceTable],
+    );
+    const checklistItemId: string | null = point?.id || null;
+
+    // One observation per checklist point. Without a point, skip only when this
+    // document type already has its own generated observation; matching the type
+    // anywhere in any observation text hid unrelated findings.
+    const existing = await this.dataSource.query(
+      checklistItemId
+        ? `SELECT id FROM audit_observations WHERE audit_id = $1 AND checklist_item_id = $2 LIMIT 1`
+        : `SELECT id FROM audit_observations WHERE audit_id = $1 AND left(observation, length($2)) = $2 LIMIT 1`,
+      [auditId, checklistItemId || lead],
+    );
+    if (existing.length) return;
 
     // Map audit type → likely act reference for context
     const actMap: Record<string, string> = {
@@ -852,6 +865,7 @@ export class AuditDocumentReviewService {
 
     const obs = this.observationRepo.create({
       auditId,
+      checklistItemId,
       observation: observationText,
       complianceRequirements: actRef,
       recommendation: `Ensure ${docLabel} is obtained, renewed, and maintained as required.`,

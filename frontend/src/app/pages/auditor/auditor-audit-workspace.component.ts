@@ -495,6 +495,104 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
     return (this.canReviewDocuments || (this.audit?.status === 'SUBMITTED' && this.reportStatus === 'DRAFT')) && (!this.reportStatus || this.reportStatus === 'DRAFT') && !!this.auditId && this.observationForm.observation.trim().length >= 5;
   }
 
+  /** Observations can be added or edited: open audit, or a submitted one whose report is still a draft. */
+  get canChangeObservations(): boolean {
+    return (this.canReviewDocuments || (this.audit?.status === 'SUBMITTED' && this.reportStatus === 'DRAFT')) && (!this.reportStatus || this.reportStatus === 'DRAFT') && !!this.auditId;
+  }
+
+  canEditObservation(obs: any): boolean {
+    return this.canChangeObservations && !!obs?.id && this.statusKey(obs.status) !== 'CLOSED';
+  }
+
+  private blankObservationForm() {
+    return { categoryId: '', observation: '', consequences: '', complianceRequirements: '', elaboration: '', clause: '', recommendation: '', risk: 'MEDIUM' };
+  }
+
+  /** Loads a saved observation into the form so its risk, clause and recommendation can be completed. */
+  editObservation(obs: any): void {
+    if (!this.canEditObservation(obs) || this.busy) return;
+    this.discardCopilotDraft();
+    this.copilotItemId = '';
+    this.aiDraft = null;
+    this.findingPointId = '';
+    this.editingObservationId = obs.id;
+    const text = (value: unknown) => String(value ?? '');
+    const risk = this.statusKey(obs.risk);
+    this.observationForm = {
+      categoryId: text(obs.categoryId),
+      observation: text(obs.observation),
+      consequences: text(obs.consequences),
+      complianceRequirements: text(obs.complianceRequirements),
+      elaboration: text(obs.elaboration),
+      clause: text(obs.clause),
+      recommendation: text(obs.recommendation),
+      risk: this.riskOptions.includes(risk) ? risk : 'MEDIUM',
+    };
+  }
+
+  cancelObservationEdit(): void {
+    this.editingObservationId = '';
+    this.observationForm = this.blankObservationForm();
+  }
+
+  private saveObservationEdit(): void {
+    const id = this.editingObservationId;
+    const form = this.observationForm;
+    this.busy = true;
+    this.observationsApi
+      .update(id, {
+        categoryId: form.categoryId || null,
+        observation: form.observation.trim(),
+        consequences: form.consequences.trim(),
+        complianceRequirements: form.complianceRequirements.trim(),
+        elaboration: form.elaboration.trim(),
+        clause: form.clause.trim(),
+        recommendation: form.recommendation.trim(),
+        risk: form.risk,
+      })
+      .pipe(
+        takeUntil(this.scopeChanged$), takeUntil(this.destroy$),
+        finalize(() => {
+          this.busy = false;
+          this.cdr.markForCheck();
+        }),
+      )
+      .subscribe({
+        next: () => {
+          this.toast.success('Observation updated');
+          if (this.editingObservationId === id) this.cancelObservationEdit();
+          this.loadObservations();
+        },
+        error: (err) => this.toast.error(err?.error?.message || 'Failed to update the observation'),
+      });
+  }
+
+  /** One observation for every Correction needed point that has none, from the point and its remark. */
+  createObservationsForPoints(): void {
+    const ids = this.pointsWithoutFinding.map((item) => item.id).filter(Boolean);
+    if (!ids.length || !this.canChangeObservations || this.busy || !this.auditId) return;
+    this.busy = true;
+    this.observationsApi
+      .createFromChecklistPoints(this.auditId, ids)
+      .pipe(
+        takeUntil(this.scopeChanged$), takeUntil(this.destroy$),
+        finalize(() => {
+          this.busy = false;
+          this.cdr.markForCheck();
+        }),
+      )
+      .subscribe({
+        next: (result) => {
+          const created = Number(result?.created || 0);
+          if (created) this.toast.success(`${created === 1 ? '1 observation' : created + ' observations'} created at Medium risk. Use Edit on each to set the risk, clause and recommendation.`);
+          else this.toast.info('No observations were created: these points already have one or are no longer marked Correction needed.');
+          this.loadObservations();
+          this.loadChecklist();
+        },
+        error: (err) => this.toast.error(err?.error?.message || 'Failed to create the observations'),
+      });
+  }
+
   /** Same rule as the server: open audit, or a submitted one whose report is an unheld draft. */
   get copilotAvailable(): boolean {
     return (this.canReviewDocuments || (this.statusKey(this.audit?.status) === 'SUBMITTED' && this.reportStatus === 'DRAFT')) && (!this.reportStatus || this.reportStatus === 'DRAFT') && !this.reportHeld && !!this.auditId;
@@ -511,6 +609,8 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
 
   /** The checklist point the finding in the form will be saved against. */
   findingPointId = '';
+  /** The saved observation loaded into the form for editing, if any. */
+  editingObservationId = '';
   get findingPoint(): any | null {
     return this.findingPointId ? this.checklistItems.find((item) => item.id === this.findingPointId) || null : null;
   }
@@ -543,6 +643,7 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
     this.copilotItemId = '';
     this.aiDraft = null;
     this.findingPointId = item.id || '';
+    this.editingObservationId = '';
     this.observationForm = {
       categoryId: '',
       observation: label,
@@ -572,6 +673,8 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
       .pipe(takeUntil(this.scopeChanged$), takeUntil(this.destroy$), finalize(() => { this.copilotDrafting = false; this.cdr.markForCheck(); }))
       .subscribe({
         next: (draft) => {
+          // A point-specific draft creates a finding, never edits the previously loaded one.
+          this.cancelObservationEdit();
           this.copilotDraft = draft;
           this.aiDraft = null;
           // The draft is about the point it was requested for; show that point again.
@@ -1013,6 +1116,7 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
 
   submitObservation(): void {
     if (!this.canSubmitObservation || this.busy || !this.auditId) return;
+    if (this.editingObservationId) return this.saveObservationEdit();
     this.busy = true;
     const saved = {
       elaboration: this.observationForm.elaboration.trim(),
@@ -1632,7 +1736,7 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
     this.reportStage = null;
     this.reportUpdatedAt = null;
     this.aiDraft = null;
-    this.checklistItems = []; this.checklistSummary = {}; this.checklistTemplate = []; this.findingPointId = '';
+    this.checklistItems = []; this.checklistSummary = {}; this.checklistTemplate = []; this.findingPointId = ''; this.editingObservationId = '';
     this.checklistRemarks = {}; this.checklistDecisions = {}; this.checklistVerified = {}; this.checklistError = '';
     this.docRemarks = {};
     this.correctedRemarks = {};

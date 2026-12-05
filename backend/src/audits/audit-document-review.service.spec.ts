@@ -214,4 +214,69 @@ describe('Audit document review scope and remarks', () => {
     ).rejects.toThrow('Invalid document source');
     expect(query).not.toHaveBeenCalled();
   });
+  it('links a rejected document observation to its checklist point and keeps one per point', async () => {
+    const observationRepo = {
+      create: jest.fn((o) => o),
+      save: jest.fn(async (o) => o),
+    };
+    let point: any[] = [{ id: 'point-a' }];
+    let existing: any[] = [];
+    const query = jest.fn(async (sql: string) => {
+      if (sql.includes('FROM branch_documents'))
+        return [{ docType: 'PF', fileName: 'pf.pdf', category: null }];
+      if (sql.includes('FROM audit_checklist_items')) return point;
+      if (sql.includes('FROM audit_observations')) return existing;
+      return [];
+    });
+    const service: any = new AuditDocumentReviewService(
+      {} as any,
+      observationRepo as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      { query } as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+    );
+    const run = () =>
+      service.autoCreateObservationFromRejection(
+        'audit-a',
+        'doc-a',
+        'branch_documents',
+        'Challan missing',
+        'auditor-a',
+        { auditType: 'PAYROLL' },
+      );
+    await run();
+    expect(observationRepo.save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        checklistItemId: 'point-a',
+        observation: 'PF found Non-Compliant. Challan missing',
+      }),
+    );
+    expect(query).toHaveBeenCalledWith(
+      expect.stringContaining('checklist_item_id = $2'),
+      ['audit-a', 'point-a'],
+    );
+
+    // The point already has an observation: nothing more is created.
+    existing = [{ id: 'observation-a' }];
+    await run();
+    expect(observationRepo.save).toHaveBeenCalledTimes(1);
+
+    // No matched point: only this document type's own generated text counts,
+    // not the type appearing somewhere inside another observation.
+    point = [];
+    existing = [];
+    await run();
+    expect(query).toHaveBeenLastCalledWith(
+      expect.stringContaining('left(observation, length($2)) = $2'),
+      ['audit-a', 'PF found Non-Compliant.'],
+    );
+    expect(observationRepo.save).toHaveBeenLastCalledWith(
+      expect.objectContaining({ checklistItemId: null }),
+    );
+  });
 });
