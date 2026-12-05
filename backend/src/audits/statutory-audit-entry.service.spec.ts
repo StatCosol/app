@@ -130,6 +130,54 @@ describe('Statutory audit entry', () => {
       service.save(auditor, 'audit', 'unknown-point', dto),
     ).rejects.toBeInstanceOf(BadRequestException);
   });
+  it('adds categories to a started scope and removes only untouched ones', async () => {
+    const [first, second, third] = ENTRY_CATEGORIES;
+    session.categories = [first.name, second.name];
+    const base = em.query.getMockImplementation();
+    let used: Array<{ item_id: string }> = [];
+    em.query.mockImplementation(async (sql: string, params: any[]) =>
+      sql.includes('UNION SELECT') ? used : base(sql, params),
+    );
+    // Add one, drop an untouched one; stored in catalogue order.
+    const result = await service.changeScope(auditor, 'audit', {
+      categories: [third.name, first.name],
+      scopeAcknowledged: true,
+    });
+    expect(result).toEqual({
+      categories: [first.name, third.name],
+      added: [third.name],
+      removed: [second.name],
+    });
+    expect(em.query).toHaveBeenCalledWith(
+      expect.stringContaining('UPDATE audit_entry_sessions SET categories'),
+      ['audit', JSON.stringify([first.name, third.name])],
+    );
+    // A category with recorded work stays.
+    used = [{ item_id: String(second.items[0].id) }];
+    await expect(
+      service.changeScope(auditor, 'audit', {
+        categories: [first.name],
+        scopeAcknowledged: true,
+      }),
+    ).rejects.toThrow(second.name);
+    // Unknown names, an empty scope and a missing acknowledgement are refused.
+    for (const bad of [
+      { categories: ['Not a category'], scopeAcknowledged: true },
+      { categories: [], scopeAcknowledged: true },
+      { categories: [first.name], scopeAcknowledged: false },
+    ])
+      await expect(
+        service.changeScope(auditor, 'audit', bad as any),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    // Nothing changes once the entry is submitted.
+    session.submitted_at = new Date();
+    await expect(
+      service.changeScope(auditor, 'audit', {
+        categories: [first.name, third.name],
+        scopeAcknowledged: true,
+      }),
+    ).rejects.toBeInstanceOf(ConflictException);
+  });
   it('rejects overwriting an answer saved in another session', async () => {
     answers = [{ item_id: point.id, version: 2 }];
     await expect(

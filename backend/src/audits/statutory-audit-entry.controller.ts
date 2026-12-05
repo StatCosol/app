@@ -23,6 +23,7 @@ import { ReqUser } from '../access/access-scope.service';
 import { assertSafeFile, makeSafeUploadOptions } from '../common/safe-upload';
 import { StatutoryAuditEntryService } from './statutory-audit-entry.service';
 import {
+  ChangeAuditEntryScopeDto,
   ConfigureAuditEntryDto,
   ReviewAuditEntryDocumentDto,
   SaveAuditEntryDto,
@@ -51,6 +52,13 @@ export class StatutoryAuditEntryController {
     @Body() dto: ConfigureAuditEntryDto,
   ) {
     return this.entry.configure(user, id, dto);
+  }
+  @Put(':id/scope') changeScope(
+    @CurrentUser() user: ReqUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ChangeAuditEntryScopeDto,
+  ) {
+    return this.entry.changeScope(user, id, dto);
   }
   @Put(':id/points/:itemId') save(
     @CurrentUser() user: ReqUser,

@@ -178,6 +178,68 @@ export class StatutoryAuditEntryService {
     });
   }
 
+  /**
+   * Change the scope of an entry that has been started but not submitted.
+   * Categories can always be added. A category can be removed only while
+   * nothing is recorded in it (no saved answer, auditor evidence or auditee
+   * document), so a change of scope never discards work.
+   */
+  async changeScope(
+    user: ReqUser,
+    id: string,
+    dto: { categories: string[]; scopeAcknowledged: boolean },
+  ) {
+    return this.ds.transaction(async (em) => {
+      const { session } = await this.editable(user, id, em);
+      const wanted = dto.categories;
+      if (
+        dto.scopeAcknowledged !== true ||
+        !Array.isArray(wanted) ||
+        !wanted.length ||
+        wanted.some((n) => !ENTRY_CATEGORIES.some((c) => c.name === n)) ||
+        new Set(wanted).size !== wanted.length
+      )
+        throw new BadRequestException(
+          'Select a valid scope and scope acknowledgement',
+        );
+      const current: string[] = session.categories;
+      const removed = current.filter((n) => !wanted.includes(n));
+      const added = wanted.filter((n) => !current.includes(n));
+      if (removed.length) {
+        const removedCategories = ENTRY_CATEGORIES.filter((c) =>
+          removed.includes(c.name),
+        );
+        const itemIds = removedCategories.flatMap((c) =>
+          c.items.map((i) => i.id),
+        );
+        const used: Array<{ item_id: string }> = await em.query(
+          `SELECT item_id::text AS item_id FROM audit_entry_answers WHERE audit_id=$1 AND item_id::text=ANY($2::text[])
+           UNION SELECT item_id::text FROM audit_entry_evidence WHERE audit_id=$1 AND item_id::text=ANY($2::text[])
+           UNION SELECT item_id::text FROM audit_entry_documents WHERE audit_id=$1 AND item_id::text=ANY($2::text[])`,
+          [id, itemIds],
+        );
+        if (used.length) {
+          const usedIds = new Set(used.map((u) => u.item_id));
+          const names = removedCategories
+            .filter((c) => c.items.some((i) => usedIds.has(String(i.id))))
+            .map((c) => c.name);
+          throw new ConflictException(
+            `Answers, evidence or documents are already recorded in: ${names.join(', ')}. These categories cannot be removed from the scope.`,
+          );
+        }
+      }
+      // Stored in catalogue order, whatever order the browser sent.
+      const categories = ENTRY_CATEGORIES.map((c) => c.name).filter((n) =>
+        wanted.includes(n),
+      );
+      await em.query(
+        'UPDATE audit_entry_sessions SET categories=$2::jsonb,updated_at=now() WHERE audit_id=$1',
+        [id, JSON.stringify(categories)],
+      );
+      return { categories, added, removed };
+    });
+  }
+
   async read(user: ReqUser, id: string) {
     const audit = await this.audit(user, id);
     const session = await this.session(id);

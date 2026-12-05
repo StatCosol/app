@@ -103,7 +103,7 @@
           <p>
             Tick only the categories this audit covers.
             {{ categories.length }} categories are available, {{ cataloguePoints | number }} points
-            in all. <strong>The scope cannot be changed once the audit is started.</strong>
+            in all. After starting you can add categories, or remove ones you have not yet recorded anything in, until the entry is submitted.
           </p>
           @if (missing.length) {
             <p class="notice">
@@ -169,6 +169,67 @@
         }}</strong
         >. Scope: {{ session.categories.length }} selected categories.
       </p>
+      @if (!readonly && !session.submitted_at && !editingScope) {
+        <button
+          type="button"
+          (click)="openScopeEdit()"
+          [disabled]="busy || hasUnsavedWork"
+          [title]="hasUnsavedWork ? 'Save your answers and document review remarks before changing the scope' : 'Add or remove categories'"
+        >
+          Change scope
+        </button>
+      }
+      @if (editingScope) {
+        <section class="scope">
+          <h2>Change the audit scope</h2>
+          <p>
+            Tick categories to add them. A category you have already recorded answers, evidence or
+            documents in stays in the scope.
+          </p>
+          <fieldset>
+            <legend>Included categories</legend>
+            <p class="scope-tools">
+              <span role="status"
+                >{{ scopeEdit.length }} of {{ categories.length }} categories selected ·
+                {{ scopeEditCount | number }} points</span
+              >
+            </p>
+            <div class="category-grid">
+              @for (c of categories; track c.name) {
+                <label class="check"
+                  ><input
+                    type="checkbox"
+                    [checked]="scopeEdit.includes(c.name)"
+                    [disabled]="busy || categoriesWithWork.has(c.name)"
+                    (change)="toggleScopeEdit(c.name, $any($event.target).checked)"
+                  />{{ categoryLabel(c.name) }}
+                  @if (categoriesWithWork.has(c.name)) { <em>(work recorded)</em> }
+                  <span>{{ c.count }}</span></label
+                >
+              }
+            </div>
+          </fieldset>
+          <label class="check"
+            ><input type="checkbox" [(ngModel)]="scopeEditAcknowledged" />I confirm this audit covers
+            the selected categories only.</label
+          >
+          @if (hasUnsavedWork) {
+            <p class="notice" role="status">
+              You have unsaved answers or document review remarks. Save them first: changing the
+              scope reloads this audit.
+            </p>
+          }
+          <button
+            type="button"
+            class="primary"
+            (click)="saveScopeEdit()"
+            [disabled]="busy || hasUnsavedWork || !scopeEdit.length || !scopeEditAcknowledged || !scopeEditChanged"
+          >
+            Save scope
+          </button>
+          <button type="button" (click)="editingScope = false" [disabled]="busy">Cancel</button>
+        </section>
+      }
       <button type="button" (click)="reloadSaved()" [disabled]="busy">Reload saved answers</button>
       @if (session.audit_mode === 'ONLINE') {
         <button type="button" (click)="refreshDocuments()" [disabled]="busy">

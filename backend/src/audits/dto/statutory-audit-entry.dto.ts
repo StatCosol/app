@@ -21,6 +21,14 @@ export class ConfigureAuditEntryDto {
   categories: string[];
   @Equals(true) scopeAcknowledged: boolean;
 }
+export class ChangeAuditEntryScopeDto {
+  @IsArray()
+  @ArrayNotEmpty()
+  @ArrayUnique()
+  @IsString({ each: true })
+  categories: string[];
+  @Equals(true) scopeAcknowledged: boolean;
+}
 export class ReviewAuditEntryDocumentDto {
   @IsIn(['APPROVED', 'REJECTED']) status: string;
   @IsString() @MaxLength(4000) remarks: string;
