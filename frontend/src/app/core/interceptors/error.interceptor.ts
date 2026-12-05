@@ -34,7 +34,9 @@ export function errorInterceptor(
         }
 
         if (typeof apiError.error === 'string' && apiError.error.trim()) {
-          title = apiError.error;
+          // "Conflict" is the server's name for a 409: the action was refused
+          // in the current state. The message below it says why.
+          title = apiError.error === 'Conflict' ? 'Action not completed' : apiError.error;
         }
       } else if (typeof error.message === 'string' && error.message.trim()) {
         message = error.message;

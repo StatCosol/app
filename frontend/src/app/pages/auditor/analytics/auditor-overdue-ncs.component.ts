@@ -49,7 +49,7 @@ interface OverdueNc {
   template: `
     <ui-page-header
       title="Overdue Non-Compliances"
-      subtitle="Vendor closure window has elapsed without an acceptable correction"
+      subtitle="Non-compliances whose correction date has passed without an accepted correction"
     ></ui-page-header>
 
     <div class="p-6 space-y-4">
@@ -98,7 +98,7 @@ interface OverdueNc {
               <th class="px-4 py-3 text-left">Document</th>
               <th class="px-4 py-3 text-left">Finding</th>
               <th class="px-4 py-3 text-center">Status</th>
-              <th class="px-4 py-3 text-center">Deadline</th>
+              <th class="px-4 py-3 text-center">Correction due</th>
               <th class="px-4 py-3 text-center">Days overdue</th>
               <th class="px-4 py-3 text-left">Action</th>
             </tr>
@@ -127,8 +127,11 @@ interface OverdueNc {
                       [class.text-amber-800]="it.status === 'NC_RAISED'"
                       [class.bg-orange-100]="it.status === 'AWAITING_REUPLOAD'"
                       [class.text-orange-800]="it.status === 'AWAITING_REUPLOAD'">
-                  {{ it.status }}
+                  {{ statusLabel(it.status) }}
                 </span>
+                @if (waitingOn(it); as who) {
+                  <div class="text-xs text-slate-500 mt-1">From {{ who }}</div>
+                }
               </td>
               <td class="px-4 py-3 text-center text-slate-700">
                 {{ it.vendorWindowUntil | date: 'mediumDate' }}
@@ -141,8 +144,9 @@ interface OverdueNc {
               <td class="px-4 py-3">
                 <a
                   [routerLink]="['/auditor/audits', it.auditId, 'workspace']"
+                  [queryParams]="{ tab: 'corrected' }"
                   class="standard-action text-brand-600 hover:text-brand-800 text-xs font-semibold"
-                 title="Open audit →" aria-label="Open audit →" data-action-label="Open audit →" data-action-icon="eye"><ui-icon name="eye" [size]="20" /> Open audit</a>
+                 title="Open this audit's corrections" aria-label="Open this audit's corrections" data-action-label="Open corrections" data-action-icon="eye"><ui-icon name="eye" [size]="20" /> Open corrections</a>
               </td>
             </tr>
 }
@@ -172,6 +176,21 @@ export class AuditorOverdueNcsComponent implements OnInit, OnDestroy {
   ngOnDestroy(): void {
     this.destroy$.next();
     this.destroy$.complete();
+  }
+
+  /** The stored codes are internal; say what the auditor is waiting for. */
+  statusLabel(status: string): string {
+    if (status === 'AWAITING_REUPLOAD') return 'Waiting for corrected document';
+    if (status === 'NC_RAISED') return 'Raised, correction not yet requested';
+    return String(status || '').replace(/_/g, ' ').toLowerCase().replace(/^\w/, (c) => c.toUpperCase());
+  }
+
+  waitingOn(it: OverdueNc): string {
+    const role = String(it.requestedToRole || '').toUpperCase();
+    if (role === 'CONTRACTOR') return 'the contractor';
+    if (role === 'BRANCH') return 'the branch';
+    if (role === 'CLIENT') return 'the client';
+    return '';
   }
 
   reload(): void {

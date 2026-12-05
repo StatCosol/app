@@ -85,6 +85,10 @@
                 <ui-status-chip [status]="selected.status"></ui-status-chip>
                 <ui-priority-chip [priority]="selectedListItem?.priority || 'LOW'"></ui-priority-chip>
               </div>
+              @if (selectedContextLink; as link) {
+                <a class="inline-block mt-2 text-sm font-semibold text-brand-600 hover:text-brand-800"
+                   [routerLink]="link.commands" [queryParams]="link.queryParams || null">{{ link.label }}</a>
+              }
             </div>
 
             <div class="flex gap-2 flex-shrink-0">

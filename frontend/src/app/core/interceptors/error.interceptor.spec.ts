@@ -39,6 +39,19 @@ describe('errorInterceptor', () => {
     expect(errorSpy).toHaveBeenCalled();
   });
 
+  it('titles a refused action in plain words instead of "Conflict"', () => {
+    const errorSpy = vi.spyOn(toastService, 'error');
+
+    http.get('/api/test').subscribe({ error: () => {} });
+
+    httpTesting.expectOne('/api/test').flush(
+      { message: 'Payroll is under review.', error: 'Conflict', statusCode: 409 },
+      { status: 409, statusText: 'Conflict' },
+    );
+
+    expect(errorSpy).toHaveBeenCalledWith('Action not completed', 'Payroll is under review.');
+  });
+
   it('should NOT show toast on 401 error', () => {
     const errorSpy = vi.spyOn(toastService, 'error');
 

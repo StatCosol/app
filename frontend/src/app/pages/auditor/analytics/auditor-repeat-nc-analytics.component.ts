@@ -8,6 +8,7 @@ import {
   OnDestroy,
   OnInit,
 } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { Subject, of } from 'rxjs';
 import { catchError, takeUntil } from 'rxjs/operators';
 import { AuditsService } from '../../../core/audits.service';
@@ -17,8 +18,17 @@ import {
   PageHeaderComponent,
 } from '../../../shared/ui';
 
+interface RepeatNcAuditRef {
+  auditId: string;
+  auditCode: string | null;
+  /** Only the auditor's own audits can be opened from here. */
+  mine: boolean;
+}
+
 interface RepeatNcItem {
   signature: string;
+  remark?: string | null;
+  auditRefs?: RepeatNcAuditRef[] | null;
   documentName: string | null;
   occurrences: number;
   audits: number;
@@ -37,6 +47,7 @@ interface ClientOpt {
   imports: [IconComponent,
     CommonModule,
     FormsModule,
+    RouterLink,
     LoadingSpinnerComponent,
     PageHeaderComponent,
     EmptyStateComponent,
@@ -45,7 +56,7 @@ interface ClientOpt {
   template: `
     <ui-page-header
       title="Repeat NC Analytics"
-      subtitle="Findings recurring across multiple audits for one of your clients"
+      subtitle="The same non-compliance raised in more than one audit of a client"
     ></ui-page-header>
 
     <div class="p-6 space-y-6">
@@ -77,7 +88,7 @@ interface ClientOpt {
           </div>
         </div>
         <p class="text-xs text-slate-500 mt-2">
-          Recurring findings highlight systemic vendor issues you can flag in your next audit's preliminary publish.
+          A finding listed here was raised on the same document, with the same remark, in at least two audits of this client.
         </p>
       </div>
 
@@ -88,7 +99,7 @@ interface ClientOpt {
       @if (!loading && !clientId) {
 <div>
         <ui-empty-state
-          message="Pick a client above to view recurring findings."
+          message="Choose a client above to see its recurring findings."
           icon="search"
         ></ui-empty-state>
       </div>
@@ -97,7 +108,7 @@ interface ClientOpt {
       @if (!loading && clientId && items.length === 0 && !error) {
 <div>
         <ui-empty-state
-          message="No recurring findings detected for this client. Good vendor performance."
+          message="No finding has been raised in more than one audit for this client."
           icon="check-circle"
         ></ui-empty-state>
       </div>
@@ -113,15 +124,15 @@ interface ClientOpt {
 <div class="space-y-4">
         <div class="grid grid-cols-2 md:grid-cols-3 gap-4">
           <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 text-center">
-            <span class="text-xs text-slate-500 uppercase">Repeat groups</span>
+            <span class="text-xs text-slate-500 uppercase">Recurring findings</span>
             <p class="text-2xl font-bold text-slate-800">{{ items.length }}</p>
           </div>
           <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 text-center">
-            <span class="text-xs text-slate-500 uppercase">Total occurrences</span>
+            <span class="text-xs text-slate-500 uppercase">Times raised in total</span>
             <p class="text-2xl font-bold text-amber-600">{{ totalOccurrences }}</p>
           </div>
           <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 text-center">
-            <span class="text-xs text-slate-500 uppercase">Audits affected</span>
+            <span class="text-xs text-slate-500 uppercase">Most audits with one finding</span>
             <p class="text-2xl font-bold text-rose-600">{{ maxAuditsAffected }}</p>
           </div>
         </div>
@@ -131,11 +142,10 @@ interface ClientOpt {
             <thead class="bg-slate-50 text-slate-600 text-xs uppercase">
               <tr>
                 <th class="px-4 py-3 text-left">Document</th>
-                <th class="px-4 py-3 text-left">Finding signature</th>
-                <th class="px-4 py-3 text-center">Audits</th>
-                <th class="px-4 py-3 text-center">Occurrences</th>
-                <th class="px-4 py-3 text-center">Max recurrence</th>
-                <th class="px-4 py-3 text-left">Last seen</th>
+                <th class="px-4 py-3 text-left">Finding</th>
+                <th class="px-4 py-3 text-left">Audits</th>
+                <th class="px-4 py-3 text-center">Times raised</th>
+                <th class="px-4 py-3 text-left">Last raised</th>
               </tr>
             </thead>
             <tbody>
@@ -147,15 +157,28 @@ interface ClientOpt {
                 <td class="px-4 py-3 font-medium text-slate-800">
                   {{ it.documentName || '—' }}
                 </td>
-                <td class="px-4 py-3 text-slate-600 font-mono text-xs">
-                  {{ it.signature }}
+                <td class="px-4 py-3 text-slate-600 max-w-md whitespace-normal break-words">
+                  {{ it.remark || 'No remark was recorded' }}
                 </td>
-                <td class="px-4 py-3 text-center">{{ it.audits }}</td>
+                <td class="px-4 py-3 text-slate-700">
+                  @if (it.auditRefs?.length) {
+                    <div class="flex flex-wrap gap-x-3 gap-y-1">
+                      @for (ref of it.auditRefs; track ref.auditId) {
+                        @if (ref.mine) {
+                          <a [routerLink]="['/auditor/audits', ref.auditId, 'workspace']" [queryParams]="{ tab: 'corrected' }"
+                             class="text-brand-600 hover:text-brand-800 font-semibold text-xs"
+                             [attr.aria-label]="'Open audit ' + (ref.auditCode || '')">{{ ref.auditCode || 'Audit' }}</a>
+                        } @else {
+                          <span class="text-xs text-slate-500" title="Assigned to another auditor">{{ ref.auditCode || 'Another audit' }}</span>
+                        }
+                      }
+                    </div>
+                  } @else {
+                    {{ it.audits }}
+                  }
+                </td>
                 <td class="px-4 py-3 text-center text-amber-700 font-semibold">
                   {{ it.occurrences }}
-                </td>
-                <td class="px-4 py-3 text-center">
-                  {{ it.maxRecurrenceCount ?? '—' }}
                 </td>
                 <td class="px-4 py-3 text-slate-500">
                   {{ it.lastSeenAt ? (it.lastSeenAt | date: 'mediumDate') : '—' }}
@@ -236,7 +259,7 @@ export class AuditorRepeatNcAnalyticsComponent implements OnInit, OnDestroy {
           this.error =
             err?.error?.message ||
             err?.message ||
-            'Failed to load repeat-NC analytics.';
+            'Recurring findings could not be loaded. Please retry.';
           return of({ items: [] as RepeatNcItem[] });
         }),
       )
