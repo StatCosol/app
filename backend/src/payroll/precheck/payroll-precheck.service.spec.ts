@@ -189,7 +189,7 @@ describe('PayrollPrecheckService — release gate', () => {
       .mockResolvedValue(report({ HIGH: 1, blockingHigh: 1 }));
     await expect(
       svc.assertReleasable('EMPLOYEE_RUN', RUN, 'PRE_APPROVE', user),
-    ).rejects.toThrow(/1 unresolved HIGH finding.*E001 MIN_WAGE_SHORTFALL/);
+    ).rejects.toThrow(/1 unresolved HIGH finding.*E001: min wage shortfall/);
   });
 
   it('releases once every HIGH is acknowledged; MEDIUM never blocks', async () => {

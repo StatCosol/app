@@ -311,8 +311,10 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
         const queryAuditId = query.get('auditId');
         const nextAuditId = paramAuditId || queryAuditId || null;
         this.initializeForAudit(nextAuditId);
-        const requestedTab = query.get('tab');
-        if (this.workspaceTabs.some(tab => tab.key === requestedTab)) this.activeTab = requestedTab as WorkspaceTabKey;
+        // Corrections only becomes a tab once the audit's non-compliances
+        // have loaded, so the request is kept and applied again then.
+        this.requestedTab = query.get('tab');
+        this.applyRequestedTab();
       });
   }
 
@@ -876,7 +878,17 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
   }
 
   // ─── Tab switching ─────────────────────────────
+  private requestedTab: string | null = null;
+
+  private applyRequestedTab(): void {
+    const wanted = this.requestedTab;
+    if (!wanted || !this.workspaceTabs.some(tab => tab.key === wanted)) return;
+    this.requestedTab = null;
+    this.activeTab = wanted as WorkspaceTabKey;
+  }
+
   switchTab(tab: typeof this.activeTab): void {
+    this.requestedTab = null;
     this.activeTab = tab;
     if (tab === 'info') this.loadAuditInfo();
     if (tab === 'history') this.loadSubmissionHistory();
@@ -921,7 +933,7 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
       takeUntil(this.scopeChanged$), takeUntil(this.destroy$),
       finalize(() => { this.loadingNc = false; this.cdr.markForCheck(); }),
     ).subscribe({
-      next: (res: any) => { this.nonCompliances = res?.items || []; this.ncSummary = res?.summary || {}; },
+      next: (res: any) => { this.nonCompliances = res?.items || []; this.ncSummary = res?.summary || {}; this.applyRequestedTab(); this.requestedTab = null; },
       error: () => this.toast.error('Failed to load non-compliances'),
     });
     // Phase 5 — also load NC overview (counts + recurring) for the banner

@@ -142,7 +142,7 @@ interface LoadResult {
                   </td>
                   <td class="num">{{ money(row.netSalary) }}</td>
                   <td>
-                    <span class="pill" [class.ok]="row.matchStatus === 'MATCHED'">{{ row.matchStatus || '-' }}</span>
+                    <span class="pill" [class.ok]="row.matchStatus === 'MATCHED'">{{ matchLabel(row.matchStatus) }}</span>
                     @if (row.mismatchReason) {
                       <small class="reason">{{ row.mismatchReason }}</small>
                     }
@@ -341,6 +341,15 @@ export class ContractorPayrollComputationPageComponent implements OnInit, OnDest
           };
         }),
       );
+  }
+
+  /** Same words as the Status filter above, not the stored code. */
+  matchLabel(status: unknown): string {
+    const code = String(status || '');
+    if (code === 'MATCHED') return 'Matched';
+    if (code === 'MISMATCH') return 'Mismatch';
+    if (code === 'NO_QUOTATION') return 'No quotation';
+    return code ? code.replace(/_/g, ' ').toLowerCase().replace(/^\w/, (c) => c.toUpperCase()) : '-';
   }
 
   total(key: string): number {

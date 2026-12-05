@@ -233,7 +233,11 @@ export class PayrollPrecheckService {
       const sample = report.findings
         .filter((f) => f.severity === 'HIGH' && !f.acknowledged)
         .slice(0, 5)
-        .map((f) => `${f.employeeCode ?? 'run'} ${f.ruleCode}`)
+        // Named in words: this sentence is shown to the person releasing pay.
+        .map(
+          (f) =>
+            `${f.employeeCode ?? 'whole run'}: ${String(f.ruleCode).replace(/^AI_/, 'AI ').replace(/_/g, ' ').toLowerCase()}`,
+        )
         .join(', ');
       throw new ConflictException(
         `Pre-release check: ${report.summary.blockingHigh} unresolved HIGH finding(s) (${sample}${

@@ -30,8 +30,17 @@ export interface ThreadMessage {
   attachments?: ThreadAttachment[];
 }
 
+/** An optional link from an open thread to the work it is about. */
+export interface ThreadContextLink {
+  label: string;
+  commands: unknown[];
+  queryParams?: Record<string, string>;
+}
+
 export interface ThreadDetail {
   id: string;
+  clientId?: string | null;
+  branchId?: string | null;
   type: ThreadType;
   status: ThreadStatus;
   subject: string;

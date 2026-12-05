@@ -472,7 +472,13 @@ export class AuditNcService {
               COUNT(*)::int               AS "occurrences",
               COUNT(DISTINCT nc.audit_id)::int AS "audits",
               MAX(nc.created_at)          AS "lastSeenAt",
-              MAX(nc.recurrence_count)::int AS "maxRecurrenceCount"
+              MAX(nc.recurrence_count)::int AS "maxRecurrenceCount",
+              (array_agg(nc.remark ORDER BY nc.created_at DESC))[1] AS "remark",
+              json_agg(DISTINCT jsonb_build_object(
+                'auditId', a.id,
+                'auditCode', a.audit_code,
+                'mine', COALESCE(a.assigned_auditor_id = $2::uuid, false)
+              )) AS "auditRefs"
          FROM audit_non_compliances nc
          JOIN audits a ON a.id = nc.audit_id
         WHERE a.client_id = $1
@@ -481,7 +487,7 @@ export class AuditNcService {
        HAVING COUNT(DISTINCT nc.audit_id) > 1
         ORDER BY COUNT(*) DESC, MAX(nc.created_at) DESC
         LIMIT 100`,
-      [clientId],
+      [clientId, user.userId ?? user.id],
     );
     return {
       clientId,
