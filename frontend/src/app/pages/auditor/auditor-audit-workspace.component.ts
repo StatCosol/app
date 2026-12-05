@@ -504,14 +504,23 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
     return this.checklistItems.filter((item) => item.status === 'NON_COMPLIED');
   }
 
+  /** The checklist point the finding in the form will be saved against. */
+  findingPointId = '';
+  get findingPoint(): any | null {
+    return this.findingPointId ? this.checklistItems.find((item) => item.id === this.findingPointId) || null : null;
+  }
+
   /**
-   * Checklist points marked Correction needed that no finding mentions yet.
-   * A finding carries no link to its checklist point, so a point counts as
-   * covered when a finding's text contains the point's name.
+   * Checklist points marked Correction needed that have no finding yet.
+   * A point is covered by a finding saved against it. Findings saved before
+   * that link existed carry none, so a finding whose text contains the
+   * point's name still counts.
    */
   get pointsWithoutFinding(): any[] {
-    const logged = this.observations.map((o) => `${o.observation || ''} ${o.elaboration || ''}`.toLowerCase());
+    const linked = new Set(this.observations.map((o) => o.checklistItemId).filter(Boolean));
+    const logged = this.observations.filter((o) => !o.checklistItemId).map((o) => `${o.observation || ''} ${o.elaboration || ''}`.toLowerCase());
     return this.nonCompliedItems.filter((item) => {
+      if (linked.has(item.id)) return false;
       const label = String(item.itemLabel || '').trim().toLowerCase();
       return label && !logged.some((text) => text.includes(label));
     });
@@ -528,6 +537,7 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
     this.discardCopilotDraft();
     this.copilotItemId = '';
     this.aiDraft = null;
+    this.findingPointId = item.id || '';
     this.observationForm = {
       categoryId: '',
       observation: label,
@@ -556,6 +566,8 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
         next: (draft) => {
           this.copilotDraft = draft;
           this.aiDraft = null;
+          // The draft is about the point picked in the dropdown.
+          this.findingPointId = this.copilotItemId;
           this.observationForm = {
             ...this.observationForm,
             // Same layout as the existing AI draft: title in Observation, wording in Elaboration.
@@ -1003,6 +1015,7 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
       .create({
         auditId: this.auditId,
         categoryId: this.observationForm.categoryId || undefined,
+        checklistItemId: this.findingPoint ? this.findingPointId : undefined,
         observation: this.observationForm.observation.trim(),
         consequences: this.observationForm.consequences.trim() || undefined,
         complianceRequirements: this.observationForm.complianceRequirements.trim() || undefined,
@@ -1022,6 +1035,7 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
         next: () => {
           this.toast.success('Observation added');
           this.recordCopilotObservation(saved);
+          this.findingPointId = '';
           this.observationForm = {
             categoryId: '',
             observation: '',
@@ -1609,7 +1623,7 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
     this.reportStage = null;
     this.reportUpdatedAt = null;
     this.aiDraft = null;
-    this.checklistItems = []; this.checklistSummary = {}; this.checklistTemplate = [];
+    this.checklistItems = []; this.checklistSummary = {}; this.checklistTemplate = []; this.findingPointId = '';
     this.checklistRemarks = {}; this.checklistDecisions = {}; this.checklistVerified = {}; this.checklistError = '';
     this.docRemarks = {};
     this.correctedRemarks = {};

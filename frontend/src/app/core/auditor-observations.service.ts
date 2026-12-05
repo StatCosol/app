@@ -27,6 +27,8 @@ export class AuditorObservationsService {
   create(data: {
     auditId: string;
     categoryId?: string;
+    /** Checklist point of this audit the finding is raised from. */
+    checklistItemId?: string;
     observation: string;
     consequences?: string;
     complianceRequirements?: string;

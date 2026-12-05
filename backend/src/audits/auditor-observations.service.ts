@@ -228,6 +228,7 @@ export class AuditorObservationsService {
       recommendation?: string;
       risk?: string;
       evidenceFilePaths?: string[];
+      checklistItemId?: string;
     },
   ) {
     return this.mutate(user, dto.auditId, (service) =>
@@ -248,6 +249,7 @@ export class AuditorObservationsService {
       recommendation?: string;
       risk?: string;
       evidenceFilePaths?: string[];
+      checklistItemId?: string;
     },
   ) {
     if (!dto.observation) {
@@ -255,6 +257,18 @@ export class AuditorObservationsService {
     }
 
     await this.verifyAuditorAccess(user.userId, dto.auditId);
+
+    // A finding may only point at a checklist point of its own audit.
+    if (dto.checklistItemId) {
+      const rows = await this.auditRepo.query(
+        'SELECT 1 FROM audit_checklist_items WHERE id=$1 AND audit_id=$2',
+        [dto.checklistItemId, dto.auditId],
+      );
+      if (!rows.length)
+        throw new BadRequestException(
+          'The checklist point does not belong to this audit',
+        );
+    }
 
     // Get next sequence number
     const lastObs = await this.observationRepo.findOne({
@@ -266,6 +280,7 @@ export class AuditorObservationsService {
     const observation = this.observationRepo.create({
       auditId: dto.auditId,
       categoryId: dto.categoryId || null,
+      checklistItemId: dto.checklistItemId || null,
       sequenceNumber,
       observation: dto.observation,
       consequences: dto.consequences || null,

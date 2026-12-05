@@ -781,6 +781,13 @@
           </div>
         }
 
+        @if (findingPoint; as linkedPoint) {
+          <p class="finding-link" role="status">
+            This finding will be saved against the checklist point <b>{{ linkedPoint.itemLabel }}</b>.
+            <button type="button" class="link" [disabled]="busy" (click)="findingPointId = ''">Remove the link</button>
+          </p>
+        }
+
         <div class="form-grid">
           <label>
             Category

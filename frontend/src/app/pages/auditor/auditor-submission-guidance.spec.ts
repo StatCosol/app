@@ -62,6 +62,10 @@ describe('Auditor submission guidance', () => {
     expect(c.observationForm).toEqual({ categoryId: '', observation: 'Fire Safety Certificate', consequences: '', complianceRequirements: '', elaboration: 'Expired in March', clause: '', recommendation: '', risk: 'MEDIUM' });
     expect(decide).toHaveBeenCalledWith('a1', 'd1', { decision: 'REJECT' });
     expect(c.copilotDraft).toBeNull(); expect(c.copilotItemId).toBe(''); expect(c.aiDraft).toBeNull();
+    expect(c.findingPointId).toBe('1'); expect(c.findingPoint?.itemLabel).toBe('Fire Safety Certificate');
+    // Once a finding is saved against the point it is covered, whatever its wording.
+    c.observations = [{ observation: 'NOC lapsed', checklistItemId: '1' }];
+    expect(c.pointsWithoutFinding.map(i => i.id)).toEqual(['2']);
   });
   it('has no blockers exactly when the audit can be submitted', () => {
     const c = workspace(); c.audit = { status: 'IN_PROGRESS' };
