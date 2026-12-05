@@ -363,29 +363,31 @@ export class TaskCenterService {
     // The record naming the auditor is not enough: an audit or query keeps
     // the auditor's id after the company assignment is removed or rotated.
     // The same current company and branch scope as stored tasks applies.
+    // Bound only for an auditor: PostgreSQL refuses a query that is handed
+    // a value its text never uses, which is every other role's query here.
+    const forAuditor = scope.role === 'AUDITOR' && !!scope.userId;
     const derivedScope: string[] = ['TRUE'];
-    if (scope.clientId)
+    if (forAuditor && scope.clientId)
       derivedScope.push(
         'derived.client_id = ' + bind(scope.clientId) + '::uuid',
       );
-    if (scope.clientIds !== undefined)
+    if (forAuditor && scope.clientIds !== undefined)
       derivedScope.push(
         'derived.client_id = ANY(' + bind(scope.clientIds) + '::uuid[])',
       );
-    if (scope.branchId)
+    if (forAuditor && scope.branchId)
       derivedScope.push(
         'derived.branch_id = ' + bind(scope.branchId) + '::uuid',
       );
-    else if (scope.branchIds !== undefined)
+    else if (forAuditor && scope.branchIds !== undefined)
       derivedScope.push(
         'derived.branch_id = ANY(' + bind(scope.branchIds) + '::uuid[])',
       );
-    const scopedSql =
-      scope.role === 'AUDITOR' && scope.userId
-        ? `SELECT stored.*, NULL::uuid AS audit_id FROM (${source.sql}) stored
+    const scopedSql = forAuditor
+      ? `SELECT stored.*, NULL::uuid AS audit_id FROM (${source.sql}) stored
            UNION ALL SELECT derived.* FROM (${this.auditorDerivedSql(bind(scope.userId), today)}) derived
            WHERE ${derivedScope.join(' AND ')}`
-        : source.sql;
+      : source.sql;
     const sql = `WITH scoped AS (${scopedSql}),
     named AS (SELECT t.*, c.client_name AS company_name, b.branchname AS branch_name,
       t.status NOT IN ('CLOSED','CANCELLED') AS active,

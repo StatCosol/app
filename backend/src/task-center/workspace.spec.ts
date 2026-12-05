@@ -85,6 +85,25 @@ describe('My Work request boundaries', () => {
     expect(scopeParam).not.toBeNull();
     expect(values[Number(scopeParam![1]) - 1]).toEqual([]);
   });
+  it.each([
+    { role: 'CRM', userId: 'u', clientIds: ['c'] },
+    { role: 'BRANCH', clientId: 'c', branchIds: ['a', 'b'] },
+    { role: 'CONTRACTOR', userId: 'u', clientId: 'c', branchId: 'b' },
+    { role: 'AUDITOR', userId: 'u', clientIds: ['c'], branchIds: ['b'] },
+    { role: 'AUDITOR', userId: 'u', clientId: 'c', branchId: 'b' },
+  ])('uses every value it binds, for %j', async (scope) => {
+    // PostgreSQL rejects a statement given more values than it references.
+    const query = jest.fn().mockResolvedValue([{}]);
+    const service = new TaskCenterService({ query } as any);
+    await service.getWorkspace(scope as any, { q: 'x', month: '2026-12' });
+    const [sql, values] = query.mock.calls[0];
+    const used = new Set(
+      [...String(sql).matchAll(/\$(\d+)/g)].map((m) => Number(m[1])),
+    );
+    expect([...used].sort((a, b) => a - b)).toEqual(
+      values.map((_: unknown, i: number) => i + 1),
+    );
+  });
   it('leaves every other role on stored tasks only', async () => {
     const query = jest.fn().mockResolvedValue([{}]);
     const service = new TaskCenterService({ query } as any);
