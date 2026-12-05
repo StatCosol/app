@@ -1,10 +1,13 @@
 import { Component, OnInit, OnDestroy, ChangeDetectorRef, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import { Subject } from 'rxjs';
 import { takeUntil, finalize, timeout } from 'rxjs/operators';
 
 import { AiApiService, AuditObservation } from '../../../core/ai-api.service';
+import { AuditsService } from '../../../core/audits.service';
+import { AuditorObservationsService } from '../../../core/auditor-observations.service';
 import { ToastService } from '../../../shared/toast/toast.service';
 import { FilterOptionsService } from '../../../shared/filters/services/filter-options.service';
 import { ClientOption } from '../../../shared/filters/models/filter.model';
@@ -24,6 +27,7 @@ import {
   imports: [
     CommonModule,
     FormsModule,
+    RouterLink,
     PageHeaderComponent,
     LoadingSpinnerComponent,
     EmptyStateComponent,
@@ -34,7 +38,7 @@ import {
   template: `
     <div class="max-w-7xl mx-auto px-4 sm:px-6 py-6">
       <ui-page-header title="AI Audit Insights"
-                      subtitle="Generate draft audit observations, review them and resolve issues">
+                      subtitle="Draft an observation from a finding, then add it to the audit. Drafts are reviewed by CRM or CCO.">
         <div slot="actions" class="flex items-center gap-3">
           <ui-button variant="secondary" [disabled]="loading" (clicked)="loadObservations()" icon="refresh" [iconOnly]="true" label="Refresh">Refresh</ui-button>
           <ui-button variant="primary" (clicked)="showGenerate = !showGenerate">
@@ -46,11 +50,11 @@ import {
       <!-- Generate Observation Form -->
       @if (showGenerate) {
 <div class="bg-amber-50 border border-amber-200 rounded-xl p-6 mb-6 shadow-sm">
-        <h3 class="text-lg font-semibold text-amber-900 mb-4">Generate AI Observation</h3>
+        <h3 class="text-lg font-semibold text-amber-900 mb-4">Draft an observation</h3>
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
           <div>
             <label class="block text-sm font-medium text-gray-700 mb-1">Client *</label>
-            <select [(ngModel)]="genForm.clientId"
+            <select [(ngModel)]="genForm.clientId" (ngModelChange)="onClientChange()"
                     class="w-full rounded-lg border-gray-300 shadow-sm focus:ring-amber-500 focus:border-amber-500 text-sm">
               <option value="">Select client...</option>
               @for (c of clients; track c) {
@@ -78,9 +82,15 @@ import {
                    class="w-full rounded-lg border-gray-300 shadow-sm focus:ring-amber-500 focus:border-amber-500 text-sm" />
           </div>
           <div>
-            <label class="block text-sm font-medium text-gray-700 mb-1">Audit ID (optional)</label>
-            <input type="text" [(ngModel)]="genForm.auditId" placeholder="Link to specific audit..."
-                   class="w-full rounded-lg border-gray-300 shadow-sm focus:ring-amber-500 focus:border-amber-500 text-sm" />
+            <label class="block text-sm font-medium text-gray-700 mb-1" for="ai-audit-audit">Audit (optional)</label>
+            <select id="ai-audit-audit" [(ngModel)]="genForm.auditId" [disabled]="!genForm.clientId || auditsLoading"
+                    class="w-full rounded-lg border-gray-300 shadow-sm focus:ring-amber-500 focus:border-amber-500 text-sm">
+              <option value="">{{ !genForm.clientId ? 'Select a client first' : auditsLoading ? 'Loading audits…' : clientAudits.length ? 'Not linked to an audit' : 'No audits assigned to you for this client' }}</option>
+              @for (a of clientAudits; track a.id) {
+<option [value]="a.id">{{ auditLabel(a) }}</option>
+}
+            </select>
+            <p class="text-xs text-gray-500 mt-1">A draft linked to an audit can be added to that audit as an observation.</p>
           </div>
         </div>
         <div class="mb-4">
@@ -109,7 +119,7 @@ import {
 <div>
           <ui-empty-state
             title="No Observations Yet"
-            message="Use the Generate button to create AI-powered audit observations from your findings.">
+            message="Use the Generate button to draft an observation from a finding.">
           </ui-empty-state>
         </div>
 }
@@ -123,15 +133,17 @@ import {
                 <div class="flex items-center gap-2 mb-1">
                   <h3 class="font-semibold text-gray-900">{{ displayTitle(obs) }}</h3>
                   <ui-status-badge [status]="obs.status"></ui-status-badge>
+                  @if (!isTemplate(obs)) {
                   <span class="px-2 py-0.5 text-xs font-medium rounded"
                         [ngClass]="{
                           'bg-red-100 text-red-700': obs.riskRating === 'CRITICAL' || obs.riskRating === 'HIGH',
                           'bg-yellow-100 text-yellow-700': obs.riskRating === 'MEDIUM',
                           'bg-green-100 text-green-700': obs.riskRating === 'LOW'
                         }">{{ obs.riskRating }}</span>
+                  }
                 </div>
                 <p class="text-sm text-gray-500">
-                  {{ humanize(obs.findingType) }} · {{ obs.createdAt | date:'mediumDate' }}
+                  @if (obs.findingType) { {{ humanize(obs.findingType) }} · }{{ obs.createdAt | date:'mediumDate' }}
                   @if (obs.applicableState) {
 <span> · {{ stateName(obs.applicableState) }}</span>
 }
@@ -148,14 +160,21 @@ import {
               <p class="text-sm text-gray-700">{{ obs.findingDescription }}</p>
             </div>
 
-            <!-- AI Generated Observation -->
+            @if (isTemplate(obs)) {
+<p class="text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-lg p-3 mb-3" role="note">
+              No AI analysis was available for this finding. The text below is a starting template only: the risk, legal reference, consequence and corrective action have not been assessed.
+            </p>
+}
+
+            <!-- Generated Observation -->
             @if (obs.observationText) {
 <div class="bg-amber-50 rounded-lg p-3 mb-3">
-              <p class="text-xs font-semibold text-amber-600 mb-1">AI OBSERVATION</p>
+              <p class="text-xs font-semibold text-amber-600 mb-1">{{ sourceHeading(obs) }}</p>
               <p class="text-sm text-gray-800 whitespace-pre-line">{{ obs.observationText }}</p>
             </div>
 }
 
+            @if (!isPlaceholderTemplate(obs)) {
             <div class="grid grid-cols-1 md:grid-cols-4 gap-4 text-sm">
               @if (obs.sectionReference) {
 <div>
@@ -175,15 +194,16 @@ import {
                 <p class="text-red-600 font-medium">₹{{ obs.fineEstimationMin | number:'1.0-0' }} – ₹{{ obs.fineEstimationMax | number:'1.0-0' }}</p>
               </div>
 }
-              @if (obs.correctiveAction) {
+              @if (obs.correctiveAction && !isTemplate(obs)) {
 <div>
                 <p class="text-xs text-gray-500 font-medium">Corrective Action</p>
                 <p class="text-gray-800">{{ obs.correctiveAction }}</p>
               </div>
 }
             </div>
+            }
 
-            @if (obs.confidenceScore) {
+            @if (obs.confidenceScore && !isTemplate(obs)) {
 <div class="mt-3 flex items-center gap-2">
               <span class="text-xs text-gray-500">AI Confidence:</span>
               <div class="w-24 h-2 bg-gray-200 rounded-full">
@@ -192,6 +212,19 @@ import {
               <span class="text-xs text-gray-600">{{ confidencePercent(obs.confidenceScore) }}%</span>
             </div>
 }
+
+            <div class="mt-4 flex flex-wrap items-center gap-3">
+              @if (addedAudit(obs); as audit) {
+                <span class="text-sm text-emerald-700">Added to the audit as an observation.</span>
+                <a class="text-sm font-semibold underline text-emerald-800" [routerLink]="['/auditor/audits', audit, 'workspace']">Open the audit to complete it</a>
+              } @else if (obs.auditId) {
+                <ui-button variant="secondary" size="sm" [disabled]="addingId === obs.id" (clicked)="addToAudit(obs)">
+                  {{ addingId === obs.id ? 'Adding…' : 'Add to audit as an observation' }}
+                </ui-button>
+              } @else {
+                <span class="text-xs text-gray-500">Not linked to an audit. To use it in one, draft it again with the audit selected.</span>
+              }
+            </div>
           </div>
         </div>
 }
@@ -208,11 +241,11 @@ import {
           <div class="space-y-4">
             <div class="grid grid-cols-2 gap-4 text-sm">
               <div><span class="text-gray-500">Status:</span> <ui-status-badge [status]="selectedObs.status"></ui-status-badge></div>
-              <div><span class="text-gray-500">Risk:</span> <span class="font-medium">{{ selectedObs.riskRating }}</span></div>
+              <div><span class="text-gray-500">Risk:</span> <span class="font-medium">{{ isTemplate(selectedObs) ? 'Not assessed' : selectedObs.riskRating }}</span></div>
               <div><span class="text-gray-500">Type:</span> <span>{{ humanize(selectedObs.findingType) }}</span></div>
               <div><span class="text-gray-500">State:</span> <span>{{ selectedObs.applicableState ? stateName(selectedObs.applicableState) : 'N/A' }}</span></div>
-              <div><span class="text-gray-500">Timeline:</span> <span>{{ selectedObs.timelineDays || 'N/A' }} days</span></div>
-              <div><span class="text-gray-500">Model:</span> <span>{{ selectedObs.aiModel || 'Rule-based' }}</span></div>
+              <div><span class="text-gray-500">Timeline:</span> <span>{{ selectedObs.timelineDays ? selectedObs.timelineDays + ' days' : 'Not set' }}</span></div>
+              <div><span class="text-gray-500">Source:</span> <span>{{ sourceLabel(selectedObs) }}</span></div>
             </div>
             @if (selectedObs.findingDescription) {
 <div>
@@ -222,17 +255,17 @@ import {
 }
             @if (selectedObs.observationText) {
 <div>
-              <h4 class="font-semibold text-sm mb-1">AI Observation</h4>
+              <h4 class="font-semibold text-sm mb-1">{{ isTemplate(selectedObs) ? 'Draft text (no AI analysis)' : 'Observation' }}</h4>
               <p class="text-sm text-gray-700 bg-amber-50 rounded p-3 whitespace-pre-line">{{ selectedObs.observationText }}</p>
             </div>
 }
-            @if (selectedObs.correctiveAction) {
+            @if (selectedObs.correctiveAction && !isTemplate(selectedObs)) {
 <div>
               <h4 class="font-semibold text-sm mb-1">Corrective Action</h4>
               <p class="text-sm text-gray-700 bg-green-50 rounded p-3">{{ selectedObs.correctiveAction }}</p>
             </div>
 }
-            @if (selectedObs.stateSpecificRules) {
+            @if (selectedObs.stateSpecificRules && !isTemplate(selectedObs)) {
 <div>
               <h4 class="font-semibold text-sm mb-1">State-Specific Rules</h4>
               <p class="text-sm text-gray-700 bg-yellow-50 rounded p-3">{{ selectedObs.stateSpecificRules }}</p>
@@ -260,6 +293,12 @@ export class AuditorAiAuditComponent implements OnInit, OnDestroy {
   observations: AuditObservation[] = [];
   selectedObs: AuditObservation | null = null;
   clients: ClientOption[] = [];
+  /** Audits assigned to this auditor for the client chosen in the form. */
+  clientAudits: any[] = [];
+  auditsLoading = false;
+  addingId = '';
+  /** Draft id -> audit it was added to, for this visit to the page. */
+  private readonly added = new Map<string, string>();
 
   genForm = {
     clientId: '',
@@ -274,6 +313,8 @@ export class AuditorAiAuditComponent implements OnInit, OnDestroy {
     private cdr: ChangeDetectorRef,
     private toast: ToastService,
     private filterOptions: FilterOptionsService,
+    private observationsApi: AuditorObservationsService,
+    private audits: AuditsService,
   ) {}
 
   ngOnInit(): void {
@@ -344,13 +385,103 @@ export class AuditorAiAuditComponent implements OnInit, OnDestroy {
           this.observations.unshift(obs);
           this.showGenerate = false;
           this.genForm = { clientId: '', auditId: '', findingType: '', findingDescription: '', applicableState: '' };
-          this.toast.success('Observation generated successfully!');
+          this.clientAudits = [];
+          if (this.isTemplate(obs)) this.toast.info('No AI analysis was available. A starting template was saved: complete it yourself.');
+          else this.toast.success('Draft observation ready. Check it against the evidence before using it.');
           this.cdr.markForCheck();
         },
         error: (err) => {
           const message = err?.error?.message;
           this.toast.error(typeof message === 'string' && message ? message : 'Failed to generate observation.');
           this.cdr.markForCheck();
+        },
+      });
+  }
+
+  /** No model recorded means no AI or library result: the server's plain template. */
+  isTemplate(obs: AuditObservation | null | undefined): boolean {
+    return !String(obs?.aiModel || '').trim();
+  }
+
+  /**
+   * Templates saved before the fix carry a placeholder section, a fixed fine
+   * range and boilerplate steps that were never assessed: do not show them.
+   */
+  isPlaceholderTemplate(obs: AuditObservation | null | undefined): boolean {
+    return this.isTemplate(obs) && /applicable section under relevant labour law/i.test(String(obs?.sectionReference || ''));
+  }
+
+  sourceLabel(obs: AuditObservation | null | undefined): string {
+    const model = String(obs?.aiModel || '').trim();
+    if (!model) return 'Template, no AI analysis';
+    return model.startsWith('library:') ? 'Approved remark library' : `AI (${model})`;
+  }
+
+  sourceHeading(obs: AuditObservation): string {
+    const model = String(obs?.aiModel || '').trim();
+    if (!model) return 'DRAFT TEXT · NO AI ANALYSIS';
+    return model.startsWith('library:') ? 'FROM THE APPROVED REMARK LIBRARY' : 'AI DRAFT';
+  }
+
+  auditLabel(audit: any): string {
+    const code = audit?.auditCode || audit?.audit_code || 'Audit';
+    const branch = audit?.branchName || audit?.branch?.branchName || audit?.branch_name || '';
+    const type = this.humanize(audit?.auditType || audit?.audit_type || '');
+    return [code, branch, type].filter(Boolean).join(' · ');
+  }
+
+  onClientChange(): void {
+    this.genForm.auditId = '';
+    this.clientAudits = [];
+    const clientId = this.genForm.clientId;
+    if (!clientId) return;
+    this.auditsLoading = true;
+    this.audits.auditorListAllAudits('ACTUAL', { clientId })
+      .pipe(takeUntil(this.destroy$), timeout(10000), finalize(() => { this.auditsLoading = false; this.cdr.markForCheck(); }))
+      .subscribe({
+        next: (rows: any[]) => {
+          if (this.genForm.clientId !== clientId) return;
+          this.clientAudits = (rows || []).filter((a: any) => String(a?.clientId || a?.client_id || clientId) === clientId);
+        },
+        error: () => this.toast.error('Failed to load the audits for this client.'),
+      });
+  }
+
+  addedAudit(obs: AuditObservation): string | null {
+    return this.added.get(obs.id) || null;
+  }
+
+  /** Copies the draft into its audit as an observation; the auditor completes it there. */
+  addToAudit(obs: AuditObservation): void {
+    if (!obs?.auditId || this.addingId || this.added.has(obs.id)) return;
+    const auditId = obs.auditId;
+    const text = (value: string | null | undefined) => String(value || '').trim() || undefined;
+    const risk = String(obs.riskRating || '').toUpperCase();
+    this.addingId = obs.id;
+    this.cdr.markForCheck();
+    this.observationsApi
+      .create({
+        auditId,
+        observation: this.displayTitle(obs).replace(/^Non-Compliance:\s*/i, '') || obs.findingDescription,
+        elaboration: text(obs.observationText),
+        clause: this.isPlaceholderTemplate(obs) ? undefined : text(obs.sectionReference),
+        consequences: this.isPlaceholderTemplate(obs) ? undefined : text(obs.consequence),
+        // Older templates carry the same boilerplate steps and state text even
+        // where the section is a real coded one; a template never supplies these.
+        recommendation: this.isTemplate(obs) ? undefined : text(obs.correctiveAction),
+        complianceRequirements: this.isTemplate(obs) ? undefined : text(obs.stateSpecificRules),
+        // A template carries no assessed risk; the auditor sets it in the audit.
+        risk: !this.isTemplate(obs) && ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'].includes(risk) ? risk : undefined,
+      })
+      .pipe(takeUntil(this.destroy$), timeout(15000), finalize(() => { this.addingId = ''; this.cdr.markForCheck(); }))
+      .subscribe({
+        next: () => {
+          this.added.set(obs.id, auditId);
+          this.toast.success('Added to the audit as an observation. Open the audit to set the risk and recommendation.');
+        },
+        error: (err) => {
+          const message = err?.error?.message;
+          this.toast.error(typeof message === 'string' && message ? message : 'Failed to add the observation to the audit.');
         },
       });
   }

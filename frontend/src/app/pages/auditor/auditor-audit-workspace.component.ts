@@ -1191,7 +1191,8 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
         next: (draft) => {
           this.aiDraft = draft;
           this.applyAiDraftToForm(draft);
-          this.toast.success('AI draft applied to the observation form');
+          if (draft.aiModel) this.toast.success('AI draft applied to the observation form');
+          else this.toast.info('No AI analysis was available. A starting template was placed in the form: add the clause, consequences and recommendation yourself.');
         },
         error: (err) => {
           this.toast.error(err?.error?.message || 'Failed to generate AI draft');
@@ -1911,12 +1912,14 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
     this.observationForm = {
       ...this.observationForm,
       observation: draft.observationTitle?.trim() || this.observationForm.observation,
-      consequences: draft.consequence?.trim() || '',
-      complianceRequirements: this.buildAiComplianceRequirements(draft),
-      elaboration: draft.observationText?.trim() || '',
-      clause: draft.sectionReference?.trim() || '',
-      recommendation: draft.correctiveAction?.trim() || '',
-      risk: this.normalizeRisk(draft.riskRating),
+      // A field the draft leaves empty never erases what the auditor typed.
+      consequences: draft.consequence?.trim() || this.observationForm.consequences,
+      complianceRequirements: this.buildAiComplianceRequirements(draft) || this.observationForm.complianceRequirements,
+      elaboration: draft.observationText?.trim() || this.observationForm.elaboration,
+      clause: draft.sectionReference?.trim() || this.observationForm.clause,
+      recommendation: draft.correctiveAction?.trim() || this.observationForm.recommendation,
+      // A template (no model) carries no assessed risk.
+      risk: draft.aiModel ? this.normalizeRisk(draft.riskRating) : this.observationForm.risk,
     };
   }
 

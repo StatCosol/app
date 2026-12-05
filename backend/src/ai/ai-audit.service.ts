@@ -262,31 +262,31 @@ export class AiAuditService {
       },
     };
 
-    const rule = ruleMap[type] || {
-      section: 'Applicable section under relevant labour law',
-      consequence:
-        'Potential penalty including fine and/or prosecution under applicable Act.',
-      fineMin: 5000,
-      fineMax: 100000,
-    };
+    // No AI analysis ran. Without a rule for this finding type nothing legal is
+    // known, so nothing is stated: an invented section, penalty range, risk or
+    // confidence would be read by the auditor as an assessment.
+    const rule = ruleMap[type];
 
     return {
       // Name the finding itself; the type code ("NON_COMPLIANCE") read as noise.
       observationTitle: `Non-Compliance: ${
         finding.length > 80 ? `${finding.slice(0, 77).trimEnd()}…` : finding
       }`,
-      observationText: `During the audit, the following non-compliance was identified:\n\n${finding}\n\nThis constitutes a violation under ${rule.section}. ${state ? `State-specific rules of ${state} may apply.` : ''}`,
-      consequence: rule.consequence,
-      sectionReference: rule.section,
-      fineEstimationMin: rule.fineMin,
-      fineEstimationMax: rule.fineMax,
-      riskRating: rule.fineMax >= 100000 ? 'HIGH' : 'MEDIUM',
-      correctiveAction: `1. Immediately address the identified non-compliance.\n2. Calculate and pay arrears/interest if applicable.\n3. File revised returns if needed.\n4. Implement preventive controls to avoid recurrence.\n5. Document corrective actions taken.`,
-      timelineDays: rule.fineMax >= 100000 ? 15 : 30,
-      stateSpecificRules: state
-        ? `Refer to ${state} Shops & Establishments Act and state-specific labour rules for additional applicability.`
-        : '',
-      confidenceScore: 60, // lower confidence for fallback
+      observationText: rule
+        ? `During the audit, the following non-compliance was identified:\n\n${finding}\n\nThis constitutes a violation under ${rule.section}.${state ? ` State-specific rules of ${state} may apply.` : ''}`
+        : `During the audit, the following was identified:\n\n${finding}`,
+      consequence: rule?.consequence || '',
+      sectionReference: rule?.section || '',
+      fineEstimationMin: rule?.fineMin ?? null,
+      fineEstimationMax: rule?.fineMax ?? null,
+      // Not assessed: the column default, never a rating derived from a fine.
+      riskRating: 'MEDIUM',
+      correctiveAction: '',
+      timelineDays: null,
+      stateSpecificRules: '',
+      // A template has no confidence. aiModel stays null, which is how the
+      // screens tell a template from an AI or library result.
+      confidenceScore: null,
     };
   }
 

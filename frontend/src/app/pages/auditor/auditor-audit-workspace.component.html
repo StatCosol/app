@@ -874,8 +874,8 @@
         @if (aiDraft) {
 <div class="guardrail-card">
           <div class="guardrail-row">
-            <span class="guardrail-label">AI Draft</span>
-            <span class="guardrail-ok">{{ aiDraft.aiModel || 'Rule-based' }}</span>
+            <span class="guardrail-label">{{ aiDraft.aiModel ? 'AI Draft' : 'Draft' }}</span>
+            <span class="guardrail-ok">{{ aiDraft.aiModel || 'Template, no AI analysis' }}</span>
           </div>
           <div class="guardrail-row">
             <span class="guardrail-label">Suggested Risk</span>

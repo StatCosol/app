@@ -28,7 +28,33 @@ describe('AI audit fallback observation', () => {
     expect(fb.observationTitle).toBe(
       'Non-Compliance: contract employees are not covered under PF',
     );
-    expect(fb.confidenceScore).toBe(60);
+    expect(fb.confidenceScore).toBeNull();
+  });
+
+  it('states nothing legal when no rule covers the finding type', () => {
+    const fb = fallback('Fire NOC expired in March 2026', 'NON_COMPLIANCE');
+    expect(fb.observationText).toBe(
+      'During the audit, the following was identified:\n\nFire NOC expired in March 2026',
+    );
+    expect(fb.sectionReference).toBe('');
+    expect(fb.consequence).toBe('');
+    expect(fb.fineEstimationMin).toBeNull();
+    expect(fb.fineEstimationMax).toBeNull();
+    expect(fb.correctiveAction).toBe('');
+    expect(fb.stateSpecificRules).toBe('');
+    expect(fb.timelineDays).toBeNull();
+    expect(fb.confidenceScore).toBeNull();
+    expect(fb.aiModel).toBeUndefined();
+  });
+
+  it('keeps the coded section and penalty for a finding type it has a rule for', () => {
+    const fb = fallback('PF remitted short for October', 'PF_SHORT_REMITTANCE');
+    expect(fb.sectionReference).toContain('Section 14B');
+    expect(fb.fineEstimationMax).toBe(500000);
+    expect(fb.observationText).toContain('Section 14B');
+    expect(fb.riskRating).toBe('MEDIUM');
+    expect(fb.correctiveAction).toBe('');
+    expect(fb.confidenceScore).toBeNull();
   });
 
   it('shortens a long finding in the title', () => {
