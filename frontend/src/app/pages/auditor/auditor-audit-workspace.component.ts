@@ -376,7 +376,7 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
       },
       {
         key: 'findings',
-        label: 'Findings & remarks',
+        label: 'Observations',
         meta: `${this.observations.length} findings`,
       },
       {
@@ -504,6 +504,11 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
     return this.checklistItems.filter((item) => item.status === 'NON_COMPLIED');
   }
 
+  /** Name of a checklist point of this audit, for showing against a saved observation. */
+  pointLabel(id: string | null | undefined): string {
+    return id ? String(this.checklistItems.find((item) => item.id === id)?.itemLabel || '') : '';
+  }
+
   /** The checklist point the finding in the form will be saved against. */
   findingPointId = '';
   get findingPoint(): any | null {
@@ -548,7 +553,7 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
       recommendation: '',
       risk: 'MEDIUM',
     };
-    this.toast.info('Point placed in the form below. Add the risk and recommendation, then add the finding.');
+    this.toast.info('Point placed in the form below. Add the risk and recommendation, then add the observation.');
   }
 
   onCopilotApplied(): void {

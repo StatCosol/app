@@ -81,6 +81,17 @@ describe('Auditor submission guidance', () => {
     expect(c.findingPointId).toBe('A'); expect(c.copilotItemId).toBe('A');
     expect(c.findingPoint?.itemLabel).toBe('Point A');
   });
+  it('names the checklist point of a linked observation, and keeps a missing observation out of the blockers', () => {
+    const c = workspace(); c.audit = { status: 'IN_PROGRESS' };
+    c.checklistItems = [{ id: '1', status: 'NON_COMPLIED', itemLabel: 'Fire Safety Certificate' }];
+    c.checklistSummary = { pending: 0 }; c.checklistTemplate = []; c.nonCompliances = []; c.observations = [];
+    expect(c.pointLabel('1')).toBe('Fire Safety Certificate');
+    expect(c.pointLabel('gone')).toBe(''); expect(c.pointLabel(null)).toBe('');
+    // A reminder only: the server does not require an observation per point.
+    expect(c.pointsWithoutFinding).toHaveLength(1);
+    expect(c.submitBlockers.some(b => /observation/i.test(b.text))).toBe(false);
+    expect(c.workspaceTabs.find(t => t.key === 'findings')?.label).toBe('Observations');
+  });
   it('has no blockers exactly when the audit can be submitted', () => {
     const c = workspace(); c.audit = { status: 'IN_PROGRESS' };
     c.checklistItems = [{ status: 'COMPLIED' }]; c.checklistSummary = { pending: 0 }; c.checklistTemplate = [];

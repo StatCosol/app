@@ -104,7 +104,7 @@
         <span class="sub">{{ correctedPendingReviewCount }} corrected upload(s) ready</span>
       </article>
       <article class="summary-card summary-card--info">
-        <span class="label">Open Findings</span>
+        <span class="label">Open Observations</span>
         <strong>{{ openObservationsCount }}</strong>
         <span class="sub">{{ highRiskCount }} high or critical</span>
       </article>
@@ -597,6 +597,13 @@
           </div>
         }
 
+        @if (canReviewDocuments && pointsWithoutFinding.length) {
+          <div class="submit-reminder" role="status">
+            <span>{{ pointsWithoutFinding.length === 1 ? '1 checklist point is' : pointsWithoutFinding.length + ' checklist points are' }} marked Correction needed with no observation recorded. This does not stop submission, but the report's observations will not mention {{ pointsWithoutFinding.length === 1 ? 'it' : 'them' }}.</span>
+            <button type="button" class="link-button" (click)="switchTab('findings')">Open observations</button>
+          </div>
+        }
+
         @if (['COMPLETED', 'CLOSED'].includes(statusKey(auditDetail.status))) {
 <div class="py-3">
           <div class="flex items-center gap-2.5 mb-3">
@@ -762,19 +769,19 @@
     @if (activeTab === 'findings') {
       <section class="card mb-5">
         <header class="section-head">
-          <h2>Findings And Observations</h2>
+          <h2>Observations</h2>
           <span>{{ observations.length }} logged</span>
         </header>
         <p class="section-intro">Capture issues, risks, legal references, and corrective actions before final submission.</p>
 
         @if (pointsWithoutFinding.length) {
           <div class="points-without-finding" role="status">
-            <strong>{{ pointsWithoutFinding.length === 1 ? '1 checklist point is' : pointsWithoutFinding.length + ' checklist points are' }} marked Correction needed with no finding yet</strong>
+            <strong>{{ pointsWithoutFinding.length === 1 ? '1 checklist point is' : pointsWithoutFinding.length + ' checklist points are' }} marked Correction needed with no observation yet</strong>
             <ul>
               @for (item of pointsWithoutFinding; track item.id) {
                 <li>
                   <span><b>{{ item.itemLabel }}</b>@if (item.remarks) { — {{ item.remarks }} }</span>
-                  <button type="button" class="link-button" [disabled]="busy" (click)="startFindingFromPoint(item)">Start a finding</button>
+                  <button type="button" class="link-button" [disabled]="busy" (click)="startFindingFromPoint(item)">Start an observation</button>
                 </li>
               }
             </ul>
@@ -783,7 +790,7 @@
 
         @if (findingPoint; as linkedPoint) {
           <p class="finding-link" role="status">
-            This finding will be saved against the checklist point <b>{{ linkedPoint.itemLabel }}</b>.
+            This observation will be saved against the checklist point <b>{{ linkedPoint.itemLabel }}</b>.
             <button type="button" class="link" [disabled]="busy" (click)="findingPointId = ''">Remove the link</button>
           </p>
         }
@@ -906,6 +913,7 @@
                 <td>
                   <div class="strong">{{ obs.observation || '-' }}</div>
                   <div class="minor">{{ obs.clause || '-' }}</div>
+                  @if (pointLabel(obs.checklistItemId); as point) { <div class="minor">Checklist point: {{ point }}</div> }
                 </td>
                 <td><span [class]="riskClass(obs.risk)">{{ obs.risk || 'LOW' }}</span></td>
                 <td><span [class]="statusClass(obs.status)">{{ formatLabel(obs.status || 'OPEN') }}</span></td>
