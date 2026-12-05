@@ -541,7 +541,7 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
     this.busy = true;
     this.observationsApi
       .update(id, {
-        ...(form.categoryId ? { categoryId: form.categoryId } : {}),
+        categoryId: form.categoryId || null,
         observation: form.observation.trim(),
         consequences: form.consequences.trim(),
         complianceRequirements: form.complianceRequirements.trim(),
@@ -673,6 +673,8 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
       .pipe(takeUntil(this.scopeChanged$), takeUntil(this.destroy$), finalize(() => { this.copilotDrafting = false; this.cdr.markForCheck(); }))
       .subscribe({
         next: (draft) => {
+          // A point-specific draft creates a finding, never edits the previously loaded one.
+          this.cancelObservationEdit();
           this.copilotDraft = draft;
           this.aiDraft = null;
           // The draft is about the point it was requested for; show that point again.
