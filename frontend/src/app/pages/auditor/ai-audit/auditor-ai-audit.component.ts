@@ -194,7 +194,7 @@ import {
                 <p class="text-red-600 font-medium">₹{{ obs.fineEstimationMin | number:'1.0-0' }} – ₹{{ obs.fineEstimationMax | number:'1.0-0' }}</p>
               </div>
 }
-              @if (obs.correctiveAction) {
+              @if (obs.correctiveAction && !isTemplate(obs)) {
 <div>
                 <p class="text-xs text-gray-500 font-medium">Corrective Action</p>
                 <p class="text-gray-800">{{ obs.correctiveAction }}</p>
@@ -259,13 +259,13 @@ import {
               <p class="text-sm text-gray-700 bg-amber-50 rounded p-3 whitespace-pre-line">{{ selectedObs.observationText }}</p>
             </div>
 }
-            @if (selectedObs.correctiveAction && !isPlaceholderTemplate(selectedObs)) {
+            @if (selectedObs.correctiveAction && !isTemplate(selectedObs)) {
 <div>
               <h4 class="font-semibold text-sm mb-1">Corrective Action</h4>
               <p class="text-sm text-gray-700 bg-green-50 rounded p-3">{{ selectedObs.correctiveAction }}</p>
             </div>
 }
-            @if (selectedObs.stateSpecificRules && !isPlaceholderTemplate(selectedObs)) {
+            @if (selectedObs.stateSpecificRules && !isTemplate(selectedObs)) {
 <div>
               <h4 class="font-semibold text-sm mb-1">State-Specific Rules</h4>
               <p class="text-sm text-gray-700 bg-yellow-50 rounded p-3">{{ selectedObs.stateSpecificRules }}</p>
@@ -436,13 +436,12 @@ export class AuditorAiAuditComponent implements OnInit, OnDestroy {
     const clientId = this.genForm.clientId;
     if (!clientId) return;
     this.auditsLoading = true;
-    this.audits.auditorListAudits({ clientId, page: 1, pageSize: 100 })
+    this.audits.auditorListAllAudits('ACTUAL', { clientId })
       .pipe(takeUntil(this.destroy$), timeout(10000), finalize(() => { this.auditsLoading = false; this.cdr.markForCheck(); }))
       .subscribe({
-        next: (res: any) => {
+        next: (rows: any[]) => {
           if (this.genForm.clientId !== clientId) return;
-          const rows = Array.isArray(res) ? res : res?.data || res?.items || [];
-          this.clientAudits = rows.filter((a: any) => String(a?.clientId || a?.client_id || clientId) === clientId);
+          this.clientAudits = (rows || []).filter((a: any) => String(a?.clientId || a?.client_id || clientId) === clientId);
         },
         error: () => this.toast.error('Failed to load the audits for this client.'),
       });
@@ -467,8 +466,10 @@ export class AuditorAiAuditComponent implements OnInit, OnDestroy {
         elaboration: text(obs.observationText),
         clause: this.isPlaceholderTemplate(obs) ? undefined : text(obs.sectionReference),
         consequences: this.isPlaceholderTemplate(obs) ? undefined : text(obs.consequence),
-        recommendation: this.isPlaceholderTemplate(obs) ? undefined : text(obs.correctiveAction),
-        complianceRequirements: this.isPlaceholderTemplate(obs) ? undefined : text(obs.stateSpecificRules),
+        // Older templates carry the same boilerplate steps and state text even
+        // where the section is a real coded one; a template never supplies these.
+        recommendation: this.isTemplate(obs) ? undefined : text(obs.correctiveAction),
+        complianceRequirements: this.isTemplate(obs) ? undefined : text(obs.stateSpecificRules),
         // A template carries no assessed risk; the auditor sets it in the audit.
         risk: !this.isTemplate(obs) && ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'].includes(risk) ? risk : undefined,
       })

@@ -6,7 +6,7 @@ function setup() {
   const api = { generateAuditObservation: vi.fn((_body: unknown) => of({ id: 'observation' } as any)) };
   const toast = { error: vi.fn(), success: vi.fn(), info: vi.fn() };
   const observations = { create: vi.fn((_body: unknown) => of({ id: 'saved' } as any)) };
-  const audits = { auditorListAudits: vi.fn((_params: unknown) => of({ data: [{ id: 'audit-1', auditCode: 'AUD-1', branchName: 'Pune', auditType: 'FACTORY', clientId: 'company' }] })) };
+  const audits = { auditorListAllAudits: vi.fn((_scope: unknown, _filters: unknown) => of([{ id: 'audit-1', auditCode: 'AUD-1', branchName: 'Pune', auditType: 'FACTORY', clientId: 'company' }])) };
   const component = new AuditorAiAuditComponent(api as any, { markForCheck: vi.fn() } as any, toast as any, {} as any, observations as any, audits as any);
   component.showGenerate = true;
   component.genForm = { clientId: 'company', auditId: 'audit', findingType: '', findingDescription: '  Test finding  ', applicableState: '' };
@@ -69,7 +69,8 @@ describe('AI observation generation form', () => {
   it('offers the auditor their audits for the chosen client instead of a typed id', () => {
     const { component, audits } = setup();
     component.genForm.clientId = 'company'; component.onClientChange();
-    expect(audits.auditorListAudits).toHaveBeenCalledWith(expect.objectContaining({ clientId: 'company' }));
+    // Every page, not the first one: the list replaces a typed audit id.
+    expect(audits.auditorListAllAudits).toHaveBeenCalledWith('ACTUAL', { clientId: 'company' });
     expect(component.genForm.auditId).toBe('');
     expect(component.clientAudits).toHaveLength(1);
     expect(component.auditLabel(component.clientAudits[0])).toBe('AUD-1 · Pune · Factory');
@@ -84,9 +85,13 @@ describe('AI observation generation form', () => {
     expect(component.addedAudit(draft)).toBe('audit-1');
     component.addToAudit({ id: 'd2', auditId: null } as any);
     expect(observations.create).toHaveBeenCalledTimes(1);
-    const ai: any = { ...draft, id: 'd3', aiModel: 'gpt-4o', riskRating: 'HIGH' };
+    // An older template with a real coded section keeps the section, never its boilerplate steps.
+    const coded: any = { ...draft, id: 'd4', sectionReference: 'Section 14B, EPF Act', consequence: 'Damages', correctiveAction: '1. Immediately address the identified non-compliance.', stateSpecificRules: 'Refer to Telangana Shops & Establishments Act' };
+    component.addToAudit(coded);
+    expect(observations.create).toHaveBeenLastCalledWith(expect.objectContaining({ clause: 'Section 14B, EPF Act', consequences: 'Damages', recommendation: undefined, complianceRequirements: undefined }));
+    const ai: any = { ...draft, id: 'd3', aiModel: 'gpt-4o', riskRating: 'HIGH', correctiveAction: 'Renew the NOC' };
     component.addToAudit(ai);
-    expect(observations.create).toHaveBeenLastCalledWith(expect.objectContaining({ risk: 'HIGH' }));
+    expect(observations.create).toHaveBeenLastCalledWith(expect.objectContaining({ risk: 'HIGH', recommendation: 'Renew the NOC' }));
     component.ngOnDestroy();
   });
 
