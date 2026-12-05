@@ -113,7 +113,7 @@ describe('Auditor submission guidance', () => {
     c.observationForm.risk = 'HIGH'; c.observationForm.recommendation = ' Maintain the register ';
     c.submitObservation();
     expect(c.observationsApi.update).toHaveBeenCalledWith('o1', expect.objectContaining({ risk: 'HIGH', recommendation: 'Maintain the register', observation: 'Form XII' }));
-    expect(c.observationsApi.update.mock.calls[0][1]).not.toHaveProperty('categoryId');
+    expect(c.observationsApi.update.mock.calls[0][1]).toHaveProperty('categoryId', null);
     update$.next({}); update$.complete();
     expect(c.editingObservationId).toBe(''); expect(c.observationForm.observation).toBe('');
     expect(c.canEditObservation({ id: 'o2', status: 'CLOSED' })).toBe(false);
