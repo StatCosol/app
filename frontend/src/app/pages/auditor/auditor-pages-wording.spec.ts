@@ -7,7 +7,7 @@ describe('auditor pages say things in words', () => {
   it('names an overdue non-compliance status and who it is waiting on', () => {
     const page = new AuditorOverdueNcsComponent({} as any, {} as any);
     expect(page.statusLabel('AWAITING_REUPLOAD')).toBe('Waiting for corrected document');
-    expect(page.statusLabel('NC_RAISED')).toBe('Raised, correction not yet requested');
+    expect(page.statusLabel('NC_RAISED')).toBe('Correction still due');
     // An unknown code is still shown readable, never raw.
     expect(page.statusLabel('SOME_NEW_STATE')).toBe('Some new state');
     expect(page.waitingOn({ requestedToRole: 'CONTRACTOR' } as any)).toBe('the contractor');

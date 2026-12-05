@@ -181,7 +181,9 @@ export class AuditorOverdueNcsComponent implements OnInit, OnDestroy {
   /** The stored codes are internal; say what the auditor is waiting for. */
   statusLabel(status: string): string {
     if (status === 'AWAITING_REUPLOAD') return 'Waiting for corrected document';
-    if (status === 'NC_RAISED') return 'Raised, correction not yet requested';
+    // Every row here has a correction date, so a correction was asked for. A
+    // rejected corrected upload also returns to this status with its date kept.
+    if (status === 'NC_RAISED') return 'Correction still due';
     return String(status || '').replace(/_/g, ' ').toLowerCase().replace(/^\w/, (c) => c.toUpperCase());
   }
 
