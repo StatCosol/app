@@ -182,7 +182,7 @@ async function verifyLegacyReconstruction(client) {
   const fixtureAudit = {id:audit,clientId:client,auditCode:'TEST-LEGACY-RECONSTRUCTION',notes:'TEST ONLY isolated reconstruction',score:62};
   const repo = {findOne:async()=>fixtureAudit};
   const unexpectedDelivery = () => { throw new Error('Synthetic fixtures must not send notifications'); };
-  const output = new AuditOutputEngineService(repo,{}, {}, {createTicket:unexpectedDelivery}, {sendAuditReportReady:unexpectedDelivery}, db);
+  const output = new AuditOutputEngineService(repo,{}, {}, {createTicket:unexpectedDelivery,notifyUser:unexpectedDelivery}, {sendAuditReportReady:unexpectedDelivery}, db);
   const managerFor = manager => ({
     query:manager.query.bind(manager), getRepository:()=>repo,
   });

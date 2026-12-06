@@ -93,19 +93,16 @@ export class AuditNcEscalationJob {
           `Deadline was: ${nc.vendorWindowUntil}\n` +
           `Status: ${nc.status}`;
 
-        // Notify the auditor
+        // Remind the audit's auditor directly. Their My Work queue already
+        // lists the overdue correction; this is the dated notice of it.
         if (audit.assignedAuditorId) {
-          await this.notifications.createTicket(
-            audit.assignedAuditorId,
-            'AUDITOR',
-            {
-              subject,
-              message,
-              queryType: 'AUDIT',
-              clientId: audit.clientId,
-              branchId: audit.branchId || undefined,
-            },
-          );
+          await this.notifications.notifyUser(audit.assignedAuditorId, {
+            subject,
+            message,
+            queryType: 'AUDIT',
+            clientId: audit.clientId,
+            branchId: audit.branchId || undefined,
+          });
         }
 
         await this.auditLogs.log({

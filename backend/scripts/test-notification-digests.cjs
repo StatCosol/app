@@ -42,7 +42,7 @@ async function main() {
  INSERT INTO compliance_tasks(client_id,title,due_date,status) VALUES('00000000-0000-0000-0000-000000000001','Approved fixture','2020-01-01','APPROVED'),('00000000-0000-0000-0000-000000000002','Deleted client fixture','2020-01-01','PENDING');`);
  let notices=0, claimCounts=[];
  const cron=new ComplianceCronService({}, {}, {}, {findOne:async()=>({email:'crm@example.invalid'})},
-  {createTicket:async()=>{notices++;}},
+  {createTicket:async()=>{notices++;},notifyUser:async()=>{notices++;}},
   {sendAuditMail:async(to,subject,title,bodyHtml)=>svc.enqueue({to,subject,title,bodyHtml,category:'Audit'},before)},
   db,{start:async()=>1,succeed:async(_,n)=>claimCounts.push(n),fail:async(_,err)=>{throw err;}});
  await Promise.all([cron.markOverdueAndNotify(),cron.markOverdueAndNotify()]);

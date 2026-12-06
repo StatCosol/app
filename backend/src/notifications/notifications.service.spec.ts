@@ -58,6 +58,103 @@ describe('NotificationsService', () => {
     expect(service).toBeDefined();
   });
 
+  describe('a notice delivered to one named person', () => {
+    const deliver = async (
+      to: string,
+      options?: { fromUserId?: string; fromRole?: string },
+    ) => {
+      const saved: Array<{ entity: any; row: any }> = [];
+      const manager = {
+        create: (_entity: unknown, row: unknown) => row,
+        save: jest.fn(async (entity: any, row: any) => {
+          saved.push({ entity, row });
+          return { id: 'thread-1', ...row };
+        }),
+        query: jest.fn(async () => [{ code: 'CONTRACTOR' }]),
+      };
+      const ds = (service as any).dataSource;
+      ds.query = jest.fn(async (sql: string) =>
+        sql.includes("r.code = 'ADMIN'") ? [{ id: 'admin' }] : [],
+      );
+      ds.transaction = jest.fn(async (work: (m: unknown) => unknown) =>
+        work(manager),
+      );
+      const result = await service.notifyUser(
+        to,
+        {
+          queryType: 'COMPLIANCE',
+          subject: 'Task Due Soon #7',
+          message: 'Please upload evidence.',
+          clientId: 'c1',
+        } as any,
+        options,
+      );
+      const [thread, message, ...reads] = saved.map((entry) => entry.row);
+      return { result, thread, message, reads, ds };
+    };
+
+    it('addresses a system reminder to the person it is for and leaves it unread for them', async () => {
+      const r = await deliver('contractor-1');
+      expect(r.thread).toMatchObject({
+        assignedToUserId: 'contractor-1',
+        createdByUserId: 'admin',
+        createdByRole: 'SYSTEM',
+        clientId: 'c1',
+      });
+      expect(r.message.senderUserId).toBe('admin');
+      expect(r.reads).toEqual([
+        expect.objectContaining({
+          userId: 'admin',
+          notificationId: 'thread-1',
+        }),
+      ]);
+      expect(r.result.assignedTo).toEqual({
+        userId: 'contractor-1',
+        roleCode: 'CONTRACTOR',
+      });
+    });
+
+    it('never looks up an assignment: the recipient is the one named', async () => {
+      const r = await deliver('contractor-1');
+      expect(
+        r.ds.query.mock.calls.some(([sql]: [string]) =>
+          String(sql).includes('client_assignments'),
+        ),
+      ).toBe(false);
+    });
+
+    it('records the person whose action caused the notice as its sender', async () => {
+      const r = await deliver('contractor-1', {
+        fromUserId: 'crm-1',
+        fromRole: 'CRM',
+      });
+      expect(r.thread).toMatchObject({
+        assignedToUserId: 'contractor-1',
+        createdByUserId: 'crm-1',
+        createdByRole: 'CRM',
+      });
+      expect(r.reads).toEqual([expect.objectContaining({ userId: 'crm-1' })]);
+      expect(r.ds.query).not.toHaveBeenCalled();
+    });
+
+    it('leaves an escalation unread for an Admin who is also the system sender', async () => {
+      const r = await deliver('admin');
+      expect(r.thread.assignedToUserId).toBe('admin');
+      expect(r.reads).toEqual([]);
+    });
+
+    it('marks every notice with its own source key so it is not listed as a query to answer', async () => {
+      const a = await deliver('contractor-1');
+      const b = await deliver('contractor-1');
+      expect(a.thread.sourceKey).toMatch(/^notice:/);
+      expect(a.thread.sourceKey).not.toBe(b.thread.sourceKey);
+    });
+
+    it('refuses a notice with nobody to deliver it to', async () => {
+      await expect(deliver('')).rejects.toThrow('Recipient is required');
+    });
+  });
+
   describe('who a new query is routed to', () => {
     const route = (
       assigned: Record<string, string | undefined>,

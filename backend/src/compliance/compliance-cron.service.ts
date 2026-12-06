@@ -85,7 +85,7 @@ export class ComplianceCronService {
         // Notify CRM via notification ticket
         if (t.assignedByUserId) {
           try {
-            await this.notifications.createTicket(t.assignedByUserId, 'CRM', {
+            await this.notifications.notifyUser(t.assignedByUserId, {
               queryType: 'COMPLIANCE',
               subject: `Task Overdue #${taskId}`,
               message: `Compliance task #${taskId} is overdue as of ${today}. Please follow up with the contractor.`,
@@ -102,17 +102,13 @@ export class ComplianceCronService {
         // Notify contractor via notification ticket
         if (t.assignedToUserId) {
           try {
-            await this.notifications.createTicket(
-              t.assignedToUserId,
-              'CONTRACTOR',
-              {
-                queryType: 'COMPLIANCE',
-                subject: `Task Overdue #${taskId}`,
-                message: `Compliance task #${taskId} is overdue. Please upload evidence and submit immediately.`,
-                clientId: clientId ? String(clientId) : undefined,
-                branchId: branchId ? String(branchId) : undefined,
-              },
-            );
+            await this.notifications.notifyUser(t.assignedToUserId, {
+              queryType: 'COMPLIANCE',
+              subject: `Task Overdue #${taskId}`,
+              message: `Compliance task #${taskId} is overdue. Please upload evidence and submit immediately.`,
+              clientId: clientId ? String(clientId) : undefined,
+              branchId: branchId ? String(branchId) : undefined,
+            });
           } catch (e: any) {
             this.logger.warn(
               `Failed to create overdue notification for contractor on task #${taskId}: ${e.message}`,
@@ -196,17 +192,13 @@ export class ComplianceCronService {
       if (!t.assignedToUserId) continue;
 
       try {
-        await this.notifications.createTicket(
-          t.assignedToUserId,
-          'CONTRACTOR',
-          {
-            queryType: 'COMPLIANCE',
-            subject: `Task Due Soon #${t.id}`,
-            message: `Compliance task #${t.id} is due on ${threeDaysAheadStr}. Please upload evidence and submit before the deadline.`,
-            clientId: t.clientId ? String(t.clientId) : undefined,
-            branchId: t.branchId ? String(t.branchId) : undefined,
-          },
-        );
+        await this.notifications.notifyUser(t.assignedToUserId, {
+          queryType: 'COMPLIANCE',
+          subject: `Task Due Soon #${t.id}`,
+          message: `Compliance task #${t.id} is due on ${threeDaysAheadStr}. Please upload evidence and submit before the deadline.`,
+          clientId: t.clientId ? String(t.clientId) : undefined,
+          branchId: t.branchId ? String(t.branchId) : undefined,
+        });
       } catch (e: any) {
         this.logger.warn(
           `Failed to create due-soon notification for task #${t.id}: ${e.message}`,
@@ -232,17 +224,13 @@ export class ComplianceCronService {
       // Notify contractor
       if (t.assignedToUserId) {
         try {
-          await this.notifications.createTicket(
-            t.assignedToUserId,
-            'CONTRACTOR',
-            {
-              queryType: 'COMPLIANCE',
-              subject: `Task Due Today #${t.id}`,
-              message: `Compliance task #${t.id} is due today (${todayStr}). Please submit before end of day.`,
-              clientId: clientId ? String(clientId) : undefined,
-              branchId: branchId ? String(branchId) : undefined,
-            },
-          );
+          await this.notifications.notifyUser(t.assignedToUserId, {
+            queryType: 'COMPLIANCE',
+            subject: `Task Due Today #${t.id}`,
+            message: `Compliance task #${t.id} is due today (${todayStr}). Please submit before end of day.`,
+            clientId: clientId ? String(clientId) : undefined,
+            branchId: branchId ? String(branchId) : undefined,
+          });
         } catch (e: any) {
           this.logger.warn(
             `Failed to create due-today notification for contractor on task #${t.id}: ${e.message}`,
@@ -253,7 +241,7 @@ export class ComplianceCronService {
       // Notify CRM
       if (t.assignedByUserId) {
         try {
-          await this.notifications.createTicket(t.assignedByUserId, 'CRM', {
+          await this.notifications.notifyUser(t.assignedByUserId, {
             queryType: 'COMPLIANCE',
             subject: `Task Due Today #${t.id}`,
             message: `Compliance task #${t.id} is due today (${todayStr}). Please follow up with the contractor.`,
@@ -280,7 +268,7 @@ export class ComplianceCronService {
         // Escalate to admin — use a system-level notification
         const adminId = await this.findAdminUserId();
         if (adminId) {
-          await this.notifications.createTicket(adminId, 'ADMIN', {
+          await this.notifications.notifyUser(adminId, {
             queryType: 'COMPLIANCE',
             subject: `Escalation: Task Overdue 3+ Days #${t.id}`,
             message: `Compliance task #${t.id} has been overdue for 3+ days (due ${t.dueDate}). Requires immediate admin attention.`,
@@ -337,16 +325,12 @@ export class ComplianceCronService {
       // Notify target user (contractor gets direct notification)
       if (r.targetRole === 'CONTRACTOR' && r.contractorUserId) {
         try {
-          await this.notifications.createTicket(
-            r.contractorUserId,
-            'CONTRACTOR',
-            {
-              queryType: 'COMPLIANCE',
-              subject: `Reminder: Reupload Pending — Doc #${r.documentId}`,
-              message: `You have a pending reupload for ${r.documentType || 'document'}. Please upload and submit before the deadline.`,
-              clientId: r.clientId ? String(r.clientId) : undefined,
-            },
-          );
+          await this.notifications.notifyUser(r.contractorUserId, {
+            queryType: 'COMPLIANCE',
+            subject: `Reminder: Reupload Pending — Doc #${r.documentId}`,
+            message: `You have a pending reupload for ${r.documentType || 'document'}. Please upload and submit before the deadline.`,
+            clientId: r.clientId ? String(r.clientId) : undefined,
+          });
         } catch (e: any) {
           this.logger.warn(
             `Reupload reminder (CONTRACTOR) failed for ${r.id}: ${(e as Error)?.message}`,
@@ -388,16 +372,12 @@ export class ComplianceCronService {
       // Notify auditor who requested it
       if (r.requestedByUserId) {
         try {
-          await this.notifications.createTicket(
-            r.requestedByUserId,
-            'AUDITOR',
-            {
-              queryType: 'COMPLIANCE',
-              subject: `Reminder: Verification Pending — Doc #${r.documentId}`,
-              message: `Reupload submitted for ${r.documentType || 'document'} — please verify.`,
-              clientId: r.clientId ? String(r.clientId) : undefined,
-            },
-          );
+          await this.notifications.notifyUser(r.requestedByUserId, {
+            queryType: 'COMPLIANCE',
+            subject: `Reminder: Verification Pending — Doc #${r.documentId}`,
+            message: `Reupload submitted for ${r.documentType || 'document'} — please verify.`,
+            clientId: r.clientId ? String(r.clientId) : undefined,
+          });
         } catch {
           /* non-blocking */
         }
@@ -455,7 +435,7 @@ export class ComplianceCronService {
         if (!row.crmUserId) continue;
 
         try {
-          await this.notifications.createTicket(row.crmUserId, 'CRM', {
+          await this.notifications.notifyUser(row.crmUserId, {
             queryType: 'COMPLIANCE',
             subject: `MCD Reminder: ${row.branchName}`,
             message: `Branch "${row.branchName}" has ${row.pendingCount} pending MCD items for ${year}-${String(month).padStart(2, '0')}. ${daysLeft} days left in the month.`,
@@ -523,7 +503,7 @@ export class ComplianceCronService {
       for (const row of incompleteBranches) {
         // Escalate to admin
         try {
-          await this.notifications.createTicket(adminId, 'ADMIN', {
+          await this.notifications.notifyUser(adminId, {
             queryType: 'COMPLIANCE',
             subject: `MCD Escalation: ${row.branchName} (${prevYear}-${String(prevMonth).padStart(2, '0')})`,
             message: `Branch "${row.branchName}" has ${row.pendingCount} incomplete MCD items from last month. Requires admin intervention.`,
@@ -539,7 +519,7 @@ export class ComplianceCronService {
         // Also notify CRM
         if (row.crmUserId) {
           try {
-            await this.notifications.createTicket(row.crmUserId, 'CRM', {
+            await this.notifications.notifyUser(row.crmUserId, {
               queryType: 'COMPLIANCE',
               subject: `MCD Overdue Escalation: ${row.branchName}`,
               message: `Branch "${row.branchName}" has ${row.pendingCount} incomplete MCD items from ${prevYear}-${String(prevMonth).padStart(2, '0')}. This has been escalated to admin.`,
@@ -610,15 +590,11 @@ export class ComplianceCronService {
       for (const row of rows) {
         // Create in-app notification
         try {
-          await this.notifications.createTicket(
-            row.contractorUserId,
-            'CONTRACTOR',
-            {
-              queryType: 'COMPLIANCE',
-              subject: `Non-Compliant Documents: Audit ${row.auditCode}`,
-              message: `You have ${row.nonCompliedCount} non-compliant document(s) for audit ${row.auditCode} (${row.clientName}). Please upload corrected documents to resolve the findings.`,
-            },
-          );
+          await this.notifications.notifyUser(row.contractorUserId, {
+            queryType: 'COMPLIANCE',
+            subject: `Non-Compliant Documents: Audit ${row.auditCode}`,
+            message: `You have ${row.nonCompliedCount} non-compliant document(s) for audit ${row.auditCode} (${row.clientName}). Please upload corrected documents to resolve the findings.`,
+          });
         } catch (e: any) {
           this.logger.warn(
             `Failed to notify contractor ${row.contractorUserId} for audit ${row.auditId}: ${e.message}`,

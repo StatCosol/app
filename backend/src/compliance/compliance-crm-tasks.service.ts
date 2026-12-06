@@ -580,13 +580,17 @@ export class ComplianceCrmTasksService {
 
     if (clientUser) {
       try {
-        await this.notifications.createTicket(user.userId, 'CRM', {
-          queryType: 'COMPLIANCE',
-          subject: `Task Approved #${taskIdNum}`,
-          message: `Compliance task #${taskIdNum} has been approved by CRM.`,
-          clientId: t.clientId ? String(t.clientId) : undefined,
-          branchId: t.branchId ? String(t.branchId) : undefined,
-        });
+        await this.notifications.notifyUser(
+          clientUser.id,
+          {
+            queryType: 'COMPLIANCE',
+            subject: `Task Approved #${taskIdNum}`,
+            message: `Compliance task #${taskIdNum} has been approved by CRM.`,
+            clientId: t.clientId ? String(t.clientId) : undefined,
+            branchId: t.branchId ? String(t.branchId) : undefined,
+          },
+          { fromUserId: user.userId, fromRole: 'CRM' },
+        );
       } catch (e) {
         this.logger.warn(
           `Notification (approval) failed for task #${taskIdNum}`,
@@ -632,13 +636,17 @@ export class ComplianceCrmTasksService {
 
     if (t.assignedToUserId) {
       try {
-        await this.notifications.createTicket(user.userId, 'CRM', {
-          queryType: 'COMPLIANCE',
-          subject: `Task Rejected #${taskIdNum}`,
-          message: `Compliance task #${taskIdNum} has been rejected. Reason: ${remarks}`,
-          clientId: t.clientId ? String(t.clientId) : undefined,
-          branchId: t.branchId ? String(t.branchId) : undefined,
-        });
+        await this.notifications.notifyUser(
+          t.assignedToUserId,
+          {
+            queryType: 'COMPLIANCE',
+            subject: `Task Rejected #${taskIdNum}`,
+            message: `Compliance task #${taskIdNum} has been rejected. Reason: ${remarks}`,
+            clientId: t.clientId ? String(t.clientId) : undefined,
+            branchId: t.branchId ? String(t.branchId) : undefined,
+          },
+          { fromUserId: user.userId, fromRole: 'CRM' },
+        );
       } catch (e) {
         this.logger.warn(
           `Notification (rejection) failed for task #${taskIdNum}`,

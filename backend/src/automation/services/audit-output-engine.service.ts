@@ -248,9 +248,8 @@ export class AuditOutputEngineService {
         crmRows[0]?.assigned_to_user_id || audit.createdByUserId;
 
       // Notify CRM
-      await this.notificationsService.createTicket(
+      await this.notificationsService.notifyUser(
         crmUserId,
-        'CRM',
         {
           queryType: 'COMPLIANCE',
           subject: `Audit Correction Updated — ${auditCode} (${scoreText})`,
@@ -258,7 +257,7 @@ export class AuditOutputEngineService {
           clientId: audit.clientId,
           branchId: audit.branchId || undefined,
         },
-        manager,
+        { manager },
       );
 
       // Find a client-portal user for this client
@@ -271,9 +270,8 @@ export class AuditOutputEngineService {
       const clientUserId = clientUserRows[0]?.id || crmUserId;
 
       // Notify Client
-      await this.notificationsService.createTicket(
+      await this.notificationsService.notifyUser(
         clientUserId,
-        'CLIENT',
         {
           queryType: 'AUDIT',
           subject: `Audit Report Updated — ${auditCode} (${scoreText})`,
@@ -281,7 +279,7 @@ export class AuditOutputEngineService {
           clientId: audit.clientId,
           branchId: audit.branchId || undefined,
         },
-        manager,
+        { manager },
       );
     } catch (error) {
       this.logger.warn(

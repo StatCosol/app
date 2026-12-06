@@ -584,39 +584,51 @@ export class PayrollInputService {
       const message = dto.remarks?.trim()
         ? `Payroll team requested clarification.\n\nRemarks: ${dto.remarks.trim()}`
         : `Payroll team requested clarification for this payroll input. Please review and re-submit.`;
-      await this.notificationsSvc.createTicket(user.id, 'CLIENT', {
-        queryType: 'GENERAL',
-        subject,
-        message,
-        clientId: input.clientId,
-        branchId: input.branchId ?? undefined,
-      });
+      await this.notificationsSvc.notifyUser(
+        input.submittedByUserId,
+        {
+          queryType: 'GENERAL',
+          subject,
+          message,
+          clientId: input.clientId,
+          branchId: input.branchId ?? undefined,
+        },
+        { fromUserId: user.id, fromRole: String(user.roleCode) },
+      );
     }
     if (toStatus === PayrollInputStatus.REJECTED) {
       const subject = `Payroll input rejected: ${subjectBase}`;
       const message = dto.remarks?.trim()
         ? `Payroll team rejected this payroll input.\n\nRemarks: ${dto.remarks.trim()}`
         : `Payroll team rejected this payroll input. Please review and re-submit.`;
-      await this.notificationsSvc.createTicket(user.id, 'CLIENT', {
-        queryType: 'GENERAL',
-        subject,
-        message,
-        clientId: input.clientId,
-        branchId: input.branchId ?? undefined,
-      });
+      await this.notificationsSvc.notifyUser(
+        input.submittedByUserId,
+        {
+          queryType: 'GENERAL',
+          subject,
+          message,
+          clientId: input.clientId,
+          branchId: input.branchId ?? undefined,
+        },
+        { fromUserId: user.id, fromRole: String(user.roleCode) },
+      );
     }
     if (toStatus === PayrollInputStatus.APPROVED) {
       const subject = `Payroll input approved: ${subjectBase}`;
       const message = dto.remarks?.trim()
         ? `Payroll team approved this payroll input.\n\nNotes: ${dto.remarks.trim()}`
         : `Payroll team approved this payroll input.`;
-      await this.notificationsSvc.createTicket(user.id, 'CLIENT', {
-        queryType: 'GENERAL',
-        subject,
-        message,
-        clientId: input.clientId,
-        branchId: input.branchId ?? undefined,
-      });
+      await this.notificationsSvc.notifyUser(
+        input.submittedByUserId,
+        {
+          queryType: 'GENERAL',
+          subject,
+          message,
+          clientId: input.clientId,
+          branchId: input.branchId ?? undefined,
+        },
+        { fromUserId: user.id, fromRole: String(user.roleCode) },
+      );
     }
     return saved;
   }
