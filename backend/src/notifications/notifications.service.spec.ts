@@ -63,6 +63,7 @@ describe('NotificationsService', () => {
       assigned: Record<string, string | undefined>,
       dto: Record<string, unknown>,
       actor = 'sender',
+      actorRole = 'BRANCH',
     ) => {
       const query = jest.fn(async (sql: string, params?: unknown[]) => {
         if (sql.includes('client_assignments_current'))
@@ -79,6 +80,7 @@ describe('NotificationsService', () => {
           dto,
           undefined,
           actor,
+          actorRole,
         ) as Promise<string>,
       };
     };
@@ -116,6 +118,47 @@ describe('NotificationsService', () => {
         'auditor-now',
       );
       expect(await r.to).toBe('admin');
+    });
+
+    it("sends an auditor's own audit notice to the company CRM", async () => {
+      const r = route(
+        current,
+        { queryType: 'AUDIT', clientId: 'c1' },
+        'auditor-now',
+        'AUDITOR',
+      );
+      expect(await r.to).toBe('crm-now');
+      expect(r.query.mock.calls[0][1]).toEqual(['c1', 'CRM']);
+    });
+
+    it('sends an audit notice from an auditor who is not the company auditor to the CRM too', async () => {
+      const r = route(
+        current,
+        { queryType: 'AUDIT', clientId: 'c1' },
+        'auditor-earlier',
+        'AUDITOR',
+      );
+      expect(await r.to).toBe('crm-now');
+    });
+
+    it("sends an auditor's notice to Admin when the company has no CRM", async () => {
+      const r = route(
+        { AUDITOR: 'auditor-now' },
+        { queryType: 'AUDIT', clientId: 'c1' },
+        'auditor-now',
+        'AUDITOR',
+      );
+      expect(await r.to).toBe('admin');
+    });
+
+    it('still sends an audit query from a CRM to the company auditor', async () => {
+      const r = route(
+        current,
+        { queryType: 'AUDIT', clientId: 'c1' },
+        'crm-now',
+        'CRM',
+      );
+      expect(await r.to).toBe('auditor-now');
     });
 
     it('keeps technical, general and company-less queries with Admin', async () => {

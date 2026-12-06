@@ -83,6 +83,7 @@ export class NotificationsService {
     dto: CreateNotificationDto,
     manager?: EntityManager,
     actorUserId?: string,
+    actorRole?: string,
   ): Promise<string> {
     // TECHNICAL always goes to Admin
     if (dto.queryType === 'TECHNICAL') return this.findAnyAdminUserId(manager);
@@ -90,11 +91,17 @@ export class NotificationsService {
     // If there is no client context, route to Admin as safe fallback
     if (!dto.clientId) return this.findAnyAdminUserId(manager);
 
+    // An audit notice raised by an auditor is news about the audit, not a
+    // question for an auditor: "Audit report for task", "Overdue audit NC".
+    // It goes to the company's CRM, who acts on it. Audit queries from
+    // everyone else still go to the company's auditor.
     const assignmentType =
       dto.queryType === 'COMPLIANCE'
         ? 'CRM'
         : dto.queryType === 'AUDIT'
-          ? 'AUDITOR'
+          ? actorRole === 'AUDITOR'
+            ? 'CRM'
+            : 'AUDITOR'
           : null;
     // GENERAL -> Admin by default (keeps behaviour predictable)
     if (!assignmentType) return this.findAnyAdminUserId(manager);
@@ -124,9 +131,9 @@ export class NotificationsService {
       [dto.clientId, assignmentType],
     );
     const assignedUserId = rows?.[0]?.user_id;
-    // A query is never routed back to the person raising it. Many internal
-    // notices are raised by the assigned CRM or auditor themselves; those keep
-    // going to Admin, as they did while the legacy table had no match.
+    // A query is never routed back to the person raising it. A notice the
+    // assigned CRM raises themselves keeps going to Admin, as it did while
+    // the legacy table had no match.
     if (assignedUserId && assignedUserId !== actorUserId) return assignedUserId;
     return this.findAnyAdminUserId(manager);
   }
@@ -168,6 +175,7 @@ export class NotificationsService {
       dto,
       transactionManager,
       actorUserId,
+      _actorRole,
     );
 
     const create = async (manager: EntityManager) => {
