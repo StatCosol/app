@@ -1,0 +1,317 @@
+:host {
+  display: block;
+}
+.action-dashboard {
+  max-width: 1440px;
+  margin: auto;
+  padding: 24px;
+  color: #163b34;
+}
+.heading,
+.header-actions,
+.feed-heading,
+.audit-card header,
+.pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+}
+.heading {
+  align-items: flex-start;
+  margin-bottom: 24px;
+}
+.eyebrow {
+  font-size: 12px;
+  letter-spacing: 0.12em;
+  font-weight: 700;
+  color: #58766c;
+}
+h1 {
+  font-size: 30px;
+  margin: 8px 0;
+}
+h2 {
+  font-size: 21px;
+  margin: 0;
+}
+h3 {
+  font-size: 18px;
+  margin: 4px 0;
+}
+p {
+  line-height: 1.6;
+  margin: 8px 0;
+  color: #53675f;
+}
+button,
+a {
+  font: inherit;
+  cursor: pointer;
+  border-radius: 9px;
+  padding: 10px 14px;
+  border: 1px solid #c9d9d2;
+  background: white;
+  color: #146a58;
+  text-decoration: none;
+  font-weight: 600;
+  white-space: nowrap;
+}
+button:hover,
+a:hover {
+  background: #eaf4ef;
+}
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 3px solid #63bca7;
+  outline-offset: 2px;
+}
+button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.header-actions button {
+  background: #146a58;
+  color: white;
+}
+.filters {
+  display: grid;
+  grid-template-columns: 1fr 1.5fr 1fr;
+  gap: 16px;
+  background: white;
+  border: 1px solid #d8e4de;
+  border-radius: 12px;
+  padding: 18px;
+}
+label {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 600;
+}
+input,
+select {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid #c9d9d2;
+  border-radius: 8px;
+  padding: 11px;
+  background: white;
+  font: inherit;
+  color: #243c34;
+}
+.deadlines {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 14px;
+  margin: 20px 0 28px;
+}
+.deadlines button {
+  text-align: left;
+  padding: 18px;
+  white-space: normal;
+}
+.deadlines span {
+  display: block;
+  font-size: 13px;
+}
+.deadlines strong {
+  display: block;
+  font-size: 30px;
+  margin-top: 8px;
+}
+.deadlines .selected {
+  background: #e7f3ed;
+  border-color: #146a58;
+}
+.feed-heading {
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+.feed-heading > span {
+  color: #66786f;
+  font-size: 13px;
+}
+.audit-card {
+  background: white;
+  border: 1px solid #d4e2d9;
+  border-radius: 12px;
+  margin-bottom: 18px;
+  overflow: hidden;
+}
+.audit-card header {
+  align-items: flex-start;
+  padding: 20px;
+  background: #f5f9f6;
+}
+.client {
+  font-size: 13px;
+  font-weight: 700;
+  color: #146a58;
+  margin: 0;
+}
+.audit-card h3 span {
+  font-size: 15px;
+  font-weight: 400;
+}
+.reference {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.scope {
+  font-size: 14px;
+  color: #284a3f;
+}
+.deadline {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 140px;
+  font-size: 12px;
+  text-align: right;
+}
+.deadline strong {
+  font-size: 14px;
+}
+.overdue strong {
+  color: #a83626;
+}
+ul {
+  list-style: none;
+  padding: 0 20px;
+  margin: 0;
+}
+li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 20px;
+  padding: 16px 0;
+  border-top: 1px solid #e4ece7;
+}
+li:first-child {
+  border-top: 0;
+}
+li p {
+  margin: 5px 0 0;
+  color: #29453a;
+  font-size: 14px;
+}
+li a {
+  font-size: 13px;
+  flex-shrink: 0;
+}
+.event {
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  font-weight: 700;
+  color: #26745d;
+}
+.attention {
+  color: #9b5227;
+}
+.scope-warning {
+  background: #fff4dc;
+  padding: 12px 20px;
+  margin: 0;
+  font-size: 13px;
+}
+.empty,
+.loading,
+.error {
+  padding: 24px;
+  background: white;
+  border: 1px solid #d8e4de;
+  border-radius: 12px;
+}
+.error {
+  color: #a52b25;
+}
+.footnote {
+  font-size: 12px;
+  margin-top: 20px;
+}
+.pagination {
+  justify-content: center;
+  padding: 16px;
+}
+.header-actions {
+  flex-wrap: wrap;
+}
+@media (max-width: 900px) {
+  .heading {
+    flex-direction: column;
+  }
+  .filters {
+    grid-template-columns: 1fr 1fr;
+  }
+  .filters label:last-child {
+    grid-column: 1/-1;
+  }
+  .deadlines {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+@media (max-width: 600px) {
+  .action-dashboard {
+    padding: 14px;
+  }
+  h1 {
+    font-size: 25px;
+  }
+  .filters {
+    grid-template-columns: 1fr;
+  }
+  .filters label:last-child {
+    grid-column: auto;
+  }
+  .audit-card header {
+    flex-direction: column;
+    padding: 16px;
+  }
+  .deadline {
+    text-align: left;
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+  .deadline span {
+    margin-right: 8px;
+  }
+  ul {
+    padding: 0 16px;
+  }
+  li {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 10px;
+  }
+  li a {
+    white-space: normal;
+  }
+  .deadlines {
+    gap: 8px;
+  }
+  .deadlines button {
+    padding: 14px;
+  }
+  .feed-heading {
+    gap: 8px;
+  }
+}
+
+:host .deadlines .metric-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  background: white;
+  color: #163b34;
+  min-height: 110px;
+}
+:host .deadlines .metric-card.selected {
+  background: #e7f3ed;
+  border-color: #146a58;
+}
