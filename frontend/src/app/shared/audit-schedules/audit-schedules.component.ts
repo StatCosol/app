@@ -121,7 +121,10 @@ export class AuditSchedulesComponent implements OnInit, OnDestroy {
   get allocationRows() { return this.unassigned.filter(a=>a.periodCode===this.period); }
   changeClient() { this.scheduleId='';this.changeSchedule();this.selected.clear();this.title='';this.period='';this.targetSchedule=''; }
   changeSchedule() { this.branchId='';this.auditType='';this.cdr.markForCheck(); }
-  toggle(id:string) { this.selected.has(id)?this.selected.delete(id):this.selected.add(id); }
+  toggle(id:string) {
+    if (this.selected.has(id)) this.selected.delete(id);
+    else this.selected.add(id);
+  }
   load() {
     if(this.saving)return;
     const generation=++this.generation; this.loading=true;this.error='';this.rows=[];this.clientId='';this.changeClient();

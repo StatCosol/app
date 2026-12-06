@@ -41,7 +41,9 @@ The first broad browser runs exposed an existing language-switcher test's fixed 
 
 ## Release and live follow-up
 
+- PR #967 release correction: replaced the schedule-selection ternary statement with an explicit `if/else` to satisfy frontend lint. Frontend lint and the five responsive/scope schedule tests pass locally after this correction.
 - Additive migration: `20261206_audit_programmes.sql`, included in the deployment migration list and boot compatibility DDL. No data backfill, payroll changes, notification sends or FaceDesk mutations.
+- Deployment order: run the included additive migration before the application rollout, then perform separate test-scope acceptance. If a code rollback is needed, retain the additive programme tables and their data; do not delete assignments or evidence.
 - Confirm required CI and review before merging/deployment.
 - After deployment, create only explicitly isolated test assignments, allocate a multi-type schedule, then verify Online and Offline draft → auditor decisions/submission → CRM approval/publication → Client/Branch report visibility.
 - Live external-provider behaviour and live end-to-end acceptance are pending. Local fixtures and database assertions do not stand in for those checks.
