@@ -1,3 +1,5 @@
+import '@angular/compiler';
+import { describe, it, expect } from 'vitest';
 import { DatePipe } from '@angular/common';
 import { AiDocCheckResultComponent } from './ai-doc-check-result.component';
 import { AiDocCheckView, toAiDocCheckView } from './ai-doc-check.api';
