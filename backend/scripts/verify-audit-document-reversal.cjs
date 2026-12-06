@@ -24,13 +24,14 @@ async function main() {
       CREATE TABLE audit_checklist_items(id uuid DEFAULT gen_random_uuid(),audit_id uuid,linked_doc_id uuid,linked_doc_table text,status text,automated_remarks text,automation_reviewed boolean,evidence_revision int,updated_at timestamptz);
       CREATE TABLE audit_item_reviews(item_id uuid);
       CREATE TABLE roles(id uuid PRIMARY KEY,code text);
-      CREATE TABLE users(id uuid PRIMARY KEY,client_id uuid,role_id uuid,deleted_at timestamptz);
+      CREATE TABLE users(id uuid PRIMARY KEY,client_id uuid,role_id uuid,deleted_at timestamptz,is_active boolean NOT NULL DEFAULT true);
       CREATE TABLE synthetic_tasks(nc_id uuid);`);
     const auditor = randomUUID(), client = randomUUID(), branch = randomUUID(), vendor = randomUUID();
     const user = { userId:auditor,roleCode:'AUDITOR' };
     const clientUser=randomUUID(), role=randomUUID();
     await ds.query("INSERT INTO roles VALUES($1,'CLIENT')",[role]);
-    await ds.query('INSERT INTO users VALUES($1,$2,$3,NULL)',[clientUser,client,role]);
+    await ds.query('INSERT INTO users(id,client_id,role_id,deleted_at) VALUES($1,$2,$3,NULL)',[clientUser,client,role]);
+    await ds.query('INSERT INTO users(id,client_id) VALUES($1,$2)',[vendor,client]);
     // Exercise the real upload service with the fixture audit's minimal columns.
     const corrections=Object.assign(Object.create(AuditNcService.prototype),{
       dataSource:{transaction:callback=>ds.transaction(manager=>callback({
@@ -81,6 +82,19 @@ async function main() {
       const uploaded=await corrections.uploadCorrectedFile({userId:nc.requested_to_user_id,roleCode:source==='branch_documents'?'CLIENT':'CONTRACTOR'},nc.id,file);
       assert.equal(uploaded.status,'REUPLOADED');
       assert.equal((await ds.query('SELECT resubmitted_by FROM audit_resubmissions WHERE id=$1',[uploaded.resubmissionId]))[0].resubmitted_by,nc.requested_to_user_id);
+    }
+    for (const source of ['branch_documents','contractor_documents']) {
+      const f=await fixture(source);
+      const recipient=source==='branch_documents'?clientUser:vendor;
+      for (const unavailable of ['inactive','deleted']) {
+        await ds.query('UPDATE users SET is_active=$2,deleted_at=$3 WHERE id=$1',[recipient,unavailable!=='inactive',unavailable==='deleted'?new Date():null]);
+        await assert.rejects(f.reverse(),/No (active contractor|client) user/);
+        assert.equal((await ds.query(`SELECT status FROM ${source} WHERE id=$1`,[f.docId]))[0].status,'APPROVED');
+        assert.equal((await ds.query('SELECT * FROM audit_document_reviews WHERE audit_id=$1',[f.auditId])).length,1);
+        assert.equal((await ds.query('SELECT * FROM audit_non_compliances WHERE audit_id=$1',[f.auditId])).length,0);
+      }
+      await ds.query('UPDATE users SET is_active=true,deleted_at=NULL WHERE id=$1',[recipient]);
+      await f.reverse();
     }
     const f=await fixture('contractor_documents');taskFails=true;
     await assert.rejects(f.reverse(),/synthetic task failure/);
