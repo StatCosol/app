@@ -105,3 +105,114 @@ describe('online training evidence mapping', () => {
     expect(t.documents.listDocumentsForAudit).not.toHaveBeenCalled();
   });
 });
+import files = require('fs/promises');
+import * as storedPaths from '../common/stored-upload-path';
+import { mappedEvidenceToken } from './copilot/audit-copilot-rules';
+
+describe('mapped evidence review snapshots', () => {
+  afterEach(() => jest.restoreAllMocks());
+  function setup(currentPath = doc.filePath, failInsert = false) {
+    const query = jest.fn(async (sql: string) => {
+      if (sql.includes('FROM audits a'))
+        return [
+          {
+            id: 'audit',
+            assigned_auditor_id: 'auditor',
+            notes: 'TEST ONLY isolated audit',
+            status: 'IN_PROGRESS',
+          },
+        ];
+      if (sql.includes('FROM audit_reports')) return [];
+      if (sql.includes('FROM audit_checklist_items WHERE'))
+        return [
+          {
+            id: 'point',
+            item_label: point.itemLabel,
+            doc_type: point.docType,
+            status: 'PENDING',
+            evidence_revision: 0,
+          },
+        ];
+      if (sql.includes('SELECT file_path')) return [{ file_path: currentPath }];
+      if (failInsert && sql.includes('INSERT INTO audit_item_evidence'))
+        throw new Error('database unavailable');
+      return [];
+    });
+    const db = { query, transaction: (fn: any) => fn({ query }) };
+    const documents = {
+      listDocumentsForAudit: jest
+        .fn()
+        .mockResolvedValue({ branchDocuments: [], contractorDocuments: [doc] }),
+    };
+    return {
+      service: new AuditFieldworkService(db as any, documents as any),
+      query,
+    };
+  }
+  const user = { userId: 'auditor', roleCode: 'AUDITOR' } as any;
+  const body = {
+    decision: 'COMPLIED',
+    remarks: 'Verified synthetic training evidence',
+    revision: 0,
+    mappedEvidenceToken: mappedEvidenceToken([doc]),
+  };
+  it('rejects a stale or missing preview token before saving a decision', async () => {
+    const t = setup();
+    await expect(
+      t.service.review(user, 'audit', 'point', {
+        ...body,
+        mappedEvidenceToken: '',
+      }),
+    ).rejects.toThrow('Mapped evidence changed');
+    expect(
+      t.query.mock.calls.every(
+        ([sql]) => !sql.startsWith('INSERT') && !sql.startsWith('UPDATE'),
+      ),
+    ).toBe(true);
+  });
+  it('rejects replacement between listing and transaction lock', async () => {
+    const t = setup('uploads/new-training.pdf');
+    await expect(
+      t.service.review(user, 'audit', 'point', body),
+    ).rejects.toThrow('Mapped evidence changed');
+  });
+  function mockFiles() {
+    jest
+      .spyOn(storedPaths, 'resolveStoredUploadPath')
+      .mockReturnValue('uploads/test.pdf');
+    jest.spyOn(files, 'mkdir').mockResolvedValue(undefined);
+    jest
+      .spyOn(files, 'readFile')
+      .mockResolvedValue(Buffer.from('synthetic PDF'));
+    jest.spyOn(files, 'writeFile').mockResolvedValue(undefined);
+    return jest.spyOn(files, 'unlink').mockResolvedValue(undefined);
+  }
+  it('retains reviewed bytes and filename in report evidence at a new revision', async () => {
+    const remove = mockFiles();
+    const t = setup();
+    await expect(
+      t.service.review(user, 'audit', 'point', body),
+    ).resolves.toEqual({ saved: true });
+    const calls = t.query.mock.calls as any[];
+    const evidence = calls.find(([sql]) =>
+      sql.includes('INSERT INTO audit_item_evidence'),
+    );
+    expect(evidence[1]).toEqual(
+      expect.arrayContaining(['TEST_ONLY_training.pdf', 'AUDITOR', 1]),
+    );
+    const history = calls.find(([sql]) =>
+      sql.includes('INSERT INTO audit_item_reviews'),
+    );
+    expect(history[1][4]).toBe(1);
+    expect(remove).not.toHaveBeenCalled();
+  });
+  it('removes only the new snapshot if its database transaction fails', async () => {
+    const remove = mockFiles();
+    const t = setup(doc.filePath, true);
+    await expect(
+      t.service.review(user, 'audit', 'point', body),
+    ).rejects.toThrow('database unavailable');
+    expect(remove).toHaveBeenCalledTimes(1);
+    expect(remove.mock.calls[0][0]).toMatch(/audit-evidence/);
+  });
+});

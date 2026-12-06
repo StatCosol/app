@@ -36,6 +36,8 @@ import {
   findingKey,
   periodEnd,
   ruleSuggestion,
+  documentsForItem,
+  mappedEvidenceToken,
 } from './audit-copilot-rules';
 import { CopilotChecklistDto, CopilotDecisionDto } from './audit-copilot.dto';
 import {
@@ -227,6 +229,12 @@ export class AuditCopilotService {
                     : r.documents,
                 itemLabel: r.itemLabel,
                 mode: input.mode || 'ONLINE',
+                mappedEvidenceToken:
+                  input.mode === 'OFFLINE'
+                    ? ''
+                    : mappedEvidenceToken(
+                        documentsForItem(byId.get(r.itemId)!, docs),
+                      ),
                 auditorBrief: input.brief || '',
                 evidenceHashes: Object.fromEntries(
                   [
@@ -597,6 +605,9 @@ export class AuditCopilotService {
       remarks,
       revision: s.evidenceRevision ?? 0,
       automationReviewed: body.automationReviewed,
+      mappedEvidenceToken: s.suggestion.mappedEvidenceToken as
+        | string
+        | undefined,
     });
     return this.close(s, outcome, by, { status, remarks }, { applied: true });
   }

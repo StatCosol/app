@@ -1,7 +1,9 @@
+import { resolveStoredUploadPath } from '../common/stored-upload-path';
 import { AuditDocumentReviewService } from './audit-document-review.service';
 import {
   documentsForItem,
   CopilotDocument,
+  mappedEvidenceToken,
 } from './copilot/audit-copilot-rules';
 import {
   isTestAudit,
@@ -16,7 +18,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
-import { mkdir, unlink, writeFile } from 'fs/promises';
+import { mkdir, unlink, writeFile, readFile } from 'fs/promises';
 import * as path from 'path';
 import { randomUUID } from 'crypto';
 import { ReqUser } from '../access/access-scope.service';
@@ -160,15 +162,21 @@ export class AuditFieldworkService {
             items,
           ).length
         : 0,
-      items: items.map((i) => ({
-        ...i,
-        kind:
-          i.kind === 'SITE_INSPECTION' || SITE_TYPES.has(i.docType)
-            ? 'SITE_INSPECTION'
-            : 'DOCUMENT',
-        evidence: [
-          ...documentsForItem(i, documents as unknown as CopilotDocument[]).map(
-            (d: any) => ({
+      items: items.map((i) => {
+        // Reviewed points retain the audit-owned snapshot, never a replacement
+        // displayed under the earlier decision.
+        const mapped = ['PENDING', 'UPLOADED'].includes(i.status)
+          ? documentsForItem(i, documents as unknown as CopilotDocument[])
+          : [];
+        return {
+          ...i,
+          kind:
+            i.kind === 'SITE_INSPECTION' || SITE_TYPES.has(i.docType)
+              ? 'SITE_INSPECTION'
+              : 'DOCUMENT',
+          mappedEvidenceToken: mappedEvidenceToken(mapped),
+          evidence: [
+            ...mapped.map((d: any) => ({
               id: `${d.sourceTable}:${d.id}`,
               fileName: d.fileName || d.title || d.docType,
               mimeType: d.fileType || 'application/octet-stream',
@@ -183,17 +191,17 @@ export class AuditFieldworkService {
               createdAt: d.createdAt,
               revision: i.revision,
               url: `/api/v1/files/download?p=${encodeURIComponent(d.filePath)}`,
-            }),
-          ),
-          ...evidence
-            .filter((e) => e.itemId === i.id)
-            .map((e) => ({
-              ...e,
-              url: `/api/v1/audit-fieldwork/${id}/evidence/${e.id}/file`,
             })),
-        ],
-        history: history.filter((h) => h.itemId === i.id),
-      })),
+            ...evidence
+              .filter((e) => e.itemId === i.id)
+              .map((e) => ({
+                ...e,
+                url: `/api/v1/audit-fieldwork/${id}/evidence/${e.id}/file`,
+              })),
+          ],
+          history: history.filter((h) => h.itemId === i.id),
+        };
+      }),
     };
   }
   async refreshChecklist(user: ReqUser, id: string) {
@@ -308,49 +316,139 @@ export class AuditFieldworkService {
       );
     if (body.remarks.trim().length < 5)
       throw new BadRequestException('Write remarks supporting your decision');
-    return this.db.transaction(async (db) => {
-      const a = await this.audit(user, id, db, true);
-      await this.assertWritable(a, db);
-      const [item] = await db.query(
-        'SELECT * FROM audit_checklist_items WHERE id=$1 AND audit_id=$2 FOR UPDATE',
-        [itemId, id],
-      );
-      if (!item) throw new NotFoundException('Audit point not found');
-      if (item.evidence_revision !== body.revision)
-        throw new ConflictException(
-          'New evidence was uploaded. Refresh and review it before saving your decision.',
+    const listed = await this.documents.listDocumentsForAudit(user, id);
+    const savedPaths: string[] = [];
+    try {
+      return await this.db.transaction(async (db) => {
+        const a = await this.audit(user, id, db, true);
+        await this.assertWritable(a, db);
+        const [item] = await db.query(
+          'SELECT * FROM audit_checklist_items WHERE id=$1 AND audit_id=$2 FOR UPDATE',
+          [itemId, id],
         );
-      if (
-        item.automated_remarks &&
-        !body.automationReviewed &&
-        body.decision !== 'PENDING'
-      )
-        throw new BadRequestException(
-          'Review the generated remarks before confirming your decision',
+        if (!item) throw new NotFoundException('Audit point not found');
+        if (item.evidence_revision !== body.revision)
+          throw new ConflictException(
+            'New evidence was uploaded. Refresh and review it before saving your decision.',
+          );
+        if (
+          item.automated_remarks &&
+          !body.automationReviewed &&
+          body.decision !== 'PENDING'
+        )
+          throw new BadRequestException(
+            'Review the generated remarks before confirming your decision',
+          );
+        const test = isTestAudit({
+          notes: a.notes,
+          auditCode: a.audit_code,
+          branchId: a.branch_id,
+        });
+        const docs = [
+          ...listed.branchDocuments,
+          ...listed.contractorDocuments,
+        ].filter(
+          (d: any) => isTestContractorDocument(d.fileName, d.title) === test,
         );
-      await db.query(
-        `UPDATE audit_checklist_items SET status=$2,remarks=$3,automation_reviewed=$4,reviewed_by=$5,reviewed_at=now(),updated_at=now() WHERE id=$1`,
-        [
-          itemId,
-          body.decision,
-          body.remarks.trim(),
-          !!body.automationReviewed,
-          user.userId || user.id,
-        ],
-      );
-      await db.query(
-        `INSERT INTO audit_item_reviews(audit_id,item_id,decision,remarks,evidence_revision,reviewed_by) VALUES($1,$2,$3,$4,$5,$6)`,
-        [
-          id,
-          itemId,
-          body.decision,
-          body.remarks.trim(),
-          body.revision,
-          user.userId || user.id,
-        ],
-      );
-      return { saved: true };
-    });
+        const mapped: any[] = ['PENDING', 'UPLOADED'].includes(item.status)
+          ? documentsForItem(
+              {
+                itemLabel: item.item_label,
+                docType: item.doc_type,
+                linkedDocId: item.linked_doc_id,
+                linkedDocTable: item.linked_doc_table,
+              },
+              docs as any,
+            )
+          : [];
+        if (mappedEvidenceToken(mapped) !== (body.mappedEvidenceToken || ''))
+          throw new ConflictException(
+            'Mapped evidence changed. Refresh and review the current documents.',
+          );
+        for (const doc of mapped) {
+          // The table name comes only from the authorized listing, not the request.
+          if (
+            !['branch_documents', 'contractor_documents'].includes(
+              doc.sourceTable,
+            )
+          )
+            throw new BadRequestException('Invalid document source');
+          const [current] = await db.query(
+            `SELECT file_path FROM ${doc.sourceTable} WHERE id=$1 FOR SHARE`,
+            [doc.id],
+          );
+          if (
+            !current ||
+            current.file_path !== (doc.originalFilePath || doc.filePath)
+          )
+            throw new ConflictException(
+              'Mapped evidence changed. Refresh and review the current documents.',
+            );
+        }
+        if (body.decision !== 'PENDING' && mapped.length) {
+          const root = path.resolve(process.cwd(), 'uploads', 'audit-evidence');
+          await mkdir(root, { recursive: true });
+          const revision = item.evidence_revision + 1;
+          for (const doc of mapped) {
+            const buffer = await readFile(
+              resolveStoredUploadPath(doc.filePath),
+            );
+            const name =
+              randomUUID() + path.extname(doc.fileName || '').toLowerCase();
+            const target = path.join(root, name);
+            await writeFile(target, buffer, { flag: 'wx' });
+            savedPaths.push(target);
+            await db.query(
+              `INSERT INTO audit_item_evidence(audit_id,item_id,file_name,stored_name,mime_type,file_size,description,uploaded_by,uploaded_role,revision) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+              [
+                id,
+                itemId,
+                path
+                  .basename(doc.fileName || doc.title || 'document')
+                  .slice(0, 255),
+                name,
+                doc.fileType || 'application/octet-stream',
+                buffer.length,
+                `Snapshot of mapped ${doc.sourceTable} document ${doc.id}, reviewed by auditor`,
+                user.userId || user.id,
+                'AUDITOR',
+                revision,
+              ],
+            );
+          }
+          await db.query(
+            'UPDATE audit_checklist_items SET evidence_revision=$2 WHERE id=$1',
+            [itemId, revision],
+          );
+          body = { ...body, revision };
+        }
+        await db.query(
+          `UPDATE audit_checklist_items SET status=$2,remarks=$3,automation_reviewed=$4,reviewed_by=$5,reviewed_at=now(),updated_at=now() WHERE id=$1`,
+          [
+            itemId,
+            body.decision,
+            body.remarks.trim(),
+            !!body.automationReviewed,
+            user.userId || user.id,
+          ],
+        );
+        await db.query(
+          `INSERT INTO audit_item_reviews(audit_id,item_id,decision,remarks,evidence_revision,reviewed_by) VALUES($1,$2,$3,$4,$5,$6)`,
+          [
+            id,
+            itemId,
+            body.decision,
+            body.remarks.trim(),
+            body.revision,
+            user.userId || user.id,
+          ],
+        );
+        return { saved: true };
+      });
+    } catch (error) {
+      await Promise.all(savedPaths.map((p) => unlink(p).catch(() => {})));
+      throw error;
+    }
   }
   async file(user: ReqUser, id: string, evidenceId: string) {
     await this.audit(user, id);
