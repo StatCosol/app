@@ -192,10 +192,12 @@ export function documentsForItem(
     return docs.filter(
       (d) => d.id === item.linkedDocId && d.sourceTable === item.linkedDocTable,
     );
-  const itemCode = norm(item.docType);
+  const canonical = (code: string | null | undefined) =>
+    norm(code) === 'ax contractor induction' ? 'training register' : norm(code);
+  const itemCode = canonical(item.docType);
   const labelWords = new Set(words(item.itemLabel));
   return docs.filter((doc) => {
-    const code = norm(doc.docType);
+    const code = canonical(doc.docType);
     if (itemCode && code) {
       // MUSTER_ROLL ~ MUSTER_ROLL_REGISTER, never PF_CHALLAN ~ ESI_CHALLAN.
       const a = words(itemCode);

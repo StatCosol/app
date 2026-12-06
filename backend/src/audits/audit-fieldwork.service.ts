@@ -1,3 +1,12 @@
+import { AuditDocumentReviewService } from './audit-document-review.service';
+import {
+  documentsForItem,
+  CopilotDocument,
+} from './copilot/audit-copilot-rules';
+import {
+  isTestAudit,
+  isTestContractorDocument,
+} from '../common/actual-records';
 import { auditContentWritable } from './audit-content-writable';
 import {
   BadRequestException,
@@ -42,7 +51,10 @@ const SITE_TYPES = new Set([
 ]);
 @Injectable()
 export class AuditFieldworkService {
-  constructor(private readonly db: DataSource) {}
+  constructor(
+    private readonly db: DataSource,
+    private readonly documents: AuditDocumentReviewService,
+  ) {}
   private async audit(
     user: ReqUser,
     id: string,
@@ -94,12 +106,29 @@ export class AuditFieldworkService {
         });
       });
     const items = await this.db.query(
-      `SELECT i.id, i.item_label AS "itemLabel", i.doc_type AS "docType", i.status, i.remarks, i.automated_remarks AS "automatedRemarks", i.automation_reviewed AS "automationReviewed", i.evidence_revision AS revision, i.evidence_kind AS kind, i.reviewed_at AS "reviewedAt", u.name AS "reviewedByName" FROM audit_checklist_items i LEFT JOIN users u ON u.id=i.reviewed_by WHERE i.audit_id=$1 ORDER BY i.sort_order,i.created_at,i.id`,
+      `SELECT i.id, i.item_label AS "itemLabel", i.doc_type AS "docType", i.status, i.remarks, i.automated_remarks AS "automatedRemarks", i.automation_reviewed AS "automationReviewed", i.linked_doc_id AS "linkedDocId", i.linked_doc_table AS "linkedDocTable", i.evidence_revision AS revision, i.evidence_kind AS kind, i.reviewed_at AS "reviewedAt", u.name AS "reviewedByName" FROM audit_checklist_items i LEFT JOIN users u ON u.id=i.reviewed_by WHERE i.audit_id=$1 ORDER BY i.sort_order,i.created_at,i.id`,
       [id],
     );
     const evidence = await this.db.query(
       `SELECT e.id, e.item_id AS "itemId", e.file_name AS "fileName", e.mime_type AS "mimeType", e.file_size AS "fileSize", e.description,e.location,e.uploaded_role AS "uploadedRole",e.revision,e.created_at AS "createdAt",u.name AS "uploadedByName" FROM audit_item_evidence e JOIN users u ON u.id=e.uploaded_by WHERE e.audit_id=$1 ORDER BY e.created_at DESC,e.id`,
       [id],
+    );
+    // Reuse the authorized audit/branch/contractor/period listing. Reading a
+    // mapped file does not copy it, approve it or change checklist decisions.
+    const listed =
+      user.roleCode === 'AUDITOR'
+        ? await this.documents.listDocumentsForAudit(user, id)
+        : { branchDocuments: [], contractorDocuments: [] };
+    const test = isTestAudit({
+      notes: a.notes,
+      auditCode: a.audit_code,
+      branchId: a.branch_id,
+    });
+    const documents = [
+      ...listed.branchDocuments,
+      ...listed.contractorDocuments,
+    ].filter(
+      (d: any) => isTestContractorDocument(d.fileName, d.title) === test,
     );
     const history = await this.db.query(
       `SELECT r.id,r.item_id AS "itemId",r.decision,r.remarks,r.evidence_revision AS revision,r.created_at AS "createdAt",u.name AS "reviewedByName" FROM audit_item_reviews r JOIN users u ON u.id=r.reviewed_by WHERE r.audit_id=$1 ORDER BY r.created_at DESC,r.id`,
@@ -137,12 +166,32 @@ export class AuditFieldworkService {
           i.kind === 'SITE_INSPECTION' || SITE_TYPES.has(i.docType)
             ? 'SITE_INSPECTION'
             : 'DOCUMENT',
-        evidence: evidence
-          .filter((e) => e.itemId === i.id)
-          .map((e) => ({
-            ...e,
-            url: `/api/v1/audit-fieldwork/${id}/evidence/${e.id}/file`,
-          })),
+        evidence: [
+          ...documentsForItem(i, documents as unknown as CopilotDocument[]).map(
+            (d: any) => ({
+              id: `${d.sourceTable}:${d.id}`,
+              fileName: d.fileName || d.title || d.docType,
+              mimeType: d.fileType || 'application/octet-stream',
+              fileSize: d.fileSize || 0,
+              description:
+                'Mapped uploaded document; verify its contents for this checklist point.',
+              uploadedRole:
+                d.sourceTable === 'contractor_documents'
+                  ? 'CONTRACTOR'
+                  : 'CLIENT',
+              uploadedByName: d.contractorName || d.uploadedByName || '',
+              createdAt: d.createdAt,
+              revision: i.revision,
+              url: `/api/v1/files/download?p=${encodeURIComponent(d.filePath)}`,
+            }),
+          ),
+          ...evidence
+            .filter((e) => e.itemId === i.id)
+            .map((e) => ({
+              ...e,
+              url: `/api/v1/audit-fieldwork/${id}/evidence/${e.id}/file`,
+            })),
+        ],
         history: history.filter((h) => h.itemId === i.id),
       })),
     };
