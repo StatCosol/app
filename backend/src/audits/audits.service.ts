@@ -680,7 +680,11 @@ export class AuditsService implements OnModuleInit {
     }
     audit.status = targetStatus as AuditStatus;
     if (notes !== undefined) {
-      audit.notes = notes;
+      // Status remarks must not move an existing synthetic audit into live queues.
+      audit.notes =
+        isTestAudit(audit) && !isTestAudit({ notes })
+          ? `TEST ONLY - ${notes}`
+          : notes;
     }
 
     // Auto-calculate score on completion

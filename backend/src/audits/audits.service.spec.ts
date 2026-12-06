@@ -344,6 +344,54 @@ describe('AuditsService', () => {
     expect(audits.save).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [
+      'TEST ONLY - original fixture',
+      'Closing after review',
+      'TEST ONLY - Closing after review',
+    ],
+    ['TEST ONLY - original fixture', '', 'TEST ONLY - '],
+    [
+      'TEST ONLY - original fixture',
+      'TEST ONLY: closure check',
+      'TEST ONLY: closure check',
+    ],
+    [
+      'TEST ONLY: original fixture',
+      'Review complete',
+      'TEST ONLY - Review complete',
+    ],
+    ['Actual audit', 'Review complete', 'Review complete'],
+  ])(
+    'preserves record scope when closing %s with %s',
+    async (original, notes, expected) => {
+      audits.findOne.mockResolvedValue({
+        id: 'audit',
+        assignedAuditorId: 'auditor',
+        status: 'SUBMITTED',
+        notes: original,
+        score: 62,
+        submittedAt: new Date(),
+      });
+      audits.save.mockImplementation(async (a) => a);
+      checklist.find.mockResolvedValue([{ status: 'COMPLIED' }]);
+      (service as any).reportService.getLatestReportRow = jest
+        .fn()
+        .mockResolvedValue({ status: 'APPROVED' });
+      const result = await service.updateStatus(user, 'audit', 'CLOSED', notes);
+      expect(result).toEqual(
+        expect.objectContaining({ status: 'CLOSED', score: 62 }),
+      );
+      expect(audits.save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          status: 'CLOSED',
+          score: 62,
+          notes: expected,
+        }),
+      );
+    },
+  );
+
   it('should be defined', () => {
     expect(service).toBeDefined();
   });
