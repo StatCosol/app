@@ -32,10 +32,10 @@ interface Row extends CopilotChecklistSuggestion {
       <header class="copilot__head">
         <div>
           <h2 id="copilot-title">AI co-pilot</h2>
-          <p class="copilot__intro">Suggests an answer for each open checklist point from the documents uploaded for it. Nothing is saved until you accept.</p>
+          <p class="copilot__intro">Suggests an answer for each open checklist point from what is recorded about the documents uploaded for it: their review, dates and AI document check. It does not open the files. Nothing is saved until you accept.</p>
         </div>
         <button type="button" class="btn btn-secondary" [disabled]="!canEdit || loading" (click)="suggest()">
-          {{ loading ? 'Reading documents…' : rows.length ? 'Refresh suggestions' : 'Suggest answers' }}
+          {{ loading ? 'Preparing suggestions…' : rows.length ? 'Refresh suggestions' : 'Suggest answers' }}
         </button>
       </header>
       @if (!canEdit) {
@@ -43,7 +43,7 @@ interface Row extends CopilotChecklistSuggestion {
       }
       @if (meta) {
         <p class="copilot__muted">
-          {{ meta.aiEnabled ? 'Model: ' + meta.model : 'AI is not configured — rule-based suggestions from document metadata.' }}
+          {{ metaLine }}
           @if (meta.skippedDecided) { · {{ meta.skippedDecided }} decided point(s) skipped }
         </p>
       }
@@ -124,7 +124,7 @@ export class AuditCopilotPanelComponent implements OnChanges {
 
   readonly verdicts: CopilotVerdict[] = ['COMPLIED', 'NON_COMPLIED', 'NOT_APPLICABLE', 'NEEDS_EVIDENCE'];
   rows: Row[] = [];
-  meta: { model: string; aiEnabled: boolean; skippedDecided: number } | null = null;
+  meta: { model: string; aiEnabled: boolean; aiFailed: boolean; skippedDecided: number } | null = null;
   loading = false;
   bulkBusy = false;
 
@@ -139,6 +139,16 @@ export class AuditCopilotPanelComponent implements OnChanges {
       this.rows = [];
       this.meta = null;
     }
+  }
+
+  /** Where the suggestions came from, in words. */
+  get metaLine(): string {
+    const m = this.meta;
+    if (!m) return '';
+    if (m.aiEnabled) return 'Model: ' + m.model;
+    return m.aiFailed
+      ? 'The AI service did not answer, so these suggestions come from the fixed rules only. Try Refresh later.'
+      : 'AI is not configured — rule-based suggestions from document metadata.';
   }
 
   get selectedCount(): number {
@@ -169,7 +179,7 @@ export class AuditCopilotPanelComponent implements OnChanges {
       .pipe(finalize(() => { this.loading = false; this.cdr.markForCheck(); }))
       .subscribe({
         next: (res) => {
-          this.meta = { model: res.model, aiEnabled: res.aiEnabled, skippedDecided: res.skippedDecided };
+          this.meta = { model: res.model, aiEnabled: res.aiEnabled, aiFailed: !!res.aiFailed, skippedDecided: res.skippedDecided };
           this.rows = res.suggestions.map((s) => ({ ...s, status: s.verdict, remarks: s.reason, selected: false, busy: false }));
         },
         error: (err) => this.toast.error(describeApiError(err, 'Could not get co-pilot suggestions')),

@@ -145,13 +145,34 @@ describe('AiDocumentCheckService', () => {
     expect(out.result).toBe('PASS');
   });
 
-  it('falls back to rule checks when the model fails or replies badly', async () => {
-    for (const reply of [null, 'not json']) {
-      const { service } = setup({ reply });
+  it('a failed or unusable AI reply is "not checked", never a pass, and never blamed on the file', async () => {
+    for (const [reply, code] of [
+      [null, 'AI_SERVICE_FAILED'],
+      ['not json', 'AI_REPLY_UNUSABLE'],
+    ] as const) {
+      const { service, repo } = setup({ reply });
       const out = await service.checkDocument(DOC_ID);
       expect(out.contentRead).toBe(false);
       expect(out.extracted).toBeNull();
+      expect(out.result).toBe('PENDING');
+      expect(out.issues.map((i) => i.code)).toContain(code);
+      expect(out.issues.map((i) => i.code)).not.toContain('AI_NOT_READ');
+      expect(out.notReadReason).toMatch(/not a problem with the file/);
+      expect(repo.save.mock.calls[0][0].result).toBe('PENDING');
     }
+  });
+
+  it('says so when the AI account, not the file, is the problem', async () => {
+    const { service, aiCore } = setup({ reply: null });
+    aiCore.completeWithTracking.mockImplementation(
+      async (_s: string, _u: string, _c: unknown, opts: any) => {
+        opts.report.failure = 'ACCOUNT';
+        return null;
+      },
+    );
+    const out = await service.checkDocument(DOC_ID);
+    expect(out.result).toBe('PENDING');
+    expect(out.issues.map((i) => i.code)).toContain('AI_SERVICE_ACCOUNT');
   });
 
   it('does nothing after upload when AI is off (uploads unchanged)', async () => {

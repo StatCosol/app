@@ -129,16 +129,22 @@ export class AuditCopilotService {
         (d) => !isTestContractorDocument(d.fileName, d.title),
       ),
     ];
+    await this.attachAiChecks(docs);
     const end = periodEnd(audit.periodCode, audit.periodYear);
     let rows = open.map((item) => ruleSuggestion(item, docs, end));
     let model = 'rules';
     let source = 'RULES';
+    // AI is switched on but gave nothing back: the auditor is told, instead
+    // of reading "AI is not configured" over rule-only suggestions.
+    let aiFailed = false;
     if (rows.length && (await this.aiCore.isReady())) {
       const refined = await this.refineWithAi(audit, open, rows, docs);
       if (refined) {
         rows = refined.rows;
         model = refined.model;
         source = 'AI';
+      } else {
+        aiFailed = true;
       }
     }
 
@@ -175,6 +181,7 @@ export class AuditCopilotService {
       auditId,
       model,
       aiEnabled: source === 'AI',
+      aiFailed,
       skippedDecided: items.length - open.length,
       suggestions: saved.map((s) => ({
         id: s.id,
@@ -187,6 +194,48 @@ export class AuditCopilotService {
           byId.get(s.itemId as string)?.automatedRemarks || null,
       })),
     };
+  }
+
+  /**
+   * Adds the latest stored AI document check to each document. The co-pilot
+   * never opens files itself; this is how what the AI read in a file reaches
+   * the suggestion. A failure here leaves the suggestions as they were.
+   */
+  private async attachAiChecks(docs: CopilotDocument[]): Promise<void> {
+    const ids = [
+      ...new Set(docs.map((d) => d.id).filter((id) => UUID_RE.test(id))),
+    ];
+    if (!ids.length) return;
+    try {
+      const rows: any[] = await this.db.query(
+        `SELECT DISTINCT ON (dc.source, dc.document_id)
+                dc.source, dc.document_id, dc.result, dc.issues, dc.summary,
+                (dc.extracted_fields IS NOT NULL) AS content_read
+           FROM ai_document_checks dc
+          WHERE dc.document_id = ANY($1::uuid[])
+          ORDER BY dc.source, dc.document_id, dc.created_at DESC`,
+        [ids],
+      );
+      const byKey = new Map(
+        rows.map((r) => [`${r.source}:${r.document_id}`, r]),
+      );
+      for (const doc of docs) {
+        const source =
+          doc.sourceTable === 'branch_documents' ? 'BRANCH' : 'CONTRACTOR';
+        const row = byKey.get(`${source}:${doc.id}`);
+        if (!row) continue;
+        doc.aiCheck = {
+          result: String(row.result || ''),
+          contentRead: row.content_read === true,
+          summary: row.summary || null,
+          issues: Array.isArray(row.issues) ? row.issues : [],
+        };
+      }
+    } catch (err) {
+      this.logger.warn(
+        `Co-pilot could not load AI document checks: ${(err as Error)?.message}`,
+      );
+    }
   }
 
   private async loadItems(auditId: string): Promise<CopilotItem[]> {
@@ -254,6 +303,16 @@ export class AuditCopilotService {
               reviewNotes: d.reviewNotes || null,
               expiryDate: d.expiryDate || null,
               payrollCheck: d.payrollCheck?.status || null,
+              aiDocumentCheck: d.aiCheck?.contentRead
+                ? {
+                    result: d.aiCheck.result,
+                    summary: d.aiCheck.summary || null,
+                    issues: d.aiCheck.issues
+                      .map((x) => x?.message)
+                      .filter(Boolean)
+                      .slice(0, 5),
+                  }
+                : null,
             })),
           evidence: item.evidence.map((e) => ({
             name: e.fileName,
@@ -284,8 +343,13 @@ export class AuditCopilotService {
           if (!current) continue;
           const verdict = String(row.verdict || '').toUpperCase();
           if (!COPILOT_VERDICTS.includes(verdict as CopilotVerdict)) continue;
-          // With nothing on file the model cannot know the point is met.
-          if (verdict === 'COMPLIED' && !current.documents.length) continue;
+          // With nothing on file, or only files nobody has reviewed, the
+          // model cannot know the point is met: it saw names, not contents.
+          if (
+            verdict === 'COMPLIED' &&
+            (!current.documents.length || current.unreviewed)
+          )
+            continue;
           const reason = String(row.reason || '')
             .trim()
             .slice(0, 300);
@@ -810,11 +874,16 @@ export function summaryTemplate(f: {
   return lines.join('\n\n');
 }
 
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 const CHECKLIST_SYSTEM_PROMPT = `You assist an Indian labour-law compliance auditor (StatCo AuditXpert).
 For each checklist point you receive the documents uploaded for it, the auditor's existing
 reviews and an initial rule-based verdict. Suggest one verdict per point:
 COMPLIED, NON_COMPLIED, NOT_APPLICABLE or NEEDS_EVIDENCE, with a one-line reason (max 25 words)
 that names the documents relied on. Use only the facts given; never assume a document exists.
+A document whose reviewInThisAudit is not APPROVED has not been reviewed: never answer COMPLIED on it.
+aiDocumentCheck, when present, is what an AI reading of that file found; mention what it flagged.
 If the information is insufficient, answer NEEDS_EVIDENCE. The auditor makes the final decision.
 Respond as JSON: {"items":[{"itemId":"<id>","verdict":"<VERDICT>","reason":"<one line>"}]}`;
 

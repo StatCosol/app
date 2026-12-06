@@ -38,6 +38,16 @@ export interface CopilotDocument {
     findings?: { remark?: string }[];
   } | null;
   createdAt?: string | Date | null;
+  /** Latest stored AI document check for this file, when there is one. */
+  aiCheck?: CopilotAiCheck | null;
+}
+
+export interface CopilotAiCheck {
+  result: string; // PASS | WARN | FAIL | PENDING
+  /** False when the AI never read the file (unsupported type, failed call). */
+  contentRead: boolean;
+  summary?: string | null;
+  issues: { severity?: string; code?: string; message?: string }[];
 }
 
 export interface DocumentRef {
@@ -52,6 +62,11 @@ export interface ChecklistSuggestion {
   verdict: CopilotVerdict;
   reason: string;
   documents: DocumentRef[];
+  /**
+   * The documents relied on have not been reviewed by the auditor, so no
+   * later pass (the AI refinement included) may turn this into COMPLIED.
+   */
+  unreviewed?: boolean;
 }
 
 /**
@@ -189,6 +204,27 @@ export function documentsForItem(
 const docName = (d: CopilotDocument) =>
   d.title || d.fileName || d.docType || 'document';
 
+const SEVERITY_ORDER = ['HIGH', 'MEDIUM', 'LOW'];
+
+/** What the AI document check found in a file it actually read, worst first. */
+function aiCheckFinding(d: CopilotDocument): string | null {
+  const check = d.aiCheck;
+  if (!check?.contentRead) return null;
+  const issue = [...(check.issues || [])]
+    .filter((i) => i?.message)
+    .sort(
+      (a, b) =>
+        SEVERITY_ORDER.indexOf(String(a.severity)) -
+        SEVERITY_ORDER.indexOf(String(b.severity)),
+    )[0];
+  return issue
+    ? String(issue.message)
+        .trim()
+        .replace(/[.\s]+$/, '')
+        .slice(0, 160)
+    : null;
+}
+
 /** Last day of the audit period, for expiry checks. */
 export function periodEnd(periodCode: string, periodYear: number): Date {
   const [y, rest] = String(periodCode || '').split('-');
@@ -227,12 +263,14 @@ export function ruleSuggestion(
   const out = (
     verdict: CopilotVerdict,
     reason: string,
+    unreviewed = false,
   ): ChecklistSuggestion => ({
     itemId: item.id,
     itemLabel: item.itemLabel,
     verdict,
     reason,
     documents: refs,
+    ...(unreviewed ? { unreviewed: true } : {}),
   });
 
   const rejected = matched.find((d) => d.status === 'REJECTED');
@@ -254,6 +292,22 @@ export function ruleSuggestion(
     return out(
       'NON_COMPLIED',
       `${docName(expired)} expired on ${String(expired.expiryDate).slice(0, 10)}, before the end of the audit period.`,
+    );
+
+  // The AI document check read the file and found a serious mismatch. It is
+  // a suggestion, so the point is sent back to the auditor, not failed. A
+  // document the auditor already approved is the auditor's call.
+  const aiFlagged = matched.find(
+    (d) =>
+      d.status !== 'APPROVED' &&
+      d.aiCheck?.result === 'FAIL' &&
+      aiCheckFinding(d),
+  );
+  if (aiFlagged)
+    return out(
+      'NEEDS_EVIDENCE',
+      `AI check flagged ${docName(aiFlagged)}: ${aiCheckFinding(aiFlagged)}. Check the document before answering.`,
+      true,
     );
 
   if (!refs.length) {
@@ -283,16 +337,28 @@ export function ruleSuggestion(
       `Automated check raised: ${item.automatedRemarks.slice(0, 200)}`,
     );
   const approved = matched.filter((d) => d.status === 'APPROVED');
+  if (approved.length)
+    return out(
+      'COMPLIED',
+      `${approved.map(docName).join(', ')} approved in this audit and in date.`,
+    );
+  // Something is on file but nobody has looked inside it. A file name and a
+  // date are not compliance, so this is never offered as "Complied".
+  const names = refs
+    .map((r) => r.name)
+    .slice(0, 3)
+    .join(', ');
+  const read = matched.find((d) => d.aiCheck?.contentRead);
+  const finding = read ? aiCheckFinding(read) : null;
+  const aiNote = !read
+    ? ''
+    : finding
+      ? ` AI check asks you to look at: ${finding}.`
+      : ' AI check read it and flagged nothing.';
   return out(
-    'COMPLIED',
-    approved.length
-      ? `${approved.map(docName).join(', ')} approved in this audit and in date.`
-      : `${refs
-          .map((r) => r.name)
-          .slice(0, 3)
-          .join(
-            ', ',
-          )} on file for the period and in date; contents not yet reviewed.`,
+    'NEEDS_EVIDENCE',
+    `${names} on file and in date, but not reviewed yet.${aiNote} Review it before answering.`,
+    true,
   );
 }
 

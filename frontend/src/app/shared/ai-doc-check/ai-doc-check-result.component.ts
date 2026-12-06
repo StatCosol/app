@@ -2,6 +2,9 @@ import { ChangeDetectionStrategy, Component, Input } from '@angular/core';
 import { CommonModule, DatePipe } from '@angular/common';
 import { AiDocCheckView } from './ai-doc-check.api';
 
+/** Issue codes meaning the AI service, not the file, was the problem. */
+const AI_DID_NOT_RUN = new Set(['AI_SERVICE_ACCOUNT', 'AI_SERVICE_FAILED', 'AI_REPLY_UNUSABLE']);
+
 /**
  * Renders what the AI read from a document: a one-line verdict, the
  * warnings, and (for reviewers) the extracted fields with confidence.
@@ -84,6 +87,9 @@ export class AiDocCheckResultComponent {
     const v = this.view;
     if (!v) return '';
     if (v.aiAvailable === false) return 'AI checking is not switched on.';
+    // The file reached the AI step but the AI service gave no reading: the
+    // reason is listed below, and it is not about the file.
+    if (v.issues.some((i) => AI_DID_NOT_RUN.has(i.code))) return 'The AI check did not run.';
     if (!v.contentRead) {
       return v.notReadReason
         ? `AI could not read this file (${v.notReadReason}).`

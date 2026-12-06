@@ -24,6 +24,8 @@ export interface CopilotChecklistResult {
   auditId: string;
   model: string;
   aiEnabled: boolean;
+  /** AI is switched on but did not answer; the suggestions are rules only. */
+  aiFailed?: boolean;
   skippedDecided: number;
   suggestions: CopilotChecklistSuggestion[];
 }

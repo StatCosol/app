@@ -109,7 +109,12 @@ function makeRepo() {
   };
 }
 
-function setup(dbOpts: Parameters<typeof makeDb>[0] = {}, aiReady = false) {
+function setup(
+  dbOpts: Parameters<typeof makeDb>[0] = {},
+  aiReady = false,
+  // The auditor's review of the one real document in this audit.
+  docStatus = 'SUBMITTED',
+) {
   const { db, sql } = makeDb(dbOpts);
   const repo = makeRepo();
   const documents = {
@@ -122,7 +127,7 @@ function setup(dbOpts: Parameters<typeof makeDb>[0] = {}, aiReady = false) {
           docType: 'PF_CHALLAN',
           fileName: 'pf-oct.pdf',
           title: 'PF challan Oct',
-          status: 'SUBMITTED',
+          status: docStatus,
         },
         {
           id: 'doc-test',
@@ -213,7 +218,7 @@ describe('AuditCopilotService scope', () => {
 
 describe('AuditCopilotService checklist pre-fill', () => {
   it('suggests without touching the audit answers; acceptance writes via fieldwork review', async () => {
-    const { service, sql, fieldwork, repo } = setup();
+    const { service, sql, fieldwork, repo } = setup({}, false, 'APPROVED');
     const res = await service.suggestChecklist(AUDITOR, AUDIT_ID);
 
     expect(res.aiEnabled).toBe(false);
@@ -279,7 +284,7 @@ describe('AuditCopilotService checklist pre-fill', () => {
   });
 
   it('does not save the audit answer when the evidence changed since the suggestion', async () => {
-    const { service, fieldwork, repo } = setup();
+    const { service, fieldwork, repo } = setup({}, false, 'APPROVED');
     fieldwork.review.mockRejectedValueOnce(
       new ConflictException('New evidence'),
     );
@@ -363,8 +368,166 @@ describe('AuditCopilotService checklist pre-fill', () => {
     const { service, aiCore } = setup({}, true);
     aiCore.completeWithTracking.mockResolvedValue(null);
     const res = await service.suggestChecklist(AUDITOR, AUDIT_ID);
-    expect(res).toMatchObject({ model: 'rules', aiEnabled: false });
-    expect(res.suggestions[0].verdict).toBe('COMPLIED');
+    // Rules only, and the auditor is told the AI did not answer.
+    expect(res).toMatchObject({
+      model: 'rules',
+      aiEnabled: false,
+      aiFailed: true,
+    });
+    expect(res.suggestions[0].verdict).toBe('NEEDS_EVIDENCE');
+  });
+
+  it('does not report an AI failure when AI is simply not configured', async () => {
+    const { service } = setup();
+    const res = await service.suggestChecklist(AUDITOR, AUDIT_ID);
+    expect(res).toMatchObject({ aiEnabled: false, aiFailed: false });
+  });
+
+  it('never suggests Complied for a document nobody has reviewed, even if the AI says so', async () => {
+    const plain = setup();
+    const byRules = await plain.service.suggestChecklist(AUDITOR, AUDIT_ID);
+    expect(byRules.suggestions[0].verdict).toBe('NEEDS_EVIDENCE');
+    expect(byRules.suggestions[0].reason).toMatch(/not reviewed yet/);
+
+    const { service, aiCore } = setup({}, true);
+    aiCore.completeWithTracking.mockResolvedValue({
+      model: 'gpt-test',
+      content: JSON.stringify({
+        items: [{ itemId: ITEM_ID, verdict: 'COMPLIED', reason: 'On file' }],
+      }),
+    });
+    const res = await service.suggestChecklist(AUDITOR, AUDIT_ID);
+    expect(res.aiEnabled).toBe(true);
+    expect(res.suggestions[0].verdict).toBe('NEEDS_EVIDENCE');
+  });
+
+  it('brings what the AI document check found into the suggestion', async () => {
+    const DOC = '33333333-3333-4333-8333-333333333333';
+    const { service, db, documents, aiCore } = setup({}, true);
+    documents.listDocumentsForAudit.mockResolvedValue({
+      branchDocuments: [],
+      contractorDocuments: [
+        {
+          id: DOC,
+          sourceTable: 'contractor_documents',
+          docType: 'PF_CHALLAN',
+          fileName: 'pf-oct.pdf',
+          title: 'PF challan Oct',
+          status: 'SUBMITTED',
+        },
+      ],
+    });
+    const original = db.query.getMockImplementation();
+    db.query.mockImplementation(async (text: string, params?: unknown[]) => {
+      if (/FROM ai_document_checks/.test(text)) {
+        expect(params).toEqual([[DOC]]);
+        return [
+          {
+            source: 'CONTRACTOR',
+            document_id: DOC,
+            result: 'FAIL',
+            summary: 'ESI challan for September',
+            content_read: true,
+            issues: [
+              { severity: 'LOW', code: 'X', message: 'No seal seen.' },
+              {
+                severity: 'HIGH',
+                code: 'AI_TYPE_MISMATCH',
+                message: 'This looks like an ESI challan, not a PF challan.',
+              },
+            ],
+          },
+        ];
+      }
+      return original(text, params);
+    });
+    aiCore.completeWithTracking.mockResolvedValue(null);
+    const res = await service.suggestChecklist(AUDITOR, AUDIT_ID);
+    expect(res.suggestions[0].verdict).toBe('NEEDS_EVIDENCE');
+    expect(res.suggestions[0].reason).toBe(
+      'AI check flagged PF challan Oct: This looks like an ESI challan, not a PF challan. Check the document before answering.',
+    );
+    // The model is given the finding too.
+    const sent = JSON.parse(aiCore.completeWithTracking.mock.calls[0][1]);
+    expect(sent.items[0].documents[0].aiDocumentCheck).toMatchObject({
+      result: 'FAIL',
+    });
+  });
+});
+
+describe('ruleSuggestion and the AI document check', () => {
+  const item = {
+    id: ITEM_ID,
+    itemLabel: 'PF Monthly Challan',
+    docType: 'PF_CHALLAN',
+    status: 'PENDING',
+    remarks: null,
+    automatedRemarks: null,
+    evidenceRevision: 0,
+    kind: 'DOCUMENT',
+    evidence: [],
+  };
+  const doc = (over: Record<string, unknown> = {}) =>
+    ({
+      id: 'd1',
+      sourceTable: 'contractor_documents',
+      docType: 'PF_CHALLAN',
+      fileName: 'pf.pdf',
+      title: 'PF challan',
+      status: 'SUBMITTED',
+      ...over,
+    }) as any;
+  const end = new Date(Date.UTC(2026, 10, 0));
+
+  it('says when the AI check read an unreviewed file and flagged nothing', () => {
+    const s = ruleSuggestion(
+      item,
+      [
+        doc({
+          aiCheck: { result: 'PASS', contentRead: true, issues: [] },
+        }),
+      ],
+      end,
+    );
+    expect(s.verdict).toBe('NEEDS_EVIDENCE');
+    expect(s.reason).toMatch(/AI check read it and flagged nothing/);
+    expect(s.unreviewed).toBe(true);
+  });
+
+  it('ignores an AI check that never read the file', () => {
+    const s = ruleSuggestion(
+      item,
+      [
+        doc({
+          aiCheck: {
+            result: 'FAIL',
+            contentRead: false,
+            issues: [{ severity: 'HIGH', message: 'x' }],
+          },
+        }),
+      ],
+      end,
+    );
+    expect(s.reason).not.toMatch(/AI check/);
+  });
+
+  it("leaves the auditor's approval alone when the AI check disagrees", () => {
+    const s = ruleSuggestion(
+      item,
+      [
+        doc({
+          status: 'APPROVED',
+          aiCheck: {
+            result: 'FAIL',
+            contentRead: true,
+            issues: [{ severity: 'HIGH', message: 'Wrong period' }],
+          },
+        }),
+      ],
+      end,
+    );
+    expect(s.verdict).toBe('COMPLIED');
+    expect(s.unreviewed).toBeUndefined();
   });
 });
 
