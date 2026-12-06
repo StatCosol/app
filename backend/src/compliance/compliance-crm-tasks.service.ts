@@ -12,6 +12,7 @@ import { ReqUser } from '../access/access-scope.service';
 import { AssignmentsService } from '../assignments/assignments.service';
 import { EmailService } from '../email/email.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { findClientNoticeRecipient } from '../notifications/client-notice-recipient';
 import { AiRiskCacheInvalidatorService } from '../ai/ai-risk-cache-invalidator.service';
 import { UsersService } from '../users/users.service';
 import { BranchEntity } from '../branches/entities/branch.entity';
@@ -574,9 +575,13 @@ export class ComplianceCrmTasksService {
           this.logger.warn('riskCache invalidation failed', e?.message),
         );
 
-    const clientUser = await this.users.findOne({
-      where: { clientId: t.clientId },
-    });
+    // The approval is delivered to this account, so it must be a client
+    // user: client_id is also set on contractor and time-office accounts.
+    const clientUser = await findClientNoticeRecipient(
+      this.users,
+      t.clientId ? String(t.clientId) : null,
+      t.branchId ? String(t.branchId) : null,
+    );
 
     if (clientUser) {
       try {
