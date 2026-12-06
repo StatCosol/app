@@ -337,7 +337,7 @@ export class AuditDocumentReviewService {
       if (sourceTable === 'branch_documents') {
         const [recipient] = await manager.query(
           `SELECT u.id FROM users u JOIN roles r ON r.id=u.role_id
-           WHERE u.client_id=$1 AND r.code='CLIENT' AND u.deleted_at IS NULL
+           WHERE u.client_id=$1 AND r.code='CLIENT' AND u.is_active=true AND u.deleted_at IS NULL
            ORDER BY u.id LIMIT 1`,
           [audit.client_id],
         );
@@ -346,6 +346,15 @@ export class AuditDocumentReviewService {
             'No client user is available to receive this correction request',
           );
         requestedToUserId = recipient.id;
+      } else {
+        const [recipient] = await manager.query(
+          'SELECT id FROM users WHERE id=$1 AND is_active=true AND deleted_at IS NULL',
+          [requestedToUserId || null],
+        );
+        if (!recipient)
+          throw new BadRequestException(
+            'No active contractor user is available to receive this correction request',
+          );
       }
       const review = await reviews.save(
         reviews.create({
@@ -512,7 +521,7 @@ export class AuditDocumentReviewService {
       if (decision === 'NON_COMPLIED') {
         const [recipient] = await this.dataSource.query(
           `SELECT u.id FROM users u JOIN roles r ON r.id=u.role_id
-           WHERE u.client_id=$1 AND r.code='CLIENT' AND u.deleted_at IS NULL
+           WHERE u.client_id=$1 AND r.code='CLIENT' AND u.is_active=true AND u.deleted_at IS NULL
            ORDER BY u.id LIMIT 1`,
           [audit.clientId],
         );
@@ -563,6 +572,14 @@ export class AuditDocumentReviewService {
         if (!requestedToUserId)
           throw new BadRequestException(
             'No contractor user is available to receive this correction request',
+          );
+        const [recipient] = await this.dataSource.query(
+          'SELECT id FROM users WHERE id=$1 AND is_active=true AND deleted_at IS NULL',
+          [requestedToUserId],
+        );
+        if (!recipient)
+          throw new BadRequestException(
+            'No active contractor user is available to receive this correction request',
           );
       }
       await this.dataSource.query(
