@@ -1,0 +1,36 @@
+import { TestBed } from '@angular/core/testing';
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
+import { provideRouter } from '@angular/router';
+import { page } from 'vitest/browser';
+import { AuditSchedulesComponent, ScheduledAudit } from './audit-schedules.component';
+
+const base:ScheduledAudit={id:'vendor1',auditCode:'TEST ONLY 1',clientId:'client1',clientName:'Synthetic client',branchId:'branch1',branchName:'Test branch',auditType:'CONTRACTOR',periodCode:'2026-11',status:'PLANNED',score:null,contractorName:'Vendor One',scheduleId:'schedule1',scheduleTitle:'November compliance'};
+const rows=[base,{...base,id:'vendor2',contractorName:'Vendor Two'}, {...base,id:'factory',auditType:'FACTORY',contractorName:null}, {...base,id:'branch2',branchId:'branch2',branchName:'Second branch'}, {...base,id:'old',scheduleId:null,scheduleTitle:null}];
+async function setup(crm=false) {
+  await TestBed.configureTestingModule({imports:[AuditSchedulesComponent],providers:[provideHttpClient(),provideHttpClientTesting(),provideRouter([])]}).compileComponents();
+  const fixture=TestBed.createComponent(AuditSchedulesComponent);fixture.componentRef.setInput('crm',crm);fixture.detectChanges();
+  const http=TestBed.inject(HttpTestingController);http.expectOne(r=>r.url==='/api/v1/audit-programmes'&&r.params.get('recordScope')==='ACTUAL').flush(rows);
+  fixture.detectChanges();return {fixture,c:fixture.componentInstance,http,root:fixture.nativeElement as HTMLElement};
+}
+afterEach(()=>{TestBed.resetTestingModule();});
+describe('schedule hierarchy',()=>{
+  it.each([390,768,1440])('navigates Client → Schedule → Branch → Type at %s px',async width=>{
+    await page.viewport(width,1000);const t=await setup();
+    t.c.clientId='client1';t.c.changeClient();t.c.scheduleId='schedule1';t.c.changeSchedule();t.c.branchId='branch1';t.c.auditType='CONTRACTOR';t.c.mode='OFFLINE';t.fixture.detectChanges();
+    expect(t.c.schedules.length).toBe(1);expect(t.c.unassigned.length).toBe(1);expect(t.c.visible.map(a=>a.id)).toEqual(['vendor1','vendor2']);
+    const links=Array.from(t.root.querySelectorAll('a'));expect(links).toHaveLength(2);expect(links[0].getAttribute('href')).toContain('mode=OFFLINE');expect(links[0].getAttribute('href')).toContain('vendor1/workspace');
+    expect(t.root.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
+    t.c.changeClient();t.fixture.detectChanges();expect(t.root.querySelectorAll('a')).toHaveLength(0);t.http.verify();
+  });
+  it('discards an earlier list response after changing actual/test scope',async()=>{
+    const t=await setup();t.c.load();const old=t.http.expectOne('/api/v1/audit-programmes?recordScope=ACTUAL');
+    t.c.scope='TEST';t.c.load();const fresh=t.http.expectOne('/api/v1/audit-programmes?recordScope=TEST');
+    fresh.flush([{...base,id:'test-only'}]);old.flush(rows);expect(t.c.rows.map(a=>a.id)).toEqual(['test-only']);t.http.verify();
+  });
+  it('preserves explicit allocation when saving fails and never posts from the Auditor view',async()=>{
+    const t=await setup(true);t.c.clientId='client1';t.c.title='Test programme';t.c.period='2026-11';t.c.selected.add('old');t.c.create();
+    const req=t.http.expectOne(r=>r.method==='POST');expect(req.request.body.auditIds).toEqual(['old']);req.flush({message:'Scope changed'},{status:409,statusText:'Conflict'});
+    expect(t.c.selected.has('old')).toBe(true);expect(t.c.error).toBe('Scope changed');t.c.crm=false;t.c.create();t.http.expectNone(r=>r.method==='POST');t.http.verify();
+  });
+});

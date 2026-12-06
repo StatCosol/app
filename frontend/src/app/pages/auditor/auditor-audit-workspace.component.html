@@ -10,6 +10,9 @@
 }
   </header>
   <app-audit-context [audit]="audit" />
+  @if (hasAuditContext) { <section class="card"><h2>{{ auditMode === 'OFFLINE' ? 'Offline site audit' : 'Online document audit' }}</h2>
+    <p>{{ auditMode === 'OFFLINE' ? 'Complete the applicable checklist, attach site artifacts to each point and enter brief remarks. AI drafts answers for your review.' : 'Review the uploaded documents mapped to each checklist point, verify AI suggestions and record your decision and remarks.' }} Submit the completed assessment for CRM approval and score/report publication.</p>
+  </section> }
 
   <!-- Phase 4: Publish preliminary findings dialog -->
   @if (showPreliminaryDialog) {
@@ -1120,7 +1123,7 @@
 </div>
 
 <ng-template #auditChecklist>
- @if(auditId){<app-audit-copilot-panel [auditId]="auditId" [canEdit]="copilotAvailable" (applied)="onCopilotApplied()" />
+ @if(auditId){<app-audit-copilot-panel [auditId]="auditId" [mode]="auditMode" [canEdit]="copilotAvailable" (applied)="onCopilotApplied()" />
  @for (v of [fieldworkVersion]; track v) {<app-audit-fieldwork [auditId]="auditId" [auditor]="true" (changed)="loadChecklist()" />}}
 </ng-template>
 

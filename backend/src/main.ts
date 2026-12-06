@@ -26,6 +26,7 @@ import {
 } from './common/actual-records';
 import { Logger as PinoLogger } from 'nestjs-pino';
 import { AUDIT_COPILOT_SUGGESTIONS_DDL } from './audits/copilot/audit-copilot-suggestion.entity';
+import { AUDIT_PROGRAMME_DDL } from './audits/audit-programme.schema';
 import { PREDICTIVE_RISK_DDL } from './predictive-risk/predictive-risk.schema';
 import { AUTOMATION_RULES_SCHEMA_SQL } from './automation/rules/rule-schema';
 import { LAW_TRACKER_SCHEMA_SQL } from './law-tracker/law-tracker.schema';
@@ -1792,6 +1793,7 @@ async function bootstrap() {
 
   // Auditor AI co-pilot suggestion log (migrations/20261201_audit_copilot_suggestions.sql).
   try {
+    for (const sql of AUDIT_PROGRAMME_DDL) await ds.query(sql);
     for (const sql of AUDIT_COPILOT_SUGGESTIONS_DDL) await ds.query(sql);
     logger.log('Schema patch: audit co-pilot suggestions OK');
   } catch (e: any) {

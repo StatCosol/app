@@ -19,6 +19,7 @@ import { AuditCopilotService } from './audit-copilot.service';
 import {
   CopilotBulkDecisionDto,
   CopilotDecisionDto,
+  CopilotChecklistDto,
 } from './audit-copilot.dto';
 
 @ApiTags('Audit co-pilot')
@@ -35,8 +36,9 @@ export class AuditCopilotController {
   suggestChecklist(
     @CurrentUser() user: ReqUser,
     @Param('auditId', ParseUUIDPipe) auditId: string,
+    @Body() body: CopilotChecklistDto,
   ) {
-    return this.copilot.suggestChecklist(user, auditId);
+    return this.copilot.suggestChecklist(user, auditId, body);
   }
 
   @ApiOperation({ summary: 'Draft the observation for a non-complied point' })

@@ -13,6 +13,8 @@ export const COPILOT_VERDICTS: CopilotVerdict[] = [
 ];
 
 export interface CopilotItem {
+  linkedDocId?: string | null;
+  linkedDocTable?: string | null;
   id: string;
   itemLabel: string;
   docType: string | null;
@@ -178,9 +180,18 @@ const norm = (s: string | null | undefined) =>
 
 /** Same matching idea as autoLinkChecklistItem: doc code first, then words. */
 export function documentsForItem(
-  item: Pick<CopilotItem, 'itemLabel' | 'docType'>,
+  item: Pick<
+    CopilotItem,
+    'itemLabel' | 'docType' | 'linkedDocId' | 'linkedDocTable'
+  >,
   docs: CopilotDocument[],
 ): CopilotDocument[] {
+  // An explicit checklist mapping takes precedence over filename/type guesses.
+  // If that source is no longer in the authorized scope, do not substitute it.
+  if (item.linkedDocId)
+    return docs.filter(
+      (d) => d.id === item.linkedDocId && d.sourceTable === item.linkedDocTable,
+    );
   const itemCode = norm(item.docType);
   const labelWords = new Set(words(item.itemLabel));
   return docs.filter((doc) => {

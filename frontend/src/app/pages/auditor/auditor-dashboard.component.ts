@@ -1,7 +1,7 @@
 import { auditContext } from './audit-context';
 import { groupAuditClients } from './audit-client-queue';
-import { ActionIconPipe } from '../../shared/ui/action-icon.pipe';
 import { IconComponent } from '../../shared/ui/icon/icon.component';
+import { AuditSchedulesComponent } from '../../shared/audit-schedules/audit-schedules.component';
 import {
   ChangeDetectionStrategy,
   ChangeDetectorRef,
@@ -46,7 +46,7 @@ import {
   selector: 'app-auditor-dashboard',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ActionIconPipe, IconComponent,
+  imports: [AuditSchedulesComponent, IconComponent,
     CommonModule,
     FormsModule,
     PageHeaderComponent,

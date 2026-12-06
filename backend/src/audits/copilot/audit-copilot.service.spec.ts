@@ -4,6 +4,7 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { AuditCopilotService, summaryTemplate } from './audit-copilot.service';
+import * as evidenceReader from './audit-evidence-reader';
 import {
   checklistReference,
   documentsForItem,
@@ -55,6 +56,7 @@ function makeDb(opts: {
   report?: Record<string, unknown> | null;
   items?: Record<string, unknown>[];
   ncItem?: Record<string, unknown> | null;
+  evidence?: Record<string, unknown>[];
 }) {
   const sql: string[] = [];
   const query = jest.fn(async (text: string) => {
@@ -65,7 +67,7 @@ function makeDb(opts: {
       return opts.report ? [opts.report] : [];
     if (/FROM audit_checklist_items i WHERE/.test(text))
       return opts.items ?? [itemRow()];
-    if (/FROM audit_item_evidence/.test(text)) return [];
+    if (/FROM audit_item_evidence/.test(text)) return opts.evidence || [];
     if (
       /SELECT id, item_label, doc_type, status, remarks FROM audit_checklist_items/.test(
         text,
@@ -140,7 +142,10 @@ function setup(
       ],
     }),
   };
-  const fieldwork = { review: jest.fn().mockResolvedValue({ saved: true }) };
+  const fieldwork = {
+    review: jest.fn().mockResolvedValue({ saved: true }),
+    file: jest.fn().mockResolvedValue({ path: 'uploads/test-artifact.pdf' }),
+  };
   const aiCore = {
     isReady: jest.fn().mockResolvedValue(aiReady),
     completeWithTracking: jest.fn(),
@@ -171,6 +176,164 @@ function setup(
     remarks,
   };
 }
+
+describe('online and offline evidence drafts', () => {
+  it('honours explicit checklist links and never substitutes a matching filename outside that link', () => {
+    const docs = [
+      {
+        id: 'a',
+        sourceTable: 'branch_documents',
+        docType: 'PF_CHALLAN',
+        fileName: 'pf.pdf',
+        status: 'APPROVED',
+      },
+      {
+        id: 'b',
+        sourceTable: 'contractor_documents',
+        docType: 'PF_CHALLAN',
+        fileName: 'pf.pdf',
+        status: 'SUBMITTED',
+      },
+    ];
+    const item = {
+      itemLabel: 'PF Monthly Challan',
+      docType: 'PF_CHALLAN',
+      linkedDocId: 'b',
+      linkedDocTable: 'contractor_documents',
+    };
+    expect(documentsForItem(item, docs)).toEqual([docs[1]]);
+    expect(documentsForItem({ ...item, linkedDocId: 'missing' }, docs)).toEqual(
+      [],
+    );
+  });
+  afterEach(() => jest.restoreAllMocks());
+  const artifact = {
+    id: 'artifact-1',
+    item_id: ITEM_ID,
+    file_name: 'site.pdf',
+    description: 'Exit inspected',
+  };
+  it('uses current point artifacts and the brief for an offline draft without saving a checklist decision', async () => {
+    const t = setup({ evidence: [artifact] }, true);
+    jest.spyOn(evidenceReader, 'readAuditEvidence').mockResolvedValue({
+      text: 'Emergency exit obstructed by stored material',
+      hash: 'hash1',
+      limitation: 'Limited extract',
+    });
+    t.aiCore.completeWithTracking.mockResolvedValue({
+      model: 'test-model',
+      content: JSON.stringify({
+        items: [
+          {
+            itemId: ITEM_ID,
+            verdict: 'NON_COMPLIED',
+            reason: 'Clear the obstructed emergency exit.',
+          },
+        ],
+      }),
+    });
+    const result = await t.service.suggestChecklist(AUDITOR, AUDIT_ID, {
+      mode: 'OFFLINE',
+      brief: 'Exit inspected during site visit',
+    });
+    expect(t.documents.listDocumentsForAudit).not.toHaveBeenCalled();
+    expect(t.fieldwork.file).toHaveBeenCalledWith(
+      AUDITOR,
+      AUDIT_ID,
+      'artifact-1',
+    );
+    const payload = JSON.parse(t.aiCore.completeWithTracking.mock.calls[0][1]);
+    expect(payload.mode).toBe('OFFLINE');
+    expect(payload.items[0].evidence[0].content).toContain('obstructed');
+    expect(payload.items[0].auditorBrief).toContain('site visit');
+    expect(result.suggestions[0].documents).toEqual([
+      { id: 'artifact-1', name: 'site.pdf', source: 'audit_item_evidence' },
+    ]);
+    expect(t.fieldwork.review).not.toHaveBeenCalled();
+    expect(t.repo.rows[0].suggestion.evidenceHashes).toEqual({
+      'artifact-1': 'hash1',
+    });
+  });
+  it('rejects acceptance after the source artifact changes', async () => {
+    const t = setup({ evidence: [artifact] }, true);
+    jest.spyOn(evidenceReader, 'readAuditEvidence').mockResolvedValue({
+      text: 'Source content',
+      hash: 'old',
+      limitation: 'Limited',
+    });
+    jest.spyOn(evidenceReader, 'auditEvidenceHash').mockResolvedValue('new');
+    t.aiCore.completeWithTracking.mockResolvedValue({
+      model: 'test',
+      content: JSON.stringify({ items: [] }),
+    });
+    const result = await t.service.suggestChecklist(AUDITOR, AUDIT_ID, {
+      mode: 'OFFLINE',
+      brief: 'Site visit',
+    });
+    await expect(
+      t.service.decide(AUDITOR, AUDIT_ID, result.suggestions[0].id, {
+        decision: 'ACCEPT',
+        status: 'NON_COMPLIED',
+        remarks: 'Auditor checked the evidence',
+      }),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(t.fieldwork.review).not.toHaveBeenCalled();
+  });
+  it('does not infer offline compliance from an unreadable artifact', async () => {
+    const t = setup({ evidence: [artifact] }, true);
+    jest
+      .spyOn(evidenceReader, 'readAuditEvidence')
+      .mockResolvedValue({ limitation: 'Unreadable' });
+    t.aiCore.completeWithTracking.mockResolvedValue({
+      model: 'test',
+      content: JSON.stringify({
+        items: [{ itemId: ITEM_ID, verdict: 'COMPLIED', reason: 'Looks fine' }],
+      }),
+    });
+    const result = await t.service.suggestChecklist(AUDITOR, AUDIT_ID, {
+      mode: 'OFFLINE',
+      brief: 'Please inspect',
+    });
+    expect(result.suggestions[0].verdict).not.toBe('COMPLIED');
+  });
+  it('reads only mapped online documents returned by the authorized document service', async () => {
+    const t = setup({}, true);
+    t.documents.listDocumentsForAudit.mockResolvedValue({
+      branchDocuments: [],
+      contractorDocuments: [
+        {
+          id: 'doc-1',
+          docType: 'PF_CHALLAN',
+          fileName: 'pf.pdf',
+          filePath: 'uploads/scoped.pdf',
+          status: 'SUBMITTED',
+        },
+        {
+          id: 'unmapped',
+          docType: 'UNRELATED',
+          fileName: 'unrelated.pdf',
+          filePath: 'uploads/unrelated.pdf',
+          status: 'SUBMITTED',
+        },
+      ],
+    } as any);
+    const reader = jest
+      .spyOn(evidenceReader, 'readAuditEvidence')
+      .mockResolvedValue({
+        text: 'PF receipt for the selected period',
+        hash: 'hash',
+        limitation: 'Limited',
+      });
+    t.aiCore.completeWithTracking.mockResolvedValue({
+      model: 'test',
+      content: JSON.stringify({ items: [] }),
+    });
+    await t.service.suggestChecklist(AUDITOR, AUDIT_ID, { mode: 'ONLINE' });
+    expect(reader).toHaveBeenCalledTimes(1);
+    expect(reader).toHaveBeenCalledWith('uploads/scoped.pdf');
+    expect(t.fieldwork.review).not.toHaveBeenCalled();
+  });
+});
 
 describe('AuditCopilotService scope', () => {
   it('refuses an auditor who is not assigned to the audit', async () => {

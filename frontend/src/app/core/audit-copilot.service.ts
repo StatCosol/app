@@ -88,8 +88,8 @@ export class AuditCopilotService {
   private readonly base = '/api/v1/auditor/audits';
   constructor(private readonly http: HttpClient) {}
 
-  suggestChecklist(auditId: string): Observable<CopilotChecklistResult> {
-    return this.http.post<CopilotChecklistResult>(`${this.base}/${auditId}/copilot/checklist`, {});
+  suggestChecklist(auditId: string, input: {mode?: 'ONLINE'|'OFFLINE';brief?:string} = {}): Observable<CopilotChecklistResult> {
+    return this.http.post<CopilotChecklistResult>(`${this.base}/${auditId}/copilot/checklist`, input);
   }
 
   draftObservation(auditId: string, itemId: string): Observable<CopilotObservationDraft> {

@@ -5,6 +5,7 @@ export default defineConfig({
     environment: 'node',
     // Browser layout and Angular component specs run in the full ng test suite.
     exclude: [
+      'src/app/shared/audit-schedules/audit-schedules.component.spec.ts',
       // Ask StatCo panel uses Angular TestBed; its pure routing helpers are covered here.
       'src/app/shared/components/ask-statco/ask-statco.component.spec.ts',
       'src/app/shared/{content-card-layout,tracker-card-layout,control-alignment,detail-pages,portal-detail-responsive,readiness-fixes,remaining-form-layout,responsive-portals}.spec.ts',

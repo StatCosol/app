@@ -255,6 +255,7 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
 
   // ─── Workspace Tabs ───────────────────────────
   activeTab: WorkspaceTabKey = 'checklist';
+  auditMode: 'ONLINE'|'OFFLINE' = 'ONLINE';
   auditInfo: any = null;
   loadingInfo = false;
   submissionHistory: any[] = [];
@@ -307,6 +308,7 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
     combineLatest([this.route.paramMap, this.route.queryParamMap])
       .pipe(takeUntil(this.destroy$))
       .subscribe(([params, query]) => {
+        this.auditMode = query.get('mode') === 'OFFLINE' ? 'OFFLINE' : 'ONLINE';
         const paramAuditId = params.get('auditId');
         const queryAuditId = query.get('auditId');
         const nextAuditId = paramAuditId || queryAuditId || null;

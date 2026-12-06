@@ -1,0 +1,140 @@
+import { ChangeDetectionStrategy, ChangeDetectorRef, Component, Input, OnDestroy, OnInit } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { HttpClient } from '@angular/common/http';
+import { RouterLink } from '@angular/router';
+import { Subject, takeUntil } from 'rxjs';
+
+export interface ScheduledAudit {
+  id: string; auditCode: string; clientId: string; clientName: string;
+  branchId: string; branchName: string; auditType: string; periodCode: string;
+  status: string; score: number | null; contractorName: string | null;
+  scheduleId: string | null; scheduleTitle: string | null;
+}
+
+@Component({
+  selector: 'app-audit-schedules', standalone: true,
+  imports: [FormsModule, RouterLink], changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <section class="card schedules">
+      <h1>{{ crm ? 'Audit programmes' : 'Your audit schedules' }}</h1>
+      <p>Client → Schedule → Branch → Audit type → Audit workspace</p>
+      <label>Records <select [(ngModel)]="scope" (ngModelChange)="load()" [disabled]="saving">
+        <option value="ACTUAL">Actual audits</option><option value="TEST">Test audits only</option>
+      </select></label>
+      <label>Work status <select [(ngModel)]="statusScope" (ngModelChange)="clientId='';changeClient()" [disabled]="saving">
+        <option value="ALL">All assigned work</option><option value="PENDING">Pending work</option><option value="COMPLETED">Completed / closed</option>
+      </select></label>
+      <button type="button" (click)="load()" [disabled]="saving || loading">Refresh schedules</button>
+      @if (error) { <p role="alert">{{ error }}</p> }
+      @if (loading) { <p role="status">Loading assigned schedules…</p> }
+      @if (!loading && !error) {
+        <div class="steps">
+          <label>1. Client <select [(ngModel)]="clientId" (ngModelChange)="changeClient()" [disabled]="saving">
+            <option value="">Select client</option>
+            @for (c of clients; track c.id) { <option [value]="c.id">{{ c.name }}</option> }
+          </select></label>
+          <label>2. Schedule <select [(ngModel)]="scheduleId" (ngModelChange)="changeSchedule()" [disabled]="!clientId || saving">
+            <option value="">Select schedule</option>
+            @for (s of schedules; track s.id) { <option [value]="s.id">{{ s.title }} · {{ s.period }}</option> }
+            @if (unassigned.length) { <option value="UNASSIGNED">Awaiting schedule allocation ({{ unassigned.length }} audits)</option> }
+          </select></label>
+          <label>3. Branch <select [(ngModel)]="branchId" (ngModelChange)="auditType = ''" [disabled]="!scheduleId || saving">
+            <option value="">Select branch</option>
+            @for (b of branches; track b.id) { <option [value]="b.id">{{ b.name }}</option> }
+          </select></label>
+          <label>4. Audit type <select [(ngModel)]="auditType" [disabled]="!branchId || saving">
+            <option value="">Select audit type</option>
+            @for (t of types; track t) { <option [value]="t">{{ t }}</option> }
+          </select></label>
+          @if (!crm) { <label>5. Audit mode <select [(ngModel)]="mode">
+            <option value="ONLINE">Online — uploaded documents</option>
+            <option value="OFFLINE">Offline — site evidence and remarks</option>
+          </select></label> }
+        </div>
+        @if (!rows.length) { <p>No assigned audits in this record scope.</p> }
+        @if (clientId) { <p>{{ schedules.length }} schedules · {{ unassigned.length }} audits awaiting allocation</p> }
+        @if (scheduleId && scheduleId !== 'UNASSIGNED') {
+          <p>{{ scheduleRows.length }} component audits in your scope · {{ pendingCount }} pending · {{ completeCount }} completed/closed</p>
+        }
+        @if (scheduleId === 'UNASSIGNED') { <p>These legacy assignments have no confirmed parent schedule. CRM can allocate them explicitly. Existing audit work remains available.</p> }
+        @if (auditType) {
+          <ul class="components">
+            @for (a of visible; track a.id) {
+              <li><strong>{{ a.contractorName || a.auditType }}</strong> · {{ a.auditCode || a.id }}
+                <span>{{ a.periodCode }} · {{ a.status }} · {{ a.score === null ? 'Not scored' : 'Score ' + a.score + '%' }}</span>
+                @if (!crm) { <a class="btn btn-primary" [routerLink]="['/auditor/audits',a.id,'workspace']"
+                  [queryParams]="{mode:mode, tab: mode === 'ONLINE' ? 'documents' : 'checklist'}">Open {{ mode === 'ONLINE' ? 'online' : 'offline' }} audit</a> }
+              </li>
+            }
+          </ul>
+          @if (auditType === 'FACTORY') { <p>Inside the workspace, use the applicable statutory sections and site checklist. Unconfigured sections must be configured before claiming complete coverage.</p> }
+        }
+        @if (crm && clientId && unassigned.length) {
+          <details><summary>Allocate component audits to a schedule</summary>
+            <p>Select the branches, audit types and contractors that belong to one programme. This preserves their evidence and decisions.</p>
+            <label>Target schedule <select [(ngModel)]="targetSchedule" [disabled]="saving">
+              <option value="">Create a new schedule</option>@for (s of schedules; track s.id) { <option [value]="s.id">{{ s.title }} · {{ s.period }}</option> }
+            </select></label>
+            @if (!targetSchedule) { <label>Schedule name <input [(ngModel)]="title" maxlength="160" [disabled]="saving" /></label> }
+            <label>Period <select [(ngModel)]="period" (ngModelChange)="selected.clear()" [disabled]="saving">
+              <option value="">Select period</option>@for (p of periods; track p) { <option [value]="p">{{ p }}</option> }
+            </select></label>
+            @for (a of allocationRows; track a.id) {
+              <label class="allocation"><input type="checkbox" [checked]="selected.has(a.id)" (change)="toggle(a.id)" [disabled]="saving" />
+                {{ a.branchName || 'Missing branch — correct assignment first' }} · {{ a.auditType }} · {{ a.contractorName || a.auditCode }}
+              </label>
+            }
+            <button type="button" (click)="create()" [disabled]="saving || !selected.size || (!targetSchedule && title.trim().length < 3)">{{ saving ? 'Saving…' : 'Allocate selected audits' }}</button>
+          </details>
+        }
+      }
+    </section>`,
+  styles: [`
+    .schedules { padding:1.25rem; margin-bottom:1rem; } .steps { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:1rem; margin:1rem 0; }
+    label { display:grid; gap:.35rem; margin:.5rem 0; } select,input { width:100%; min-width:0; padding:.6rem; border:1px solid #cbd5e1; border-radius:.4rem; }
+    .components { list-style:none; padding:0; } li { display:flex; flex-wrap:wrap; gap:.75rem; align-items:center; border-bottom:1px solid #cbd5e1; padding:1rem 0; }
+    .allocation { display:flex; align-items:center; } input[type=checkbox] { width:auto; } button { padding:.5rem .8rem; } [role=alert] { color:#b91c1c; }
+  `],
+})
+export class AuditSchedulesComponent implements OnInit, OnDestroy {
+  @Input() crm = false;
+  rows: ScheduledAudit[] = []; scope: 'ACTUAL'|'TEST' = 'ACTUAL';
+  statusScope='ALL';
+  clientId=''; scheduleId=''; branchId=''; auditType=''; mode='ONLINE'; title=''; period=''; targetSchedule='';
+  loading=false; saving=false; error=''; selected = new Set<string>();
+  private generation=0; private readonly destroy$=new Subject<void>();
+  constructor(private readonly http:HttpClient,private readonly cdr:ChangeDetectorRef) {}
+  ngOnInit() { this.load(); }
+  ngOnDestroy() { this.generation++; this.destroy$.next(); this.destroy$.complete(); }
+  get statusRows() { return this.rows.filter(a=>this.statusScope==='ALL' || (this.statusScope==='COMPLETED' ? ['COMPLETED','CLOSED'].includes(a.status) : !['COMPLETED','CLOSED','CANCELLED'].includes(a.status))); }
+  get clients() { return [...new Map(this.statusRows.map(a=>[a.clientId,{id:a.clientId,name:a.clientName}])).values()]; }
+  get clientRows() { return this.statusRows.filter(a=>a.clientId===this.clientId); }
+  get schedules() { return [...new Map(this.clientRows.filter(a=>a.scheduleId).map(a=>[a.scheduleId!,{id:a.scheduleId!,title:a.scheduleTitle,period:a.periodCode}])).values()]; }
+  get unassigned() { return this.clientRows.filter(a=>!a.scheduleId); }
+  get scheduleRows() { return this.scheduleId==='UNASSIGNED'?this.unassigned:this.clientRows.filter(a=>a.scheduleId===this.scheduleId); }
+  get branches() { return [...new Map(this.scheduleRows.filter(a=>a.branchId).map(a=>[a.branchId,{id:a.branchId,name:a.branchName}])).values()]; }
+  get types() { return [...new Set(this.scheduleRows.filter(a=>a.branchId===this.branchId).map(a=>a.auditType))]; }
+  get visible() { return this.scheduleRows.filter(a=>a.branchId===this.branchId && a.auditType===this.auditType); }
+  get completeCount() { return this.scheduleRows.filter(a=>['COMPLETED','CLOSED'].includes(a.status)).length; }
+  get pendingCount() { return this.scheduleRows.filter(a=>!['COMPLETED','CLOSED','CANCELLED'].includes(a.status)).length; }
+  get periods() { return [...new Set(this.unassigned.map(a=>a.periodCode))]; }
+  get allocationRows() { return this.unassigned.filter(a=>a.periodCode===this.period); }
+  changeClient() { this.scheduleId='';this.changeSchedule();this.selected.clear();this.title='';this.period='';this.targetSchedule=''; }
+  changeSchedule() { this.branchId='';this.auditType='';this.cdr.markForCheck(); }
+  toggle(id:string) { this.selected.has(id)?this.selected.delete(id):this.selected.add(id); }
+  load() {
+    if(this.saving)return;
+    const generation=++this.generation; this.loading=true;this.error='';this.rows=[];this.clientId='';this.changeClient();
+    this.http.get<ScheduledAudit[]>('/api/v1/audit-programmes',{params:{recordScope:this.scope}}).pipe(takeUntil(this.destroy$)).subscribe({
+      next: rows=>{if(generation!==this.generation)return;this.rows=rows;this.loading=false;this.cdr.markForCheck();},
+      error:()=>{if(generation!==this.generation)return;this.error='Schedules could not be loaded. Retry Refresh schedules.';this.loading=false;this.cdr.markForCheck();}
+    });
+  }
+  create() {
+    if(!this.crm||this.saving||!this.selected.size||(!this.targetSchedule && this.title.trim().length<3))return;
+    this.saving=true;this.error='';
+    this.http.post('/api/v1/audit-programmes',{clientId:this.clientId,scheduleId:this.targetSchedule || undefined,title:this.title.trim() || 'Existing schedule',periodCode:this.period,recordScope:this.scope,auditIds:[...this.selected]}).pipe(takeUntil(this.destroy$)).subscribe({
+      next:()=>{this.saving=false;this.load();},error:err=>{this.saving=false;this.error=err?.error?.message || 'Schedule could not be saved. Your selection is retained.';this.cdr.markForCheck();}
+    });
+  }
+}

@@ -46,3 +46,8 @@ export class CopilotBulkDecisionDto {
   @Type(() => CopilotBulkDecisionItemDto)
   items: CopilotBulkDecisionItemDto[];
 }
+
+export class CopilotChecklistDto {
+  @IsOptional() @IsIn(['ONLINE', 'OFFLINE']) mode?: 'ONLINE' | 'OFFLINE';
+  @IsOptional() @IsString() @MaxLength(5000) brief?: string;
+}

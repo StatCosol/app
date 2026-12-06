@@ -11,6 +11,7 @@ const migrationsDir = join(__dirname, '..', 'migrations');
 loadEnv({ path: join(__dirname, '..', '.env') });
 
 const serviceMigrationFiles = new Set([
+  '20261206_audit_programmes.sql',
   // Audit finding -> checklist point link (also a boot patch in main.ts).
   '20261205_audit_observation_checklist_item.sql',
   '20261202_assistant_action_proposals.sql',

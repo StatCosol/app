@@ -66,120 +66,10 @@
       </div>
     </details>
 
-    <div class="card mb-6">
-      <div class="flex items-start justify-between gap-4 flex-wrap mb-4">
-        <div>
-          <h3 class="card-title mb-1">My Working Queue</h3>
-        </div>
-        <div class="flex gap-2 flex-wrap">
-          <ui-button
-            [variant]="auditTab === 'ACTIVE' ? 'primary' : 'secondary'"
-            size="sm"
-            (clicked)="setAuditTab('ACTIVE')">
-            Active
-          </ui-button>
-          <ui-button
-            [variant]="auditTab === 'OVERDUE' ? 'primary' : 'secondary'"
-            size="sm"
-            (clicked)="setAuditTab('OVERDUE')">
-            Overdue
-          </ui-button>
-          <ui-button
-            [variant]="auditTab === 'DUE_SOON' ? 'primary' : 'secondary'"
-            size="sm"
-            (clicked)="setAuditTab('DUE_SOON')">
-            Due Soon
-          </ui-button>
-          <ui-button
-            [variant]="auditTab === 'COMPLETED' ? 'primary' : 'secondary'"
-            size="sm"
-            (clicked)="setAuditTab('COMPLETED')">
-            Completed
-          </ui-button>
-        </div>
-      </div>
-
-      @if (queueLoading) {
-        <p role="status">Loading assigned client work…</p>
-      } @else if (queueError) {
-        <p role="alert">Client work could not be loaded. Counts are unavailable.</p>
-        <ui-button (clicked)="loadMyAudits()">Retry</ui-button>
-      } @else if (selectedQueueClient; as client) {
-        <div class="queue-context">
-          <button type="button" class="standard-action" (click)="openQueueClient('')">← All clients</button>
-          <h4>{{ client.name }} · {{ client.audits.length }} audits in this view</h4>
-          <label>Branch
-            <select [(ngModel)]="selectedQueueBranchId" (ngModelChange)="queuePage = 1">
-              <option value="">All branches</option>
-              @for (branch of queueBranches; track branch.id) { <option [value]="branch.id">{{ branch.name }}</option> }
-            </select>
-          </label>
-        </div>
-<ui-data-table
-        class="dashboard-queue"
-        [columns]="auditColumns"
-        [data]="pagedAudits"
-        [showPagination]="queueRows.length > queuePageSize"
-        [currentPage]="queuePage"
-        [pageSize]="queuePageSize"
-        [totalItems]="queueRows.length"
-        (pageChange)="queuePage = $event.page">
-
-        <ng-template uiTableCell="clientName" let-row>
-          {{ row.clientName }}
-        </ng-template>
-
-        <ng-template uiTableCell="branchName" let-row>
-          {{ auditContext(row).branch }}
-        </ng-template>
-
-        <ng-template uiTableCell="auditName" let-row>
-          <div class="font-medium text-gray-900">{{ auditContext(row).type }} · {{ auditContext(row).period }}<div class="text-xs">{{ auditContext(row).code }} · {{ auditContext(row).contractor }}</div></div>
-          <div class="mt-1 text-xs text-gray-500">{{ getAuditHint(row) }}</div>
-        </ng-template>
-
-        <ng-template uiTableCell="dueDate" let-row>
-          {{ row.dueDate | date:'mediumDate' }}
-        </ng-template>
-
-        <ng-template uiTableCell="status" let-row>
-          <ui-status-badge [status]="formatStatus(row.status)"></ui-status-badge>
-        </ng-template>
-
-        <ng-template uiTableCell="score" let-row><span>{{ row.score !== null && row.score !== undefined ? row.score + '%' : 'Not scored' }}</span></ng-template>
-
-        <ng-template uiTableCell="actions" let-row>
-          <ui-button
-            variant="primary"
-            size="sm"
-            (clicked)="openAudit(row)" [icon]="getAuditActionLabel(row) | actionIcon" [iconOnly]="false" [label]="getAuditActionLabel(row)">
-            {{ getAuditActionLabel(row) }}
-          </ui-button>
-        </ng-template>
-      </ui-data-table>
-      } @else {
-        <p class="mb-3">Select a client to see its branches, audits and next actions. Counts follow the selected tab and filters.</p>
-        <label class="queue-client-search">Find a client <input type="search" [(ngModel)]="queueSearch" placeholder="Client name" /></label>
-        <div class="queue-client-grid">
-          @for (client of queueClients; track client.id) {
-            <article class="queue-client-card">
-              <h4>{{ client.name }}</h4>
-              <p><strong>{{ client.audits.length }}</strong> audits · {{ client.branches }} branches</p>
-              <div class="queue-statuses">
-                @for (state of client.statuses; track state.status) { <span>{{ formatStatus(state.status) }}: {{ state.count }}</span> }
-              </div>
-              @if (client.dueDate) { <p>Earliest due: {{ client.dueDate | date:'mediumDate' }}</p> }
-              <button type="button" class="standard-action" (click)="openQueueClient(client.id)">{{ auditTab === 'COMPLETED' ? 'View completed work' : 'View pending work' }} →</button>
-            </article>
-          } @empty {
-            <ui-empty-state title="No clients match this view" description="Try another tab or adjust the filters and client search." />
-          }
-        </div>
-      }
-    </div>
+    <app-audit-schedules />
 
     <div class="kpi-cards-grid-6">
-      <ui-kpi-tile label="Total Assigned" [value]="summary.totalAssigned" color="blue" detail="All audits currently assigned to you" (tileClick)="drillAssignedAudits()">
+      <ui-kpi-tile label="Assigned component audits" [value]="summary.totalAssigned" color="blue" detail="Individual audit components within your schedules" (tileClick)="drillAssignedAudits()">
         <svg slot="icon" width="24" height="24" fill="none" stroke="#3b82f6" stroke-width="2" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"/>
         </svg>
@@ -302,14 +192,14 @@
 }
 
         @if (upcomingDue.length > upcomingLimit) {
-<p class="mt-3 text-sm text-gray-600">{{ upcomingDue.length - upcomingLimit }} more in My Working Queue above.</p>
+<p class="mt-3 text-sm text-gray-600">{{ upcomingDue.length - upcomingLimit }} more in assigned schedules.</p>
 }
 
         @if (upcomingShown.length === 0) {
 <ui-empty-state
          
           title="No upcoming audits"
-          description="Nothing assigned is due later. Overdue audits are listed in My Working Queue.">
+          description="Nothing assigned is due later. Overdue audits are listed in assigned schedules.">
         </ui-empty-state>
 }
       </div>
