@@ -196,6 +196,36 @@ describe('Audit document review scope and remarks', () => {
     );
     expect(reviewRepo.save).not.toHaveBeenCalled();
   });
+  it.each(['COMPLIED', 'NON_COMPLIED'] as const)(
+    'blocks %s while the report is held or has left draft',
+    async (decision) => {
+      for (const report of [
+        { status: 'DRAFT', held_at: '2026-12-07' },
+        { status: 'SUBMITTED' },
+        { status: 'APPROVED' },
+        { status: 'PUBLISHED' },
+      ]) {
+        const h = setup();
+        h.query.mockResolvedValueOnce([report]);
+        const list = jest.spyOn(h.service, 'listDocumentsForAudit');
+        await expect(
+          h.service.reviewDocumentForAudit(
+            user,
+            'audit',
+            'vendor-doc',
+            decision,
+            'Checked evidence',
+            'contractor_documents',
+          ),
+        ).rejects.toThrow('Start a new draft revision');
+        expect(list).not.toHaveBeenCalled();
+        expect(h.query).toHaveBeenCalledTimes(1);
+        expect(h.reviewRepo.save).not.toHaveBeenCalled();
+        expect(h.checklistRepo.save).not.toHaveBeenCalled();
+      }
+    },
+  );
+
   it('keeps closed audits read-only and rejects invalid document sources', async () => {
     const { service, repo, query } = setup();
     repo.findOne.mockResolvedValueOnce({ ...audit, status: 'CLOSED' });
