@@ -732,6 +732,13 @@ async function main() {
       "INSERT INTO audit_frequency_rules(id,client_id,branch_id,audit_type,frequency) VALUES($1,$2,$3,'SAFETY_AUDIT','MONTHLY')",
       [id(821), id(1), id(12)],
     );
+    // The assigned user is not an auditor yet: nothing may be scheduled for them.
+    const unstaffed = await schedules.generateDueSchedules({ branchId: id(12) });
+    assert.equal(unstaffed.created, 0);
+    assert.equal(unstaffed.failures, 1);
+    assert.equal(unstaffed.activeRules, 1);
+    await seed(RoleEntity, { id: id(996), code: 'AUDITOR', name: 'Auditor' });
+    await ds.query('UPDATE users SET role_id=$1 WHERE id=$2', [id(996), id(32)]);
     assert.equal(
       (await schedules.generateDueSchedules({ branchId: id(12) })).created,
       1,

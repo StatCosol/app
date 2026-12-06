@@ -57,8 +57,9 @@ export const CONTROL_RULES = [
     key: 'nc_reminders',
     name: 'Audit corrections',
     description:
-      'Remind the audit owner about unresolved non-compliance findings.',
-    routing: 'Assigned auditor; audit creator when no auditor is assigned',
+      'Tell the auditor when a corrected document is waiting to be verified, and nudge the branch or contractor who still has to upload one.',
+    routing:
+      'Assigned auditor (audit creator when none) to verify; the branch or contractor user to upload',
     window: 'Open audit non-compliances',
   },
   {
@@ -80,7 +81,8 @@ export const CONTROL_RULES = [
   {
     key: 'audit_schedules',
     name: 'Audit scheduling',
-    description: 'Generate due audit schedules from active frequency rules.',
+    description:
+      'Create schedule records from audit frequency rules. No screen sets up these rules yet, so this creates nothing until they exist; audits are assigned by the CRM.',
     routing: 'Assigned auditor',
     window: 'Configured look-ahead',
   },

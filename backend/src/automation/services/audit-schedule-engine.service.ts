@@ -94,7 +94,22 @@ export class AuditScheduleEngineService {
       if (result.success) created++;
       else skipped++;
     }
-    return { created, skipped, failures };
+    // "0 created" reads as "nothing was due". With no rules at all it means
+    // nothing can ever be due, and the run history should say so.
+    const [{ n }] = await this.dataSource.query(
+      'SELECT COUNT(*)::int AS n FROM audit_frequency_rules WHERE is_active=true',
+    );
+    return {
+      created,
+      skipped,
+      failures,
+      activeRules: n,
+      ...(n === 0
+        ? {
+            note: 'No audit frequency rules are set up, so there was nothing to schedule.',
+          }
+        : {}),
+    };
   }
 
   async createSchedule(input: CreateScheduleInput) {
@@ -230,8 +245,13 @@ export class AuditScheduleEngineService {
       `
       SELECT ca.assigned_to_user_id AS auditor_id
       FROM client_assignments_current ca
+      JOIN users u ON u.id = ca.assigned_to_user_id
+      JOIN roles r ON r.id = u.role_id
       WHERE ca.client_id = $1
         AND ca.assignment_type='AUDITOR' AND ca.assigned_to_user_id IS NOT NULL
+        -- A deactivated or deleted login, or one that is no longer an
+        -- auditor, cannot carry out the audit.
+        AND u.is_active = true AND u.deleted_at IS NULL AND r.code = 'AUDITOR'
       ORDER BY ca.updated_at DESC
       LIMIT 1
       `,
