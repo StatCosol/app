@@ -35,6 +35,7 @@ interface Evidence {
   url: string;
 }
 interface AuditPoint {
+  mappedEvidenceToken?: string;
   id: string;
   itemLabel: string;
   kind: string;
@@ -321,6 +322,7 @@ export class AuditFieldworkComponent implements OnChanges, OnDestroy {
         decision: d.decision,
         remarks: d.remarks.trim(),
         revision: item.revision,
+        mappedEvidenceToken: item.mappedEvidenceToken,
         automationReviewed: d.verified,
       },
       () => {

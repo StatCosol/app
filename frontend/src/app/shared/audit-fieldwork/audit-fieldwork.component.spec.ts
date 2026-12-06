@@ -8,6 +8,7 @@ const point = (id = 'p', revision = 1) => ({
   kind: 'SITE_INSPECTION',
   status: 'UPLOADED',
   revision,
+  mappedEvidenceToken: 'shown-file-version',
   evidence: [],
   history: [],
   remarks: '',
@@ -91,6 +92,7 @@ describe('Audit fieldwork', () => {
       expect.stringContaining('/items/p/review'),
       expect.objectContaining({
         revision: 1,
+        mappedEvidenceToken: 'shown-file-version',
         remarks: 'Exit verified on site',
         decision: 'COMPLIED',
       }),

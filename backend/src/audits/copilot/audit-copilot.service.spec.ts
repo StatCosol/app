@@ -407,6 +407,7 @@ describe('AuditCopilotService checklist pre-fill', () => {
     expect(fieldwork.review).toHaveBeenCalledWith(AUDITOR, AUDIT_ID, ITEM_ID, {
       decision: 'COMPLIED',
       remarks: s.reason,
+      mappedEvidenceToken: expect.any(String),
       revision: 0,
       automationReviewed: undefined,
     });

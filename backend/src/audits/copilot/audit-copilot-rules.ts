@@ -1,3 +1,4 @@
+import { createHash } from 'crypto';
 import { ENTRY_CATEGORIES } from '../statutory-audit-entry.catalogue';
 
 export type CopilotVerdict =
@@ -192,10 +193,12 @@ export function documentsForItem(
     return docs.filter(
       (d) => d.id === item.linkedDocId && d.sourceTable === item.linkedDocTable,
     );
-  const itemCode = norm(item.docType);
+  const canonical = (code: string | null | undefined) =>
+    norm(code) === 'ax contractor induction' ? 'training register' : norm(code);
+  const itemCode = canonical(item.docType);
   const labelWords = new Set(words(item.itemLabel));
   return docs.filter((doc) => {
-    const code = norm(doc.docType);
+    const code = canonical(doc.docType);
     if (itemCode && code) {
       // MUSTER_ROLL ~ MUSTER_ROLL_REGISTER, never PF_CHALLAN ~ ESI_CHALLAN.
       const a = words(itemCode);
@@ -376,4 +379,23 @@ export function ruleSuggestion(
 /** Normalised label for repeat-finding comparison across audits. */
 export function findingKey(label: string): string {
   return words(label).join(' ');
+}
+
+/** Stable version of the exact mapped uploads shown for human review. */
+export function mappedEvidenceToken(
+  docs: Array<{ id: string; sourceTable: string; filePath?: unknown }>,
+): string {
+  return docs.length
+    ? createHash('sha256')
+        .update(
+          JSON.stringify(
+            docs
+              .map((d) => [d.sourceTable, d.id, d.filePath])
+              .sort((a, b) =>
+                JSON.stringify(a).localeCompare(JSON.stringify(b)),
+              ),
+          ),
+        )
+        .digest('hex')
+    : '';
 }

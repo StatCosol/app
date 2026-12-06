@@ -22,4 +22,5 @@ export class ReviewFieldworkDto {
   @IsString() @MinLength(5) @MaxLength(10000) remarks: string;
   @IsInt() @Min(0) revision: number;
   @IsOptional() @IsBoolean() automationReviewed?: boolean;
+  @IsOptional() @IsString() @MaxLength(64) mappedEvidenceToken?: string;
 }
