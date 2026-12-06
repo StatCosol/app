@@ -75,6 +75,13 @@ jobs:
         env:
           CONTRACTOR_PUNCH_TEST_DB_URL: postgresql://postgres:postgres@localhost:5432/statcompy_ci
         run: node scripts/test-contractor-daily-punches.cjs
+      - name: Client-first work queue PostgreSQL regressions
+        env:
+          AUTOMATION_TEST_PORT: '5432'
+          AUTOMATION_TEST_USER: postgres
+          AUTOMATION_TEST_PASSWORD: postgres
+          AUTOMATION_TEST_DATABASE: statcompy_ci
+        run: node scripts/client-work-queue-check.cjs
       - name: Daily notification summary PostgreSQL regressions
         env:
           DIGEST_TEST_DB_URL: postgresql://postgres:postgres@localhost:5432/statcompy_ci

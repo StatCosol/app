@@ -50,6 +50,7 @@ describe('My Work request boundaries', () => {
     { view: 'APPROVE' },
     { page: 0 },
     { limit: 201 },
+    { unassigned: 'all' },
   ])('rejects malformed filters %j', async (input) => {
     expect(
       (await validate(Object.assign(new WorkQueryDto(), input))).length,
