@@ -36,6 +36,12 @@ export class AuditScheduleEngineService {
 
   constructor(private readonly dataSource: DataSource) {}
 
+  /**
+   * Schedules the frequency rules would create. Nothing calls this on a timer
+   * any more (the "Audit scheduling" automation was retired: no screen sets
+   * up frequency rules or shows the schedules). Kept for the regression
+   * script and for a future rules screen.
+   */
   async candidates(scope: AutomationScope = {}) {
     const today = new Date(operationalDate() + 'T00:00:00Z');
     const until = new Date(today);

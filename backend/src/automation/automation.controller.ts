@@ -103,13 +103,6 @@ export class AutomationController {
     return this.controls.legacyRun('monthly_cycles', user.userId || user.id);
   }
 
-  @ApiOperation({ summary: 'Trigger audit schedule generation' })
-  @Roles('ADMIN')
-  @Post('triggers/audit-schedules')
-  async triggerAuditSchedules(@CurrentUser() user: ReqUser) {
-    return this.controls.legacyRun('audit_schedules', user.userId || user.id);
-  }
-
   @ApiOperation({ summary: 'Trigger expiry alerts' })
   @Roles('ADMIN')
   @Post('triggers/expiry-alerts')

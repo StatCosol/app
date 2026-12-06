@@ -49,7 +49,6 @@ import { ReturnsFilingAutomationController } from './controllers/returns-filing-
 // Cron jobs
 import { NonComplianceRemindersJob } from './jobs/non-compliance-reminders.job';
 import { MonthlyCycleOpenJob } from './jobs/monthly-cycle-open.job';
-import { AuditScheduleGeneratorJob } from './jobs/audit-schedule-generator.job';
 import { DueRemindersJob } from './jobs/due-reminders.job';
 import { ExpiryRemindersJob } from './jobs/expiry-reminders.job';
 import { ApplicabilityRecomputeJob } from './jobs/applicability-recompute.job';
@@ -115,7 +114,6 @@ import { AccessModule } from '../access/access.module';
     // Cron jobs
     NonComplianceRemindersJob,
     MonthlyCycleOpenJob,
-    AuditScheduleGeneratorJob,
     DueRemindersJob,
     ExpiryRemindersJob,
     ApplicabilityRecomputeJob,

@@ -2,7 +2,6 @@ import { dueScheduleKey } from './control-schedule';
 import { AutomationGapReviewService } from './automation-gap-review.service';
 import { AutomationNotificationService } from './services/automation-notification.service';
 import { MonthlyCycleEngineService } from './services/monthly-cycle-engine.service';
-import { AuditScheduleEngineService } from './services/audit-schedule-engine.service';
 import { ApplicabilityEngineService } from './services/applicability-engine.service';
 import {
   BadRequestException,
@@ -19,6 +18,7 @@ import { AutomationScope } from './automation-scope';
 import {
   ControlScopeDto,
   ControlSettingsDto,
+  RETIRED_RULE_KEYS,
   RuleKey,
 } from './control-center.dto';
 import { ExpiryEngineService } from './services/expiry-engine.service';
@@ -79,14 +79,6 @@ export const CONTROL_RULES = [
     window: 'Current calendar month',
   },
   {
-    key: 'audit_schedules',
-    name: 'Audit scheduling',
-    description:
-      'Create schedule records from audit frequency rules. No screen sets up these rules yet, so this creates nothing until they exist; audits are assigned by the CRM.',
-    routing: 'Assigned auditor',
-    window: 'Configured look-ahead',
-  },
-  {
     key: 'applicability',
     name: 'Applicability checks',
     description:
@@ -129,7 +121,6 @@ export class AutomationControlService {
     private readonly nc: NonComplianceEngineService,
     private readonly due: DueRemindersJob,
     private readonly cycles: MonthlyCycleEngineService,
-    private readonly schedules: AuditScheduleEngineService,
     private readonly applicability: ApplicabilityEngineService,
     private readonly gaps: AutomationGapReviewService,
     private readonly notifications: AutomationNotificationService,
@@ -137,7 +128,8 @@ export class AutomationControlService {
 
   private async controls(): Promise<Control[]> {
     return this.ds.query(
-      'SELECT * FROM automation_controls ORDER BY rule_key,client_id NULLS FIRST,branch_id NULLS FIRST',
+      'SELECT * FROM automation_controls WHERE rule_key <> ALL($1::text[]) ORDER BY rule_key,client_id NULLS FIRST,branch_id NULLS FIRST',
+      [RETIRED_RULE_KEYS],
     );
   }
   private async validateScope(q: ControlScopeDto) {
@@ -431,11 +423,9 @@ export class AutomationControlService {
           ? await this.filings.candidates(year, month, plan.scope)
           : q.ruleKey === 'monthly_cycles'
             ? await this.cycles.candidates(plan.scope)
-            : q.ruleKey === 'audit_schedules'
-              ? await this.schedules.candidates(plan.scope)
-              : q.ruleKey === 'applicability'
-                ? await this.applicability.candidates(plan.scope)
-                : await this.gaps.candidates(plan.scope);
+            : q.ruleKey === 'applicability'
+              ? await this.applicability.candidates(plan.scope)
+              : await this.gaps.candidates(plan.scope);
       groups.push({
         name: CONTROL_RULES.find((r) => r.key === q.ruleKey)!.name,
         rows,
@@ -582,11 +572,9 @@ export class AutomationControlService {
               ? await this.filings.generateFilings(year, month, plan.scope)
               : control.rule_key === 'monthly_cycles'
                 ? await this.cycles.openMonthlyCycle(month, year, plan.scope)
-                : control.rule_key === 'audit_schedules'
-                  ? await this.schedules.generateDueSchedules(plan.scope)
-                  : control.rule_key === 'applicability'
-                    ? await this.applicability.recomputeAllBranches(plan.scope)
-                    : await this.gaps.review(plan.scope, actor || undefined);
+                : control.rule_key === 'applicability'
+                  ? await this.applicability.recomputeAllBranches(plan.scope)
+                  : await this.gaps.review(plan.scope, actor || undefined);
         }
         const summaryFailures = await this.notifications.sendControlSummary(
           {

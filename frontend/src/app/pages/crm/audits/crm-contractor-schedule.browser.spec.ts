@@ -40,8 +40,8 @@ describe.each([390,768,1440])('Contractor scheduling at %ipx',width=>{
     const t=await setup();t.vm.showScheduleModal=false;t.vm.recordScope='TEST';await t.render();
     const schedule=Array.from(t.root.querySelectorAll('ui-button button')).find(b=>b.textContent?.includes('Schedule Audit')) as HTMLButtonElement;
     expect(schedule.disabled).toBe(false);
-    const auto=Array.from(t.root.querySelectorAll('ui-button button')).find(b=>b.textContent?.includes('Auto-Generate')) as HTMLButtonElement;
-    expect(auto.disabled).toBe(true);
+    const auto=Array.from(t.root.querySelectorAll('ui-button button')).find(b=>b.textContent?.includes('Auto-Generate'));
+    expect(auto).toBeUndefined();
     schedule.click();await t.render();expect(t.vm.showScheduleModal).toBe(true);
     expect((t.root.querySelector('#camp-record-scope') as HTMLSelectElement).disabled).toBe(true);
     expect(t.root.textContent).toContain('every new audit in this assignment will be marked TEST ONLY');

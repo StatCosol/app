@@ -102,7 +102,7 @@ describe('CRM separate audit queues', () => {
     expect(scopePanel.scrollWidth).toBeLessThanOrEqual(scopePanel.clientWidth + 1);
     expect(scopePanel.getBoundingClientRect().width).toBeLessThanOrEqual(width);
     expect(Array.from(root.querySelectorAll('button')).find(b => b.textContent?.includes('Schedule Audit'))?.disabled).toBe(false);
-    expect(Array.from(root.querySelectorAll('button')).find(b => b.textContent?.includes('Auto-Generate'))?.disabled).toBe(true);
+    expect(Array.from(root.querySelectorAll('button')).find(b => b.textContent?.includes('Auto-Generate'))).toBeUndefined();
     expect(root.textContent).toContain('New schedules are automatically marked TEST ONLY');
     fixture.destroy(); TestBed.resetTestingModule();
   });

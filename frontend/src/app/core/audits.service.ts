@@ -411,10 +411,6 @@ export class AuditsService {
     return this.http.post(`${this.scheduleBase}/manual`, payload);
   }
 
-  autoGenerateSchedules(): Observable<any> {
-    return this.http.post(`${this.scheduleBase}/auto-generate`, {});
-  }
-
   getAuditorSchedules(params: {
     auditorId: string;
     status?: string;

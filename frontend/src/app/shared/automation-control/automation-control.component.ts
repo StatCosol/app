@@ -133,7 +133,7 @@ export class AutomationControlComponent implements OnInit, OnDestroy {
       registrationDays: 60,
       documentDays: 30,
       taskDays: 3,
-      auditDays: this.ruleKey === 'audit_schedules' ? 30 : 5,
+      auditDays: 5,
       escalationDays: 7,
       recipientIds: [],
       packageId: 'DEFAULT_INDIA',
