@@ -17,6 +17,10 @@
  *   node scripts/reset-auditxpert-data.mjs --files-out /tmp/audit-files.txt
  *   node scripts/reset-auditxpert-data.mjs --execute --confirm=DELETE-ALL-AUDIT-DATA
  *
+ * Database guards that refuse deletes (issued report PDFs, observations of a
+ * closed audit) are switched off inside the transaction and back on before
+ * it commits, so the database user must own those tables.
+ *
  * The deletion runs in one transaction: either every table is cleared or
  * nothing changes. It cannot be undone afterwards except from a database
  * backup, so take one first. Stored files (uploads, evidence) are not removed
@@ -121,6 +125,25 @@ async function existingTables(names) {
     [names],
   );
   return new Set(found.map((r) => r.table_name));
+}
+
+/**
+ * Row triggers that fire on DELETE for these tables. Some are guards that
+ * refuse the delete outright (an issued report PDF is immutable; observations
+ * of a closed audit are read-only), so a reset has to switch them off for its
+ * own transaction.
+ */
+async function deleteTriggers(tables) {
+  return rows(
+    `SELECT c.relname AS "table", t.tgname AS name
+       FROM pg_trigger t
+       JOIN pg_class c ON c.oid = t.tgrelid
+       JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = current_schema() AND c.relname = ANY($1)
+        AND NOT t.tgisinternal AND t.tgenabled <> 'D' AND (t.tgtype & 8) <> 0
+      ORDER BY 1, 2`,
+    [tables],
+  );
 }
 
 async function hasColumn(table, column) {
@@ -238,10 +261,21 @@ async function main() {
     );
   }
 
+  const guards = await deleteTriggers(stepTables);
+  if (guards.length)
+    console.log(
+      `\nDelete guards switched off for the reset's own transaction and back on before it commits:\n${guards.map((g) => `  ${g.table}.${g.name}`).join('\n')}`,
+    );
+
   if (filesOut) {
     const paths = [];
-    for (const [table, column, where] of FILE_COLUMNS) {
+    for (const [table, column, base] of FILE_COLUMNS) {
       if (!present.has(table) || !(await hasColumn(table, column))) continue;
+      // A kept document keeps its file: leave it out of the cleanup list.
+      const where =
+        table === 'contractor_documents' && sharedDocs
+          ? `${base} AND id NOT IN (${sharedDocs})`
+          : base;
       const found = await rows(
         `SELECT "${column}"::text AS v FROM "${table}" WHERE "${column}" IS NOT NULL${where ? ` AND ${where}` : ''}`,
       );
@@ -265,6 +299,11 @@ async function main() {
   await client.query('BEGIN');
   try {
     await client.query(`SET LOCAL lock_timeout = '15s'`);
+    // ALTER TABLE is transactional: a rollback restores every guard as well.
+    for (const g of guards)
+      await client.query(
+        `ALTER TABLE "${g.table}" DISABLE TRIGGER "${g.name}"`,
+      );
     console.log('\nDeleting:');
     for (const s of steps) {
       if (s.protectReferenced && sharedDocs) {
@@ -295,6 +334,11 @@ async function main() {
       if (left)
         throw new Error(`${s.table} still has ${left} row(s); rolling back`);
     }
+    for (const g of guards)
+      await client.query(`ALTER TABLE "${g.table}" ENABLE TRIGGER "${g.name}"`);
+    const stillOff = (await deleteTriggers(stepTables)).length;
+    if (stillOff !== guards.length)
+      throw new Error('A delete guard was not switched back on; rolling back');
     await client.query('COMMIT');
     console.log('\nDone. All AuditXpert working data is removed.');
   } catch (error) {
