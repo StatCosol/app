@@ -1203,15 +1203,10 @@ export class AuditsService implements OnModuleInit {
           branchId: audit.branchId || undefined,
         });
 
-        // Notify Client master user (routed via GENERAL → admin, but we also
-        // create a direct ticket visible in their notifications feed)
-        await this.notificationsService.createTicket(user.userId, 'AUDITOR', {
-          queryType: 'AUDIT',
-          subject: `Audit Report: ${auditCode} — Score ${scoreText}`,
-          message: `Audit ${auditCode} has been submitted. Score: ${scoreText}. Status: ${status}. The report will be available after CRM approval and publication.`,
-          clientId: audit.clientId,
-          branchId: audit.branchId || undefined,
-        });
+        // One notice only. A second "Audit Report" notice used to follow,
+        // written for the client but never addressed to them: it reached
+        // Admin, and now that an auditor's audit notices go to the CRM it
+        // would be a second copy of the one above.
       } catch {
         // Non-critical: don't fail the audit submission if notifications fail
       }

@@ -177,9 +177,7 @@ describe('AuditsService', () => {
             expect(audits.save).toHaveBeenCalledWith(
               expect.objectContaining({ status: 'SUBMITTED' }),
             );
-          expect(notification).toHaveBeenCalledTimes(
-            synthetic ? 0 : flow === 'statutory' ? 1 : 2,
-          );
+          expect(notification).toHaveBeenCalledTimes(synthetic ? 0 : 1);
           if (!synthetic)
             expect(notification).toHaveBeenCalledWith(
               'auditor',
