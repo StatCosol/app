@@ -44,7 +44,9 @@ jest.mock('openai', () => ({
   default: jest.fn().mockImplementation((opts: { apiKey: string }) => ({
     apiKey: opts.apiKey,
     models: { retrieve: jest.fn().mockResolvedValue({ id: 'test-model' }) },
-    chat: { completions: { create: jest.fn() } },
+    chat: {
+      completions: { create: jest.fn().mockResolvedValue({ choices: [] }) },
+    },
   })),
 }));
 
@@ -137,7 +139,9 @@ describe('AiCoreService API key handling', () => {
   it('keeps the existing configuration if OpenAI rejects a replacement', async () => {
     const { svc, repo, config } = build(LEGACY_KEY);
     jest.requireMock('openai').default.mockImplementationOnce(() => ({
-      models: { retrieve: jest.fn().mockRejectedValue({ status: 401 }) },
+      chat: {
+        completions: { create: jest.fn().mockRejectedValue({ status: 401 }) },
+      },
     }));
     await expect(
       svc.updateConfig({ apiKey: NEW_KEY, modelName: 'changed' }),
@@ -146,6 +150,45 @@ describe('AiCoreService API key handling', () => {
     expect(config.apiKeyEncrypted).toBe(LEGACY_KEY);
     expect(config.modelName).toBe('gpt-4.1-mini');
   });
+
+  it('accepts an inference-only key without requesting Models Read', async () => {
+    const { svc, repo, config } = build(LEGACY_KEY);
+    const retrieve = jest.fn().mockRejectedValue({ status: 403 });
+    const create = jest
+      .fn()
+      .mockResolvedValue({ choices: [{ message: { content: 'OK' } }] });
+    jest.requireMock('openai').default.mockImplementationOnce(() => ({
+      models: { retrieve },
+      chat: { completions: { create } },
+    }));
+    await svc.updateConfig({ apiKey: NEW_KEY, modelName: 'gpt-4o-mini' });
+    expect(retrieve).not.toHaveBeenCalled();
+    expect(create).toHaveBeenCalledWith({
+      model: 'gpt-4o-mini',
+      messages: [{ role: 'user', content: 'Reply with OK.' }],
+      max_tokens: 16,
+    });
+    expect(repo.save).toHaveBeenCalledTimes(1);
+    expect(config.apiKeyEncrypted).not.toBe(LEGACY_KEY);
+  });
+
+  it.each([403, 404, 429, 500])(
+    'preserves configuration when inference validation fails with %s',
+    async (status) => {
+      const { svc, repo, config } = build(LEGACY_KEY);
+      jest.requireMock('openai').default.mockImplementationOnce(() => ({
+        chat: {
+          completions: { create: jest.fn().mockRejectedValue({ status }) },
+        },
+      }));
+      await expect(
+        svc.updateConfig({ apiKey: NEW_KEY, modelName: 'changed' }),
+      ).rejects.toThrow('existing configuration was not changed');
+      expect(repo.save).not.toHaveBeenCalled();
+      expect(config.apiKeyEncrypted).toBe(LEGACY_KEY);
+      expect(config.modelName).toBe('gpt-4.1-mini');
+    },
+  );
 
   it('sends images as vision content parts', async () => {
     const { svc } = build(LEGACY_KEY);

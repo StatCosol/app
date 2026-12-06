@@ -8,9 +8,9 @@
 
 ## Fix
 - Explicit Replace API key control; no password field rendered by default and settings-only saves omit apiKey even if a value is populated.
-- Validate replacement format and selected model access with OpenAI before modifying stored configuration. Rejected or unavailable validation preserves the prior configuration.
+- Validate replacement format and Chat Completions access using a fixed synthetic prompt with OpenAI before modifying stored configuration. Rejected or unavailable validation preserves the prior configuration.
 - Do not return encrypted credentials from the update endpoint or log secret-bearing provider error messages/stacks.
-- Label the stored-key state accurately instead of claiming a verified connection. Model access verification does not prove billing or generation availability.
+- Label the stored-key state accurately instead of claiming a verified connection. Replacement validation uses a minimal Chat Completions request (up to 16 output tokens), which may incur a small API charge; it sends no business data and does not require Models Read permission.
 
 ## Validation
 - All 136 AI backend tests pass, including encryption round-trip, settings-only preservation, malformed replacement rejection and provider rejection without persistence.
@@ -18,3 +18,6 @@
 - Backend and frontend production builds pass (existing frontend size/Sass warnings).
 - Live online/offline provider-backed acceptance remains pending deployment and a successful provider response. Existing test fixtures AUD-2026-018/019 are retained; no duplicates created.
 - No actual business records, balances or FaceDesk data changed by this investigation.
+
+## Review follow-up
+- Replaced Models Read probe with the inference capability used by StatCo. Regression covers a key whose model-metadata permission is denied but Chat Completions succeeds, plus preservation on inference errors.

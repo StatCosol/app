@@ -108,7 +108,13 @@ export class AiCoreService {
           maxRetries: 0,
           timeout: 15000,
         });
-        await candidate.models.retrieve(updates.modelName || config.modelName);
+        // Test the inference permission used by StatCo, not Models Read.
+        // Fixed synthetic text only; no audit evidence is sent by this probe.
+        await candidate.chat.completions.create({
+          model: updates.modelName || config.modelName,
+          messages: [{ role: 'user', content: 'Reply with OK.' }],
+          max_tokens: 16,
+        });
       } catch (error: any) {
         const reason =
           error?.status === 401
