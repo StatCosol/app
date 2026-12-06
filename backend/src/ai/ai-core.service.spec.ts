@@ -43,6 +43,7 @@ jest.mock('openai', () => ({
   __esModule: true,
   default: jest.fn().mockImplementation((opts: { apiKey: string }) => ({
     apiKey: opts.apiKey,
+    models: { retrieve: jest.fn().mockResolvedValue({ id: 'test-model' }) },
     chat: { completions: { create: jest.fn() } },
   })),
 }));
@@ -106,6 +107,44 @@ describe('AiCoreService API key handling', () => {
     expect(OpenAI).toHaveBeenLastCalledWith({
       apiKey: NEW_KEY,
     });
+  });
+
+  it('preserves the exact stored key when only model settings change', async () => {
+    const { svc, config } = build('');
+    await svc.updateConfig({ apiKey: NEW_KEY });
+    const encrypted = config.apiKeyEncrypted;
+    await svc.updateConfig({ modelName: 'gpt-4o-mini' });
+    expect(config.apiKeyEncrypted).toBe(encrypted);
+    await svc.isReady();
+    expect(jest.requireMock('openai').default).toHaveBeenLastCalledWith({
+      apiKey: NEW_KEY,
+    });
+  });
+
+  it.each(['password123', 'sk-...masked', '', 'sk-short'])(
+    'rejects invalid replacement without saving: %s',
+    async (apiKey) => {
+      const { svc, repo, config } = build(LEGACY_KEY);
+      await expect(
+        svc.updateConfig({ apiKey, modelName: 'changed' }),
+      ).rejects.toThrow('complete OpenAI secret key');
+      expect(repo.save).not.toHaveBeenCalled();
+      expect(config.apiKeyEncrypted).toBe(LEGACY_KEY);
+      expect(config.modelName).toBe('gpt-4.1-mini');
+    },
+  );
+
+  it('keeps the existing configuration if OpenAI rejects a replacement', async () => {
+    const { svc, repo, config } = build(LEGACY_KEY);
+    jest.requireMock('openai').default.mockImplementationOnce(() => ({
+      models: { retrieve: jest.fn().mockRejectedValue({ status: 401 }) },
+    }));
+    await expect(
+      svc.updateConfig({ apiKey: NEW_KEY, modelName: 'changed' }),
+    ).rejects.toThrow('existing configuration was not changed');
+    expect(repo.save).not.toHaveBeenCalled();
+    expect(config.apiKeyEncrypted).toBe(LEGACY_KEY);
+    expect(config.modelName).toBe('gpt-4.1-mini');
   });
 
   it('sends images as vision content parts', async () => {
