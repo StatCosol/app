@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -93,10 +93,44 @@ export class AiCoreService {
         modelName: 'gpt-4.1-mini',
       });
     }
+    let replacementKey: string | undefined;
+    if (updates.apiKey !== undefined) {
+      replacementKey =
+        typeof updates.apiKey === 'string' ? updates.apiKey.trim() : '';
+      if (!/^sk-[A-Za-z0-9_-]{16,}$/.test(replacementKey)) {
+        throw new BadRequestException(
+          'Enter a complete OpenAI secret key. The existing key was not changed.',
+        );
+      }
+      try {
+        const candidate = new OpenAI({
+          apiKey: replacementKey,
+          maxRetries: 0,
+          timeout: 15000,
+        });
+        // Test the inference permission used by StatCo, not Models Read.
+        // Fixed synthetic text only; no audit evidence is sent by this probe.
+        await candidate.chat.completions.create({
+          model: updates.modelName || config.modelName,
+          messages: [{ role: 'user', content: 'Reply with OK.' }],
+          max_tokens: 16,
+        });
+      } catch (error: any) {
+        const reason =
+          error?.status === 401
+            ? 'OpenAI rejected the new key.'
+            : error?.status === 404
+              ? 'The selected model is unavailable to this key.'
+              : 'Could not verify the new key and model with OpenAI.';
+        throw new BadRequestException(
+          `${reason} The existing configuration was not changed.`,
+        );
+      }
+    }
     if (updates.provider) config.provider = updates.provider;
     if (updates.modelName) config.modelName = updates.modelName;
-    if (updates.apiKey)
-      config.apiKeyEncrypted = encrypt(updates.apiKey, this.encryptionKey);
+    if (replacementKey)
+      config.apiKeyEncrypted = encrypt(replacementKey, this.encryptionKey);
     if (updates.temperature !== undefined)
       config.temperature = updates.temperature;
     if (updates.maxTokens !== undefined) config.maxTokens = updates.maxTokens;
@@ -207,8 +241,7 @@ export class AiCoreService {
       };
     } catch (err: any) {
       this.logger.error(
-        `AI completion failed: status=${err?.status} code=${err?.code} type=${err?.type} msg=${err?.message}`,
-        err?.stack,
+        `AI completion failed: status=${err?.status} code=${err?.code} type=${err?.type}`,
       );
       if (opts.report) opts.report.failure = aiFailureKind(err);
       return null;
@@ -292,7 +325,7 @@ export class AiCoreService {
       return result;
     } catch (err: any) {
       this.logger.error(
-        `AI tool chat failed: status=${err?.status} code=${err?.code} msg=${err?.message}`,
+        `AI tool chat failed: status=${err?.status} code=${err?.code}`,
       );
       if (report) report.failure = aiFailureKind(err);
       return null;

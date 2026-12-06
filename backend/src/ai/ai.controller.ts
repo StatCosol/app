@@ -88,7 +88,8 @@ export class AiController {
   @Put('config')
   @Roles('ADMIN')
   async updateConfig(@Body() dto: UpdateAiConfigDto) {
-    return this.aiCore.updateConfig(dto);
+    await this.aiCore.updateConfig(dto);
+    return this.getConfig();
   }
 
   @ApiOperation({ summary: 'Get Status' })
@@ -99,7 +100,7 @@ export class AiController {
     return {
       aiEnabled: ready,
       message: ready
-        ? 'AI is configured and ready'
+        ? 'AI key is stored. A successful AI request is required to verify the connection.'
         : 'AI API key not configured. Fallback mode active with rule-based analysis.',
     };
   }
