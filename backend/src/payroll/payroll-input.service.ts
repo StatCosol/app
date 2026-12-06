@@ -107,6 +107,8 @@ export class PayrollInputService {
       (input.status as PayrollInputStatus) || PayrollInputStatus.DRAFT;
     const toStatus = dto.status as PayrollInputStatus; // SUBMITTED | CANCELLED
     this.assertClientTransition(fromStatus, toStatus);
+    // Whoever sent the input back, read before this change replaces it.
+    const sentBackByUserId = input.statusUpdatedByUserId;
     input.status = toStatus;
     input.statusUpdatedAt = new Date();
     input.statusUpdatedByUserId = user.id;
@@ -130,19 +132,55 @@ export class PayrollInputService {
       const message = dto.remarks?.trim()
         ? `Client has re-submitted the payroll input.\n\nClient remarks: ${dto.remarks.trim()}`
         : `Client has re-submitted the payroll input after clarification/rejection. Please review.`;
-      await this.notificationsSvc.createTicket(
-        user.id,
-        'ADMIN', // or another valid RoleCode, adjust as needed
-        {
-          queryType: 'GENERAL',
-          subject,
-          message,
-          clientId: input.clientId,
-          branchId: input.branchId ?? undefined,
-        },
+      const notice = {
+        queryType: 'GENERAL' as const,
+        subject,
+        message,
+        clientId: input.clientId,
+        branchId: input.branchId ?? undefined,
+      };
+      // "Please review" is for the payroll team. As a GENERAL query it went
+      // to Admin, and the payroll user who asked for the correction was
+      // never told it had come back.
+      const reviewerId = await this.payrollReviewerFor(
+        input.clientId,
+        sentBackByUserId,
       );
+      if (reviewerId)
+        await this.notificationsSvc.notifyUser(reviewerId, notice, {
+          fromUserId: user.id,
+          fromRole: 'CLIENT',
+        });
+      // Nobody on the payroll team is assigned to this company: Admin, as before.
+      else await this.notificationsSvc.createTicket(user.id, 'CLIENT', notice);
     }
     return saved;
+  }
+
+  /**
+   * The payroll user who should review a company's re-submitted input: the
+   * one who sent it back if they are still assigned to the company, otherwise
+   * the longest-assigned active payroll user. Null when nobody is assigned.
+   */
+  private async payrollReviewerFor(
+    clientId: string,
+    preferredUserId?: string | null,
+  ): Promise<string | null> {
+    const rows: Array<{ id: string }> = await this.assignRepo.query(
+      `SELECT p.payroll_user_id AS id
+         FROM payroll_client_assignments p
+         JOIN users u ON u.id = p.payroll_user_id
+        WHERE p.client_id = $1
+          AND p.status = 'ACTIVE'
+          AND p.end_date IS NULL
+          AND u.is_active = true
+          AND u.deleted_at IS NULL
+        ORDER BY COALESCE(p.payroll_user_id = $2::uuid, false) DESC,
+                 p.created_at ASC
+        LIMIT 1`,
+      [clientId, preferredUserId ?? null],
+    );
+    return rows?.[0]?.id ?? null;
   }
 
   async clientGetPayrollInputStatusHistory(
