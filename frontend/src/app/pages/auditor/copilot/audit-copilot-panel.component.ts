@@ -34,7 +34,7 @@ interface Row extends CopilotChecklistSuggestion {
         <div>
           <h2 id="copilot-title">AI co-pilot</h2>
           <p class="copilot__intro">{{ mode === 'OFFLINE' ? 'Draft checklist answers from site artifacts and your brief remarks.' : 'Check mapped uploaded documents and draft checklist answers.' }} AI prepares suggestions; you review and accept them before submitting the audit. CRM approval and publication remain separate.</p>
-          <p class="copilot__muted">AI reads at most eight files per request, with limited PDF text/OCR extracts. Unreadable or unexamined evidence still needs manual verification. Check every original before accepting.</p>
+          <p class="copilot__muted">AI reads at most eight files per request, with limited extracts of PDF, Excel (.xlsx) and image files. Unreadable or unexamined evidence still needs manual verification. Check every original before accepting.</p>
         </div>
         <button type="button" class="btn btn-secondary" [disabled]="!canEdit || loading || bulkBusy || (mode === 'OFFLINE' && !brief.trim())" (click)="suggest()">
           {{ loading ? 'Preparing suggestions…' : rows.length ? 'Refresh suggestions' : 'Suggest answers' }}

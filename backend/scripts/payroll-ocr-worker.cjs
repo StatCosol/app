@@ -12,6 +12,12 @@ const { PDFParse } = require('pdf-parse');
 const { createWorker } = require('tesseract.js');
 const language = require('@tesseract.js-data/eng');
 
+const MAX_PAGES = 5;
+// Document checks read the opening pages of a longer scan and report how many
+// pages there were. Payroll comparison needs every page, so without this flag
+// a longer document is still refused.
+const firstPagesOnly = process.argv.includes('--first-pages');
+
 async function main() {
   const chunks = [];
   let size = 0;
@@ -24,9 +30,10 @@ async function main() {
   let worker;
   try {
     const info = await parser.getInfo({ parsePageInfo: true });
-    if (!info.total || info.total > 5)
+    if (!info.total || (info.total > MAX_PAGES && !firstPagesOnly))
       throw Error('OCR supports at most five pages per document');
-    for (const p of info.pages) {
+    const lastPage = Math.min(info.total, MAX_PAGES);
+    for (const p of info.pages.slice(0, lastPage)) {
       if (
         !(p.width > 0 && p.height > 0) ||
         (1800 * 1800 * p.height) / p.width > 8000000
@@ -41,7 +48,7 @@ async function main() {
     });
     await worker.setParameters({ preserve_interword_spaces: '1' });
     const pages = [];
-    for (let page = 1; page <= info.total; page++) {
+    for (let page = 1; page <= lastPage; page++) {
       const shot = await parser.getScreenshot({
         partial: [page],
         desiredWidth: 1800,
@@ -62,7 +69,9 @@ async function main() {
         confidence: data.confidence,
       });
     }
-    process.stdout.write(JSON.stringify(pages));
+    process.stdout.write(
+      JSON.stringify(firstPagesOnly ? { pages, total: info.total } : pages),
+    );
   } finally {
     if (worker) await worker.terminate();
     await parser.destroy();

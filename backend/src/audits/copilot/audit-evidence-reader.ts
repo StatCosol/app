@@ -50,8 +50,9 @@ export async function readAuditEvidence(
     return {
       hash,
       text: content.text,
-      limitation:
-        'Limited text/OCR extract. Check all pages and tables in the original file.',
+      limitation: content.partial
+        ? `Only part of the file was read: ${content.partial}. Check the original file.`
+        : 'Limited text/OCR extract. Check all pages and tables in the original file.',
     };
   } catch {
     return {
