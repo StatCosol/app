@@ -45,7 +45,7 @@ describe('ComplianceCronService', () => {
         { provide: getRepositoryToken(UserEntity), useFactory: mockRepo },
         {
           provide: NotificationsService,
-          useValue: { createTicket: jest.fn() },
+          useValue: { createTicket: jest.fn(), notifyUser: jest.fn() },
         },
         { provide: EmailService, useValue: { send: jest.fn() } },
         {

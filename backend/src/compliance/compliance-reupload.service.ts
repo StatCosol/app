@@ -209,12 +209,16 @@ export class ComplianceReuploadService {
     // Notify the auditor who requested the reupload
     if (request.requestedByUserId) {
       try {
-        await this.notifications.createTicket(user.userId, 'CLIENT', {
-          queryType: 'COMPLIANCE',
-          subject: `Reupload Submitted — Doc #${request.documentId}`,
-          message: `A client user has re-uploaded a document and it is ready for your review.`,
-          clientId: request.clientId ? String(request.clientId) : undefined,
-        });
+        await this.notifications.notifyUser(
+          request.requestedByUserId,
+          {
+            queryType: 'COMPLIANCE',
+            subject: `Reupload Submitted — Doc #${request.documentId}`,
+            message: `A client user has re-uploaded a document and it is ready for your review.`,
+            clientId: request.clientId ? String(request.clientId) : undefined,
+          },
+          { fromUserId: user.userId, fromRole: 'CLIENT' },
+        );
       } catch (e) {
         this.logger.warn(
           'notification failure (non-blocking)',
@@ -384,12 +388,16 @@ export class ComplianceReuploadService {
     // Notify the auditor who requested the reupload
     if (request.requestedByUserId) {
       try {
-        await this.notifications.createTicket(user.userId, 'CLIENT', {
-          queryType: 'COMPLIANCE',
-          subject: `Reupload Submitted — Doc #${request.documentId}`,
-          message: `A branch user has re-uploaded a document and it is ready for your review.`,
-          clientId: request.clientId ? String(request.clientId) : undefined,
-        });
+        await this.notifications.notifyUser(
+          request.requestedByUserId,
+          {
+            queryType: 'COMPLIANCE',
+            subject: `Reupload Submitted — Doc #${request.documentId}`,
+            message: `A branch user has re-uploaded a document and it is ready for your review.`,
+            clientId: request.clientId ? String(request.clientId) : undefined,
+          },
+          { fromUserId: user.userId, fromRole: 'CLIENT' },
+        );
       } catch (e) {
         this.logger.warn(
           'notification failure (non-blocking)',
@@ -632,12 +640,16 @@ export class ComplianceReuploadService {
     // Notify the auditor who requested the reupload
     if (request.requestedByUserId) {
       try {
-        await this.notifications.createTicket(user.userId, 'CONTRACTOR', {
-          queryType: 'COMPLIANCE',
-          subject: `Reupload Submitted — Doc #${request.documentId}`,
-          message: `A contractor has re-uploaded a document for reupload request and it is ready for your review.`,
-          clientId: request.clientId ? String(request.clientId) : undefined,
-        });
+        await this.notifications.notifyUser(
+          request.requestedByUserId,
+          {
+            queryType: 'COMPLIANCE',
+            subject: `Reupload Submitted — Doc #${request.documentId}`,
+            message: `A contractor has re-uploaded a document for reupload request and it is ready for your review.`,
+            clientId: request.clientId ? String(request.clientId) : undefined,
+          },
+          { fromUserId: user.userId, fromRole: 'CONTRACTOR' },
+        );
       } catch (e) {
         this.logger.warn(
           'notification failure (non-blocking)',
@@ -733,13 +745,17 @@ export class ComplianceReuploadService {
     // Notify assigned contractor
     if (task.assignedToUserId) {
       try {
-        await this.notifications.createTicket(user.userId, 'AUDITOR', {
-          queryType: 'COMPLIANCE',
-          subject: `Reupload Required — Task #${taskIdNum}`,
-          message: `An auditor has requested re-upload of ${created.length} document(s) for compliance task #${taskIdNum}. Please review and upload corrected files within 7 days.`,
-          clientId: task.clientId ? String(task.clientId) : undefined,
-          branchId: task.branchId ? String(task.branchId) : undefined,
-        });
+        await this.notifications.notifyUser(
+          task.assignedToUserId,
+          {
+            queryType: 'COMPLIANCE',
+            subject: `Reupload Required — Task #${taskIdNum}`,
+            message: `An auditor has requested re-upload of ${created.length} document(s) for compliance task #${taskIdNum}. Please review and upload corrected files within 7 days.`,
+            clientId: task.clientId ? String(task.clientId) : undefined,
+            branchId: task.branchId ? String(task.branchId) : undefined,
+          },
+          { fromUserId: user.userId, fromRole: 'AUDITOR' },
+        );
       } catch (e) {
         this.logger.warn(
           'notification failure (non-blocking)',
@@ -903,12 +919,16 @@ export class ComplianceReuploadService {
     // Notify contractor of approval
     if (request.contractorUserId) {
       try {
-        await this.notifications.createTicket(user.userId, 'AUDITOR', {
-          queryType: 'COMPLIANCE',
-          subject: `Reupload Approved — Doc #${request.documentId}`,
-          message: `Your re-uploaded document has been approved by the auditor.`,
-          clientId: request.clientId ? String(request.clientId) : undefined,
-        });
+        await this.notifications.notifyUser(
+          request.contractorUserId,
+          {
+            queryType: 'COMPLIANCE',
+            subject: `Reupload Approved — Doc #${request.documentId}`,
+            message: `Your re-uploaded document has been approved by the auditor.`,
+            clientId: request.clientId ? String(request.clientId) : undefined,
+          },
+          { fromUserId: user.userId, fromRole: 'AUDITOR' },
+        );
       } catch (e) {
         this.logger.warn(
           'notification failure (non-blocking)',
@@ -1004,12 +1024,16 @@ export class ComplianceReuploadService {
     // Notify contractor of rejection
     if (request.contractorUserId) {
       try {
-        await this.notifications.createTicket(user.userId, 'AUDITOR', {
-          queryType: 'COMPLIANCE',
-          subject: `Reupload Rejected — Doc #${request.documentId}`,
-          message: `Your re-uploaded document was rejected. Reason: ${remarks.trim()}. Please upload a corrected version within 7 days.`,
-          clientId: request.clientId ? String(request.clientId) : undefined,
-        });
+        await this.notifications.notifyUser(
+          request.contractorUserId,
+          {
+            queryType: 'COMPLIANCE',
+            subject: `Reupload Rejected — Doc #${request.documentId}`,
+            message: `Your re-uploaded document was rejected. Reason: ${remarks.trim()}. Please upload a corrected version within 7 days.`,
+            clientId: request.clientId ? String(request.clientId) : undefined,
+          },
+          { fromUserId: user.userId, fromRole: 'AUDITOR' },
+        );
       } catch (e) {
         this.logger.warn(
           'notification failure (non-blocking)',

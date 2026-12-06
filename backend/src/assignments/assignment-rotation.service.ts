@@ -222,7 +222,7 @@ export class AssignmentRotationService {
     const message = `You have been assigned as ${roleName} for ${clientName} via automatic rotation.`;
 
     try {
-      await this.notifications.createTicket(newUserId, roleCode, {
+      await this.notifications.notifyUser(newUserId, {
         queryType: 'GENERAL',
         subject,
         message,
@@ -237,7 +237,7 @@ export class AssignmentRotationService {
     // Notify previous assignee (if exists)
     if (previousUserId && previousUserId !== newUserId) {
       try {
-        await this.notifications.createTicket(previousUserId, roleCode, {
+        await this.notifications.notifyUser(previousUserId, {
           queryType: 'GENERAL',
           subject: `${roleName} Rotation: ${clientName}`,
           message: `Your ${roleName} assignment for ${clientName} has been rotated to another team member.`,

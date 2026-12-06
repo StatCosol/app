@@ -178,57 +178,134 @@ export class NotificationsService {
       _actorRole,
     );
 
-    const create = async (manager: EntityManager) => {
-      const notification = manager.create(NotificationEntity, {
-        subject: dto.subject,
-        queryType: dto.queryType,
-        priority: 2,
-        status: 'OPEN',
-        createdByUserId: actorUserId,
-        createdByRole: _actorRole,
-        clientId: dto.clientId ?? null,
-        branchId: dto.branchId ?? null,
-        assignedToUserId: toUserId,
-        assignedToRole: null,
+    const create = (manager: EntityManager) =>
+      this.saveThread(manager, {
+        dto,
+        fromUserId: actorUserId,
+        fromRole: _actorRole,
+        toUserId,
+        markSenderRead: true,
       });
-      const saved = await manager.save(NotificationEntity, notification);
-
-      const firstMsg = manager.create(NotificationMessageEntity, {
-        notificationId: saved.id,
-        senderUserId: actorUserId,
-        message: dto.message,
-        attachmentPath: null,
-      });
-      await manager.save(NotificationMessageEntity, firstMsg);
-
-      await manager.save(NotificationReadEntity, {
-        notificationId: saved.id,
-        userId: actorUserId,
-        lastReadAt: new Date(),
-      });
-
-      // Determine role of assignee (via DB)
-      const roleRows = await manager.query(
-        `
-        SELECT r.code
-        FROM users u
-        JOIN roles r ON r.id = u.role_id
-        WHERE u.id = $1
-        LIMIT 1
-        `,
-        [toUserId],
-      );
-      const roleCode = (roleRows?.[0]?.code ?? null) as RoleCode | null;
-
-      return {
-        threadId: saved.id,
-        assignedTo: { userId: toUserId, roleCode },
-        status: 'OPEN' as const,
-      };
-    };
     return transactionManager
       ? create(transactionManager)
       : this.dataSource.transaction(create);
+  }
+
+  /**
+   * Deliver a notice to one named person.
+   *
+   * createTicket() treats its first argument as the person RAISING a query
+   * and works out the recipient from the query type. Reminders used to be
+   * sent through it with the person the reminder was FOR in that position,
+   * so a "Task Due Soon" meant for a contractor was recorded as raised by
+   * the contractor, marked as already read for them, and routed on to the
+   * company's CRM as if the contractor had asked something.
+   *
+   * This addresses the thread to toUserId and leaves it unread for them.
+   * Without fromUserId the sender is the system (recorded against an Admin
+   * user with role SYSTEM); with it, the sender is the person whose action
+   * caused the notice, so a reply goes back to them.
+   *
+   * Every such thread carries a source key. A thread without one is a query
+   * a person wrote and is waiting on; the auditor's My Work queue lists
+   * those as queries to answer. A notice needs no answer, and the key keeps
+   * it out of that list the same way it does for automation notices.
+   */
+  async notifyUser(
+    toUserId: string,
+    dto: CreateNotificationDto,
+    options: {
+      fromUserId?: string;
+      fromRole?: string;
+      manager?: EntityManager;
+    } = {},
+  ): Promise<{
+    threadId: string;
+    assignedTo: { userId: string | null; roleCode: RoleCode | null };
+    status: 'OPEN' | 'CLOSED';
+  }> {
+    if (!toUserId) throw new BadRequestException('Recipient is required.');
+    const fromUserId =
+      options.fromUserId ?? (await this.findAnyAdminUserId(options.manager));
+    const fromRole = options.fromUserId
+      ? (options.fromRole ?? 'SYSTEM')
+      : 'SYSTEM';
+    const create = (manager: EntityManager) =>
+      this.saveThread(manager, {
+        dto,
+        fromUserId,
+        fromRole,
+        toUserId,
+        // The sender has seen their own notice; the recipient has not, even
+        // when the system sender and the recipient are the same Admin user.
+        markSenderRead: fromUserId !== toUserId,
+        sourceKey: `notice:${randomUUID()}`,
+      });
+    return options.manager
+      ? create(options.manager)
+      : this.dataSource.transaction(create);
+  }
+
+  private async saveThread(
+    manager: EntityManager,
+    input: {
+      dto: CreateNotificationDto;
+      fromUserId: string;
+      fromRole: string;
+      toUserId: string;
+      markSenderRead: boolean;
+      sourceKey?: string;
+    },
+  ) {
+    const { dto, fromUserId, fromRole, toUserId } = input;
+    const notification = manager.create(NotificationEntity, {
+      subject: dto.subject,
+      queryType: dto.queryType,
+      priority: 2,
+      status: 'OPEN',
+      createdByUserId: fromUserId,
+      createdByRole: fromRole,
+      clientId: dto.clientId ?? null,
+      branchId: dto.branchId ?? null,
+      assignedToUserId: toUserId,
+      assignedToRole: null,
+      sourceKey: input.sourceKey ?? null,
+    });
+    const saved = await manager.save(NotificationEntity, notification);
+
+    const firstMsg = manager.create(NotificationMessageEntity, {
+      notificationId: saved.id,
+      senderUserId: fromUserId,
+      message: dto.message,
+      attachmentPath: null,
+    });
+    await manager.save(NotificationMessageEntity, firstMsg);
+
+    if (input.markSenderRead)
+      await manager.save(NotificationReadEntity, {
+        notificationId: saved.id,
+        userId: fromUserId,
+        lastReadAt: new Date(),
+      });
+
+    // Determine role of assignee (via DB)
+    const roleRows = await manager.query(
+      `
+      SELECT r.code
+      FROM users u
+      JOIN roles r ON r.id = u.role_id
+      WHERE u.id = $1
+      LIMIT 1
+      `,
+      [toUserId],
+    );
+    const roleCode = (roleRows?.[0]?.code ?? null) as RoleCode | null;
+
+    return {
+      threadId: saved.id,
+      assignedTo: { userId: toUserId, roleCode },
+      status: 'OPEN' as const,
+    };
   }
 
   // -------------------------

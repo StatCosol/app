@@ -7,6 +7,7 @@ import { AuditEntity } from '../../audits/entities/audit.entity';
 import { AuditDocumentReviewEntity } from '../../audits/entities/audit-document-review.entity';
 import { AuditNonComplianceEntity } from '../../audits/entities/audit-non-compliance.entity';
 import { NotificationsService } from '../../notifications/notifications.service';
+import { findClientNoticeRecipient } from '../../notifications/client-notice-recipient';
 import { AutomationNotificationService } from './automation-notification.service';
 import { generateAuditReportPdfBuffer } from '../../audits/utils/report-pdf';
 import { actualAuditSql, isTestAudit } from '../../common/actual-records';
@@ -248,9 +249,8 @@ export class AuditOutputEngineService {
         crmRows[0]?.assigned_to_user_id || audit.createdByUserId;
 
       // Notify CRM
-      await this.notificationsService.createTicket(
+      await this.notificationsService.notifyUser(
         crmUserId,
-        'CRM',
         {
           queryType: 'COMPLIANCE',
           subject: `Audit Correction Updated — ${auditCode} (${scoreText})`,
@@ -258,22 +258,22 @@ export class AuditOutputEngineService {
           clientId: audit.clientId,
           branchId: audit.branchId || undefined,
         },
-        manager,
+        { manager },
       );
 
-      // Find a client-portal user for this client
-      const clientUserRows = await (manager ?? this.dataSource).query(
-        `SELECT id FROM users
-         WHERE client_id = $1 AND is_active = true AND deleted_at IS NULL
-         ORDER BY created_at ASC LIMIT 1`,
-        [audit.clientId],
+      // A client user of this company (never a contractor or time-office
+      // account that merely carries the company's id). With none, the notice
+      // goes to the CRM, who can pass it on.
+      const clientUser = await findClientNoticeRecipient(
+        manager ?? this.dataSource,
+        audit.clientId,
+        audit.branchId,
       );
-      const clientUserId = clientUserRows[0]?.id || crmUserId;
+      const clientUserId = clientUser?.id || crmUserId;
 
       // Notify Client
-      await this.notificationsService.createTicket(
+      await this.notificationsService.notifyUser(
         clientUserId,
-        'CLIENT',
         {
           queryType: 'AUDIT',
           subject: `Audit Report Updated — ${auditCode} (${scoreText})`,
@@ -281,7 +281,7 @@ export class AuditOutputEngineService {
           clientId: audit.clientId,
           branchId: audit.branchId || undefined,
         },
-        manager,
+        { manager },
       );
     } catch (error) {
       this.logger.warn(
