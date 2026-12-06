@@ -93,7 +93,7 @@ WHERE
         AND a.due_date < (CURRENT_DATE + ($5::int || ' days')::interval))
     OR ($6::text = 'COMPLETED' AND a.status IN ('COMPLETED','SUBMITTED','CLOSED'))
   )
-ORDER BY a.due_date ASC, a.updated_at DESC
+ORDER BY a.due_date ASC, a.updated_at DESC, a.id ASC
 LIMIT $7 OFFSET $8;
 `;
 

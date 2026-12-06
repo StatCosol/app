@@ -282,3 +282,12 @@ h3 {
 .company-context { display: flex; flex-direction: column; justify-content: center; gap: 7px; min-width: 0; }
 .company-context span { font-size: 13px; font-weight: 650; }
 .company-context strong { overflow-wrap: anywhere; }
+
+.scope-path { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; margin: 1rem 0; }
+.work-filter-options { margin: 1rem 0; }
+.work-filter-options summary { cursor: pointer; min-height: 44px; padding: .75rem; border: 1px solid #dbe5e1; border-radius: 8px; }
+.work-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 1rem; margin-top: 1rem; }
+.work-group { padding: 1rem; border: 1px solid #dbe5e1; border-radius: 12px; background: white; overflow-wrap: anywhere; }
+.work-group h3 { font-size: 1.1rem; font-weight: 700; }
+.work-group p { margin: .75rem 0; }
+.work-group button, .scope-path button { min-height: 44px; padding: .5rem .75rem; border: 1px solid #156454; border-radius: 8px; color: #145746; background: white; }

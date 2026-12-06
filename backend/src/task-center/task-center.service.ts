@@ -327,6 +327,8 @@ export class TaskCenterService {
     };
     const today = bind(operationalDate());
     const filters: string[] = ['TRUE'];
+    if (q.unassigned === 'client') filters.push('client_id IS NULL');
+    if (q.unassigned === 'branch') filters.push('branch_id IS NULL');
     if (q.clientId) filters.push('client_id = ' + bind(q.clientId) + '::uuid');
     if (q.branchId) filters.push('branch_id = ' + bind(q.branchId) + '::uuid');
     if (q.month) filters.push('LEFT(due_date,7) = ' + bind(q.month));
@@ -404,6 +406,20 @@ export class TaskCenterService {
       (SELECT json_build_object('all',COUNT(*),'active',COUNT(*) FILTER(WHERE active),'overdue',COUNT(*) FILTER(WHERE overdue),
        'soon',COUNT(*) FILTER(WHERE soon),'returned',COUNT(*) FILTER(WHERE active AND status='AWAITING_REUPLOAD'),'closed',COUNT(*) FILTER(WHERE status='CLOSED')) FROM filtered) AS summary,
       COALESCE((SELECT json_agg(paged) FROM paged),'[]'::json) AS items,
+      COALESCE((SELECT json_agg(g ORDER BY g.overdue DESC, g.name) FROM (
+        SELECT client_id AS id, COALESCE(company_name,'General work') AS name,
+          COUNT(*)::int AS total, COUNT(*) FILTER(WHERE overdue)::int AS overdue,
+          COUNT(*) FILTER(WHERE active AND status='AWAITING_REUPLOAD')::int AS returned,
+          MIN(due_date) AS due_date
+        FROM selected GROUP BY client_id,company_name
+      ) g),'[]'::json) AS "clientGroups",
+      COALESCE((SELECT json_agg(g ORDER BY g.overdue DESC, g.name) FROM (
+        SELECT branch_id AS id, COALESCE(branch_name,'Company-level work') AS name,
+          COUNT(*)::int AS total, COUNT(*) FILTER(WHERE overdue)::int AS overdue,
+          COUNT(*) FILTER(WHERE active AND status='AWAITING_REUPLOAD')::int AS returned,
+          MIN(due_date) AS due_date
+        FROM selected GROUP BY branch_id,branch_name
+      ) g),'[]'::json) AS "branchGroups",
       COALESCE((SELECT json_agg(x ORDER BY x.name) FROM (SELECT DISTINCT client_id AS id,company_name AS name FROM named WHERE client_id IS NOT NULL) x),'[]'::json) AS companies,
       COALESCE((SELECT json_agg(x ORDER BY x.name) FROM (SELECT DISTINCT branch_id AS id,branch_name AS name,client_id AS "clientId" FROM named WHERE branch_id IS NOT NULL) x),'[]'::json) AS branches,
       COALESCE((SELECT json_agg(x.module ORDER BY x.module) FROM (SELECT DISTINCT module FROM named) x),'[]'::json) AS modules`;

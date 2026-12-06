@@ -99,15 +99,30 @@
         </div>
       </div>
 
-      @if (myAudits.length > 0) {
+      @if (queueLoading) {
+        <p role="status">Loading assigned client work…</p>
+      } @else if (queueError) {
+        <p role="alert">Client work could not be loaded. Counts are unavailable.</p>
+        <ui-button (clicked)="loadMyAudits()">Retry</ui-button>
+      } @else if (selectedQueueClient; as client) {
+        <div class="queue-context">
+          <button type="button" class="standard-action" (click)="openQueueClient('')">← All clients</button>
+          <h4>{{ client.name }} · {{ client.audits.length }} audits in this view</h4>
+          <label>Branch
+            <select [(ngModel)]="selectedQueueBranchId" (ngModelChange)="queuePage = 1">
+              <option value="">All branches</option>
+              @for (branch of queueBranches; track branch.id) { <option [value]="branch.id">{{ branch.name }}</option> }
+            </select>
+          </label>
+        </div>
 <ui-data-table
         class="dashboard-queue"
         [columns]="auditColumns"
         [data]="pagedAudits"
-        [showPagination]="myAudits.length > queuePageSize"
+        [showPagination]="queueRows.length > queuePageSize"
         [currentPage]="queuePage"
         [pageSize]="queuePageSize"
-        [totalItems]="myAudits.length"
+        [totalItems]="queueRows.length"
         (pageChange)="queuePage = $event.page">
 
         <ng-template uiTableCell="clientName" let-row>
@@ -142,15 +157,25 @@
           </ui-button>
         </ng-template>
       </ui-data-table>
-}
-
-      @if (myAudits.length === 0) {
-<ui-empty-state
-       
-        title="No audits in this queue"
-        description="Try another tab or adjust the current dashboard filters.">
-      </ui-empty-state>
-}
+      } @else {
+        <p class="mb-3">Select a client to see its branches, audits and next actions. Counts follow the selected tab and filters.</p>
+        <label class="queue-client-search">Find a client <input type="search" [(ngModel)]="queueSearch" placeholder="Client name" /></label>
+        <div class="queue-client-grid">
+          @for (client of queueClients; track client.id) {
+            <article class="queue-client-card">
+              <h4>{{ client.name }}</h4>
+              <p><strong>{{ client.audits.length }}</strong> audits · {{ client.branches }} branches</p>
+              <div class="queue-statuses">
+                @for (state of client.statuses; track state.status) { <span>{{ formatStatus(state.status) }}: {{ state.count }}</span> }
+              </div>
+              @if (client.dueDate) { <p>Earliest due: {{ client.dueDate | date:'mediumDate' }}</p> }
+              <button type="button" class="standard-action" (click)="openQueueClient(client.id)">{{ auditTab === 'COMPLETED' ? 'View completed work' : 'View pending work' }} →</button>
+            </article>
+          } @empty {
+            <ui-empty-state title="No clients match this view" description="Try another tab or adjust the filters and client search." />
+          }
+        </div>
+      }
     </div>
 
     <div class="kpi-cards-grid-6">

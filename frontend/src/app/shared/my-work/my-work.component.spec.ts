@@ -248,4 +248,62 @@ describe('My Work browser behavior', () => {
     f.destroy();
     shell.remove();
   });
+
+  it.each(['crm','auditor','payroll','cco','ceo','admin','contractor'])('starts %s work with clients, then branches and scoped tasks', (portal) => {
+    router.url = '/' + portal + '/my-work';
+    params.next(convertToParamMap({}));
+    const f = mount();
+    const group = {id:'c',name:'Example Company',total:80,overdue:20,returned:3,due_date:'2026-09-12'};
+    http.expectOne(r => r.url.endsWith('/tasks/workspace')).flush({...response,clientGroups:[group],pagination:{page:1,total:80}});
+    f.detectChanges();
+    expect(f.nativeElement.querySelectorAll('.work-group').length).toBe(1);
+    expect(f.nativeElement.querySelector('.work-group').textContent).toContain('80');
+    expect(f.nativeElement.querySelector('.task-list')).toBeNull();
+    f.nativeElement.querySelector('.work-group button').click();
+    expect(router.navigate).toHaveBeenLastCalledWith([],expect.objectContaining({queryParams:expect.objectContaining({clientId:'c',branchId:null,page:1})}));
+    params.next(convertToParamMap({clientId:'c'}));
+    http.expectOne(r => r.params.get('clientId') === 'c').flush({...response,branchGroups:[{...group,id:'b',name:'North Branch'}]});
+    f.detectChanges();
+    expect(f.componentInstance.groupLevel).toBe('branch');
+    f.nativeElement.querySelector('.work-group button').click();
+    expect(router.navigate).toHaveBeenLastCalledWith([],expect.objectContaining({queryParams:expect.objectContaining({clientId:'c',branchId:'b',page:1})}));
+    params.next(convertToParamMap({clientId:'c',branchId:'b'}));
+    http.expectOne(r => r.params.get('branchId') === 'b').flush(response);
+    f.detectChanges();
+    expect(f.nativeElement.querySelector('.task-list').textContent).toContain('Upload monthly attendance');
+    f.destroy();
+  });
+  it.each(['client','branch'])('starts %s at its own branches without exposing a client picker', (portal) => {
+    router.url = '/' + portal + '/my-work'; params.next(convertToParamMap({}));
+    const f = mount();
+    http.expectOne(r => !r.params.has('clientId')).flush({...response,branchGroups:[{id:'b',name:'North Branch',total:1,overdue:1,returned:0,due_date:null}]});
+    f.detectChanges();
+    expect(f.componentInstance.groupLevel).toBe('branch');
+    expect(f.nativeElement.querySelector('select[name="company"]')).toBeNull();
+    expect(f.nativeElement.querySelector('.work-group').textContent).toContain('North Branch');
+    f.destroy();
+  });
+  it('keeps general work reachable and clears its special filter on client changes', () => {
+    router.url='/admin/my-work'; params.next(convertToParamMap({})); const f=mount();
+    http.expectOne(r=>r.url.endsWith('/tasks/workspace')).flush({...response,clientGroups:[]});
+    f.componentInstance.openGroup({id:null,name:'General work',total:1,overdue:0,returned:0,due_date:null});
+    expect(router.navigate).toHaveBeenLastCalledWith([],expect.objectContaining({queryParams:expect.objectContaining({unassigned:'client'})}));
+    params.next(convertToParamMap({unassigned:'client'}));
+    http.expectOne(r=>r.params.get('unassigned')==='client').flush(response);
+    expect(f.componentInstance.groupLevel).toBeNull();
+    f.componentInstance.company='c'; f.componentInstance.companyChanged();
+    expect(f.componentInstance.unassigned).toBe(''); f.destroy();
+  });
+  it('keeps grouped cards usable on desktop, tablet and mobile', async () => {
+    router.url='/crm/my-work';params.next(convertToParamMap({}));const f=mount();
+    http.expectOne(r=>r.url.endsWith('/tasks/workspace')).flush({...response,summary:{all:80,active:80,overdue:20,returned:3,closed:0,soon:0},pagination:{page:1,total:80},clientGroups:[{id:'c',name:'Example Company',total:80,overdue:20,returned:3,due_date:null}]});
+    document.body.append(f.nativeElement);
+    for(const width of [1440,768,390]) {
+      await browserPage.viewport(width,1800);f.detectChanges();await f.whenStable();
+      const grid=f.nativeElement.querySelector('.work-groups');expect(grid.scrollWidth).toBeLessThanOrEqual(grid.clientWidth+1);
+      expect(f.nativeElement.querySelector('.work-group button').getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+      await browserPage.screenshot({element:f.nativeElement,path:'../../../../../docs/reviews/2026-12-06/client-first-work-'+width+'.png'});
+    }
+    f.destroy();f.nativeElement.remove();
+  });
 });

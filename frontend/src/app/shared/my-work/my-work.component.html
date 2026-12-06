@@ -7,6 +7,8 @@
     </div>
     <button type="button" (click)="load()" [disabled]="loading()" class="compact-action" title="Refresh" aria-label="Refresh" data-action-label="Refresh" data-action-icon="refresh"><ui-icon name="refresh" [size]="20" /></button>
   </header>
+  <details class="work-filter-options">
+  <summary>Filter work{{ month || module || search ? ' · Additional filters active' : '' }}</summary>
   <form class="filters" (ngSubmit)="update()" aria-label="Filter assigned work">
     @if (isClientPortal) {
       <div class="company-context"><span>Company</span><strong>{{ companyName }}</strong></div>
@@ -23,7 +25,7 @@
     >
     }
     <label
-      >Branch<select name="branch" [(ngModel)]="branch" (ngModelChange)="update()">
+      >Branch<select name="branch" [(ngModel)]="branch" (ngModelChange)="unassigned = ''; update()">
         <option value="">All permitted branches</option>
         @for (b of visibleBranches; track b.id) {
           <option [value]="b.id">{{ b.name || 'Branch' }}</option>
@@ -63,6 +65,7 @@
     }
     Leave the due month blank to include older and undated work.
   </p>
+  </details>
   @if (loading()) {
     <div class="notice" role="status">Loading your work…</div>
   } @else if (error()) {
@@ -85,6 +88,27 @@
         </button>
       }
     </nav>
+    <nav class="scope-path" aria-label="Work scope">
+      @if (!isClientPortal && (company || unassigned)) { <button type="button" (click)="backToCompanies()">← All clients</button> }
+      @if (company) { <strong>{{ companyName }}</strong> }
+      @if (branch || unassigned === 'branch') { <button type="button" (click)="backToBranches()">← All branches</button> }
+      @if (branch) { <span>{{ branchName }}</span> }
+      @if (unassigned) { <span>{{ unassigned === 'client' ? 'General work' : 'Company-level work' }}</span> }
+    </nav>
+    @if (workGroups; as groups) {
+      <div class="list-heading"><h2>{{ groups.length }} {{ groupLevel === 'client' ? 'clients / work groups' : 'branches / work groups' }}</h2><span>{{ r.pagination.total }} tasks in this view</span></div>
+      <p>Select {{ groupLevel === 'client' ? 'a client' : 'a branch' }} to see what needs attention. Counts cover all matching tasks.</p>
+      <div class="work-groups">
+        @for (group of groups; track group.id) {
+          <article class="work-group">
+            <h3>{{ group.name }}</h3>
+            <p><strong>{{ group.total }}</strong> tasks · {{ group.overdue }} overdue · {{ group.returned }} need correction</p>
+            @if (group.due_date) { <p>Earliest due: {{ group.due_date | date:'mediumDate' }}</p> }
+            <button type="button" (click)="openGroup(group)">View work →</button>
+          </article>
+        } @empty { <p>No work matches the selected view. Try another status or clear the filters.</p> }
+      </div>
+    } @else {
     <div class="list-heading">
       <h2>{{ r.pagination.total | number }} {{ r.pagination.total === 1 ? 'task' : 'tasks' }}</h2>
       <span>Updated {{ r.generatedAt | date: 'shortTime' }} · Deadlines follow India time</span>
@@ -164,5 +188,6 @@
         Next
       </button>
     </footer>
+    }
   }
 </section>

@@ -1,4 +1,5 @@
 import { auditContext } from './audit-context';
+import { groupAuditClients } from './audit-client-queue';
 import { ActionIconPipe } from '../../shared/ui/action-icon.pipe';
 import { IconComponent } from '../../shared/ui/icon/icon.component';
 import {
@@ -12,8 +13,8 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
 import { Router } from '@angular/router';
-import { timeout, finalize, takeUntil } from 'rxjs/operators';
-import { Subject, Subscription } from 'rxjs';
+import { timeout, finalize, takeUntil, expand, reduce } from 'rxjs/operators';
+import { EMPTY, Subject, Subscription } from 'rxjs';
 import { DashboardService } from '../../core/dashboard.service';
 import { AuditsService } from '../../core/audits.service';
 import { AuditorObservationsService } from '../../core/auditor-observations.service';
@@ -154,16 +155,53 @@ export class AuditorDashboardComponent implements OnInit, OnDestroy {
     } catch { /* storage unavailable: the badge still shows the count */ }
   }
 
+  selectedQueueClientId = '';
+  selectedQueueBranchId = '';
+  queueSearch = '';
+  queueLoading = false;
+  queueError = false;
+  private clientGroupsCache?: { audits: AuditorAuditItem[]; groups: ReturnType<typeof groupAuditClients> };
+  get queueClients() {
+    if (this.clientGroupsCache?.audits !== this.myAudits)
+      this.clientGroupsCache = { audits: this.myAudits, groups: groupAuditClients(this.myAudits) };
+    const groups = this.clientGroupsCache!.groups;
+    const search = this.queueSearch.trim().toLowerCase();
+    return search ? groups.filter(c => c.name.toLowerCase().includes(search)) : groups;
+  }
+  get selectedQueueClient() {
+    return this.queueClients.find(c => c.id === this.selectedQueueClientId);
+  }
+  get queueBranches() {
+    const branches = new Map<string, string>();
+    for (const audit of this.selectedQueueClient?.audits || [])
+      branches.set(audit.branchId || '__unspecified', audit.branchName || 'Branch not specified');
+    return [...branches].map(([id, name]) => ({ id, name })).sort((a,b) => a.name.localeCompare(b.name));
+  }
+  openQueueClient(id: string) {
+    this.selectedQueueClientId = id;
+    this.selectedQueueBranchId = '';
+    this.queuePage = 1;
+  }
+  private queueRowsCache?: { audits: AuditorAuditItem[]; client: string; branch: string; rows: AuditorAuditItem[] };
+  get queueRows(): AuditorAuditItem[] {
+    const c = this.queueRowsCache;
+    if (c?.audits === this.myAudits && c.client === this.selectedQueueClientId && c.branch === this.selectedQueueBranchId) return c.rows;
+    const rows = this.myAudits.filter(a => (!this.selectedQueueClientId || a.clientId === this.selectedQueueClientId)
+      && (!this.selectedQueueBranchId || (a.branchId || '__unspecified') === this.selectedQueueBranchId));
+    this.queueRowsCache = { audits: this.myAudits, client: this.selectedQueueClientId, branch: this.selectedQueueBranchId, rows };
+    return rows;
+  }
+
   // Working queue is paged in the browser so the page, not the table, scrolls.
   readonly queuePageSize = 10;
   queuePage = 1;
   private pagedCache?: { audits: AuditorAuditItem[]; page: number; rows: AuditorAuditItem[] };
   get pagedAudits(): AuditorAuditItem[] {
     const cached = this.pagedCache;
-    if (cached && cached.audits === this.myAudits && cached.page === this.queuePage) return cached.rows;
+    if (cached && cached.audits === this.queueRows && cached.page === this.queuePage) return cached.rows;
     const start = (this.queuePage - 1) * this.queuePageSize;
-    const rows = this.myAudits.slice(start, start + this.queuePageSize);
-    this.pagedCache = { audits: this.myAudits, page: this.queuePage, rows };
+    const rows = this.queueRows.slice(start, start + this.queuePageSize);
+    this.pagedCache = { audits: this.queueRows, page: this.queuePage, rows };
     return rows;
   }
 
@@ -380,14 +418,25 @@ export class AuditorDashboardComponent implements OnInit, OnDestroy {
   /** Load audits based on active tab */
   loadMyAudits(): void {
     this.auditsSub?.unsubscribe();
-    const params = { ...this.buildFilterParams(), tab: this.auditTab };
-    this.auditsSub = this.dashboardService.getAuditorAudits(params).pipe(takeUntil(this.destroy$), timeout(10000)).subscribe({
+    this.queueLoading = true;
+    this.queueError = false;
+    this.myAudits = [];
+    this.openQueueClient('');
+    const params = { ...this.buildFilterParams(), tab: this.auditTab, limit: '500' };
+    this.auditsSub = this.dashboardService.getAuditorAudits(params).pipe(
+      expand((response, index) => response.items.length === 500
+        ? this.dashboardService.getAuditorAudits({ ...params, offset: String((index + 1) * 500) }) : EMPTY),
+      reduce((items, response) => [...items, ...response.items], [] as AuditorAuditItem[]),
+      takeUntil(this.destroy$), timeout(30000)).subscribe({
       next: (response) => {
-        this.myAudits = response.items;
+        this.myAudits = response;
+        this.queueLoading = false;
         this.queuePage = 1;
         this.cdr.markForCheck();
       },
       error: () => {
+        this.queueLoading = false;
+        this.queueError = true;
         this.toast.error('Failed to load audits');
         this.cdr.markForCheck();
       },
