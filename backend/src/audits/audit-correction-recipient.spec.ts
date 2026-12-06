@@ -21,6 +21,8 @@ describe('Audit correction recipient routing', () => {
       contractor_user_id: owner,
     };
     const query = jest.fn(async (sql: string) => {
+      if (sql.includes('FROM audit_reports'))
+        return [{ status: 'DRAFT', held_at: null }];
       if (sql.includes('FROM users'))
         return recipient ? [{ id: 'client-user' }] : [];
       if (sql.includes('SELECT audit_id')) return [doc];

@@ -440,6 +440,15 @@ export class AuditDocumentReviewService {
     ) {
       throw new BadRequestException('Invalid document source');
     }
+    const [report] = await this.dataSource.query(
+      'SELECT status,held_at FROM audit_reports WHERE audit_id=$1 ORDER BY updated_at DESC,created_at DESC LIMIT 1',
+      [auditId],
+    );
+    if (!auditContentWritable(audit.status, report)) {
+      throw new BadRequestException(
+        'Start a new draft revision before changing document decisions',
+      );
+    }
     const documents = await this.listDocumentsForAudit(user, auditId);
     const scopedDocuments =
       sourceTable === 'branch_documents'
