@@ -1,7 +1,8 @@
-import { ChangeDetectionStrategy, ChangeDetectorRef, Component, EventEmitter, Input, OnChanges, Output, SimpleChanges } from '@angular/core';
+import { ChangeDetectionStrategy, ChangeDetectorRef, Component, EventEmitter, Input, OnChanges, OnDestroy, Output, SimpleChanges } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { finalize } from 'rxjs/operators';
+import { finalize, takeUntil } from 'rxjs/operators';
+import { Subject } from 'rxjs';
 import {
   AuditCopilotService,
   CopilotChecklistSuggestion,
@@ -32,12 +33,16 @@ interface Row extends CopilotChecklistSuggestion {
       <header class="copilot__head">
         <div>
           <h2 id="copilot-title">AI co-pilot</h2>
-          <p class="copilot__intro">Suggests an answer for each open checklist point from what is recorded about the documents uploaded for it: their review, dates and AI document check. It does not open the files. Nothing is saved until you accept.</p>
+          <p class="copilot__intro">{{ mode === 'OFFLINE' ? 'Draft checklist answers from site artifacts and your brief remarks.' : 'Check mapped uploaded documents and draft checklist answers.' }} AI prepares suggestions; you review and accept them before submitting the audit. CRM approval and publication remain separate.</p>
+          <p class="copilot__muted">AI reads at most eight files per request, with limited PDF text/OCR extracts. Unreadable or unexamined evidence still needs manual verification. Check every original before accepting.</p>
         </div>
-        <button type="button" class="btn btn-secondary" [disabled]="!canEdit || loading" (click)="suggest()">
+        <button type="button" class="btn btn-secondary" [disabled]="!canEdit || loading || bulkBusy || (mode === 'OFFLINE' && !brief.trim())" (click)="suggest()">
           {{ loading ? 'Preparing suggestions…' : rows.length ? 'Refresh suggestions' : 'Suggest answers' }}
         </button>
       </header>
+      <label>Auditor brief / site remarks
+        <textarea rows="3" maxlength="5000" [(ngModel)]="brief" [disabled]="!canEdit || loading" placeholder="Describe what you checked. Upload artifacts against the relevant checklist points before requesting an offline draft."></textarea>
+      </label>
       @if (!canEdit) {
         <p class="copilot__muted">The co-pilot is off for closed or published audits.</p>
       }
@@ -116,9 +121,12 @@ interface Row extends CopilotChecklistSuggestion {
     @media (max-width: 640px) { .copilot__edit { grid-template-columns: 1fr; } }
   `],
 })
-export class AuditCopilotPanelComponent implements OnChanges {
+export class AuditCopilotPanelComponent implements OnChanges, OnDestroy {
   @Input({ required: true }) auditId = '';
   @Input() canEdit = true;
+  @Input() mode: 'ONLINE'|'OFFLINE' = 'ONLINE';
+  brief='';
+  private readonly scopeChanged$=new Subject<void>();
   /** Emitted after an accepted suggestion was saved to the checklist. */
   @Output() applied = new EventEmitter<void>();
 
@@ -135,11 +143,14 @@ export class AuditCopilotPanelComponent implements OnChanges {
   ) {}
 
   ngOnChanges(changes: SimpleChanges): void {
-    if (changes['auditId'] && !changes['auditId'].firstChange) {
+    if (changes['auditId'] || changes['mode']) {
+      this.scopeChanged$.next();
+      this.brief='';this.loading=false;this.bulkBusy=false;
       this.rows = [];
       this.meta = null;
     }
   }
+  ngOnDestroy(): void { this.scopeChanged$.next();this.scopeChanged$.complete(); }
 
   /** Where the suggestions came from, in words. */
   get metaLine(): string {
@@ -172,11 +183,11 @@ export class AuditCopilotPanelComponent implements OnChanges {
   }
 
   suggest(): void {
-    if (!this.auditId || this.loading) return;
+    if (!this.auditId || this.loading || !this.canEdit || this.bulkBusy || this.rows.some(r=>r.busy) || (this.mode==='OFFLINE' && !this.brief.trim())) return;
     this.loading = true;
     this.api
-      .suggestChecklist(this.auditId)
-      .pipe(finalize(() => { this.loading = false; this.cdr.markForCheck(); }))
+      .suggestChecklist(this.auditId, {mode:this.mode,brief:this.brief.trim()})
+      .pipe(takeUntil(this.scopeChanged$),finalize(() => { this.loading = false; this.cdr.markForCheck(); }))
       .subscribe({
         next: (res) => {
           this.meta = { model: res.model, aiEnabled: res.aiEnabled, aiFailed: !!res.aiFailed, skippedDecided: res.skippedDecided };
@@ -187,11 +198,12 @@ export class AuditCopilotPanelComponent implements OnChanges {
   }
 
   decide(row: Row, decision: 'ACCEPT' | 'REJECT'): void {
+    if (!this.canEdit || this.loading || row.busy || this.bulkBusy || !this.rows.includes(row)) return;
     row.busy = true;
     row.error = undefined;
     this.api
       .decide(this.auditId, row.id, this.body(row, decision))
-      .pipe(finalize(() => { row.busy = false; this.cdr.markForCheck(); }))
+      .pipe(takeUntil(this.scopeChanged$),finalize(() => { row.busy = false; this.cdr.markForCheck(); }))
       .subscribe({
         next: (res) => {
           this.rows = this.rows.filter((r) => r !== row);
@@ -202,12 +214,13 @@ export class AuditCopilotPanelComponent implements OnChanges {
   }
 
   decideSelected(decision: 'ACCEPT' | 'REJECT'): void {
+    if (!this.canEdit || this.loading || this.bulkBusy || this.rows.some(r=>r.busy)) return;
     const picked = this.rows.filter((r) => r.selected && (decision === 'REJECT' || r.remarks.trim().length >= 5));
     if (!picked.length) return;
     this.bulkBusy = true;
     this.api
       .decideMany(this.auditId, picked.map((r) => ({ suggestionId: r.id, ...this.body(r, decision) })))
-      .pipe(finalize(() => { this.bulkBusy = false; this.cdr.markForCheck(); }))
+      .pipe(takeUntil(this.scopeChanged$),finalize(() => { this.bulkBusy = false; this.cdr.markForCheck(); }))
       .subscribe({
         next: (res) => {
           const failed = new Map(res.results.filter((r) => !r.ok).map((r) => [r.suggestionId, r.error]));

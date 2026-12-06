@@ -108,24 +108,22 @@ describe('Auditor dashboard usability', () => {
     expect(component.queueClients.length).toBe(0);
     http.verify();
   });
-  it('renders client-first cards and drill-down at desktop, tablet and mobile widths', async () => {
+  it('renders schedule navigation instead of a flat component queue at desktop, tablet and mobile widths', async () => {
     const init = vi.spyOn(AuditorDashboardComponent.prototype, 'ngOnInit').mockImplementation(() => {});
     const f = TestBed.createComponent(AuditorDashboardComponent);
     const c = f.componentInstance;
     c.loading = false; c.myAudits = audits();
     document.body.append(f.nativeElement);
+    f.detectChanges();
+    TestBed.inject(HttpTestingController).expectOne('/api/v1/audit-programmes?recordScope=ACTUAL').flush([]);
     for (const width of [1440,768,390]) {
       await browserPage.viewport(width,1800);
       c.openQueueClient(''); f.detectChanges(); await f.whenStable();
-      expect(f.nativeElement.querySelectorAll('.queue-client-card').length).toBe(2);
+      expect(f.nativeElement.querySelectorAll('app-audit-schedules').length).toBe(1);
       expect(f.nativeElement.querySelector('.dashboard-queue')).toBeNull();
-      const grid = f.nativeElement.querySelector('.queue-client-grid');
+      const grid = f.nativeElement.querySelector('app-audit-schedules');
       expect(grid.scrollWidth).toBeLessThanOrEqual(grid.clientWidth + 1);
-      await browserPage.screenshot({ element: grid.parentElement, path: '../../../../../docs/reviews/2026-12-06/client-first-audit-' + width + '.png' });
-      f.nativeElement.querySelector('.queue-client-card button').click();
-      f.detectChanges(); await f.whenStable();
-      expect(f.nativeElement.querySelector('.queue-context').textContent).toContain('ITC');
-      expect(f.nativeElement.querySelector('.dashboard-queue').textContent).not.toContain('Vedha');
+      expect(grid.textContent).toContain('Client → Schedule → Branch → Audit type');
     }
     f.destroy(); f.nativeElement.remove(); init.mockRestore();
   });

@@ -1,4 +1,5 @@
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
+import { AuditSchedulesComponent } from '../../../shared/audit-schedules/audit-schedules.component';
 import { contractorScopeReadiness } from '../../../shared/audit-planning-readiness';
 import { CommonModule } from '@angular/common';
 import { Router } from '@angular/router';
@@ -144,7 +145,7 @@ interface ClientAssignmentPreview {
 @Component({
   selector: 'app-crm-audit-management-page',
   standalone: true,
-  imports: [AuditFilePreviewComponent, IconComponent,
+  imports: [AuditSchedulesComponent, AuditFilePreviewComponent, IconComponent,
     CommonModule,
     FormsModule,
     PageHeaderComponent,
@@ -189,6 +190,7 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
   yearFilter = '';
   typeFilter = '';
   recordScope: 'ACTUAL' | 'TEST' = 'ACTUAL';
+  showProgrammes = false;
 
   showScheduleModal = false;
   scheduleSaving = false;

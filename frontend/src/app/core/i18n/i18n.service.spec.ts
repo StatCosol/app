@@ -53,8 +53,8 @@ describe('I18nService', () => {
     expect(select.options.length).toBe(5);
     select.value = 'ta';
     select.dispatchEvent(new Event('change'));
-    await new Promise((r) => setTimeout(r, 50));
-    expect(TestBed.inject(I18nService).lang()).toBe('ta');
+    // The lazy catalogue import can take longer under a full browser-suite load.
+    await vi.waitFor(() => expect(TestBed.inject(I18nService).lang()).toBe('ta'));
     expect(localStorage.getItem(LANGUAGE_STORAGE_KEY)).toBe('ta');
   });
 });

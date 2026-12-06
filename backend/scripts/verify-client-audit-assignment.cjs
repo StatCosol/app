@@ -2,6 +2,7 @@
 const assert = require('node:assert/strict');
 const {PGlite} = require(process.argv[2] || '@electric-sql/pglite');
 const {ClientAuditAssignmentService} = require('../dist/src/audits/client-audit-assignment.service');
+const {AUDIT_PROGRAMME_DDL} = require('../dist/src/audits/audit-programme.schema');
 const {actualAuditSql,actualContractorDocumentSql} = require('../dist/src/common/actual-records');
 const {carryForwardAuditDocuments} = require('../dist/src/audits/audit-document-carry-forward');
 const id = n => `00000000-0000-0000-0000-${String(n).padStart(12,'0')}`;
@@ -28,6 +29,8 @@ const id = n => `00000000-0000-0000-0000-${String(n).padStart(12,'0')}`;
         uploaded_by_user_id uuid,status text,doc_month date,expiry_date date,reviewed_by_user_id uuid,reviewed_at timestamp,
         review_notes text,uploaded_by_role text,acting_on_behalf boolean,original_owner_role text);
     `);
+    for(const sql of AUDIT_PROGRAMME_DDL) await db.query(sql);
+    await db.query("INSERT INTO users(id,name,is_active) VALUES($1,'Synthetic CRM',true)",[id(1)]);
     await db.query("INSERT INTO clients VALUES($1,'ACTIVE',FALSE),($2,'ACTIVE',FALSE)",[id(10),id(20)]);
     await db.query("INSERT INTO client_assignments_current VALUES($1,'CRM',$2)",[id(10),id(1)]);
     await db.query("INSERT INTO roles VALUES($1,'AUDITOR'),($2,'CONTRACTOR')",[id(90),id(91)]);

@@ -224,7 +224,8 @@ export class ClientAuditAssignmentService {
         throw new BadRequestException(
           'Resolve conflicting or incomplete existing audits before assigning this client',
         );
-      const group = `CA-${randomUUID()}`;
+      const programmeId = randomUUID();
+      const group = `CA-${programmeId}`;
       const until = new Date(`${dto.dueDate}T00:00:00Z`);
       until.setUTCDate(until.getUTCDate() + 7);
       const created: Array<{ id: string; auditCode: string | null }> = [];
@@ -270,7 +271,27 @@ export class ClientAuditAssignmentService {
           notes,
         });
       }
+      if (created.length) {
+        await manager.query(
+          `INSERT INTO audit_programmes(id,client_id,title,period_code,is_test,created_by)
+          VALUES($1,$2,$3,$4,$5,$6)`,
+          [
+            programmeId,
+            dto.clientId,
+            `${dto.periodCode.trim()} ${dto.auditType} audit schedule`,
+            dto.periodCode.trim(),
+            isTestAudit({ notes: dto.notes }),
+            user.userId,
+          ],
+        );
+        await manager.query(
+          `INSERT INTO audit_programme_members(audit_id,programme_id)
+          SELECT unnest($1::uuid[]),$2::uuid`,
+          [created.map((a) => a.id), programmeId],
+        );
+      }
       return {
+        scheduleId: created.length ? programmeId : null,
         assignmentReference: group,
         created,
         existingCount: plan.existingCount,
