@@ -10,6 +10,7 @@ import {
 } from './entities/ai-document-check.entity';
 import { AiRequestLogService } from './ai-request-log.service';
 import { AiCoreService } from './ai-core.service';
+import { AiFailureKind } from './ai-failure';
 import { resolveStoredUploadPath } from '../common/stored-upload-path';
 import {
   CheckIssue,
@@ -334,6 +335,9 @@ export class AiDocumentCheckService {
       let extracted: ExtractedDocumentFields | null = null;
       let model: string | null = null;
       let tokens = 0;
+      // Set when the file reached the AI step but no reading came back.
+      let aiProblem: CheckIssue | null = null;
+      const report: { failure?: AiFailureKind } = {};
       if (aiReady && content.mode !== 'NONE') {
         const ai = await this.aiCore.completeWithTracking(
           EXTRACTION_SYSTEM_PROMPT,
@@ -349,22 +353,31 @@ export class AiDocumentCheckService {
           {
             images: content.mode === 'VISION' ? content.images : undefined,
             maxTokens: EXTRACTION_MAX_TOKENS,
+            report,
           },
         );
         if (ai) {
           model = ai.model;
           tokens = ai.promptTokens + ai.completionTokens;
           extracted = parseExtraction(ai.content);
-          if (!extracted)
+          if (!extracted) {
             this.logger.warn(
               `AI document check ${request.id}: reply was not the expected JSON`,
             );
+            aiProblem = aiDidNotRunIssue('BAD_REPLY');
+          }
+        } else {
+          aiProblem = aiDidNotRunIssue(report.failure ?? 'TEMPORARY');
         }
       }
 
       const issues = this.ruleIssues(doc, !opts.precheck, extracted);
       if (extracted) {
         issues.push(...compareExtraction(extracted, this.expectedFrom(doc)));
+      } else if (aiProblem) {
+        // The file was readable; the AI service was the problem. Saying
+        // "could not read this file" sent reviewers after a clearer scan.
+        issues.push(aiProblem);
       } else if (aiReady && content.mode === 'NONE' && buffer) {
         issues.push({
           code: 'AI_NOT_READ',
@@ -372,7 +385,13 @@ export class AiDocumentCheckService {
           message: `The file was not read by AI: ${content.reason}.`,
         });
       }
-      const result = resultFor(issues);
+      const ruleResult = resultFor(issues);
+      // AI was meant to read this file and nothing was read: PASS would
+      // record a check that did not happen. PENDING says "not checked".
+      const result: DocCheckResult =
+        aiReady && buffer && !extracted && ruleResult === 'PASS'
+          ? 'PENDING'
+          : ruleResult;
       const mode: ExtractionMode = extracted ? content.mode : 'NONE';
 
       const entity = this.docCheckRepo.create({
@@ -397,6 +416,7 @@ export class AiDocumentCheckService {
       const output = this.toOutput(saved, doc.source, extracted, aiReady);
       if (!extracted && content.mode === 'NONE')
         output.notReadReason = content.reason;
+      if (aiProblem) output.notReadReason = aiProblem.message;
 
       await this.requestLog.completeRequest(
         request.id,
@@ -559,6 +579,19 @@ export class AiDocumentCheckService {
             action: 'RESCAN',
             description: 'Upload a clearer scan or check the file by hand',
           };
+        case 'AI_SERVICE_ACCOUNT':
+          return {
+            action: 'CHECK_AI_ACCOUNT',
+            description:
+              'An administrator needs to check the AI service account; the file itself is not the problem',
+          };
+        case 'AI_SERVICE_FAILED':
+        case 'AI_REPLY_UNUSABLE':
+          return {
+            action: 'RETRY',
+            description:
+              'Run the AI check again in a few minutes, or check the file by hand',
+          };
         case 'AI_NO_SIGNATURE':
           return {
             action: 'CHECK_SIGNATURE',
@@ -661,6 +694,30 @@ export class AiDocumentCheckService {
       return null;
     }
   }
+}
+
+/** Why AI did not produce a reading of a file it was able to open. */
+function aiDidNotRunIssue(kind: AiFailureKind | 'BAD_REPLY'): CheckIssue {
+  if (kind === 'ACCOUNT')
+    return {
+      code: 'AI_SERVICE_ACCOUNT',
+      severity: 'LOW',
+      message:
+        'The AI check is unavailable: the AI service account needs attention (credit or key). This is not a problem with the file.',
+    };
+  if (kind === 'BAD_REPLY')
+    return {
+      code: 'AI_REPLY_UNUSABLE',
+      severity: 'LOW',
+      message:
+        'The AI answered but its reply could not be used. This is not a problem with the file; run the check again.',
+    };
+  return {
+    code: 'AI_SERVICE_FAILED',
+    severity: 'LOW',
+    message:
+      'The AI service did not answer. This is not a problem with the file; run the check again in a few minutes.',
+  };
 }
 
 function sha256(buffer: Buffer): string {

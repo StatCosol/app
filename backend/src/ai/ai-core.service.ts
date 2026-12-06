@@ -164,7 +164,13 @@ export class AiCoreService {
   async complete(
     systemPrompt: string,
     userPrompt: string,
-    opts: { images?: string[]; maxTokens?: number } = {},
+    // report.failure is filled in when the provider call itself fails, so a
+    // caller can tell "the AI account needs attention" from "try again".
+    opts: {
+      images?: string[];
+      maxTokens?: number;
+      report?: { failure?: AiFailureKind };
+    } = {},
   ): Promise<AiCompletionResult | null> {
     const client = await this.getClient();
     const config = await this.getConfig();
@@ -204,6 +210,7 @@ export class AiCoreService {
         `AI completion failed: status=${err?.status} code=${err?.code} type=${err?.type} msg=${err?.message}`,
         err?.stack,
       );
+      if (opts.report) opts.report.failure = aiFailureKind(err);
       return null;
     }
   }
@@ -213,7 +220,11 @@ export class AiCoreService {
     systemPrompt: string,
     userPrompt: string,
     context?: { clientId?: string; userId?: string; module?: string },
-    opts: { images?: string[]; maxTokens?: number } = {},
+    opts: {
+      images?: string[];
+      maxTokens?: number;
+      report?: { failure?: AiFailureKind };
+    } = {},
   ): Promise<AiCompletionResult | null> {
     const result = await this.complete(systemPrompt, userPrompt, opts);
     if (result) {
