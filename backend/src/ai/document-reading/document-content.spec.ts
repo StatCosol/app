@@ -154,6 +154,29 @@ describe('readDocumentContent: Excel', () => {
     expect(c.partial).toMatch(/7 further sheet\(s\) were not opened/);
   });
 
+  it('says so when a row lost a long cell or its right-hand columns, even in a tiny workbook', async () => {
+    const sheets = jest.fn().mockResolvedValue({
+      sheets: [
+        {
+          name: 'Licence',
+          rows: [
+            'Licence | CLRA/HYD/2024/00417',
+            'Remarks | a very long cell that was cu',
+          ],
+          cutRows: [1],
+          rowCount: 2,
+          countIsExact: true,
+        },
+      ],
+      sheetCount: 1,
+    });
+    const c = await readDocumentContent(XLSX, readers({ sheets }));
+    if (c.mode !== 'TEXT') throw new Error('expected text');
+    expect(c.partial).toBe(
+      'sheet "Licence": 1 row(s) were shortened (long cells or many columns)',
+    );
+  });
+
   it('shares the text budget between sheets so a long first sheet does not crowd out the rest', () => {
     const fitted = fitSheets(
       {

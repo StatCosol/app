@@ -229,6 +229,13 @@ export function fitSheets(
       used += row.length + 1;
     }
     const count = s.countIsExact ? `${s.rowCount}` : `more than ${s.rowCount}`;
+    // Only rows that are actually sent count: a shortened row may have lost
+    // a date or a number at its right-hand end.
+    const cut = (s.cutRows || []).filter((i) => i < kept.length).length;
+    if (cut)
+      notes.push(
+        `sheet "${s.name}": ${cut} row(s) were shortened (long cells or many columns)`,
+      );
     const all = kept.length >= s.rowCount && s.countIsExact;
     if (!all)
       notes.push(

@@ -43,22 +43,32 @@ function cellText(v) {
   return '';
 }
 
+/** The row as one line, and whether anything in it had to be left out. */
 function rowLine(row) {
   const values = Array.isArray(row.values) ? row.values.slice(1) : [];
   const cells = [];
+  let cut = false;
   for (const value of values) {
     const text = cellText(value).replace(/\s+/g, ' ').trim();
     if (!text) continue;
+    if (cells.length >= MAX_CELLS_PER_ROW) {
+      cut = true;
+      break;
+    }
+    if (text.length > MAX_CELL_CHARS) cut = true;
     cells.push(text.slice(0, MAX_CELL_CHARS));
-    if (cells.length >= MAX_CELLS_PER_ROW) break;
   }
-  return cells.join(' | ').slice(0, MAX_ROW_CHARS);
+  const line = cells.join(' | ');
+  if (line.length > MAX_ROW_CHARS) cut = true;
+  return { line: line.slice(0, MAX_ROW_CHARS), cut };
 }
 
 function newSheet(name, index) {
   return {
     name: String(name || `Sheet ${index}`).slice(0, 60),
     rows: [],
+    // Positions in `rows` of rows that lost a long cell or trailing columns.
+    cutRows: [],
     rowCount: 0,
     countIsExact: true,
   };
@@ -66,10 +76,13 @@ function newSheet(name, index) {
 
 /** Adds a row; returns false once the sheet is too long to keep counting. */
 function addRow(sheet, row) {
-  const line = rowLine(row);
+  const { line, cut } = rowLine(row);
   if (!line) return true;
   sheet.rowCount++;
-  if (sheet.rows.length < MAX_ROWS_KEPT) sheet.rows.push(line);
+  if (sheet.rows.length < MAX_ROWS_KEPT) {
+    if (cut) sheet.cutRows.push(sheet.rows.length);
+    sheet.rows.push(line);
+  }
   if (sheet.rowCount < MAX_ROWS_COUNTED) return true;
   sheet.countIsExact = false;
   return false;

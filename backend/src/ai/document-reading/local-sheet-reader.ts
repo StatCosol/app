@@ -5,6 +5,11 @@ export interface SheetPreview {
   name: string;
   /** First rows of the sheet, one line per non-empty row. */
   rows: string[];
+  /**
+   * Positions in `rows` of rows that were shortened: a long cell, or more
+   * columns than are kept. Those rows are not fully read.
+   */
+  cutRows?: number[];
   /** Non-empty rows in the sheet. */
   rowCount: number;
   /** False when counting stopped early on a very large sheet. */
