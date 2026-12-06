@@ -72,7 +72,6 @@ describe('Scheduled automation execution revalidation', () => {
         null!,
         null!,
         null!,
-        null!,
       );
       await expect(
         service.run('control', test.requestId, null, undefined, 'SCHEDULED'),

@@ -204,7 +204,6 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
   latestReadiness: ReadinessResponse | null = null;
   latestReportStatus: ReportStatusResponse | null = null;
   actionRequests: any[] = [];
-  autoGenerating = false;
   governanceBusy = false;
   private reviewRemarksDraft: { auditId: string; action: string; value: string } | null = null;
   reportPreview: AuditFilePreview | null = null;
@@ -802,27 +801,6 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
   setCalendarMonth(value: string): void {
     this.calendarMonth = value || this.currentMonth();
     this.rebuildCalendar();
-  }
-
-  autoGenerateSchedules(): void {
-    if (this.autoGenerating) return;
-    this.autoGenerating = true;
-    this.cdr.markForCheck();
-
-    this.auditsService.autoGenerateSchedules()
-      .pipe(
-        takeUntil(this.destroy$),
-        finalize(() => { this.autoGenerating = false; this.cdr.markForCheck(); }),
-      )
-      .subscribe({
-        next: (res) => {
-          const created = res?.created ?? 0;
-          const skipped = res?.skipped ?? 0;
-          this.toast.success(`Auto-generated ${created} schedules (${skipped} skipped).`);
-          this.loadInitialData();
-        },
-        error: (err) => this.toast.error(err?.error?.message || 'Auto-generation failed'),
-      });
   }
 
   auditClientName(row: AuditRow): string {

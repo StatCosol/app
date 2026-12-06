@@ -22,11 +22,19 @@ export const RULE_KEYS = [
   'nc_reminders',
   'monthly_filings',
   'monthly_cycles',
-  'audit_schedules',
   'applicability',
   'gap_review',
 ] as const;
 export type RuleKey = (typeof RULE_KEYS)[number];
+/**
+ * Controls that used to exist. Their saved settings and run history stay in
+ * the database; they are no longer listed, scheduled or runnable.
+ *
+ * audit_schedules: created schedule records from audit frequency rules, but
+ * nothing ever set those rules up and no screen showed the records. Audits
+ * are assigned by the CRM.
+ */
+export const RETIRED_RULE_KEYS = ['audit_schedules'];
 export class ControlScopeDto {
   @IsIn(RULE_KEYS) ruleKey!: RuleKey;
   @IsOptional() @IsUUID() clientId?: string;

@@ -18,9 +18,6 @@
       <ui-button variant="secondary" size="sm" (clicked)="refreshWorkspace(selectedAudit?.id || null)" [disabled]="loading || listBusy" icon="refresh" [iconOnly]="true" label="Refresh">
         Refresh
       </ui-button>
-      <ui-button variant="secondary" size="sm" (clicked)="autoGenerateSchedules()" [disabled]="autoGenerating || recordScope === 'TEST'">
-        {{ autoGenerating ? 'Generating…' : '⚡ Auto-Generate' }}
-      </ui-button>
       <ui-button variant="primary" size="sm" (clicked)="openScheduleModal()" [disabled]="loading || listBusy || scheduleSaving">
         + Schedule Audit
       </ui-button>
@@ -30,14 +27,14 @@
   <div class="card mb-5 flex flex-wrap items-end gap-3" aria-label="Audit record scope">
     <div>
       <label class="filter-label" for="camp-record-scope">Records</label>
-      <select id="camp-record-scope" class="filter-input" [(ngModel)]="recordScope" (ngModelChange)="changeRecordScope()" [disabled]="loading || actionBusy || governanceBusy || showScheduleModal || scheduleSaving || autoGenerating">
+      <select id="camp-record-scope" class="filter-input" [(ngModel)]="recordScope" (ngModelChange)="changeRecordScope()" [disabled]="loading || actionBusy || governanceBusy || showScheduleModal || scheduleSaving">
         <option value="ACTUAL">Actual audits</option>
         <option value="TEST">Test audits only</option>
       </select>
     </div>
     <p class="text-sm text-gray-600" role="status">
       @if (recordScope === 'TEST') {
-        Test audits only. New schedules are automatically marked TEST ONLY and kept separate from actual audit queues, totals and calendars. Auto-Generate is available only for actual audits.
+        Test audits only. New schedules are automatically marked TEST ONLY and kept separate from actual audit queues, totals and calendars.
       } @else {
         Actual audits only. Labelled and verified legacy test audits are excluded from the queue, totals and calendar.
       }
