@@ -7,7 +7,7 @@ import { Subscription } from 'rxjs';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { environment } from '../../../environments/environment';
 import { AuthService } from '../../core/auth.service';
-import { WorkItem, WorkResult } from './my-work.models';
+import { WorkGroup, WorkItem, WorkResult } from './my-work.models';
 
 @Component({
   selector: 'app-my-work',
@@ -23,6 +23,7 @@ export class MyWorkComponent implements OnInit, OnDestroy {
   error = signal('');
   selected = signal<WorkItem | null>(null);
   company = '';
+  unassigned = '';
   branch = '';
   month = '';
   module = '';
@@ -52,6 +53,7 @@ export class MyWorkComponent implements OnInit, OnDestroy {
     this.routeRequest = this.route.queryParamMap.subscribe((p) => {
       this.company = this.isClientPortal ? '' : p.get('clientId') || '';
       this.branch = p.get('branchId') || '';
+      this.unassigned = ['client', 'branch'].includes(p.get('unassigned') || '') ? p.get('unassigned')! : '';
       this.month = p.get('month') || '';
       this.module = p.get('module') || '';
       this.search = p.get('q') || '';
@@ -65,7 +67,38 @@ export class MyWorkComponent implements OnInit, OnDestroy {
     this.routeRequest?.unsubscribe();
   }
   get isClientPortal() { return ['client', 'branch'].includes(this.portal); }
+  get groupLevel(): 'client' | 'branch' | null {
+    if (this.unassigned || this.branch) return null;
+    return !this.isClientPortal && !this.company ? 'client' : 'branch';
+  }
+  get workGroups(): WorkGroup[] | undefined {
+    const r = this.result();
+    return this.groupLevel === 'client' ? r?.clientGroups : this.groupLevel === 'branch' ? r?.branchGroups : undefined;
+  }
+  openGroup(group: WorkGroup) {
+    if (this.groupLevel === 'client') {
+      this.company = group.id || '';
+      this.branch = '';
+      this.unassigned = group.id ? '' : 'client';
+    } else {
+      this.branch = group.id || '';
+      this.unassigned = group.id ? '' : 'branch';
+    }
+    this.update();
+  }
+  backToCompanies() {
+    this.company = '';
+    this.branch = '';
+    this.unassigned = '';
+    this.update();
+  }
+  backToBranches() {
+    this.branch = '';
+    this.unassigned = '';
+    this.update();
+  }
   get companyName() { return this.companies.find(c => c.id === this.company)?.name || 'Loading company…'; }
+  get branchName() { return this.branches.find(b => b.id === this.branch)?.name || 'Selected branch'; }
   get pageTitle() { return this.isClientPortal ? 'Action Queue' : 'My Work'; }
   get reviewContext() { return { branchId: this.branch || null }; }
   get visibleBranches() {
@@ -98,6 +131,7 @@ export class MyWorkComponent implements OnInit, OnDestroy {
       queryParams: {
         clientId: this.isClientPortal ? null : this.company || null,
         branchId: this.branch || null,
+        unassigned: this.unassigned || null,
         month: this.month || null,
         module: this.module || null,
         q: this.search.trim() || null,
@@ -108,6 +142,7 @@ export class MyWorkComponent implements OnInit, OnDestroy {
   }
   companyChanged() {
     this.branch = '';
+    this.unassigned = '';
     this.update();
   }
   chooseView(view: string) {
@@ -115,6 +150,7 @@ export class MyWorkComponent implements OnInit, OnDestroy {
     this.update();
   }
   reset() {
+    this.unassigned = '';
     if (!this.isClientPortal) this.company = '';
     this.branch = '';
     this.month = '';
@@ -137,6 +173,7 @@ export class MyWorkComponent implements OnInit, OnDestroy {
     for (const [k, v] of Object.entries({
       clientId: this.isClientPortal ? '' : this.company,
       branchId: this.branch,
+      unassigned: this.unassigned,
       month: this.month,
       module: this.module,
       q: this.search.trim(),

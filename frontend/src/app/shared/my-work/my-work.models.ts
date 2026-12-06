@@ -16,6 +16,8 @@ export interface WorkItem {
   reference_id: string | null;
 }
 export interface WorkResult {
+  clientGroups?: WorkGroup[];
+  branchGroups?: WorkGroup[];
   items: WorkItem[];
   pagination: { total: number; page: number };
   limit: number;
@@ -25,4 +27,13 @@ export interface WorkResult {
   companies: { id: string; name: string }[];
   branches: { id: string; name: string; clientId: string }[];
   modules: string[];
+}
+
+export interface WorkGroup {
+  id: string | null;
+  name: string;
+  total: number;
+  overdue: number;
+  returned: number;
+  due_date: string | null;
 }
