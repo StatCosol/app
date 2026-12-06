@@ -103,6 +103,20 @@ describe('Audit correction recipient routing', () => {
     expect(h.ncRepo.save).not.toHaveBeenCalled();
   });
 
+  it('rejects a contractor correction when the owner account is unavailable', async () => {
+    const h = setup('contractor_documents', 'document-owner', false);
+    await expect(h.run()).rejects.toThrow('No active contractor user');
+    expect(h.query).toHaveBeenCalledWith(
+      expect.stringContaining('is_active=true AND deleted_at IS NULL'),
+      ['document-owner'],
+    );
+    expect(h.query.mock.calls.some(([sql]) => sql.includes('UPDATE'))).toBe(
+      false,
+    );
+    expect(h.reviews.save).not.toHaveBeenCalled();
+    expect(h.ncRepo.save).not.toHaveBeenCalled();
+  });
+
   it('routes branch corrections to a client user without notifying an unrelated contractor', async () => {
     const h = setup('branch_documents');
     await h.run();
