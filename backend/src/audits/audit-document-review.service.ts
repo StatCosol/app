@@ -476,6 +476,7 @@ export class AuditDocumentReviewService {
       );
     }
 
+    let requestedToUserId: string | null = null;
     if (sourceTable === 'branch_documents') {
       // AX-H2: ensure the branch document is actually scoped to this audit
       // (either explicitly via audit_id, or via matching client/branch).
@@ -498,6 +499,19 @@ export class AuditDocumentReviewService {
           (audit.branchId ? d.branch_id === audit.branchId : true));
       if (!matchesAudit) {
         throw new ForbiddenException('Document does not belong to this audit');
+      }
+      if (decision === 'NON_COMPLIED') {
+        const [recipient] = await this.dataSource.query(
+          `SELECT u.id FROM users u JOIN roles r ON r.id=u.role_id
+           WHERE u.client_id=$1 AND r.code='CLIENT' AND u.deleted_at IS NULL
+           ORDER BY u.id LIMIT 1`,
+          [audit.clientId],
+        );
+        if (!recipient)
+          throw new BadRequestException(
+            'No client user is available to receive this correction request',
+          );
+        requestedToUserId = recipient.id;
       }
       await this.dataSource.query(
         `UPDATE branch_documents
@@ -534,6 +548,13 @@ export class AuditDocumentReviewService {
             : true));
       if (!matchesAudit) {
         throw new ForbiddenException('Document does not belong to this audit');
+      }
+      if (decision === 'NON_COMPLIED') {
+        requestedToUserId = d.contractor_user_id || null;
+        if (!requestedToUserId)
+          throw new BadRequestException(
+            'No contractor user is available to receive this correction request',
+          );
       }
       await this.dataSource.query(
         `UPDATE contractor_documents
@@ -576,22 +597,8 @@ export class AuditDocumentReviewService {
       const docNameRows = await this.dataSource.query(docNameQuery, [docId]);
       const docName = docNameRows[0]?.name || 'Unknown document';
 
-      // Determine who to request correction from
-      let requestedToRole: string | null = null;
-      let requestedToUserId: string | null = null;
-      if (tbl === 'contractor_documents' && audit.contractorUserId) {
-        requestedToRole = 'CONTRACTOR';
-        requestedToUserId = audit.contractorUserId;
-      } else if (tbl === 'branch_documents' && audit.branchId) {
-        requestedToRole = 'CLIENT';
-        // Find branch user
-        const branchUsers = await this.dataSource.query(
-          `SELECT u.id FROM users u JOIN roles r ON r.id = u.role_id
-           WHERE u.client_id = $1 AND r.code = 'CLIENT' AND u.deleted_at IS NULL LIMIT 1`,
-          [audit.clientId],
-        );
-        requestedToUserId = branchUsers[0]?.id || null;
-      }
+      const requestedToRole =
+        tbl === 'contractor_documents' ? 'CONTRACTOR' : 'CLIENT';
 
       const nc = this.ncRepo.create({
         auditId,
@@ -622,7 +629,12 @@ export class AuditDocumentReviewService {
       }
 
       // Item #7: notify the contractor with NC + Solution mail (best-effort).
-      void this.notifyAuditRejection(audit, docName, remarks);
+      void this.notifyAuditRejection(
+        audit,
+        docName,
+        remarks,
+        tbl === 'contractor_documents' ? requestedToUserId : null,
+      );
     }
 
     // If previously NON_COMPLIED and now COMPLIED, close the NC + task
@@ -884,10 +896,11 @@ export class AuditDocumentReviewService {
     audit: AuditEntity,
     docName: string,
     remarks: string | null | undefined,
+    contractorUserId: string | null = audit.contractorUserId,
   ): Promise<void> {
     if (isTestAudit(audit) || isTestContractorDocument(null, docName)) return;
     try {
-      if (!audit?.contractorUserId) return;
+      if (!contractorUserId) return;
       const rows = await this.dataSource.query(
         `SELECT u.email AS email,
                 b.branchname AS branch_name
@@ -895,7 +908,7 @@ export class AuditDocumentReviewService {
            LEFT JOIN client_branches b ON b.id = $2::uuid
           WHERE u.id = $1::uuid AND u.deleted_at IS NULL
           LIMIT 1`,
-        [audit.contractorUserId, audit.branchId || null],
+        [contractorUserId, audit.branchId || null],
       );
       const email = rows?.[0]?.email as string | undefined;
       if (!email) return;
