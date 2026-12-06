@@ -47,6 +47,10 @@ describe('Audit approval reversal', () => {
         entity === AuditDocumentReviewEntity ? reviews : ncs,
       ),
       query: jest.fn(async (sql: string) => {
+        if (sql.includes('FROM users WHERE'))
+          return over.noContractor || !doc.contractor_user_id
+            ? []
+            : [{ id: doc.contractor_user_id }];
         if (sql.includes('FROM users u'))
           return over.noRecipient ? [] : [{ id: 'client-user' }];
         if (sql.startsWith('SELECT * FROM audits')) return [audit];
@@ -124,6 +128,28 @@ describe('Audit approval reversal', () => {
     await expect(h.run('branch_documents')).rejects.toThrow('No client user');
     expect(h.reviews.save).not.toHaveBeenCalled();
     expect(h.ncs.save).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { noContractor: true },
+    { audit: { contractor_user_id: null }, doc: { contractor_user_id: null } },
+  ])('rejects reversal without an available contractor: %j', async (over) => {
+    const h = setup(over);
+    await expect(h.run()).rejects.toThrow('No active contractor user');
+    expect(h.reviews.save).not.toHaveBeenCalled();
+    expect(h.ncs.save).not.toHaveBeenCalled();
+    expect(h.engine.createTaskForNc).not.toHaveBeenCalled();
+  });
+
+  it('only resolves active, nondeleted client recipients within the audit client', async () => {
+    const h = setup();
+    await h.run('branch_documents');
+    expect(h.manager.query).toHaveBeenCalledWith(
+      expect.stringContaining(
+        "r.code='CLIENT' AND u.is_active=true AND u.deleted_at IS NULL",
+      ),
+      ['client'],
+    );
   });
 
   it.each([
