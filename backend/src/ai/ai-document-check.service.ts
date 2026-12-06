@@ -330,7 +330,13 @@ export class AiDocumentCheckService {
         reason: buffer ? 'AI is not configured' : 'File is unavailable',
       };
       if (buffer && aiReady)
-        content = await readDocumentContent(buffer, this.readers);
+        content = await readDocumentContent(buffer, this.readers, {
+          maxChars: CHECK_TEXT_CHARS,
+        });
+      const partial =
+        content.mode === 'TEXT' || content.mode === 'OCR'
+          ? content.partial
+          : undefined;
 
       let extracted: ExtractedDocumentFields | null = null;
       let model: string | null = null;
@@ -344,6 +350,7 @@ export class AiDocumentCheckService {
           buildExtractionPrompt(
             this.expectedFrom(doc),
             content.mode === 'VISION' ? null : content.text,
+            partial,
           ),
           {
             clientId: doc.clientId ?? undefined,
@@ -374,6 +381,14 @@ export class AiDocumentCheckService {
       const issues = this.ruleIssues(doc, !opts.precheck, extracted);
       if (extracted) {
         issues.push(...compareExtraction(extracted, this.expectedFrom(doc)));
+        // A long register or a many-page file is only partly read. Say so,
+        // or "nothing to flag" would be taken to cover all of it.
+        if (partial)
+          issues.push({
+            code: 'AI_PARTLY_READ',
+            severity: 'LOW',
+            message: `AI read only part of this file: ${partial}. Check the rest yourself.`,
+          });
       } else if (aiProblem) {
         // The file was readable; the AI service was the problem. Saying
         // "could not read this file" sent reviewers after a clearer scan.
@@ -573,6 +588,11 @@ export class AiDocumentCheckService {
             action: 'CHECK_PERIOD',
             description: 'Upload the document for the right month',
           };
+        case 'AI_PARTLY_READ':
+          return {
+            action: 'CHECK_REST',
+            description: 'Check the pages or rows the AI did not read by hand',
+          };
         case 'AI_UNREADABLE':
         case 'AI_NOT_READ':
           return {
@@ -719,6 +739,12 @@ function aiDidNotRunIssue(kind: AiFailureKind | 'BAD_REPLY'): CheckIssue {
       'The AI service did not answer. This is not a problem with the file; run the check again in a few minutes.',
   };
 }
+
+/**
+ * Text budget for one document check. Larger than the shared default so the
+ * opening and closing pages of a long document both fit.
+ */
+const CHECK_TEXT_CHARS = 20_000;
 
 function sha256(buffer: Buffer): string {
   return createHash('sha256').update(buffer).digest('hex');

@@ -162,6 +162,71 @@ describe('AiDocumentCheckService', () => {
     }
   });
 
+  it('tells the reviewer and the model when only part of a long file was read', async () => {
+    const { service, aiCore } = setup();
+    service.readers = {
+      pdfText: jest.fn().mockResolvedValue({
+        text: '',
+        total: 60,
+        pages: [
+          ...Array.from({ length: 40 }, (_, i) => ({
+            num: i + 1,
+            text: `Register of wages page ${i + 1} ${'x'.repeat(900)}`,
+          })),
+          { num: 60, text: 'Certified correct. Signed and sealed.' },
+        ],
+      }),
+      ocr: jest.fn(),
+    };
+    const out = await service.checkDocument(DOC_ID);
+    expect(out.contentRead).toBe(true);
+    const note = out.issues.find((i) => i.code === 'AI_PARTLY_READ');
+    expect(note?.severity).toBe('LOW');
+    expect(note?.message).toMatch(/of 60 were read; the other \d+ were not/);
+    // A "partly read" note alone does not turn a clean check into a warning.
+    expect(out.result).toBe('PASS');
+    const prompt = aiCore.completeWithTracking.mock.calls[0][1] as string;
+    expect(prompt).toMatch(/Only part of the file is included below/);
+    expect(prompt).toContain('Signed and sealed');
+  });
+
+  it('reads an Excel register through the sheet reader', async () => {
+    const { service, aiCore } = setup();
+    jest
+      .spyOn(service as any, 'readStoredFile')
+      .mockResolvedValue(
+        Buffer.concat([
+          Buffer.from([0x50, 0x4b, 0x03, 0x04]),
+          Buffer.alloc(64),
+        ]),
+      );
+    service.readers = {
+      pdfText: jest.fn(),
+      ocr: jest.fn(),
+      sheets: jest.fn().mockResolvedValue({
+        sheets: [
+          {
+            name: 'Wage Register',
+            rows: [
+              'FORM XVII - REGISTER OF WAGES',
+              'Contractor | ABC Manpower Services',
+            ],
+            rowCount: 2,
+            countIsExact: true,
+          },
+        ],
+        sheetCount: 1,
+      }),
+    };
+    const out = await service.checkDocument(DOC_ID);
+    expect(out.contentRead).toBe(true);
+    expect(out.extractionMode).toBe('TEXT');
+    expect(out.issues.map((i) => i.code)).not.toContain('AI_PARTLY_READ');
+    expect(aiCore.completeWithTracking.mock.calls[0][1]).toContain(
+      'FORM XVII - REGISTER OF WAGES',
+    );
+  });
+
   it('says so when the AI account, not the file, is the problem', async () => {
     const { service, aiCore } = setup({ reply: null });
     aiCore.completeWithTracking.mockImplementation(

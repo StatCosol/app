@@ -90,10 +90,15 @@ Reply with JSON only:
 export function buildExtractionPrompt(
   expected: ExpectedDocument,
   documentText?: string | null,
+  /** Which part of the file the text covers, when not all of it. */
+  partial?: string | null,
 ): string {
   const lines = [
     `Expected document type: ${clip(expected.expectedType, 120)}`,
     expected.title ? `Uploader's title: ${clip(expected.title, 200)}` : null,
+    partial
+      ? `Only part of the file is included below (${clip(partial, 300)}). Do not treat something as missing only because it is not in this part.`
+      : null,
     documentText != null
       ? `Document text (may be OCR, may be truncated):\n"""\n${documentText}\n"""`
       : 'The document is attached as image(s).',
