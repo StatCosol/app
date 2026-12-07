@@ -751,16 +751,28 @@ export class AuthService implements OnModuleInit {
       throw new UnauthorizedException('Invalid reset token');
     }
 
-    if ((payload.sessionVersion ?? 0) !== (user.sessionVersion ?? 0)) {
+    const currentVersion = user.sessionVersion ?? 0;
+    if ((payload.sessionVersion ?? 0) !== currentVersion) {
       throw new UnauthorizedException('Reset token has already been used');
     }
     const hashed = await bcrypt.hash(dto.newPassword, 12);
     const updated = await this.usersRepo.update(
-      { id: user.id, sessionVersion: user.sessionVersion ?? 0 },
-      { passwordHash: hashed },
+      { id: user.id, sessionVersion: currentVersion },
+      { passwordHash: hashed, sessionVersion: currentVersion + 1 },
     );
     if (updated.affected === 0)
       throw new UnauthorizedException('Reset token has already been used');
+
+    // Belt-and-suspenders alongside the DB trigger: revoke active refresh
+    // tokens so pre-reset sessions cannot survive even without trigger support.
+    if (this.refreshTokenRepo) {
+      await this.refreshTokenRepo
+        .update(
+          { userId: user.id, revokedAt: IsNull() },
+          { revokedAt: new Date() },
+        )
+        .catch(() => {});
+    }
 
     // The user proved control of the mailbox, so lift any failed-login lockout;
     // otherwise they could be blocked from signing in with the new password.
