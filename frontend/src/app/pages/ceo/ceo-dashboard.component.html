@@ -1,118 +1,168 @@
-@if (dataUnavailable) {
-  <div role="alert" class="m-4 rounded border border-amber-300 bg-amber-50 p-4">
-    Dashboard data could not be refreshed. Totals are unavailable until all required data loads.
-    <button type="button" class="compact-action underline" (click)="loadAll()" title="Retry" aria-label="Retry" data-action-label="Retry" data-action-icon="refresh"><ui-icon name="refresh" [size]="20" /></button>
-  </div>
-}
-@if (!dataUnavailable) {
-<div class="max-w-7xl mx-auto px-4 sm:px-6 py-6">
+<div class="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
   <ui-page-header
     title="CEO Dashboard"
-    description="Executive view of risk, closure trend, and business health"
+    description="Executive view of compliance health, audit closure trends, and portfolio risk"
     icon="chart-bar">
+    <div slot="actions" class="flex flex-wrap items-center gap-2">
+      <ui-button variant="secondary" size="sm" (clicked)="goToSales()">Sales</ui-button>
+      <ui-button variant="secondary" size="sm" (clicked)="goToReceivables()">Receivables</ui-button>
+      <ui-button variant="secondary" size="sm" [disabled]="loading()" (clicked)="loadAll()">Refresh</ui-button>
+      <ui-button variant="primary" size="sm" [disabled]="loading()" (clicked)="exportCSV()">Export CSV</ui-button>
+    </div>
   </ui-page-header>
 
   @if (loading()) {
-<ui-loading-spinner text="Loading executive dashboard..."></ui-loading-spinner>
-}
+    <div class="py-16 flex justify-center">
+      <ui-loading-spinner text="Loading executive dashboard..."></ui-loading-spinner>
+    </div>
+  }
 
-  @if (!loading() && errorMsg()) {
-<div class="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg mb-6 flex items-center justify-between">
-    <span>{{ errorMsg() }}</span>
-    <button type="button" (click)="loadAll()" class="compact-action text-red-800 font-semibold hover:underline ml-4" title="Retry" aria-label="Retry" data-action-label="Retry" data-action-icon="refresh"><ui-icon name="refresh" [size]="20" /></button>
-  </div>
-}
-
-  <app-at-risk-next-month />
-
-  @if (!loading() && summary()) {
-
-    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 mb-6">
-      <div class="card">
-        <div class="text-xs text-gray-500">Total Clients</div>
-        <div class="text-2xl font-semibold text-gray-900 mt-1">{{ summary().totalClients }}</div>
-        <div class="text-xs text-gray-500">{{ summary().totalBranches }} branches</div>
-      </div>
-      <div class="card cursor-pointer" (click)="goToApprovals()">
-        <div class="text-xs text-gray-500">Pending Approvals</div>
-        <div class="text-2xl font-semibold text-amber-600 mt-1">{{ summary().pendingApprovals }}</div>
-        <div class="text-xs text-gray-500">Click to review queue</div>
-      </div>
-      <div class="card">
-        <div class="text-xs text-gray-500">Active Audits</div>
-        <div class="text-2xl font-semibold text-gray-900 mt-1">{{ summary().activeAudits }}</div>
-        <div class="text-xs text-gray-500">Current active cycle</div>
-      </div>
-      <div class="card">
-        <div class="text-xs text-gray-500">Overdue Compliances</div>
-        <div class="text-2xl font-semibold text-red-600 mt-1">{{ summary().overdueCompliances }}</div>
-        <div class="text-xs text-gray-500">Needs immediate closure</div>
-      </div>
-      <div class="card">
-        <div class="text-xs text-gray-500">Team Size</div>
-        <div class="text-2xl font-semibold text-gray-900 mt-1">{{ summary().teamSize }}</div>
-        <div class="text-xs text-gray-500">CCO / CRM / Auditor</div>
-      </div>
-      <div class="card">
-        <div class="text-xs text-gray-500">Compliance Score (30d)</div>
-        <div class="text-2xl font-semibold mt-1" [style.color]="complianceColor()">{{ summary().complianceScore30d | number:'1.0-1' }}%</div>
-        <div class="text-xs text-gray-500">Rolling monthly score</div>
+  @if (!loading() && fatalError()) {
+    <div role="alert" class="bg-white rounded-2xl border border-red-200 p-8 text-center shadow-sm">
+      <ui-empty-state title="Executive dashboard unavailable" [description]="fatalError()!"></ui-empty-state>
+      <div class="mt-4">
+        <ui-button variant="primary" size="sm" (clicked)="loadAll()">Retry</ui-button>
       </div>
     </div>
+  }
 
-    <div class="card mb-6">
+  @if (!loading() && partialWarning() && !fatalError()) {
+    <div role="status" class="rounded-xl bg-amber-50 border border-amber-200 text-amber-900 px-4 py-3 flex items-center justify-between gap-3">
+      <span class="text-sm">{{ partialWarning() }}</span>
+      <ui-button variant="secondary" size="sm" (clicked)="loadAll()">Retry</ui-button>
+    </div>
+  }
+
+  @if (!loading() && !fatalError()) {
+    <!-- Executive KPI Tiles -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+      <ui-kpi-tile
+        label="Total Clients"
+        [value]="summary().totalClients"
+        color="blue"
+        [detail]="summary().totalBranches + ' active branches'"
+        (tileClick)="goToBranches()">
+        <svg slot="icon" width="22" height="22" fill="none" stroke="#3b82f6" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"/>
+        </svg>
+      </ui-kpi-tile>
+
+      <ui-kpi-tile
+        label="Pending Approvals"
+        [value]="summary().pendingApprovals"
+        [color]="summary().pendingApprovals > 0 ? 'amber' : 'emerald'"
+        [valueColor]="summary().pendingApprovals > 0 ? 'amber' : ''"
+        detail="Click to review queue"
+        (tileClick)="goToApprovals()">
+        <svg slot="icon" width="22" height="22" fill="none" stroke="#f59e0b" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/>
+        </svg>
+      </ui-kpi-tile>
+
+      <ui-kpi-tile
+        label="Active Audits"
+        [value]="summary().activeAudits"
+        color="violet"
+        detail="Planned & in progress"
+        (tileClick)="goToOversight()">
+        <svg slot="icon" width="22" height="22" fill="none" stroke="#8b5cf6" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/>
+        </svg>
+      </ui-kpi-tile>
+
+      <ui-kpi-tile
+        label="Overdue Compliances"
+        [value]="summary().overdueCompliances"
+        [color]="summary().overdueCompliances > 0 ? 'red' : 'emerald'"
+        [valueColor]="summary().overdueCompliances > 0 ? 'red' : ''"
+        detail="Needs immediate closure"
+        (tileClick)="goToEscalations()">
+        <svg slot="icon" width="22" height="22" fill="none" stroke="#ef4444" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
+        </svg>
+      </ui-kpi-tile>
+
+      <ui-kpi-tile
+        label="Delivery Team"
+        [value]="summary().teamSize"
+        color="gray"
+        detail="Active CCO / CRM / Auditor"
+        (tileClick)="goToOversight()">
+        <svg slot="icon" width="22" height="22" fill="none" stroke="#64748b" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/>
+        </svg>
+      </ui-kpi-tile>
+
+      <ui-kpi-tile
+        label="Compliance Score (30d)"
+        [value]="(summary().complianceScore30d | number:'1.0-1') + '%'"
+        [color]="summary().complianceScore30d >= 80 ? 'emerald' : summary().complianceScore30d >= 60 ? 'amber' : 'red'"
+        detail="Rolling 30-day completion"
+        (tileClick)="goToReports()">
+        <svg slot="icon" width="22" height="22" fill="none" [attr.stroke]="complianceScore30dColor()" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/>
+        </svg>
+      </ui-kpi-tile>
+    </div>
+
+    <!-- Executive Guardrails -->
+    <div class="card">
       <div class="flex items-center justify-between mb-3">
-        <h3 class="card-title">Executive Guardrails</h3>
-        <span class="text-xs text-gray-500">{{ executiveGuardrails().length }} active alerts</span>
+        <div>
+          <h3 class="card-title">Executive Guardrails</h3>
+          <p class="text-xs text-slate-500">Automated board-level attention triggers</p>
+        </div>
+        <span class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700">
+          {{ executiveGuardrails().length }} active alerts
+        </span>
       </div>
       @if (executiveGuardrails().length) {
-<div class="grid grid-cols-1 lg:grid-cols-2 gap-3">
-        @for (item of executiveGuardrails(); track item) {
-<article
-         
-          class="rounded-xl border px-4 py-3"
-          [class]="guardrailClass(item.severity)">
-          <div class="flex items-center justify-between gap-2">
-            <div class="text-xs font-semibold tracking-wide">{{ item.severity }}</div>
-            <ui-button variant="secondary" size="sm" (clicked)="openGuardrail(item.route)">{{ item.actionLabel }}</ui-button>
-          </div>
-          <div class="text-sm font-semibold text-gray-900 mt-2">{{ item.title }}</div>
-          <div class="text-xs text-gray-700 mt-1">{{ item.detail }}</div>
-        </article>
-}
-      </div>
-} @else {
-
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-3">
+          @for (item of executiveGuardrails(); track item.title) {
+            <article class="rounded-xl border px-4 py-3" [class]="guardrailClass(item.severity)">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-bold tracking-wide uppercase">{{ item.severity }}</span>
+                <ui-button variant="secondary" size="sm" (clicked)="openGuardrail(item.route)">
+                  {{ item.actionLabel }}
+                </ui-button>
+              </div>
+              <div class="text-sm font-semibold text-slate-900 mt-1.5">{{ item.title }}</div>
+              <div class="text-xs text-slate-700 mt-0.5">{{ item.detail }}</div>
+            </article>
+          }
+        </div>
+      } @else {
         <ui-empty-state
           title="No active executive alerts"
           description="No guardrail breaches are currently detected in approvals, escalations, or closures.">
         </ui-empty-state>
-      
-}
-      
+      }
     </div>
 
-    <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
+    <!-- Governance Progress Cards -->
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
       <div class="card">
         <div class="flex items-center justify-between mb-3">
           <h3 class="card-title">Overall Compliance Rate</h3>
-          <span class="text-lg font-semibold" [style.color]="complianceColor()">{{ governance().overallComplianceRate | number:'1.0-1' }}%</span>
+          <span class="text-lg font-bold" [style.color]="complianceColor()">
+            {{ governance().overallComplianceRate | number:'1.0-1' }}%
+          </span>
         </div>
-        <div class="w-full bg-gray-200 rounded-full h-2.5 mb-4">
-          <div class="h-2.5 rounded-full" [style.width.%]="governance().overallComplianceRate" [style.background]="complianceColor()"></div>
+        <div class="w-full bg-slate-200 rounded-full h-2.5 mb-4 overflow-hidden">
+          <div class="h-2.5 rounded-full transition-all" [style.width.%]="governance().overallComplianceRate" [style.background]="complianceColor()"></div>
         </div>
         <div class="grid grid-cols-3 gap-3 text-sm">
           <div>
-            <div class="text-green-600 font-semibold">{{ governance().compliantItems }}</div>
-            <div class="text-xs text-gray-500">Compliant</div>
+            <div class="text-emerald-700 font-bold text-base">{{ governance().compliantItems }}</div>
+            <div class="text-xs text-slate-500">Compliant</div>
           </div>
           <div>
-            <div class="text-amber-600 font-semibold">{{ governance().dueSoonItems }}</div>
-            <div class="text-xs text-gray-500">Due Soon</div>
+            <div class="text-amber-700 font-bold text-base">{{ governance().dueSoonItems }}</div>
+            <div class="text-xs text-slate-500">Due Soon (7d)</div>
           </div>
           <div>
-            <div class="text-red-600 font-semibold">{{ governance().overdueItems }}</div>
-            <div class="text-xs text-gray-500">Overdue</div>
+            <div class="text-red-600 font-bold text-base">{{ governance().overdueItems }}</div>
+            <div class="text-xs text-slate-500">Overdue</div>
           </div>
         </div>
       </div>
@@ -120,85 +170,92 @@
       <div class="card">
         <div class="flex items-center justify-between mb-3">
           <h3 class="card-title">Audit Completion (90d)</h3>
-          <span class="text-lg font-semibold" [style.color]="auditCompletionColor()">{{ governance().auditCompletionRate90d | number:'1.0-1' }}%</span>
+          <span class="text-lg font-bold" [style.color]="auditCompletionColor()">
+            {{ governance().auditCompletionRate90d | number:'1.0-1' }}%
+          </span>
         </div>
-        <div class="w-full bg-gray-200 rounded-full h-2.5 mb-4">
-          <div class="h-2.5 rounded-full" [style.width.%]="governance().auditCompletionRate90d" [style.background]="auditCompletionColor()"></div>
+        <div class="w-full bg-slate-200 rounded-full h-2.5 mb-4 overflow-hidden">
+          <div class="h-2.5 rounded-full transition-all" [style.width.%]="governance().auditCompletionRate90d" [style.background]="auditCompletionColor()"></div>
         </div>
         <div class="grid grid-cols-3 gap-3 text-sm">
           <div>
-            <div class="text-green-600 font-semibold">{{ governance().completedAudits }}</div>
-            <div class="text-xs text-gray-500">Closed</div>
+            <div class="text-emerald-700 font-bold text-base">{{ governance().completedAudits }}</div>
+            <div class="text-xs text-slate-500">Closed</div>
           </div>
           <div>
-            <div class="text-brand-600 font-semibold">{{ governance().pendingAudits }}</div>
-            <div class="text-xs text-gray-500">Open</div>
+            <div class="text-brand-700 font-bold text-base">{{ governance().pendingAudits }}</div>
+            <div class="text-xs text-slate-500">Open</div>
           </div>
           <div>
-            <div class="text-red-600 font-semibold">{{ governance().criticalObservations }}</div>
-            <div class="text-xs text-gray-500">Critical Obs</div>
+            <div class="text-red-600 font-bold text-base">{{ governance().criticalObservations }}</div>
+            <div class="text-xs text-slate-500">Critical Obs</div>
           </div>
         </div>
       </div>
     </div>
 
-    @if (complianceTrend().length > 0) {
-<div class="card mb-6">
-      <div class="flex items-center justify-between mb-3">
-        <h3 class="card-title">Monthly Compliance Trend</h3>
-        <span class="text-xs text-gray-500">Last {{ complianceTrend().length }} months</span>
-      </div>
-      <ui-data-table [columns]="auditClosureColumns" [data]="complianceTrend()">
-        <ng-template uiTableCell="month" let-row>
-          {{ formatMonth(row.month) }}
-        </ng-template>
-        <ng-template uiTableCell="completedAudits" let-row>
-          {{ row.completedAudits }} / {{ row.totalAudits }}
-        </ng-template>
-        <ng-template uiTableCell="openAudits" let-row>
-          {{ row.overdueItems }}
-        </ng-template>
-        <ng-template uiTableCell="closureRate" let-row>
-          <span [style.color]="getTrendColor(row.complianceRate)" class="font-semibold">{{ row.complianceRate | number:'1.0-1' }}%</span>
-        </ng-template>
-      </ui-data-table>
-    </div>
-}
+    <!-- Visual Trend Charts -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <ui-chart-card
+        title="Monthly Compliance Trend"
+        subtitle="Compliance completion rate across the last 12 months"
+        type="line"
+        [labels]="complianceChartLabels()"
+        [datasets]="complianceChartDatasets()"
+        [height]="240"
+        emptyMessage="No monthly compliance data available">
+      </ui-chart-card>
 
-    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+      <ui-chart-card
+        title="Audit Closure Trend"
+        subtitle="Closed vs open audits by month"
+        type="bar"
+        [labels]="auditClosureChartLabels()"
+        [datasets]="auditClosureChartDatasets()"
+        [height]="240"
+        emptyMessage="No audit closure data available">
+      </ui-chart-card>
+    </div>
+
+    <app-at-risk-next-month />
+
+    <!-- Top Risk Clients & Branch Ranking -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
       <div class="card">
         <div class="flex items-center justify-between mb-4">
           <h3 class="card-title">Top 10 Risk Clients</h3>
-          <span class="text-xs text-gray-500">By overdue count</span>
+          <span class="text-xs text-slate-500">Sorted by overdue count</span>
         </div>
         @if (topOverdueClients().length > 0) {
-<ui-data-table
-         
-          [columns]="clientOverviewColumns"
-          [data]="topOverdueClients()"
-          emptyMessage="No clients with overdue items">
-          <ng-template uiTableCell="overdueCount" let-row>
-            <span class="font-semibold" [ngClass]="{ 'text-red-600': row.overdueCount > 0, 'text-green-600': row.overdueCount === 0 }">{{ row.overdueCount }}</span>
-          </ng-template>
-          <ng-template uiTableCell="crmName" let-row>
-            {{ row.crmName || '-' }}
-          </ng-template>
-        </ui-data-table>
-}
-        @if (topOverdueClients().length === 0) {
-<ui-empty-state
-         
-          title="No overdue clients"
-          description="All clients are within compliance thresholds">
-        </ui-empty-state>
-}
+          <ui-data-table
+            [columns]="clientOverviewColumns"
+            [data]="topOverdueClients()"
+            emptyMessage="No clients with overdue items">
+            <ng-template uiTableCell="overdueCount" let-row>
+              <span class="font-semibold" [ngClass]="{ 'text-red-600': row.overdueCount > 0, 'text-emerald-700': row.overdueCount === 0 }">
+                {{ row.overdueCount }}
+              </span>
+            </ng-template>
+            <ng-template uiTableCell="crmName" let-row>
+              {{ row.crmName || '-' }}
+            </ng-template>
+          </ui-data-table>
+        } @else {
+          <ui-empty-state
+            title="No overdue clients"
+            description="All clients are within compliance thresholds.">
+          </ui-empty-state>
+        }
       </div>
 
       <div class="card">
-        <h3 class="card-title mb-2">Branch Ranking</h3>
-        <p class="text-xs text-gray-500 mb-4">Top and bottom branch exposure for management review</p>
+        <div class="flex items-center justify-between mb-2">
+          <h3 class="card-title">Branch Ranking</h3>
+          <ui-button variant="ghost" size="sm" (clicked)="goToBranches()">All Branches →</ui-button>
+        </div>
+        <p class="text-xs text-slate-500 mb-4">Top risk and best performing branches</p>
 
-        <h4 class="text-sm font-semibold text-red-700 mb-2">Top Risk Branches</h4>
+        <h4 class="text-xs font-bold uppercase tracking-wider text-red-700 mb-2">Top Risk Branches</h4>
         <ui-data-table [columns]="branchRankingColumns" [data]="topRiskBranches()" emptyMessage="No branch data">
           <ng-template uiTableCell="riskScore" let-row>
             <span class="font-semibold" [style.color]="getRiskColor(row.riskScore)">{{ row.riskScore | number:'1.0-1' }}%</span>
@@ -208,7 +265,7 @@
           </ng-template>
         </ui-data-table>
 
-        <h4 class="text-sm font-semibold text-green-700 mt-5 mb-2">Best Performing Branches</h4>
+        <h4 class="text-xs font-bold uppercase tracking-wider text-emerald-700 mt-5 mb-2">Best Performing Branches</h4>
         <ui-data-table [columns]="branchRankingColumns" [data]="bottomRiskBranches()" emptyMessage="No branch data">
           <ng-template uiTableCell="riskScore" let-row>
             <span class="font-semibold" [style.color]="getRiskColor(row.riskScore)">{{ row.riskScore | number:'1.0-1' }}%</span>
@@ -220,67 +277,86 @@
       </div>
     </div>
 
-    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+    <!-- Team Performance & Monthly Compliance Table -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
       <div class="card">
         <div class="flex items-center justify-between mb-4">
-          <h3 class="card-title">Team Performance</h3>
-          <span class="text-xs text-gray-500">{{ teamPerformance().length }} members</span>
+          <h3 class="card-title">CCO / CRM / Auditor Performance</h3>
+          <span class="text-xs text-slate-500">{{ teamPerformance().length }} members</span>
         </div>
         <ui-data-table [columns]="teamColumns" [data]="teamPerformance()" emptyMessage="No team performance data">
+          <ng-template uiTableCell="roleCode" let-row>
+            <ui-status-badge [status]="row.roleCode"></ui-status-badge>
+          </ng-template>
           <ng-template uiTableCell="overdueCount" let-row>
             <span [ngClass]="{ 'text-red-600 font-semibold': row.overdueCount > 0 }">{{ row.overdueCount }}</span>
           </ng-template>
           <ng-template uiTableCell="complianceScore" let-row>
-            <span [style.color]="getTrendColor(row.complianceScore)" class="font-semibold">{{ row.complianceScore | number:'1.0-1' }}%</span>
+            <span [style.color]="getTrendColor(row.complianceScore)" class="font-semibold">
+              {{ row.complianceScore | number:'1.0-1' }}%
+            </span>
           </ng-template>
         </ui-data-table>
       </div>
 
       <div class="card">
-        <h3 class="card-title mb-2">Audit Closure Trend</h3>
-        <p class="text-xs text-gray-500 mb-4">Monthly closure percentage for board reporting</p>
-        <ui-data-table [columns]="auditClosureColumns" [data]="auditClosureTrend()" emptyMessage="No closure trend data">
+        <div class="flex items-center justify-between mb-4">
+          <h3 class="card-title">Monthly Compliance Breakdown</h3>
+          <span class="text-xs text-slate-500">Last {{ complianceTrend().length }} months</span>
+        </div>
+        <ui-data-table [columns]="complianceTrendColumns" [data]="complianceTrend()" emptyMessage="No trend data">
           <ng-template uiTableCell="month" let-row>
             {{ formatMonth(row.month) }}
           </ng-template>
-          <ng-template uiTableCell="closureRate" let-row>
-            <span class="font-semibold" [style.color]="getTrendColor(row.closureRate)">{{ row.closureRate | number:'1.0-1' }}%</span>
+          <ng-template uiTableCell="audits" let-row>
+            {{ row.completedAudits }} / {{ row.totalAudits }}
+          </ng-template>
+          <ng-template uiTableCell="overdueItems" let-row>
+            <span [ngClass]="{ 'text-red-600 font-semibold': row.overdueItems > 0 }">{{ row.overdueItems }}</span>
+          </ng-template>
+          <ng-template uiTableCell="complianceRate" let-row>
+            <span [style.color]="getTrendColor(row.complianceRate)" class="font-semibold">
+              {{ row.complianceRate | number:'1.0-1' }}%
+            </span>
           </ng-template>
         </ui-data-table>
       </div>
     </div>
 
+    <!-- Pending Approval Requests -->
     @if (escalations().length > 0) {
-<div class="card mb-6">
-      <div class="flex items-center justify-between mb-4">
-        <h3 class="card-title">Pending Escalations</h3>
-        <ui-button variant="secondary" size="sm" (clicked)="goToEscalations()" icon="eye" [iconOnly]="true" label="View all">View all</ui-button>
+      <div class="card">
+        <div class="flex items-center justify-between mb-4">
+          <div>
+            <h3 class="card-title">Pending Approval Requests</h3>
+            <p class="text-xs text-slate-500">Latest requests awaiting CEO decision</p>
+          </div>
+          <ui-button variant="secondary" size="sm" (clicked)="goToApprovals()">View All</ui-button>
+        </div>
+        <ui-data-table [columns]="escalationColumns" [data]="escalations()">
+          <ng-template uiTableCell="status" let-row>
+            <ui-status-badge [status]="row.status"></ui-status-badge>
+          </ng-template>
+          <ng-template uiTableCell="createdAt" let-row>
+            {{ row.createdAt ? (row.createdAt | date:'mediumDate') : '-' }}
+          </ng-template>
+          <ng-template uiTableCell="entityName" let-row>
+            {{ row.entityName || '-' }}
+          </ng-template>
+        </ui-data-table>
       </div>
-      <ui-data-table [columns]="escalationColumns" [data]="escalations()">
-        <ng-template uiTableCell="status" let-row>
-          <ui-status-badge [status]="row.status"></ui-status-badge>
-        </ng-template>
-        <ng-template uiTableCell="createdAt" let-row>
-          {{ row.createdAt | date:'mediumDate' }}
-        </ng-template>
-        <ng-template uiTableCell="entityName" let-row>
-          {{ row.entityName || '-' }}
-        </ng-template>
-      </ui-data-table>
-    </div>
-}
+    }
 
+    <!-- Quick Actions -->
     <div class="card">
       <h3 class="card-title mb-4">Quick Actions</h3>
       <div class="flex flex-wrap gap-3">
-        <ui-button variant="primary" (clicked)="goToApprovals()" icon="eye" [iconOnly]="true" label="Review Approvals">Review Approvals</ui-button>
-        <ui-button variant="secondary" (clicked)="goToEscalations()" icon="cog" [iconOnly]="true" label="Manage Escalations">Manage Escalations</ui-button>
-        <ui-button variant="secondary" (clicked)="goToOversight()" icon="eye" [iconOnly]="true" label="Open Oversight">Open Oversight</ui-button>
-        <ui-button variant="secondary" (clicked)="exportCSV()" icon="download" [iconOnly]="true" label="Export Summary CSV">Export Summary CSV</ui-button>
+        <ui-button variant="primary" size="sm" (clicked)="goToApprovals()">Review Approvals</ui-button>
+        <ui-button variant="secondary" size="sm" (clicked)="goToEscalations()">Manage Escalations</ui-button>
+        <ui-button variant="secondary" size="sm" (clicked)="goToOversight()">Open Oversight</ui-button>
+        <ui-button variant="secondary" size="sm" (clicked)="goToReports()">Executive Reports</ui-button>
+        <ui-button variant="secondary" size="sm" (clicked)="exportCSV()">Export Summary CSV</ui-button>
       </div>
     </div>
-  
-}
+  }
 </div>
-
-}

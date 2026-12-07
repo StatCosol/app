@@ -30,9 +30,10 @@ describe('CeoDashboardComponent', () => {
     expect(component.summary().overdueCompliances).toBe(0);
   });
 
-  it('should have table column definitions', () => {
+  it('should have table column definitions including dedicated complianceTrendColumns', () => {
     expect(component.clientOverviewColumns.length).toBeGreaterThan(0);
     expect(component.teamColumns.length).toBeGreaterThan(0);
     expect(component.escalationColumns.length).toBeGreaterThan(0);
+    expect(component.complianceTrendColumns.length).toBeGreaterThan(0);
   });
 });

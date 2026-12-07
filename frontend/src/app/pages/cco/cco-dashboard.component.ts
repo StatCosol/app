@@ -1,17 +1,31 @@
-import { AtRiskNextMonthComponent } from '../../shared/ui/at-risk-next-month/at-risk-next-month.component';
-import { IconComponent } from '../../shared/ui/icon/icon.component';
-import { Component, OnInit, OnDestroy, ChangeDetectorRef , ChangeDetectionStrategy} from '@angular/core';
+import {
+  Component,
+  OnInit,
+  OnDestroy,
+  ChangeDetectorRef,
+  ChangeDetectionStrategy,
+} from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { Subject, forkJoin, of } from 'rxjs';
-import { timeout, finalize, takeUntil, catchError } from 'rxjs/operators';
+import { timeout, finalize, takeUntil, catchError, switchMap } from 'rxjs/operators';
+
+import { AtRiskNextMonthComponent } from '../../shared/ui/at-risk-next-month/at-risk-next-month.component';
 import { CcoDashboardService } from '../../core/cco-dashboard.service';
 import { ReportsService } from '../../core/reports.service';
 import {
-  PageHeaderComponent, ActionButtonComponent, StatusBadgeComponent,
-  DataTableComponent, TableCellDirective, TableColumn, LoadingSpinnerComponent,
-  EmptyStateComponent, KpiTileComponent,
+  PageHeaderComponent,
+  ActionButtonComponent,
+  StatusBadgeComponent,
+  DataTableComponent,
+  TableCellDirective,
+  TableColumn,
+  LoadingSpinnerComponent,
+  EmptyStateComponent,
+  KpiTileComponent,
+  ChartCardComponent,
+  ChartCardDataset,
 } from '../../shared/ui';
 
 interface CcoDashboardData {
@@ -45,22 +59,27 @@ interface OversightItem {
   selector: 'app-cco-dashboard',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AtRiskNextMonthComponent, IconComponent,
-    CommonModule, FormsModule, PageHeaderComponent, ActionButtonComponent, StatusBadgeComponent,
-    DataTableComponent, TableCellDirective, LoadingSpinnerComponent, EmptyStateComponent, KpiTileComponent,
+  imports: [
+    AtRiskNextMonthComponent,
+    CommonModule,
+    FormsModule,
+    PageHeaderComponent,
+    ActionButtonComponent,
+    StatusBadgeComponent,
+    DataTableComponent,
+    TableCellDirective,
+    LoadingSpinnerComponent,
+    EmptyStateComponent,
+    KpiTileComponent,
+    ChartCardComponent,
   ],
   templateUrl: './cco-dashboard.component.html',
   styleUrls: ['./cco-dashboard.component.scss'],
 })
 export class CcoDashboardComponent implements OnInit, OnDestroy {
-  dataUnavailable = false;
-  private unavailable<T>(fallback: T) {
-    this.dataUnavailable = true;
-    this.cdr.markForCheck();
-    return of(fallback);
-  }
+  private readonly destroy$ = new Subject<void>();
+  private readonly reload$ = new Subject<void>();
 
-  private destroy$ = new Subject<void>();
   data: CcoDashboardData = {
     pendingApprovals: 0,
     totalCrms: 0,
@@ -75,8 +94,12 @@ export class CcoDashboardComponent implements OnInit, OnDestroy {
   oversight: OversightItem[] = [];
   filteredOversight: OversightItem[] = [];
   loading = true;
-  errorMsg = '';
+  fatalError = '';
+  partialWarning = '';
   searchTerm = '';
+
+  crmOverdueChartLabels: string[] = [];
+  crmOverdueChartDatasets: ChartCardDataset[] = [];
 
   overdueColumns: TableColumn[] = [
     { key: 'client', header: 'Client' },
@@ -104,38 +127,15 @@ export class CcoDashboardComponent implements OnInit, OnDestroy {
     { key: 'status', header: 'Status', align: 'center' },
   ];
 
-  constructor(private dash: CcoDashboardService, private cdr: ChangeDetectorRef, private router: Router) {}
+  constructor(
+    private dash: CcoDashboardService,
+    private cdr: ChangeDetectorRef,
+    private router: Router,
+  ) {}
 
   ngOnInit(): void {
-    this.dataUnavailable = false;
-    this.loading = true;
-    this.errorMsg = '';
-
-    forkJoin({
-      dashboard: this.dash.getDashboard().pipe(catchError(() => this.unavailable(this.data))),
-      crms: this.dash.getCrmsUnderMe().pipe(catchError(() => this.unavailable([]))),
-      oversight: this.dash.getOversight().pipe(catchError(() => this.unavailable([]))),
-    }).pipe(
-      takeUntil(this.destroy$),
-      timeout(15000),
-      finalize(() => { this.loading = false; this.cdr.detectChanges(); }),
-    ).subscribe({
-      next: ({ dashboard, crms, oversight }) => {
-          if (this.dataUnavailable) return;
-        this.loading = false;
-        this.data = dashboard || this.data;
-        this.crms = crms || [];
-        this.oversight = (oversight || []).slice(0, 10);
-        this.filteredCrms = [...this.crms];
-        this.filteredOversight = [...this.oversight];
-        this.cdr.detectChanges();
-      },
-      error: () => {
-        this.loading = false;
-        this.errorMsg = 'Failed to load dashboard. Please try again.';
-        this.cdr.detectChanges();
-      },
-    });
+    this.setupReloadPipeline();
+    this.reload();
   }
 
   ngOnDestroy(): void {
@@ -144,16 +144,27 @@ export class CcoDashboardComponent implements OnInit, OnDestroy {
   }
 
   reload(): void {
-    this.errorMsg = '';
-    this.ngOnInit();
+    this.loading = true;
+    this.fatalError = '';
+    this.partialWarning = '';
+    this.cdr.markForCheck();
+    this.reload$.next();
   }
 
   goToApprovals(): void {
     this.router.navigate(['/cco/approvals']);
   }
 
+  goToPayrollApprovals(): void {
+    this.router.navigate(['/cco/payroll-approvals']);
+  }
+
   goToOverdueList(): void {
     this.router.navigate(['/cco/oversight']);
+  }
+
+  goToEscalations(): void {
+    this.router.navigate(['/cco/escalations']);
   }
 
   goToCrms(): void {
@@ -161,27 +172,109 @@ export class CcoDashboardComponent implements OnInit, OnDestroy {
   }
 
   applySearch(): void {
-    const term = this.searchTerm.toLowerCase();
+    const term = (this.searchTerm || '').trim().toLowerCase();
     if (!term) {
       this.filteredCrms = [...this.crms];
       this.filteredOversight = [...this.oversight];
     } else {
-      this.filteredCrms = this.crms.filter(c =>
-        c.name.toLowerCase().includes(term) || c.email.toLowerCase().includes(term)
+      this.filteredCrms = this.crms.filter(
+        (c) =>
+          (c.name || '').toLowerCase().includes(term) ||
+          (c.email || '').toLowerCase().includes(term),
       );
-      this.filteredOversight = this.oversight.filter(o =>
-        o.client.toLowerCase().includes(term) || o.branch.toLowerCase().includes(term)
+      this.filteredOversight = this.oversight.filter(
+        (o) =>
+          (o.client || '').toLowerCase().includes(term) ||
+          (o.branch || '').toLowerCase().includes(term),
       );
     }
+    this.cdr.markForCheck();
   }
 
   exportCsv(): void {
-    ReportsService.exportCsv(this.oversight, [
-      { key: 'client', label: 'Client' },
-      { key: 'branch', label: 'Branch' },
-      { key: 'dueDate', label: 'Due Date' },
-      { key: 'status', label: 'Status' },
-      { key: 'escalatedAt', label: 'Escalated At' },
-    ], 'cco-dashboard-oversight.csv');
+    ReportsService.exportCsv(
+      this.filteredOversight,
+      [
+        { key: 'client', label: 'Client' },
+        { key: 'branch', label: 'Branch' },
+        { key: 'dueDate', label: 'Due Date' },
+        { key: 'status', label: 'Status' },
+        { key: 'escalatedAt', label: 'Escalated At' },
+      ],
+      'cco-dashboard-oversight.csv',
+    );
+  }
+
+  private setupReloadPipeline(): void {
+    this.reload$
+      .pipe(
+        switchMap(() => {
+          let secondaryFailed = 0;
+          return forkJoin({
+            dashboard: this.dash.getDashboard().pipe(
+              timeout(15000),
+              catchError(() => of(null as CcoDashboardData | null)),
+            ),
+            crms: this.dash.getCrmsUnderMe().pipe(
+              timeout(15000),
+              catchError(() => {
+                secondaryFailed++;
+                return of(null as CrmInfo[] | null);
+              }),
+            ),
+            oversight: this.dash.getOversight().pipe(
+              timeout(15000),
+              catchError(() => {
+                secondaryFailed++;
+                return of(null as OversightItem[] | null);
+              }),
+            ),
+          }).pipe(
+            finalize(() => {
+              this.loading = false;
+              this.cdr.markForCheck();
+            }),
+            switchMap((res) => of({ ...res, secondaryFailed })),
+          );
+        }),
+        takeUntil(this.destroy$),
+      )
+      .subscribe({
+        next: ({ dashboard, crms, oversight, secondaryFailed }) => {
+          if (!dashboard) {
+            this.fatalError = 'Failed to load CCO dashboard summary. Please retry.';
+            this.cdr.markForCheck();
+            return;
+          }
+          this.data = dashboard;
+          this.crms = crms || [];
+          this.oversight = oversight || [];
+          this.applySearch();
+
+          const topCrms = this.data.crmsMostOverdue || [];
+          this.crmOverdueChartLabels = topCrms.map((r) => r.crm || 'Unassigned');
+          this.crmOverdueChartDatasets = topCrms.length
+            ? [
+                {
+                  label: 'Overdue Tasks',
+                  data: topCrms.map((r) => Number(r.overdue) || 0),
+                  backgroundColor: '#ef4444',
+                },
+              ]
+            : [];
+
+          if (secondaryFailed > 0) {
+            this.partialWarning =
+              'Some oversight panels could not be refreshed. Available metrics are shown below.';
+          }
+          this.loading = false;
+          this.cdr.markForCheck();
+        },
+        error: () => {
+          this.loading = false;
+          this.fatalError = 'Failed to load dashboard. Please try again.';
+          this.cdr.markForCheck();
+        },
+      });
   }
 }

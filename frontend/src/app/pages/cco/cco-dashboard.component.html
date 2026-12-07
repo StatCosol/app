@@ -1,192 +1,232 @@
-@if (dataUnavailable) {
-  <div role="alert" class="m-4 rounded border border-amber-300 bg-amber-50 p-4">
-    Dashboard data could not be refreshed. Totals are unavailable until all required data loads.
-    <button type="button" class="compact-action underline" (click)="reload()" title="Retry" aria-label="Retry" data-action-label="Retry" data-action-icon="refresh"><ui-icon name="refresh" [size]="20" /></button>
-  </div>
-}
-@if (!dataUnavailable) {
-<div class="max-w-7xl mx-auto px-4 sm:px-6 py-6">
+<div class="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
   <ui-page-header
     title="CCO Dashboard"
     description="Compliance oversight, CRM team performance, and escalation management"
     icon="view-grid">
+    <div slot="actions" class="flex flex-wrap items-center gap-2">
+      <ui-button variant="secondary" size="sm" [disabled]="loading" (clicked)="reload()">Refresh</ui-button>
+      <ui-button variant="secondary" size="sm" [disabled]="loading || filteredOversight.length === 0" (clicked)="exportCsv()">
+        Export CSV
+      </ui-button>
+      <ui-button variant="primary" size="sm" (clicked)="goToApprovals()">
+        Approvals ({{ data.pendingApprovals }})
+      </ui-button>
+    </div>
   </ui-page-header>
 
-  <!-- Loading State -->
   @if (loading) {
-<ui-loading-spinner text="Loading dashboard..."></ui-loading-spinner>
-}
-
-  <!-- Error State -->
-  @if (errorMsg) {
-<div class="rounded-lg bg-red-50 border border-red-200 p-4 mb-6">
-    <p class="text-sm text-red-800">{{ errorMsg }}</p>
-    <button type="button" class="compact-action mt-2 text-sm font-medium text-red-600 hover:text-red-500 underline" (click)="reload()" title="Try Again" aria-label="Try Again" data-action-label="Try Again" data-action-icon="refresh"><ui-icon name="refresh" [size]="20" /></button>
-  </div>
-}
-
-  @if (!loading && data) {
-
-
-  <!-- Filter / Export bar -->
-  <div class="flex flex-wrap items-center gap-3 mb-6 aligned-filter-controls">
-    <div class="relative w-52">
-      <input autocomplete="off" id="cd-search-term" name="searchTerm"
-        type="text"
-        [(ngModel)]="searchTerm"
-        (ngModelChange)="applySearch()"
-        placeholder="Search clients/CRMs..."
-        class="workspace-search w-full pl-9 pr-3 py-2 text-sm border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500" />
-      <svg class="absolute left-2.5 top-2.5 w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
-      </svg>
+    <div class="py-16 flex justify-center">
+      <ui-loading-spinner text="Loading CCO dashboard..."></ui-loading-spinner>
     </div>
-    <button type="button" (click)="exportCsv()" class="compact-action ml-auto inline-flex items-center gap-1 text-sm font-medium text-gray-600 hover:text-gray-900" title="Export" aria-label="Export" data-action-label="Export" data-action-icon="download"><ui-icon name="download" [size]="20" /></button>
-  </div>
-  <!-- KPI Grid -->
-  <div class="kpi-cards-grid">
-    <ui-kpi-tile label="Pending Approvals" [value]="data.pendingApprovals" color="amber" (tileClick)="goToApprovals()">
-      <svg slot="icon" width="24" height="24" fill="none" stroke="#f59e0b" stroke-width="2" viewBox="0 0 24 24">
-        <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/>
-      </svg>
-    </ui-kpi-tile>
+  }
 
-    <ui-kpi-tile label="Total CRMs" [value]="data.totalCrms" color="blue" (tileClick)="goToCrms()">
-      <svg slot="icon" width="24" height="24" fill="none" stroke="#3b82f6" stroke-width="2" viewBox="0 0 24 24">
-        <path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/>
-      </svg>
-    </ui-kpi-tile>
-
-    <ui-kpi-tile label="Overdue Tasks" [value]="data.overdueTasks" color="red" valueColor="red" (tileClick)="goToOverdueList()">
-      <svg slot="icon" width="24" height="24" fill="none" stroke="#ef4444" stroke-width="2" viewBox="0 0 24 24">
-        <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
-      </svg>
-    </ui-kpi-tile>
-
-    <ui-kpi-tile label="Escalations" [value]="data.escalations" color="violet">
-      <svg slot="icon" width="24" height="24" fill="none" stroke="#8b5cf6" stroke-width="2" viewBox="0 0 24 24">
-        <path stroke-linecap="round" stroke-linejoin="round" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"/>
-      </svg>
-    </ui-kpi-tile>
-  </div>
-
-  <!-- Row 2: CRM Team Performance -->
-  @if (filteredCrms.length > 0) {
-<div class="card mb-6">
-    <div class="flex items-center justify-between mb-4">
-      <h3 class="card-title">CRM Team Performance</h3>
-      <ui-button variant="secondary" size="sm" (clicked)="goToCrms()" icon="eye" [iconOnly]="true" label="View All CRMs">View All CRMs</ui-button>
+  @if (!loading && fatalError) {
+    <div role="alert" class="bg-white rounded-2xl border border-red-200 p-8 text-center shadow-sm">
+      <ui-empty-state title="CCO dashboard unavailable" [description]="fatalError"></ui-empty-state>
+      <div class="mt-4">
+        <ui-button variant="primary" size="sm" (clicked)="reload()">Retry</ui-button>
+      </div>
     </div>
-    <ui-data-table [enableSearch]="false"
-      [columns]="crmColumns"
-      [data]="filteredCrms">
-      <ng-template uiTableCell="status" let-row>
-        <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold"
-              [ngClass]="{
-                'bg-green-100 text-green-700': row.status === 'ACTIVE',
-                'bg-gray-100 text-gray-500': row.status !== 'ACTIVE'
-              }">
-          {{ row.status }}
-        </span>
-      </ng-template>
-      <ng-template uiTableCell="overdueCount" let-row>
-        <span [ngClass]="{ 'text-red-600 font-bold': row.overdueCount > 0 }">
-          {{ row.overdueCount }}
-        </span>
-      </ng-template>
-      <ng-template uiTableCell="lastLogin" let-row>
-        <span class="text-sm text-gray-500">{{ row.lastLogin ? (row.lastLogin | date:'short') : 'Never' }}</span>
-      </ng-template>
-    </ui-data-table>
-  </div>
-}
+  }
 
-  <app-at-risk-next-month />
+  @if (!loading && partialWarning && !fatalError) {
+    <div role="status" class="rounded-xl bg-amber-50 border border-amber-200 text-amber-900 px-4 py-3 flex items-center justify-between gap-3">
+      <span class="text-sm">{{ partialWarning }}</span>
+      <ui-button variant="secondary" size="sm" (clicked)="reload()">Retry</ui-button>
+    </div>
+  }
 
-  <!-- Row 3: Overdue Tables -->
-  <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+  @if (!loading && !fatalError) {
+    <!-- KPI Grid -->
+    <div class="kpi-cards-grid">
+      <ui-kpi-tile
+        label="Pending Approvals"
+        [value]="data.pendingApprovals"
+        [color]="data.pendingApprovals > 0 ? 'amber' : 'emerald'"
+        [valueColor]="data.pendingApprovals > 0 ? 'amber' : ''"
+        detail="Scoped to your CRMs"
+        (tileClick)="goToApprovals()">
+        <svg slot="icon" width="22" height="22" fill="none" stroke="#f59e0b" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/>
+        </svg>
+      </ui-kpi-tile>
+
+      <ui-kpi-tile
+        label="Active CRMs"
+        [value]="data.totalCrms"
+        color="blue"
+        detail="Reporting to you"
+        (tileClick)="goToCrms()">
+        <svg slot="icon" width="22" height="22" fill="none" stroke="#3b82f6" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"/>
+        </svg>
+      </ui-kpi-tile>
+
+      <ui-kpi-tile
+        label="Overdue Tasks"
+        [value]="data.overdueTasks"
+        [color]="data.overdueTasks > 0 ? 'red' : 'emerald'"
+        [valueColor]="data.overdueTasks > 0 ? 'red' : ''"
+        detail="Across assigned portfolio"
+        (tileClick)="goToOverdueList()">
+        <svg slot="icon" width="22" height="22" fill="none" stroke="#ef4444" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
+        </svg>
+      </ui-kpi-tile>
+
+      <ui-kpi-tile
+        label="Open Escalations"
+        [value]="data.escalations"
+        [color]="data.escalations > 0 ? 'violet' : 'emerald'"
+        detail="Click to review escalations"
+        (tileClick)="goToEscalations()">
+        <svg slot="icon" width="22" height="22" fill="none" stroke="#8b5cf6" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"/>
+        </svg>
+      </ui-kpi-tile>
+    </div>
+
+    <!-- Search Bar -->
+    <div class="bg-white rounded-2xl border border-slate-200 px-4 py-3 shadow-sm flex flex-wrap items-center justify-between gap-3">
+      <div class="relative w-full sm:w-72">
+        <input
+          autocomplete="off"
+          id="cd-search-term"
+          name="searchTerm"
+          type="text"
+          [(ngModel)]="searchTerm"
+          (ngModelChange)="applySearch()"
+          placeholder="Filter CRMs, clients, or branches..."
+          class="workspace-search w-full pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500" />
+        <svg class="absolute left-2.5 top-2.5 w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+        </svg>
+      </div>
+      <div class="text-xs text-slate-500">
+        Showing {{ filteredCrms.length }} CRMs · {{ filteredOversight.length }} open escalations
+      </div>
+    </div>
+
+    <!-- Overdue Breakdown Row -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div class="card">
+        <h3 class="card-title mb-4">Top Overdue Clients / Branches</h3>
+        @if (data.topOverdue.length > 0) {
+          <ui-data-table [columns]="overdueColumns" [data]="data.topOverdue">
+            <ng-template uiTableCell="count" let-row>
+              <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-red-100 text-red-700">
+                {{ row.count }}
+              </span>
+            </ng-template>
+          </ui-data-table>
+        } @else {
+          <ui-empty-state
+            title="No overdue items"
+            description="All clients under your CRMs are up to date.">
+          </ui-empty-state>
+        }
+      </div>
+
+      <ui-chart-card
+        title="CRMs with Most Overdue Tasks"
+        subtitle="Top 5 CRMs by active overdue compliance tasks"
+        type="bar"
+        [horizontal]="true"
+        [labels]="crmOverdueChartLabels"
+        [datasets]="crmOverdueChartDatasets"
+        [height]="220"
+        emptyMessage="All CRMs are current on tasks">
+      </ui-chart-card>
+    </div>
+
+    <app-at-risk-next-month />
+
+    <!-- CRM Team Performance -->
     <div class="card">
-      <h3 class="card-title mb-4">Top Overdue Clients / Branches</h3>
-      <ui-data-table
-        [columns]="overdueColumns"
-        [data]="data.topOverdue"
-        emptyMessage="No overdue items">
-        <ng-template uiTableCell="count" let-row>
-          <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold bg-red-100 text-red-700">
-            {{ row.count }}
-          </span>
-        </ng-template>
-      </ui-data-table>
-      @if (data.topOverdue.length === 0) {
-<ui-empty-state
-
-        title="No overdue items"
-        description="All clients are up to date">
-      </ui-empty-state>
-}
+      <div class="flex items-center justify-between mb-4">
+        <div>
+          <h3 class="card-title">CRM Team Performance</h3>
+          <p class="text-xs text-slate-500">Assigned client load and overdue count per CRM</p>
+        </div>
+        <ui-button variant="secondary" size="sm" (clicked)="goToCrms()">View All CRMs</ui-button>
+      </div>
+      @if (filteredCrms.length > 0) {
+        <ui-data-table [enableSearch]="false" [columns]="crmColumns" [data]="filteredCrms">
+          <ng-template uiTableCell="status" let-row>
+            <ui-status-badge [status]="row.status"></ui-status-badge>
+          </ng-template>
+          <ng-template uiTableCell="overdueCount" let-row>
+            <span [ngClass]="{ 'text-red-600 font-bold': row.overdueCount > 0 }">
+              {{ row.overdueCount }}
+            </span>
+          </ng-template>
+          <ng-template uiTableCell="lastLogin" let-row>
+            <span class="text-sm text-slate-500">{{ row.lastLogin ? (row.lastLogin | date:'short') : 'Never' }}</span>
+          </ng-template>
+        </ui-data-table>
+      } @else {
+        <ui-empty-state
+          title="No matching CRMs"
+          description="No CRMs match your current filter.">
+        </ui-empty-state>
+      }
     </div>
 
+    <!-- Open Escalated Compliance Tasks -->
     <div class="card">
-      <h3 class="card-title mb-4">CRMs with Most Overdue</h3>
-      <ui-data-table
-        [columns]="crmOverdueColumns"
-        [data]="data.crmsMostOverdue"
-        emptyMessage="No data available">
-        <ng-template uiTableCell="overdue" let-row>
-          <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold bg-red-100 text-red-700">
-            {{ row.overdue }}
+      <div class="flex items-center justify-between mb-4">
+        <div>
+          <h3 class="card-title">Open Escalated Compliance Tasks</h3>
+          <p class="text-xs text-slate-500">Unresolved escalations across your CRM portfolio</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <span class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-red-100 text-red-700">
+            {{ filteredOversight.length }} escalated
           </span>
-        </ng-template>
-      </ui-data-table>
-      @if (data.crmsMostOverdue.length === 0) {
-<ui-empty-state
-
-        title="No overdue CRMs"
-        description="All CRMs are current on tasks">
-      </ui-empty-state>
-}
+          <ui-button variant="secondary" size="sm" (clicked)="goToEscalations()">View All</ui-button>
+        </div>
+      </div>
+      @if (filteredOversight.length > 0) {
+        <ui-data-table
+          [enableSearch]="false"
+          [columns]="oversightColumns"
+          [data]="filteredOversight"
+          [pageSize]="10">
+          <ng-template uiTableCell="status" let-row>
+            <ui-status-badge [status]="row.status"></ui-status-badge>
+          </ng-template>
+          <ng-template uiTableCell="dueDate" let-row>
+            <span class="text-sm">{{ row.dueDate ? (row.dueDate | date:'mediumDate') : '-' }}</span>
+          </ng-template>
+        </ui-data-table>
+      } @else {
+        <ui-empty-state
+          title="No open escalations"
+          description="There are no unresolved escalated tasks matching your filter.">
+        </ui-empty-state>
+      }
     </div>
-  </div>
 
-  <!-- Row 4: Escalated Compliance Tasks -->
-  @if (filteredOversight.length > 0) {
-<div class="card mb-6">
-    <div class="flex items-center justify-between mb-4">
-      <h3 class="card-title">Escalated Compliance Tasks</h3>
-      <span class="text-xs font-medium px-2 py-0.5 rounded-full bg-red-100 text-red-700">
-        {{ filteredOversight.length }} escalated
-      </span>
+    <!-- Quick Actions -->
+    <div class="card">
+      <h3 class="card-title mb-4">Quick Actions</h3>
+      <div class="flex flex-wrap gap-3">
+        <ui-button variant="primary" size="sm" (clicked)="goToApprovals()">
+          Review Approvals ({{ data.pendingApprovals }})
+        </ui-button>
+        <ui-button variant="secondary" size="sm" (clicked)="goToPayrollApprovals()">
+          Payroll Approvals
+        </ui-button>
+        <ui-button variant="secondary" size="sm" (clicked)="goToOverdueList()">
+          Oversight Queue
+        </ui-button>
+        <ui-button variant="secondary" size="sm" (clicked)="goToEscalations()">
+          Escalations
+        </ui-button>
+        <ui-button variant="secondary" size="sm" (clicked)="goToCrms()">
+          Manage CRMs
+        </ui-button>
+      </div>
     </div>
-    <ui-data-table [enableSearch]="false"
-      [columns]="oversightColumns"
-      [data]="filteredOversight">
-      <ng-template uiTableCell="status" let-row>
-        <ui-status-badge [status]="row.status"></ui-status-badge>
-      </ng-template>
-      <ng-template uiTableCell="dueDate" let-row>
-        <span class="text-sm">{{ row.dueDate | date:'mediumDate' }}</span>
-      </ng-template>
-    </ui-data-table>
-  </div>
-}
-
-  <!-- Actions -->
-  <div class="card">
-    <h3 class="card-title mb-4">Quick Actions</h3>
-    <div class="flex flex-wrap gap-3">
-      <ui-button variant="primary" (clicked)="goToApprovals()" icon="eye" [iconOnly]="true" label="Review Approvals ({{ data.pendingApprovals }})">
-        Review Approvals ({{ data.pendingApprovals }})
-      </ui-button>
-      <ui-button variant="secondary" (clicked)="goToOverdueList()">
-        Escalated Tasks
-      </ui-button>
-      <ui-button variant="secondary" (clicked)="goToCrms()" icon="cog" [iconOnly]="true" label="Manage CRMs">
-        Manage CRMs
-      </ui-button>
-    </div>
-  </div>
-  
-}
+  }
 </div>
-
-}

@@ -1,5 +1,7 @@
-import { ChangeDetectionStrategy, Component, Input, OnChanges, OnInit, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, Input, OnChanges, OnInit, inject, signal } from '@angular/core';
 import { DecimalPipe } from '@angular/common';
+import { Subscription } from 'rxjs';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { AtRiskItem, PredictiveAction, PredictiveRiskApi } from '../../../core/api/predictive-risk.api';
 
 /**
@@ -85,6 +87,8 @@ export class AtRiskNextMonthComponent implements OnChanges, OnInit {
   @Input() showClient = true;
 
   private readonly api = inject(PredictiveRiskApi);
+  private readonly destroyRef = inject(DestroyRef);
+  private loadSub?: Subscription;
   readonly items = signal<AtRiskItem[]>([]);
   readonly targetMonth = signal<string | null>(null);
   readonly loading = signal(false);
@@ -105,17 +109,21 @@ export class AtRiskNextMonthComponent implements OnChanges, OnInit {
     this.loaded = true;
     this.loading.set(true);
     this.error.set(null);
-    this.api.atRisk({ clientId: this.clientId, limit: this.limit }).subscribe({
-      next: (res) => {
-        this.items.set(res.items ?? []);
-        this.targetMonth.set(res.targetMonth);
-        this.loading.set(false);
-      },
-      error: () => {
-        this.error.set('Predictions could not be loaded.');
-        this.loading.set(false);
-      },
-    });
+    this.loadSub?.unsubscribe();
+    this.loadSub = this.api
+      .atRisk({ clientId: this.clientId, limit: this.limit })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (res) => {
+          this.items.set(res.items ?? []);
+          this.targetMonth.set(res.targetMonth);
+          this.loading.set(false);
+        },
+        error: () => {
+          this.error.set('Predictions could not be loaded.');
+          this.loading.set(false);
+        },
+      });
   }
 
   title(item: AtRiskItem): string {
@@ -134,7 +142,10 @@ export class AtRiskNextMonthComponent implements OnChanges, OnInit {
 
   createTask(item: AtRiskItem, action: PredictiveAction): void {
     this.busy.set(item.id + action.key);
-    this.api.createTask(item.id, action.key).subscribe({
+    this.api
+      .createTask(item.id, action.key)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
       next: (res) => {
         this.items.update((list) =>
           list.map((i) =>

@@ -35,4 +35,17 @@ describe('CcoDashboardComponent', () => {
     expect(component.overdueColumns.length).toBeGreaterThan(0);
     expect(component.oversightColumns.length).toBeGreaterThan(0);
   });
+
+  it('handles null branch and email safely during applySearch()', () => {
+    component.crms = [
+      { name: 'Alice', email: null as any, status: 'ACTIVE', clientCount: 1, overdueCount: 0, lastLogin: '' },
+    ];
+    component.oversight = [
+      { id: '1', client: 'Acme Corp', branch: null as any, dueDate: '2026-12-01', status: 'OVERDUE', escalatedAt: '2026-12-02' },
+    ];
+    component.searchTerm = 'acme';
+    expect(() => component.applySearch()).not.toThrow();
+    expect(component.filteredOversight.length).toBe(1);
+    expect(component.filteredCrms.length).toBe(0);
+  });
 });

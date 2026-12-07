@@ -12,13 +12,14 @@ import {
   DashboardRankingsQueryDto,
 } from '../common/dto/dashboard-query.dto';
 
-/** Convert snake_case object keys to camelCase */
-function toCamel(obj: unknown): unknown {
+/** Convert snake_case object keys to camelCase, preserving Date values as ISO strings */
+export function toCamel(obj: unknown): unknown {
+  if (obj instanceof Date) return obj.toISOString();
   if (Array.isArray(obj)) return obj.map(toCamel);
   if (obj !== null && typeof obj === 'object') {
     return Object.fromEntries(
       Object.entries(obj).map(([k, v]) => [
-        k.replace(/_([a-z])/g, (_, c) => c.toUpperCase()),
+        k.replace(/_([a-z0-9])/g, (_, c: string) => c.toUpperCase()),
         toCamel(v),
       ]),
     );

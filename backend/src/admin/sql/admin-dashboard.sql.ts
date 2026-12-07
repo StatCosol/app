@@ -45,6 +45,7 @@ filtered_clients AS (
   SELECT c.id
   FROM clients c, state_filter sf
   WHERE c.is_active = TRUE
+    AND (c.is_deleted = FALSE OR c.is_deleted IS NULL)
     AND ($1::uuid IS NULL OR c.id = $1)
     AND (
       sf.code IS NULL
@@ -111,26 +112,26 @@ filtered_branches AS (
   WHERE b.isactive = TRUE AND b.isdeleted = FALSE
 ),
 overdue_audits AS (
-  SELECT COUNT(*) AS cnt
+  SELECT COUNT(*)::int AS cnt
   FROM audits a
   JOIN filtered_clients fc ON fc.id = a.client_id
-  WHERE a.status IN ('ASSIGNED','IN_PROGRESS')
-    AND a.due_date < CURRENT_DATE
+  WHERE a.status IN ('PLANNED','IN_PROGRESS')
+    AND a.due_date < (NOW() AT TIME ZONE 'Asia/Kolkata')::date
     AND ($3::date IS NULL OR a.due_date >= $3)
     AND ($4::date IS NULL OR a.due_date <= $4)
 ),
 due_soon_audits AS (
-  SELECT COUNT(*) AS cnt
+  SELECT COUNT(*)::int AS cnt
   FROM audits a
   JOIN filtered_clients fc ON fc.id = a.client_id
-  WHERE a.status IN ('ASSIGNED','IN_PROGRESS')
-    AND a.due_date >= CURRENT_DATE
-    AND a.due_date < (CURRENT_DATE + ($5::int || ' days')::interval)
+  WHERE a.status IN ('PLANNED','IN_PROGRESS')
+    AND a.due_date >= (NOW() AT TIME ZONE 'Asia/Kolkata')::date
+    AND a.due_date < ((NOW() AT TIME ZONE 'Asia/Kolkata')::date + ($5::int || ' days')::interval)
     AND ($3::date IS NULL OR a.due_date >= $3)
     AND ($4::date IS NULL OR a.due_date <= $4)
 ),
 unread_notifs AS (
-  SELECT COUNT(*) AS cnt
+  SELECT COUNT(*)::int AS cnt
   FROM notifications n
   JOIN filtered_clients fc ON fc.id = n.client_id
   WHERE n.assigned_to_role = 'ADMIN'
@@ -143,20 +144,20 @@ sla_calc AS (
   SELECT
     COALESCE(
       ROUND(
-        100.0 * SUM(CASE WHEN a.due_date >= CURRENT_DATE THEN 1 ELSE 0 END)
+        100.0 * SUM(CASE WHEN a.due_date >= (NOW() AT TIME ZONE 'Asia/Kolkata')::date THEN 1 ELSE 0 END)
         / NULLIF(COUNT(*),0)
       )::int,
       100
     ) AS score_pct
   FROM audits a
   JOIN filtered_clients fc ON fc.id = a.client_id
-  WHERE a.status IN ('ASSIGNED','IN_PROGRESS')
+  WHERE a.status IN ('PLANNED','IN_PROGRESS')
     AND ($3::date IS NULL OR a.due_date >= $3)
     AND ($4::date IS NULL OR a.due_date <= $4)
 )
 SELECT
-  (SELECT COUNT(*) FROM filtered_clients) AS clients_count,
-  (SELECT COUNT(*) FROM filtered_branches) AS branches_count,
+  (SELECT COUNT(*)::int FROM filtered_clients) AS clients_count,
+  (SELECT COUNT(*)::int FROM filtered_branches) AS branches_count,
   (SELECT score_pct FROM sla_calc) AS sla_score_pct,
   (SELECT CASE
       WHEN (SELECT score_pct FROM sla_calc) >= 90 THEN 'GREEN'
@@ -209,6 +210,7 @@ filtered_clients AS (
   SELECT c.id, c.client_name AS name
   FROM clients c, state_filter sf
   WHERE c.is_active = TRUE
+    AND (c.is_deleted = FALSE OR c.is_deleted IS NULL)
     AND ($1::uuid IS NULL OR c.id = $1)
     AND (
       sf.code IS NULL
@@ -275,16 +277,17 @@ audit_escalations AS (
     a.branch_id,
     'AUDIT'::text AS issue_type,
     'OVERDUE'::text AS reason,
-    u.role AS owner_role,
+    COALESCE(r.code, 'AUDITOR') AS owner_role,
     u.name AS owner_name,
-    (CURRENT_DATE - a.due_date) AS days_delayed,
+    GREATEST(0, ((NOW() AT TIME ZONE 'Asia/Kolkata')::date - a.due_date))::int AS days_delayed,
     a.updated_at AS last_updated_at,
     a.id::text AS ref_id
   FROM audits a
   JOIN filtered_clients c ON c.id = a.client_id
-  JOIN users u ON u.id = a.assigned_auditor_id
-  WHERE a.status IN ('ASSIGNED','IN_PROGRESS')
-    AND a.due_date < CURRENT_DATE
+  LEFT JOIN users u ON u.id = a.assigned_auditor_id
+  LEFT JOIN roles r ON r.id = u.role_id
+  WHERE a.status IN ('PLANNED','IN_PROGRESS')
+    AND a.due_date < (NOW() AT TIME ZONE 'Asia/Kolkata')::date
 ),
 assignment_escalations AS (
   SELECT
@@ -293,9 +296,9 @@ assignment_escalations AS (
     NULL::uuid AS branch_id,
     'ASSIGNMENT'::text AS issue_type,
     'ROTATION_OVERDUE'::text AS reason,
-    'CRM' AS owner_role,
+    'CRM'::text AS owner_role,
     u.name AS owner_name,
-    (CURRENT_DATE - ca.crm_assigned_to) AS days_delayed,
+    GREATEST(0, ((NOW() AT TIME ZONE 'Asia/Kolkata')::date - ca.crm_assigned_to))::int AS days_delayed,
     COALESCE(ca.updated_at, ca.created_at) AS last_updated_at,
     ca.id::text AS ref_id
   FROM client_assignments ca
@@ -303,7 +306,7 @@ assignment_escalations AS (
   JOIN users u ON u.id = ca.crm_user_id
   WHERE ca.status = 'ACTIVE'
     AND ca.crm_assigned_to IS NOT NULL
-    AND ca.crm_assigned_to < CURRENT_DATE
+    AND ca.crm_assigned_to < (NOW() AT TIME ZONE 'Asia/Kolkata')::date
   UNION ALL
   SELECT
     c.id AS client_id,
@@ -311,9 +314,9 @@ assignment_escalations AS (
     NULL::uuid AS branch_id,
     'ASSIGNMENT'::text AS issue_type,
     'ROTATION_OVERDUE'::text AS reason,
-    'AUDITOR' AS owner_role,
+    'AUDITOR'::text AS owner_role,
     u.name AS owner_name,
-    (CURRENT_DATE - ca.auditor_assigned_to) AS days_delayed,
+    GREATEST(0, ((NOW() AT TIME ZONE 'Asia/Kolkata')::date - ca.auditor_assigned_to))::int AS days_delayed,
     COALESCE(ca.updated_at, ca.created_at) AS last_updated_at,
     ca.id::text AS ref_id
   FROM client_assignments ca
@@ -321,9 +324,19 @@ assignment_escalations AS (
   JOIN users u ON u.id = ca.auditor_user_id
   WHERE ca.status = 'ACTIVE'
     AND ca.auditor_assigned_to IS NOT NULL
-    AND ca.auditor_assigned_to < CURRENT_DATE
+    AND ca.auditor_assigned_to < (NOW() AT TIME ZONE 'Asia/Kolkata')::date
 )
-SELECT *
+SELECT
+  x.ref_id AS id,
+  x.client_id AS "clientId",
+  x.client_name AS "clientName",
+  x.branch_id AS "branchId",
+  x.issue_type AS "issueType",
+  x.reason,
+  x.owner_role AS "ownerRole",
+  x.owner_name AS "ownerName",
+  x.days_delayed AS "daysDelayed",
+  x.last_updated_at AS "lastUpdated"
 FROM (
   SELECT * FROM audit_escalations
   UNION ALL
@@ -376,6 +389,7 @@ filtered_clients AS (
   SELECT c.id, c.client_name AS name
   FROM clients c, state_filter sf
   WHERE c.is_active = TRUE
+    AND (c.is_deleted = FALSE OR c.is_deleted IS NULL)
     AND ($1::uuid IS NULL OR c.id = $1)
     AND (
       sf.code IS NULL
@@ -445,7 +459,7 @@ active_assignments AS (
     ca.crm_assigned_from AS assigned_on,
     ca.crm_assigned_to AS rotation_due_on,
     CASE
-      WHEN ca.crm_assigned_to IS NOT NULL AND ca.crm_assigned_to < CURRENT_DATE THEN 'OVERDUE_ROTATION'
+      WHEN ca.crm_assigned_to IS NOT NULL AND ca.crm_assigned_to < (NOW() AT TIME ZONE 'Asia/Kolkata')::date THEN 'OVERDUE_ROTATION'
       ELSE 'ACTIVE'
     END AS computed_status
   FROM client_assignments ca
@@ -462,7 +476,7 @@ active_assignments AS (
     ca.auditor_assigned_from AS assigned_on,
     ca.auditor_assigned_to AS rotation_due_on,
     CASE
-      WHEN ca.auditor_assigned_to IS NOT NULL AND ca.auditor_assigned_to < CURRENT_DATE THEN 'OVERDUE_ROTATION'
+      WHEN ca.auditor_assigned_to IS NOT NULL AND ca.auditor_assigned_to < (NOW() AT TIME ZONE 'Asia/Kolkata')::date THEN 'OVERDUE_ROTATION'
       ELSE 'ACTIVE'
     END AS computed_status
   FROM client_assignments ca
@@ -471,19 +485,20 @@ active_assignments AS (
   WHERE ca.status = 'ACTIVE' AND ca.auditor_user_id IS NOT NULL
 )
 SELECT
-  aa.id AS assignment_id,
-  aa.client_id,
-  c.name AS client_name,
-  aa.assignment_type,
-  aa.assigned_to,
-  aa.assigned_on,
-  aa.rotation_due_on,
-  (CURRENT_DATE - aa.rotation_due_on) AS days_overdue,
+  aa.id AS id,
+  aa.id AS "assignmentId",
+  aa.client_id AS "clientId",
+  c.name AS "clientName",
+  aa.assignment_type AS "assignmentType",
+  aa.assigned_to AS "assignedTo",
+  aa.assigned_on AS "assignedOn",
+  aa.rotation_due_on AS "rotationDueOn",
+  GREATEST(0, ((NOW() AT TIME ZONE 'Asia/Kolkata')::date - aa.rotation_due_on))::int AS "daysOverdue",
   aa.computed_status AS status
 FROM active_assignments aa
 JOIN filtered_clients c ON c.id = aa.client_id
 WHERE aa.computed_status <> 'ACTIVE'
-ORDER BY days_overdue DESC
+ORDER BY "daysOverdue" DESC
 LIMIT 200;
 `;
 
