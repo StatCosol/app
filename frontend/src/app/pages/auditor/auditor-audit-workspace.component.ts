@@ -262,6 +262,7 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
       .map((row, index) => ({ row, index }))
       .sort((a, b) =>
         (byVendor ? text(a.row.contractorName).localeCompare(text(b.row.contractorName)) : 0) ||
+        (byVendor ? String(a.row.contractorUserId || '').localeCompare(String(b.row.contractorUserId || '')) : 0) ||
         rank(a.row) - rank(b.row) ||
         text(this.formatLabel(this.documentType(a.row))).localeCompare(text(this.formatLabel(this.documentType(b.row)))) ||
         text(a.row.title || a.row.fileName).localeCompare(text(b.row.title || b.row.fileName)) ||

@@ -168,6 +168,24 @@ describe('Auditor document filters', () => {
     expect(c.startsContractorBlock(c.visibleDocuments, 0)).toBe(false);
   });
 
+  it('keeps distinct contractors with identical names in separate contiguous blocks', () => {
+    const c = setup();
+    c.contractorDocuments = [
+      { id: 'b-pf', branchId: 'branch-a', contractorUserId: 'vendor-b', contractorName: 'Vendor A', docType: 'PF', fileName: 'b-pf.pdf', status: 'SUBMITTED' },
+      { id: 'a-done', branchId: 'branch-a', contractorUserId: 'vendor-a', contractorName: 'Vendor A', docType: 'ESI', fileName: 'a-esi.pdf', status: 'APPROVED' },
+      { id: 'b-esi', branchId: 'branch-a', contractorUserId: 'vendor-b', contractorName: 'Vendor A', docType: 'ESI', fileName: 'b-esi.pdf', status: 'SUBMITTED' },
+      { id: 'a-pf', branchId: 'branch-a', contractorUserId: 'vendor-a', contractorName: 'Vendor A', docType: 'PF', fileName: 'a-pf.pdf', status: 'SUBMITTED' },
+    ];
+    c.documentGroup = 'CONTRACTOR'; c.contractorDocBranchFilter = 'branch-a'; c.documentContractorFilter = 'ALL';
+    const rows = c.visibleDocuments;
+    expect(rows.map(d => d.id)).toEqual(['a-pf', 'a-done', 'b-esi', 'b-pf']);
+    expect(rows.map((_, i) => c.startsContractorBlock(rows, i))).toEqual([true, false, true, false]);
+    expect(c.contractorBlockSummary(rows, rows[0])).toBe('2 file(s) · 1 to review');
+    // A single contractor needs no heading.
+    c.documentContractorFilter = 'vendor-a';
+    expect(c.startsContractorBlock(c.visibleDocuments, 0)).toBe(false);
+  });
+
   it('cancels old audit responses and clears the previous documents on scope change', () => {
     const pending = new Subject<any>();
     const c = setup({ auditorListAuditDocuments: () => pending }); c.auditDocuments = documents;
