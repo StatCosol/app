@@ -4,7 +4,7 @@ import { roleGuard } from '../../core/role.guard';
 const AuditorLayoutComponent = () =>
   import('./auditor-layout/auditor-layout.component').then((m) => m.AuditorLayoutComponent);
 const AuditorDashboardComponent = () =>
-  import('./auditor-dashboard.component').then((m) => m.AuditorDashboardComponent);
+  import('./auditor-action-dashboard.component').then((m) => m.AuditorActionDashboardComponent);
 const AuditorAuditsComponent = () =>
   import('./auditor-audits.component').then((m) => m.AuditorAuditsComponent);
 const AuditorObservationsVerificationPageComponent = () =>

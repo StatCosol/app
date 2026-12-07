@@ -1,0 +1,181 @@
+import {
+  ChangeDetectionStrategy,
+  ChangeDetectorRef,
+  Component,
+  OnDestroy,
+  OnInit,
+} from '@angular/core';
+import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
+import { HttpClient } from '@angular/common/http';
+import { RouterLink } from '@angular/router';
+import { Subscription, timeout } from 'rxjs';
+import { environment } from '../../../environments/environment';
+
+export interface DashboardAction {
+  kind: string;
+  text: string;
+  tab: string;
+  button: string;
+}
+export interface DashboardAudit {
+  auditId: string;
+  auditCode: string;
+  clientId: string;
+  clientName: string;
+  branchId: string;
+  branchName: string;
+  scheduleId: string | null;
+  scheduleTitle: string | null;
+  periodCode: string;
+  auditType: string;
+  contractorName: string | null;
+  dueDate: string | null;
+  status: string;
+  deadlineActionable: boolean;
+  actions: DashboardAction[];
+}
+export function deadlineDays(today: string, due: string | null): number | null {
+  if (!due) return null;
+  const n =
+    (Date.parse(due.slice(0, 10) + 'T00:00:00Z') - Date.parse(today + 'T00:00:00Z')) / 86400000;
+  return Number.isFinite(n) ? n : null;
+}
+@Component({
+  selector: 'app-auditor-action-dashboard',
+  standalone: true,
+  imports: [CommonModule, FormsModule, RouterLink],
+  templateUrl: './auditor-action-dashboard.component.html',
+  styleUrls: ['./auditor-action-dashboard.component.scss'],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+export class AuditorActionDashboardComponent implements OnInit, OnDestroy {
+  items: DashboardAudit[] = [];
+  today = '';
+  loading = true;
+  error = '';
+  client = '';
+  kind = 'ALL';
+  search = '';
+  page = 1;
+  readonly pageSize = 10;
+  private request?: Subscription;
+  constructor(
+    private http: HttpClient,
+    private cdr: ChangeDetectorRef,
+  ) {}
+  ngOnInit() {
+    this.refresh();
+  }
+  ngOnDestroy() {
+    this.request?.unsubscribe();
+  }
+  refresh() {
+    this.request?.unsubscribe();
+    this.loading = true;
+    this.error = '';
+    this.request = this.http
+      .get<{ today: string; items: DashboardAudit[] }>(
+        `${environment.apiBaseUrl}/api/v1/auditor/action-dashboard`,
+      )
+      .pipe(timeout(60000))
+      .subscribe({
+        next: (r) => {
+          this.items = r.items;
+          this.today = r.today;
+          this.loading = false;
+          this.page = 1;
+          this.cdr.markForCheck();
+        },
+        error: () => {
+          this.loading = false;
+          this.error =
+            'Audit actions could not be refreshed. Retry before relying on these counts.';
+          this.items = [];
+          this.cdr.markForCheck();
+        },
+      });
+  }
+  get clients() {
+    return [...new Map(this.items.map((a) => [a.clientId, a.clientName])).entries()]
+      .map(([id, name]) => ({ id, name }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
+  get scoped() {
+    const q = this.search.trim().toLowerCase();
+    return this.items.filter(
+      (a) =>
+        (!this.client || a.clientId === this.client) &&
+        (!q ||
+          [
+            a.clientName,
+            a.scheduleTitle,
+            a.scheduleId,
+            a.auditCode,
+            a.branchName,
+            a.contractorName,
+            a.auditType,
+            a.periodCode,
+          ]
+            .join(' ')
+            .toLowerCase()
+            .includes(q)),
+    );
+  }
+  days(a: DashboardAudit) {
+    return deadlineDays(this.today, a.dueDate);
+  }
+  actionable(a: DashboardAudit) {
+    return a.deadlineActionable;
+  }
+  count(kind: string) {
+    return this.scoped.filter((a) => this.matches(a, kind)).length;
+  }
+  matches(a: DashboardAudit, kind: string) {
+    const days = this.days(a);
+    if (kind === 'ALL') return true;
+    if (kind === 'OVERDUE') return this.actionable(a) && days !== null && days < 0;
+    if (kind === 'TODAY') return this.actionable(a) && days === 0;
+    if (kind === 'SOON') return this.actionable(a) && days !== null && days > 0 && days <= 7;
+    return a.actions.some((x) => x.kind === kind);
+  }
+  get filtered() {
+    return this.scoped.filter((a) => this.matches(a, this.kind));
+  }
+  get visible() {
+    return this.filtered.slice((this.page - 1) * this.pageSize, this.page * this.pageSize);
+  }
+  get pages() {
+    return Math.max(1, Math.ceil(this.filtered.length / this.pageSize));
+  }
+  select(kind: string) {
+    this.kind = kind;
+    this.page = 1;
+  }
+  dueLabel(a: DashboardAudit) {
+    const n = this.days(a);
+    if (n === null) return 'Due date not set';
+    if (!this.actionable(a)) return 'Audit due ' + a.dueDate;
+    if (n < 0) return `${Math.abs(n)} day(s) overdue`;
+    if (n === 0) return 'Due today';
+    return `Due in ${n} day(s)`;
+  }
+  label(value: string) {
+    return value.replace(/_/g, ' ');
+  }
+  actionRoute(a: DashboardAudit, action: DashboardAction) {
+    return action.tab === 'statutory'
+      ? ['/auditor/entry']
+      : ['/auditor/audits', a.auditId, 'workspace'];
+  }
+  params(a: DashboardAudit, action: DashboardAction) {
+    if (action.tab === 'statutory') return { auditId: a.auditId };
+    return {
+      tab: action.tab,
+      clientId: a.clientId,
+      scheduleId: a.scheduleId,
+      branchId: a.branchId,
+      auditType: a.auditType,
+    };
+  }
+}

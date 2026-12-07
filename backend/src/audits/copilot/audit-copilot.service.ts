@@ -229,6 +229,7 @@ export class AuditCopilotService {
                     : r.documents,
                 itemLabel: r.itemLabel,
                 mode: input.mode || 'ONLINE',
+                aiFailed,
                 mappedEvidenceToken:
                   input.mode === 'OFFLINE'
                     ? ''
