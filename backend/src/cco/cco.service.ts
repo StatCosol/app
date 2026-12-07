@@ -71,7 +71,10 @@ export class CcoService {
        LEFT JOIN LATERAL (
          SELECT COUNT(*)::int AS overdue_count
          FROM compliance_tasks ct
-         INNER JOIN clients cl ON cl.id = ct.client_id AND cl.assigned_crm_id = u.id
+         INNER JOIN clients cl ON cl.id = ct.client_id
+           AND cl.assigned_crm_id = u.id
+           AND (cl.is_active = true OR cl.is_active IS NULL)
+           AND (cl.is_deleted = false OR cl.is_deleted IS NULL)
          WHERE ct.status = 'OVERDUE'
        ) ov ON true
        WHERE u.owner_cco_id = $1
@@ -225,7 +228,7 @@ export class CcoService {
         ct.client_id      AS "clientId",
         ct.branch_id      AS "branchId",
         c.client_name     AS "client",
-        b.branchname      AS "branch",
+        COALESCE(b.branchname, '-') AS "branch",
         ct.due_date       AS "dueDate",
         ct.status,
         ct.escalated_at   AS "escalatedAt",
@@ -234,15 +237,20 @@ export class CcoService {
         COALESCE(owner_u.name, '-') AS "ownerName",
         crm.id            AS "crmId",
         COALESCE(crm.name, '-') AS "crmName",
-        GREATEST(0, (CURRENT_DATE - ct.due_date))::int AS "ageDays"
+        GREATEST(0, ((NOW() AT TIME ZONE 'Asia/Kolkata')::date - ct.due_date))::int AS "ageDays"
       FROM compliance_tasks ct
       INNER JOIN clients c ON c.id = ct.client_id
+        AND (c.is_active = true OR c.is_active IS NULL)
+        AND (c.is_deleted = false OR c.is_deleted IS NULL)
       INNER JOIN users crm ON crm.id = c.assigned_crm_id
       LEFT JOIN users owner_u ON owner_u.id = ct.assigned_to_user_id
       LEFT JOIN client_branches b ON b.id = ct.branch_id
       WHERE ct.escalated_at IS NOT NULL
         AND crm.owner_cco_id = $1
-        AND ($2::text IS NULL OR ct.status = $2)
+        AND (
+          ($2::text IS NULL AND ct.status NOT IN ('APPROVED', 'COMPLETED'))
+          OR ($2::text IS NOT NULL AND ct.status = $2)
+        )
       ORDER BY ct.escalated_at DESC
       LIMIT 300
     `,
@@ -329,32 +337,33 @@ export class CcoService {
   async getDashboard(user: ReqUser) {
     const ccoId = user.userId ?? user.id;
 
-    // 1. Count CRMs under this CCO
+    // 1. Count active CRMs under this CCO
     const [crmRow] = await this.dataSource.query(
       `SELECT COUNT(*)::int AS n
        FROM users u
        INNER JOIN roles r ON r.id = u.role_id AND r.code = 'CRM'
-       WHERE u.owner_cco_id = $1 AND u.deleted_at IS NULL`,
+       WHERE u.owner_cco_id = $1 AND u.is_active = true AND u.deleted_at IS NULL`,
       [ccoId],
     );
     const totalCrms = crmRow?.n ?? 0;
 
-    // 2. Count pending deletion approvals assigned to this CCO
+    // 2. Count pending deletion approvals scoped to this CCO's portfolio
     const [approvalRow] = await this.dataSource.query(
       `SELECT COUNT(*)::int AS n
-       FROM deletion_requests
-       WHERE status = 'PENDING'
-         AND (required_approver_user_id = $1
-              OR (required_approver_user_id IS NULL AND required_approver_role = 'CCO'))`,
+       FROM deletion_requests dr
+       WHERE dr.status = 'PENDING'
+         AND ${this.ccoApprovalVisibilitySql('dr')}`,
       [ccoId],
     );
     const pendingApprovals = approvalRow?.n ?? 0;
 
-    // 3. Count overdue compliance tasks for clients assigned to CRMs under this CCO
+    // 3. Count overdue compliance tasks for active clients assigned to CRMs under this CCO
     const [overdueRow] = await this.dataSource.query(
       `SELECT COUNT(*)::int AS n
        FROM compliance_tasks ct
        INNER JOIN clients cl ON cl.id = ct.client_id
+         AND (cl.is_active = true OR cl.is_active IS NULL)
+         AND (cl.is_deleted = false OR cl.is_deleted IS NULL)
        INNER JOIN users crm ON crm.id = cl.assigned_crm_id
          AND crm.owner_cco_id = $1 AND crm.deleted_at IS NULL
        WHERE ct.status = 'OVERDUE'`,
@@ -362,14 +371,17 @@ export class CcoService {
     );
     const overdueTasks = overdueRow?.n ?? 0;
 
-    // 4. Count escalated tasks
+    // 4. Count open escalated tasks
     const [escalationRow] = await this.dataSource.query(
       `SELECT COUNT(*)::int AS n
        FROM compliance_tasks ct
        INNER JOIN clients cl ON cl.id = ct.client_id
+         AND (cl.is_active = true OR cl.is_active IS NULL)
+         AND (cl.is_deleted = false OR cl.is_deleted IS NULL)
        INNER JOIN users crm ON crm.id = cl.assigned_crm_id
          AND crm.owner_cco_id = $1 AND crm.deleted_at IS NULL
-       WHERE ct.escalated_at IS NOT NULL`,
+       WHERE ct.escalated_at IS NOT NULL
+         AND ct.status NOT IN ('APPROVED', 'COMPLETED')`,
       [ccoId],
     );
     const escalations = escalationRow?.n ?? 0;
@@ -378,10 +390,12 @@ export class CcoService {
     const topOverdue = await this.dataSource.query(
       `SELECT
          cl.client_name AS "client",
-         b.branchname   AS "branch",
+         COALESCE(b.branchname, '-') AS "branch",
          COUNT(*)::int  AS "count"
        FROM compliance_tasks ct
        INNER JOIN clients  cl  ON cl.id = ct.client_id
+         AND (cl.is_active = true OR cl.is_active IS NULL)
+         AND (cl.is_deleted = false OR cl.is_deleted IS NULL)
        INNER JOIN users    crm ON crm.id = cl.assigned_crm_id
          AND crm.owner_cco_id = $1 AND crm.deleted_at IS NULL
        LEFT  JOIN client_branches b   ON b.id = ct.branch_id
@@ -399,6 +413,8 @@ export class CcoService {
          COUNT(*)::int     AS "overdue"
        FROM compliance_tasks ct
        INNER JOIN clients cl  ON cl.id = ct.client_id
+         AND (cl.is_active = true OR cl.is_active IS NULL)
+         AND (cl.is_deleted = false OR cl.is_deleted IS NULL)
        INNER JOIN users   crm ON crm.id = cl.assigned_crm_id
          AND crm.owner_cco_id = $1 AND crm.deleted_at IS NULL
        WHERE ct.status = 'OVERDUE'

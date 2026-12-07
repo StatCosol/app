@@ -370,20 +370,41 @@ export class CeoDashboardService {
    */
   async getSummary(_query: unknown) {
     const sql = `
+      WITH ist AS (
+        SELECT (NOW() AT TIME ZONE 'Asia/Kolkata')::date AS today
+      ),
+      active_tasks AS (
+        SELECT ct.id, ct.status, ct.due_date, ct.created_at
+        FROM compliance_tasks ct
+        INNER JOIN clients c ON c.id = ct.client_id
+          AND c.is_active = true AND c.is_deleted = false
+        WHERE ct.status <> 'NOT_APPLICABLE'
+      )
       SELECT
-        (SELECT COUNT(*) FROM clients WHERE is_active = true AND is_deleted = false) AS total_clients,
-        (SELECT COUNT(*) FROM client_branches b WHERE b.isactive = true AND b.isdeleted = false) AS total_branches,
-        (SELECT COUNT(*) FROM users u JOIN roles r ON u.role_id = r.id
+        (SELECT COUNT(*)::int FROM clients WHERE is_active = true AND is_deleted = false) AS total_clients,
+        (SELECT COUNT(*)::int FROM client_branches b
+         INNER JOIN clients c ON c.id = b.clientid AND c.is_active = true AND c.is_deleted = false
+         WHERE b.isactive = true AND b.isdeleted = false) AS total_branches,
+        (SELECT COUNT(*)::int FROM users u JOIN roles r ON u.role_id = r.id
          WHERE r.code IN ('CCO', 'CRM', 'AUDITOR') AND u.is_active = true AND u.deleted_at IS NULL) AS team_size,
-        (SELECT COUNT(*) FROM audits WHERE status IN ('PLANNED', 'IN_PROGRESS')) AS active_audits,
-        (SELECT COUNT(*) FROM branch_compliances WHERE status = 'OVERDUE') AS overdue_compliances,
-        (SELECT COUNT(*) FROM approval_requests WHERE status = 'PENDING') AS pending_approvals,
+        (SELECT COUNT(*)::int FROM audits a
+         INNER JOIN clients c ON c.id = a.client_id AND c.is_active = true AND c.is_deleted = false
+         WHERE a.status IN ('PLANNED', 'IN_PROGRESS')) AS active_audits,
+        (SELECT COUNT(*)::int FROM active_tasks t, ist
+         WHERE t.status = 'OVERDUE'
+            OR (t.status IN ('PENDING', 'IN_PROGRESS', 'REJECTED') AND t.due_date < ist.today)) AS overdue_compliances,
+        (SELECT COUNT(*)::int FROM approval_requests WHERE status = 'PENDING') AS pending_approvals,
         COALESCE(
-          (SELECT ROUND(AVG(CASE WHEN bc.status = 'COMPLIANT' THEN 100 ELSE 0 END), 2)
-           FROM branch_compliances bc
-           WHERE bc.created_at >= CURRENT_DATE - INTERVAL '30 days'),
+          (SELECT ROUND(
+             (COUNT(CASE WHEN t.status IN ('APPROVED', 'COMPLETED') THEN 1 END)::numeric
+              / NULLIF(COUNT(*), 0)) * 100,
+             1
+           )::float
+           FROM active_tasks t, ist
+           WHERE COALESCE(t.due_date, t.created_at::date) >= ist.today - INTERVAL '30 days'
+             AND COALESCE(t.due_date, t.created_at::date) <= ist.today),
           0
-        ) AS compliance_score_30d
+        )::float AS compliance_score_30d
     `;
 
     const result = await this.dataSource.query(sql);
@@ -409,6 +430,9 @@ export class CeoDashboardService {
     }
 
     const sql = `
+      WITH ist AS (
+        SELECT (NOW() AT TIME ZONE 'Asia/Kolkata')::date AS today
+      )
       SELECT
         c.id,
         c.client_name,
@@ -417,18 +441,20 @@ export class CeoDashboardService {
         c.assigned_auditor_id,
         crm.name as crm_name,
         auditor.name as auditor_name,
-        (SELECT COUNT(*) FROM client_branches b WHERE b.clientid = c.id AND b.isactive = true AND b.isdeleted = false) as branch_count,
-        (SELECT COUNT(*) FROM branch_compliances bc
-         JOIN client_branches b ON bc.branch_id = b.id
-         WHERE b.clientid = c.id AND bc.status = 'OVERDUE') as overdue_count,
-        (SELECT COUNT(*) FROM audits a
+        (SELECT COUNT(*)::int FROM client_branches b WHERE b.clientid = c.id AND b.isactive = true AND b.isdeleted = false) as branch_count,
+        (SELECT COUNT(*)::int FROM compliance_tasks ct, ist
+         WHERE ct.client_id = c.id
+           AND ct.status <> 'NOT_APPLICABLE'
+           AND (ct.status = 'OVERDUE'
+             OR (ct.status IN ('PENDING', 'IN_PROGRESS', 'REJECTED') AND ct.due_date < ist.today))) as overdue_count,
+        (SELECT COUNT(*)::int FROM audits a
          WHERE a.client_id = c.id AND a.status IN ('PLANNED', 'IN_PROGRESS')) as active_audits
       FROM clients c
       LEFT JOIN users crm ON c.assigned_crm_id = crm.id
       LEFT JOIN users auditor ON c.assigned_auditor_id = auditor.id
       WHERE c.is_active = true AND c.is_deleted = false
         ${searchClause}
-      ORDER BY c.client_name
+      ORDER BY overdue_count DESC, c.client_name
       LIMIT $1 OFFSET $2
     `;
 
@@ -436,31 +462,46 @@ export class CeoDashboardService {
   }
 
   /**
-   * Get CCO and CRM team performance metrics
+   * Get CCO, CRM and Auditor team performance metrics
    */
   async getCcoCrmPerformance(_query: unknown) {
     const sql = `
-      WITH team_metrics AS (
+      WITH ist AS (
+        SELECT (NOW() AT TIME ZONE 'Asia/Kolkata')::date AS today
+      ),
+      team_metrics AS (
         SELECT
           u.id as user_id,
           u.name as user_name,
           u.email,
           r.code as role_code,
-          COUNT(DISTINCT c.id) as client_count,
-          COUNT(DISTINCT b.id) as branch_count,
-          COUNT(DISTINCT CASE WHEN bc.status = 'OVERDUE' THEN bc.id END) as overdue_count,
+          COUNT(DISTINCT c.id)::int as client_count,
+          COUNT(DISTINCT b.id)::int as branch_count,
+          COUNT(DISTINCT CASE
+            WHEN ct.status = 'OVERDUE'
+              OR (ct.status IN ('PENDING', 'IN_PROGRESS', 'REJECTED') AND ct.due_date < ist.today)
+            THEN ct.id END)::int as overdue_count,
           COALESCE(
-            ROUND(AVG(CASE WHEN bc.status = 'COMPLIANT' THEN 100 ELSE 0 END), 2),
+            ROUND(
+              (COUNT(DISTINCT CASE WHEN ct.status IN ('APPROVED', 'COMPLETED') THEN ct.id END)::numeric
+               / NULLIF(COUNT(DISTINCT ct.id), 0)) * 100,
+              1
+            )::float,
             0
-          ) as compliance_score
+          )::float as compliance_score
         FROM users u
+        CROSS JOIN ist
         JOIN roles r ON u.role_id = r.id
-        LEFT JOIN clients c ON (
+        LEFT JOIN clients c ON c.is_active = true AND c.is_deleted = false AND (
           (r.code = 'CRM' AND c.assigned_crm_id = u.id) OR
-          (r.code = 'AUDITOR' AND c.assigned_auditor_id = u.id)
+          (r.code = 'AUDITOR' AND c.assigned_auditor_id = u.id) OR
+          (r.code = 'CCO' AND c.assigned_crm_id IN (
+            SELECT crm_u.id FROM users crm_u
+            WHERE crm_u.owner_cco_id = u.id AND crm_u.deleted_at IS NULL
+          ))
         )
         LEFT JOIN client_branches b ON b.clientid = c.id AND b.isactive = true AND b.isdeleted = false
-        LEFT JOIN branch_compliances bc ON bc.branch_id = b.id
+        LEFT JOIN compliance_tasks ct ON ct.client_id = c.id AND ct.status <> 'NOT_APPLICABLE'
         WHERE r.code IN ('CCO', 'CRM', 'AUDITOR') AND u.is_active = true AND u.deleted_at IS NULL
         GROUP BY u.id, u.name, u.email, r.code
       )
@@ -476,27 +517,54 @@ export class CeoDashboardService {
    */
   async getGovernanceCompliance(_query: unknown) {
     const sql = `
+      WITH ist AS (
+        SELECT (NOW() AT TIME ZONE 'Asia/Kolkata')::date AS today
+      ),
+      active_tasks AS (
+        SELECT ct.id, ct.status, ct.due_date
+        FROM compliance_tasks ct
+        INNER JOIN clients c ON c.id = ct.client_id
+          AND c.is_active = true AND c.is_deleted = false
+        WHERE ct.status <> 'NOT_APPLICABLE'
+      )
       SELECT
-        (SELECT COUNT(*) FROM audits WHERE status = 'COMPLETED') as completed_audits,
-        (SELECT COUNT(*) FROM audits WHERE status IN ('PLANNED', 'IN_PROGRESS')) as pending_audits,
-        (SELECT COUNT(*) FROM audit_observations WHERE risk = 'CRITICAL' AND status = 'OPEN') as critical_observations,
-        (SELECT COUNT(*) FROM branch_compliances WHERE status = 'COMPLIANT') as compliant_items,
-        (SELECT COUNT(*) FROM branch_compliances WHERE status = 'OVERDUE') as overdue_items,
-        (SELECT COUNT(*) FROM branch_compliances WHERE status = 'DUE_SOON') as due_soon_items,
+        (SELECT COUNT(*)::int FROM audits a
+         INNER JOIN clients c ON c.id = a.client_id AND c.is_active = true AND c.is_deleted = false
+         WHERE a.status = 'COMPLETED') as completed_audits,
+        (SELECT COUNT(*)::int FROM audits a
+         INNER JOIN clients c ON c.id = a.client_id AND c.is_active = true AND c.is_deleted = false
+         WHERE a.status IN ('PLANNED', 'IN_PROGRESS')) as pending_audits,
+        (SELECT COUNT(*)::int FROM audit_observations ao
+         INNER JOIN audits a ON a.id = ao.audit_id
+         INNER JOIN clients c ON c.id = a.client_id AND c.is_active = true AND c.is_deleted = false
+         WHERE ao.risk = 'CRITICAL' AND ao.status = 'OPEN') as critical_observations,
+        (SELECT COUNT(*)::int FROM active_tasks WHERE status IN ('APPROVED', 'COMPLETED')) as compliant_items,
+        (SELECT COUNT(*)::int FROM active_tasks t, ist
+         WHERE t.status = 'OVERDUE'
+            OR (t.status IN ('PENDING', 'IN_PROGRESS', 'REJECTED') AND t.due_date < ist.today)) as overdue_items,
+        (SELECT COUNT(*)::int FROM active_tasks t, ist
+         WHERE t.status IN ('PENDING', 'IN_PROGRESS')
+           AND t.due_date >= ist.today
+           AND t.due_date <= ist.today + INTERVAL '7 days') as due_soon_items,
         COALESCE(
           (SELECT ROUND(
-            (COUNT(CASE WHEN status = 'COMPLIANT' THEN 1 END)::numeric / NULLIF(COUNT(*), 0)) * 100,
-            2
-          ) FROM branch_compliances),
+            (COUNT(CASE WHEN status IN ('APPROVED', 'COMPLETED') THEN 1 END)::numeric / NULLIF(COUNT(*), 0)) * 100,
+            1
+          )::float FROM active_tasks),
           0
-        ) as overall_compliance_rate,
+        )::float as overall_compliance_rate,
         COALESCE(
           (SELECT ROUND(
-            (COUNT(CASE WHEN status = 'COMPLETED' THEN 1 END)::numeric / NULLIF(COUNT(*), 0)) * 100,
-            2
-          ) FROM audits WHERE due_date >= CURRENT_DATE - INTERVAL '90 days'),
+            (COUNT(CASE WHEN a.status = 'COMPLETED' THEN 1 END)::numeric / NULLIF(COUNT(*), 0)) * 100,
+            1
+          )::float
+           FROM audits a
+           CROSS JOIN ist
+           INNER JOIN clients c ON c.id = a.client_id AND c.is_active = true AND c.is_deleted = false
+           WHERE a.due_date >= ist.today - INTERVAL '90 days'
+             AND a.due_date <= ist.today),
           0
-        ) as audit_completion_rate_90d
+        )::float as audit_completion_rate_90d
     `;
 
     const result = await this.dataSource.query(sql);
@@ -504,7 +572,7 @@ export class CeoDashboardService {
   }
 
   /**
-   * Get recent escalations requiring CEO attention
+   * Get recent approval requests / escalations requiring CEO attention
    */
   async getRecentEscalations(query: {
     limit?: number | string;
@@ -529,8 +597,12 @@ export class CeoDashboardService {
         u.name as requested_by_name,
         u.email as requested_by_email,
         CASE
-          WHEN ar.target_entity_type = 'CLIENT' THEN (SELECT client_name FROM clients WHERE id = ar.target_entity_id::uuid)
-          WHEN ar.target_entity_type = 'USER' THEN (SELECT name FROM users WHERE id = ar.target_entity_id::uuid)
+          WHEN UPPER(ar.target_entity_type) = 'CLIENT' AND ar.target_entity_id::text ~ '^[0-9a-fA-F-]{36}$'
+            THEN (SELECT client_name FROM clients WHERE id = ar.target_entity_id::uuid)
+          WHEN UPPER(ar.target_entity_type) = 'USER' AND ar.target_entity_id::text ~ '^[0-9a-fA-F-]{36}$'
+            THEN (SELECT name FROM users WHERE id = ar.target_entity_id::uuid)
+          WHEN UPPER(ar.target_entity_type) = 'BRANCH' AND ar.target_entity_id::text ~ '^[0-9a-fA-F-]{36}$'
+            THEN (SELECT branchname FROM client_branches WHERE id = ar.target_entity_id::uuid)
           ELSE NULL
         END as entity_name
       FROM approval_requests ar
@@ -550,25 +622,34 @@ export class CeoDashboardService {
    * Returns compliance rate, overdue count, audit score per month
    */
   async getComplianceTrend(query: { months?: number | string }) {
-    const months = Number(query.months) || 12;
+    const months = Math.max(1, Math.min(Number(query.months) || 12, 24));
 
     const sql = `
-      WITH month_series AS (
+      WITH ist AS (
+        SELECT (NOW() AT TIME ZONE 'Asia/Kolkata')::date AS today
+      ),
+      month_series AS (
         SELECT generate_series(
-          date_trunc('month', CURRENT_DATE) - ($1 - 1) * INTERVAL '1 month',
-          date_trunc('month', CURRENT_DATE),
+          date_trunc('month', ist.today) - ($1 - 1) * INTERVAL '1 month',
+          date_trunc('month', ist.today),
           '1 month'::interval
         ) AS month_start
+        FROM ist
       ),
       monthly_compliance AS (
         SELECT
-          date_trunc('month', bc.created_at) AS month_start,
+          date_trunc('month', COALESCE(ct.due_date, ct.created_at::date)) AS month_start,
           COUNT(*) AS total,
-          COUNT(CASE WHEN bc.status = 'COMPLIANT' THEN 1 END) AS compliant,
-          COUNT(CASE WHEN bc.status = 'OVERDUE' THEN 1 END) AS overdue
-        FROM branch_compliances bc
-        WHERE bc.created_at >= date_trunc('month', CURRENT_DATE) - ($1 - 1) * INTERVAL '1 month'
-        GROUP BY date_trunc('month', bc.created_at)
+          COUNT(CASE WHEN ct.status IN ('APPROVED', 'COMPLETED') THEN 1 END) AS compliant,
+          COUNT(CASE WHEN ct.status = 'OVERDUE'
+            OR (ct.status IN ('PENDING', 'IN_PROGRESS', 'REJECTED') AND ct.due_date < ist.today)
+            THEN 1 END) AS overdue
+        FROM compliance_tasks ct
+        CROSS JOIN ist
+        INNER JOIN clients c ON c.id = ct.client_id AND c.is_active = true AND c.is_deleted = false
+        WHERE ct.status <> 'NOT_APPLICABLE'
+          AND COALESCE(ct.due_date, ct.created_at::date) >= date_trunc('month', ist.today) - ($1 - 1) * INTERVAL '1 month'
+        GROUP BY date_trunc('month', COALESCE(ct.due_date, ct.created_at::date))
       ),
       monthly_audits AS (
         SELECT
@@ -577,7 +658,9 @@ export class CeoDashboardService {
           COUNT(CASE WHEN a.status = 'COMPLETED' THEN 1 END) AS completed_audits,
           ROUND(AVG(CASE WHEN a.status = 'COMPLETED' THEN a.score ELSE NULL END)::numeric, 1) AS avg_score
         FROM audits a
-        WHERE a.due_date >= date_trunc('month', CURRENT_DATE) - ($1 - 1) * INTERVAL '1 month'
+        CROSS JOIN ist
+        INNER JOIN clients c ON c.id = a.client_id AND c.is_active = true AND c.is_deleted = false
+        WHERE a.due_date >= date_trunc('month', ist.today) - ($1 - 1) * INTERVAL '1 month'
         GROUP BY date_trunc('month', a.due_date)
       )
       SELECT
@@ -586,12 +669,12 @@ export class CeoDashboardService {
         COALESCE(mc.compliant, 0)::int AS compliant_items,
         COALESCE(mc.overdue, 0)::int AS overdue_items,
         CASE WHEN COALESCE(mc.total, 0) > 0
-          THEN ROUND((mc.compliant::numeric / mc.total) * 100, 1)
-          ELSE 0
+          THEN ROUND((mc.compliant::numeric / mc.total) * 100, 1)::float
+          ELSE 0::float
         END AS compliance_rate,
         COALESCE(ma.total_audits, 0)::int AS total_audits,
         COALESCE(ma.completed_audits, 0)::int AS completed_audits,
-        COALESCE(ma.avg_score, 0) AS avg_audit_score
+        COALESCE(ma.avg_score, 0)::float AS avg_audit_score
       FROM month_series ms
       LEFT JOIN monthly_compliance mc ON mc.month_start = ms.month_start
       LEFT JOIN monthly_audits ma ON ma.month_start = ms.month_start
@@ -610,38 +693,48 @@ export class CeoDashboardService {
     const { startDate, endDate } = this.resolveMonthBounds(query.month);
 
     const baseSql = `
+      WITH ist AS (
+        SELECT (NOW() AT TIME ZONE 'Asia/Kolkata')::date AS today
+      )
       SELECT
         b.id,
         b.branchname AS branch_name,
         c.client_name,
-        COUNT(bc.id)::int AS total_items,
-        COUNT(CASE WHEN bc.status = 'COMPLIANT' THEN 1 END)::int AS compliant_count,
-        COUNT(CASE WHEN bc.status = 'OVERDUE' THEN 1 END)::int AS overdue_count,
+        COUNT(ct.id)::int AS total_items,
+        COUNT(CASE WHEN ct.status IN ('APPROVED', 'COMPLETED') THEN 1 END)::int AS compliant_count,
+        COUNT(CASE WHEN ct.status = 'OVERDUE'
+          OR (ct.status IN ('PENDING', 'IN_PROGRESS', 'REJECTED') AND ct.due_date < ist.today)
+          THEN 1 END)::int AS overdue_count,
         COALESCE(
           ROUND(
-            (COUNT(CASE WHEN bc.status = 'COMPLIANT' THEN 1 END)::numeric / NULLIF(COUNT(bc.id), 0)) * 100,
+            (COUNT(CASE WHEN ct.status IN ('APPROVED', 'COMPLETED') THEN 1 END)::numeric / NULLIF(COUNT(ct.id), 0)) * 100,
             1
-          ),
+          )::float,
           0
-        ) AS compliance_rate,
+        )::float AS compliance_rate,
         COALESCE(
           ROUND(
-            (COUNT(CASE WHEN bc.status = 'OVERDUE' THEN 1 END)::numeric / NULLIF(COUNT(bc.id), 0)) * 100,
+            (COUNT(CASE WHEN ct.status = 'OVERDUE'
+              OR (ct.status IN ('PENDING', 'IN_PROGRESS', 'REJECTED') AND ct.due_date < ist.today)
+              THEN 1 END)::numeric / NULLIF(COUNT(ct.id), 0)) * 100,
             1
-          ),
+          )::float,
           0
-        ) AS risk_score
+        )::float AS risk_score
       FROM client_branches b
+      CROSS JOIN ist
       INNER JOIN clients c ON c.id = b.clientid
-      LEFT JOIN branch_compliances bc
-        ON bc.branch_id = b.id
-       AND ($1::date IS NULL OR bc.created_at::date >= $1::date)
-       AND ($2::date IS NULL OR bc.created_at::date < $2::date)
+      LEFT JOIN compliance_tasks ct
+        ON ct.branch_id = b.id
+       AND ct.status <> 'NOT_APPLICABLE'
+       AND ($1::date IS NULL OR COALESCE(ct.due_date, ct.created_at::date) >= $1::date)
+       AND ($2::date IS NULL OR COALESCE(ct.due_date, ct.created_at::date) < $2::date)
       WHERE b.isactive = true
         AND b.isdeleted = false
+        AND c.is_active = true
         AND c.is_deleted = false
       GROUP BY b.id, b.branchname, c.client_name
-      HAVING COUNT(bc.id) > 0
+      HAVING COUNT(ct.id) > 0
     `;
 
     const topRisk = await this.dataSource.query(
@@ -653,7 +746,7 @@ export class CeoDashboardService {
 
     const bottomRisk = await this.dataSource.query(
       `${baseSql}
-       ORDER BY risk_score ASC, overdue_count ASC, branch_name
+       ORDER BY risk_score ASC, compliance_rate DESC, overdue_count ASC, branch_name
        LIMIT $3`,
       [startDate, endDate, limit],
     );
@@ -672,12 +765,16 @@ export class CeoDashboardService {
     const months = Math.max(3, Math.min(Number(query.months) || 12, 24));
 
     const sql = `
-      WITH month_series AS (
+      WITH ist AS (
+        SELECT (NOW() AT TIME ZONE 'Asia/Kolkata')::date AS today
+      ),
+      month_series AS (
         SELECT generate_series(
-          date_trunc('month', CURRENT_DATE) - ($1 - 1) * INTERVAL '1 month',
-          date_trunc('month', CURRENT_DATE),
+          date_trunc('month', ist.today) - ($1 - 1) * INTERVAL '1 month',
+          date_trunc('month', ist.today),
           '1 month'::interval
         ) AS month_start
+        FROM ist
       ),
       monthly_audits AS (
         SELECT
@@ -686,8 +783,10 @@ export class CeoDashboardService {
           COUNT(CASE WHEN a.status = 'COMPLETED' THEN 1 END)::int AS completed_audits,
           COUNT(CASE WHEN a.status IN ('PLANNED', 'IN_PROGRESS') THEN 1 END)::int AS open_audits
         FROM audits a
+        CROSS JOIN ist
+        INNER JOIN clients c ON c.id = a.client_id AND c.is_active = true AND c.is_deleted = false
         WHERE COALESCE(a.updated_at, a.due_date, a.created_at) >=
-              date_trunc('month', CURRENT_DATE) - ($1 - 1) * INTERVAL '1 month'
+              date_trunc('month', ist.today) - ($1 - 1) * INTERVAL '1 month'
         GROUP BY date_trunc('month', COALESCE(a.updated_at, a.due_date, a.created_at))
       )
       SELECT
@@ -697,8 +796,8 @@ export class CeoDashboardService {
         COALESCE(ma.open_audits, 0)::int AS open_audits,
         CASE
           WHEN COALESCE(ma.total_audits, 0) > 0
-            THEN ROUND((ma.completed_audits::numeric / ma.total_audits) * 100, 1)
-          ELSE 0
+            THEN ROUND((ma.completed_audits::numeric / ma.total_audits) * 100, 1)::float
+          ELSE 0::float
         END AS closure_rate
       FROM month_series ms
       LEFT JOIN monthly_audits ma ON ma.month_start = ms.month_start

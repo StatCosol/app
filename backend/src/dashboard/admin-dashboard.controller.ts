@@ -99,17 +99,22 @@ export class AdminDashboardController {
     @Query('stateCode') stateCode?: string,
     @Query('from') from?: string,
     @Query('to') to?: string,
+    @Query('windowDays') windowDays?: string,
   ) {
     try {
+      const safeWindowDays = Math.max(
+        7,
+        Math.min(Number(windowDays) || 30, 90),
+      );
       // Use SQL query with state filtering
       const [result] = await this.dataSource.query(
         ADMIN_DASHBOARD_SUMMARY_SQL,
         [
           clientId || null,
           stateCode || null,
-          from ? new Date(from) : null,
-          to ? new Date(to) : null,
-          30, // windowDays for "due soon"
+          from || null,
+          to || null,
+          safeWindowDays, // windowDays for "due soon"
         ],
       );
 
@@ -178,8 +183,8 @@ export class AdminDashboardController {
       return await this.dataSource.query(ADMIN_ESCALATIONS_SQL, [
         clientId || null,
         stateCode || null,
-        from ? new Date(from) : null,
-        to ? new Date(to) : null,
+        from || null,
+        to || null,
       ]);
     } catch (error) {
       this.logger.error('Error fetching escalations:', error);
