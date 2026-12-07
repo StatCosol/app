@@ -52,6 +52,7 @@ object KioskLock {
         UserManager.DISALLOW_FACTORY_RESET,
         UserManager.DISALLOW_APPS_CONTROL,
         UserManager.DISALLOW_SAFE_BOOT,
+        UserManager.DISALLOW_CONFIG_DATE_TIME,
     )
 
     /** Hide the status/nav bars so the kiosk fills the whole screen. Call from

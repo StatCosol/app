@@ -643,7 +643,7 @@ class KioskActivity : AppCompatActivity() {
             }
         } catch (e: Exception) {
             val msg = e.message.orEmpty()
-            val status = parseHttpStatus(msg)
+            val status = com.statcosol.attendance.api.MobileAttendanceApiClient.parseHttpStatus(e)
             if (status in 400..499) {
                 handleRejectedPunch(match, msg)
                 return
@@ -701,9 +701,6 @@ class KioskActivity : AppCompatActivity() {
             "punch rejected for ${match.entry.displayName}: ${message.take(300)}",
         )
     }
-
-    private fun parseHttpStatus(msg: String): Int =
-        Regex("""\b(\d{3})\b""").find(msg)?.value?.toIntOrNull() ?: 0
 
     private fun showPunchSuccess(name: String, direction: String) {
         val isOut = direction == "OUT"

@@ -14,6 +14,8 @@ import kotlin.math.sqrt
 class FaceEmbedder(context: Context) {
 
     private val interpreter: Interpreter
+    private val interpreterLock = Any()
+    @Volatile private var closed = false
 
     init {
         val model = loadModelFile(context)
@@ -24,14 +26,15 @@ class FaceEmbedder(context: Context) {
     }
 
     private fun loadModelFile(context: Context): MappedByteBuffer {
-        val assetFileDescriptor = context.assets.openFd(MODEL_FILENAME)
-        val inputStream = FileInputStream(assetFileDescriptor.fileDescriptor)
-        val fileChannel = inputStream.channel
-        return fileChannel.map(
-            FileChannel.MapMode.READ_ONLY,
-            assetFileDescriptor.startOffset,
-            assetFileDescriptor.declaredLength,
-        )
+        return context.assets.openFd(MODEL_FILENAME).use { afd ->
+            FileInputStream(afd.fileDescriptor).use { inputStream ->
+                inputStream.channel.map(
+                    FileChannel.MapMode.READ_ONLY,
+                    afd.startOffset,
+                    afd.declaredLength,
+                )
+            }
+        }
     }
 
     fun embed(bitmap: Bitmap): FloatArray {
@@ -56,7 +59,10 @@ class FaceEmbedder(context: Context) {
         inputBuffer.rewind()
 
         val output = Array(1) { FloatArray(EMBEDDING_SIZE) }
-        interpreter.run(inputBuffer, output)
+        synchronized(interpreterLock) {
+            check(!closed) { "FaceEmbedder is closed" }
+            interpreter.run(inputBuffer, output)
+        }
 
         val embedding = output[0]
         return l2Normalize(embedding)
@@ -78,7 +84,14 @@ class FaceEmbedder(context: Context) {
         return Base64.encodeToString(bytes, Base64.NO_WRAP)
     }
 
-    fun close() = interpreter.close()
+    fun close() {
+        synchronized(interpreterLock) {
+            if (!closed) {
+                closed = true
+                interpreter.close()
+            }
+        }
+    }
 
     companion object {
         private const val MODEL_FILENAME = "mobilefacenet.tflite"
