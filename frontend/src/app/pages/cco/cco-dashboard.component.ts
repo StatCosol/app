@@ -78,7 +78,8 @@ interface OversightItem {
 })
 export class CcoDashboardComponent implements OnInit, OnDestroy {
   private readonly destroy$ = new Subject<void>();
-  private readonly reload$ = new Subject<void>();
+  private readonly reload$ = new Subject<number>();
+  private loadSeq = 0;
 
   data: CcoDashboardData = {
     pendingApprovals: 0,
@@ -139,16 +140,18 @@ export class CcoDashboardComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.loadSeq++;
     this.destroy$.next();
     this.destroy$.complete();
   }
 
   reload(): void {
+    const seq = ++this.loadSeq;
     this.loading = true;
     this.dataUnavailable = false;
     this.fatalError = '';
     this.cdr.markForCheck();
-    this.reload$.next();
+    this.reload$.next(seq);
   }
 
   goToApprovals(): void {
@@ -208,7 +211,7 @@ export class CcoDashboardComponent implements OnInit, OnDestroy {
   private setupReloadPipeline(): void {
     this.reload$
       .pipe(
-        switchMap(() => {
+        switchMap((seq) => {
           let failed = false;
           const markUnavailable = <T>(fallback: T) => {
             failed = true;
@@ -230,8 +233,10 @@ export class CcoDashboardComponent implements OnInit, OnDestroy {
             ),
           }).pipe(
             finalize(() => {
-              this.loading = false;
-              this.cdr.markForCheck();
+              if (seq === this.loadSeq) {
+                this.loading = false;
+                this.cdr.markForCheck();
+              }
             }),
             switchMap((res) => of({ ...res, failed })),
           );

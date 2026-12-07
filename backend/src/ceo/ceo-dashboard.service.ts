@@ -401,7 +401,8 @@ export class CeoDashboardService {
              1
            )::float
            FROM active_tasks t, ist
-           WHERE COALESCE(t.due_date, t.created_at::date) >= ist.today - INTERVAL '30 days'),
+           WHERE COALESCE(t.due_date, t.created_at::date) >= ist.today - INTERVAL '30 days'
+             AND COALESCE(t.due_date, t.created_at::date) <= ist.today),
           0
         )::float AS compliance_score_30d
     `;
@@ -560,7 +561,8 @@ export class CeoDashboardService {
            FROM audits a
            CROSS JOIN ist
            INNER JOIN clients c ON c.id = a.client_id AND c.is_active = true AND c.is_deleted = false
-           WHERE a.due_date >= ist.today - INTERVAL '90 days'),
+           WHERE a.due_date >= ist.today - INTERVAL '90 days'
+             AND a.due_date <= ist.today),
           0
         )::float as audit_completion_rate_90d
     `;

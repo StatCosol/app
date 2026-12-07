@@ -418,7 +418,8 @@ import {
 })
 export class AiDashboardComponent implements OnInit, OnDestroy {
   private readonly destroy$ = new Subject<void>();
-  private readonly reload$ = new Subject<void>();
+  private readonly reload$ = new Subject<number>();
+  private loadSeq = 0;
 
   loading = true;
   fatalError = '';
@@ -479,16 +480,18 @@ export class AiDashboardComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.loadSeq++;
     this.destroy$.next();
     this.destroy$.complete();
   }
 
   reload(): void {
+    const seq = ++this.loadSeq;
     this.loading = true;
     this.fatalError = '';
     this.partialWarning = '';
     this.cdr.markForCheck();
-    this.reload$.next();
+    this.reload$.next(seq);
   }
 
   dismiss(insight: AiInsight): void {
@@ -531,7 +534,7 @@ export class AiDashboardComponent implements OnInit, OnDestroy {
   private setupReloadPipeline(): void {
     this.reload$
       .pipe(
-        switchMap(() => {
+        switchMap((seq) => {
           let failed = 0;
           return forkJoin({
             status: this.ai.getStatus().pipe(
@@ -564,8 +567,10 @@ export class AiDashboardComponent implements OnInit, OnDestroy {
             ),
           }).pipe(
             finalize(() => {
-              this.loading = false;
-              this.cdr.markForCheck();
+              if (seq === this.loadSeq) {
+                this.loading = false;
+                this.cdr.markForCheck();
+              }
             }),
             switchMap((res) => of({ ...res, failed })),
           );

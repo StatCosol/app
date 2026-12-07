@@ -70,7 +70,8 @@ const RANGE_DAYS: Record<Range, number> = {
 })
 export class AdminDashboardComponent implements OnInit, OnDestroy {
   private readonly destroy$ = new Subject<void>();
-  private readonly reload$ = new Subject<void>();
+  private readonly reload$ = new Subject<number>();
+  private loadSeq = 0;
 
   dateRange: Range = '30d';
 
@@ -170,6 +171,7 @@ export class AdminDashboardComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.loadSeq++;
     this.destroy$.next();
     this.destroy$.complete();
   }
@@ -181,11 +183,12 @@ export class AdminDashboardComponent implements OnInit, OnDestroy {
   }
 
   loadAll(): void {
+    const seq = ++this.loadSeq;
     this.loading = true;
     this.fatalError = '';
     this.partialWarning = '';
     this.cdr.markForCheck();
-    this.reload$.next();
+    this.reload$.next(seq);
   }
 
   applyFilters(): void {
@@ -287,7 +290,7 @@ export class AdminDashboardComponent implements OnInit, OnDestroy {
   private setupReloadPipeline(): void {
     this.reload$
       .pipe(
-        switchMap(() => {
+        switchMap((seq) => {
           const summaryParams = this.buildSummaryParams();
           let secondaryFailed = 0;
 
@@ -319,8 +322,10 @@ export class AdminDashboardComponent implements OnInit, OnDestroy {
             ),
           }).pipe(
             finalize(() => {
-              this.loading = false;
-              this.cdr.markForCheck();
+              if (seq === this.loadSeq) {
+                this.loading = false;
+                this.cdr.markForCheck();
+              }
             }),
             switchMap((res) => of({ ...res, secondaryFailed })),
           );

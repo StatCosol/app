@@ -100,7 +100,8 @@ export class CeoDashboardComponent implements OnInit {
   private readonly dashboardService = inject(CeoDashboardService);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
-  private readonly reload$ = new Subject<void>();
+  private readonly reload$ = new Subject<number>();
+  private loadSeq = 0;
 
   loading = signal(true);
   fatalError = signal<string | null>(null);
@@ -216,16 +217,17 @@ export class CeoDashboardComponent implements OnInit {
   }
 
   loadAll(): void {
+    const seq = ++this.loadSeq;
     this.loading.set(true);
     this.fatalError.set(null);
     this.partialWarning.set(null);
-    this.reload$.next();
+    this.reload$.next(seq);
   }
 
   private setupReloadPipeline(): void {
     this.reload$
       .pipe(
-        switchMap(() => {
+        switchMap((seq) => {
           let failed = 0;
           return forkJoin({
             summary: this.dashboardService.getSummary().pipe(
@@ -293,7 +295,11 @@ export class CeoDashboardComponent implements OnInit {
               }),
             ),
           }).pipe(
-            finalize(() => this.loading.set(false)),
+            finalize(() => {
+              if (seq === this.loadSeq) {
+                this.loading.set(false);
+              }
+            }),
             switchMap((res) => of({ ...res, failed })),
           );
         }),
