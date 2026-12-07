@@ -11,7 +11,8 @@ const {AUDIT_COPILOT_SUGGESTIONS_DDL}=require('../src/audits/copilot/audit-copil
  CREATE TABLE users(id uuid PRIMARY KEY,name text);
  CREATE TABLE client_branches(id uuid PRIMARY KEY,branchname text);
  CREATE TABLE audits(id uuid PRIMARY KEY,audit_code text,client_id uuid,branch_id uuid,audit_type text,period_code text,status text,due_date date,contractor_user_id uuid,assigned_auditor_id uuid,notes text);
- CREATE TABLE audit_checklist_items(id uuid PRIMARY KEY,audit_id uuid,item_label text,doc_type text,status text,is_required boolean,linked_doc_id uuid,linked_doc_table text,evidence_revision integer DEFAULT 0);
+ CREATE TABLE audit_checklist_items(id uuid PRIMARY KEY,audit_id uuid,item_label text,doc_type text,status text,is_required boolean,linked_doc_id uuid,linked_doc_table text,evidence_revision integer DEFAULT 0,evidence_kind text DEFAULT 'DOCUMENT',automated_remarks text,automation_reviewed boolean);
+ CREATE TABLE audit_entry_sessions(audit_id uuid);
  CREATE TABLE audit_item_evidence(item_id uuid,audit_id uuid);
  CREATE TABLE audit_logs(entity_type text,entity_id uuid,action text,snapshot jsonb);
  CREATE TABLE audit_reports(id uuid DEFAULT gen_random_uuid(),audit_id uuid,status text,held_at timestamptz,updated_at timestamptz,created_at timestamptz);
