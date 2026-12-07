@@ -115,7 +115,7 @@ my_audits AS (
 ),
 items AS (
   SELECT i.audit_id, COUNT(*)::int AS total,
-         COUNT(*) FILTER (WHERE i.status = 'PENDING')::int AS pending
+         COUNT(*) FILTER (WHERE i.status IN ('PENDING','UPLOADED') OR (COALESCE(i.automated_remarks, '') <> '' AND NOT COALESCE(i.automation_reviewed, false)))::int AS pending
   FROM audit_checklist_items i JOIN my_audits a ON a.id = i.audit_id
   GROUP BY i.audit_id
 ),
@@ -123,6 +123,24 @@ reviews AS (
   SELECT r.audit_id, COUNT(DISTINCT (r.document_id, r.source_table))::int AS reviewed
   FROM audit_document_reviews r JOIN my_audits a ON a.id = r.audit_id
   GROUP BY r.audit_id
+),
+scoped_documents AS (
+  SELECT a.id AS audit_id, bd.id AS document_id, 'branch_documents' AS source_table
+  FROM my_audits a JOIN branch_documents bd ON bd.client_id=a.client_id AND bd.branch_id=a.branch_id
+    AND bd.period_year=CASE WHEN split_part(a.period_code,'-',1) ~ '^[0-9]{4}$' THEN split_part(a.period_code,'-',1)::int ELSE a.period_year END
+    AND (CASE WHEN split_part(a.period_code,'-',2) ~ '^[0-9]{1,2}$' THEN bd.period_month=split_part(a.period_code,'-',2)::int ELSE TRUE END)
+  UNION ALL
+  SELECT a.id, cd.id, 'contractor_documents'
+  FROM my_audits a JOIN contractor_documents cd ON cd.client_id=a.client_id
+    AND (a.contractor_user_id IS NULL OR cd.contractor_user_id=a.contractor_user_id)
+    AND (a.branch_id IS NULL OR cd.branch_id=a.branch_id)
+    AND (cd.audit_id=a.id OR cd.doc_month=a.period_code)
+),
+documents_pending AS (
+  SELECT d.audit_id, COUNT(*)::int AS pending
+  FROM scoped_documents d
+  WHERE NOT EXISTS (SELECT 1 FROM audit_document_reviews r WHERE r.audit_id=d.audit_id AND r.document_id=d.document_id AND r.source_table=d.source_table)
+  GROUP BY d.audit_id
 ),
 ncs AS (
   SELECT n.audit_id,
@@ -149,6 +167,7 @@ SELECT
   COALESCE(items.total, 0) AS "checklistTotal",
   COALESCE(items.pending, 0) AS "checklistPending",
   COALESCE(reviews.reviewed, 0) AS "documentsReviewed",
+  COALESCE(documents_pending.pending, 0) AS "documentsPending",
   COALESCE(ncs.to_recheck, 0) AS "correctionsToRecheck",
   COALESCE(ncs.with_others, 0) AS "correctionsWithOthers",
   ((SELECT d FROM today) - (ncs.oldest_request AT TIME ZONE 'Asia/Kolkata')::date)::int AS "oldestRequestDays",
@@ -159,6 +178,7 @@ LEFT JOIN client_branches b ON b.id = a.branch_id
 LEFT JOIN users cu ON cu.id = a.contractor_user_id
 LEFT JOIN items ON items.audit_id = a.id
 LEFT JOIN reviews ON reviews.audit_id = a.id
+LEFT JOIN documents_pending ON documents_pending.audit_id = a.id
 LEFT JOIN ncs ON ncs.audit_id = a.id
 ORDER BY a.due_date ASC NULLS LAST, a.id ASC
 LIMIT 1000;

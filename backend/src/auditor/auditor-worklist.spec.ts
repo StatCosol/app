@@ -15,6 +15,7 @@ const row = (over: Partial<WorklistRow>): WorklistRow => ({
   checklistTotal: 10,
   checklistPending: 4,
   documentsReviewed: 0,
+  documentsPending: 0,
   correctionsToRecheck: 0,
   correctionsWithOthers: 0,
   oldestRequestDays: null,
@@ -83,6 +84,7 @@ describe('auditor work list', () => {
       row({
         auditId: 'old',
         status: 'CORRECTION_PENDING',
+        checklistPending: 0,
         correctionsWithOthers: 3,
         oldestRequestDays: 12,
         waitingOnRoles: 'CONTRACTOR',
@@ -90,6 +92,7 @@ describe('auditor work list', () => {
       row({
         auditId: 'new',
         status: 'CORRECTION_PENDING',
+        checklistPending: 0,
         correctionsWithOthers: 1,
         oldestRequestDays: 0,
         waitingOnRoles: 'CLIENT',
@@ -98,6 +101,7 @@ describe('auditor work list', () => {
       row({
         auditId: 'back',
         status: 'CORRECTION_PENDING',
+        checklistPending: 0,
         correctionsWithOthers: 2,
         correctionsToRecheck: 1,
       }),
@@ -122,6 +126,7 @@ describe('auditor work list', () => {
           auditId: '2',
           daysToDue: -9,
           status: 'CORRECTION_PENDING',
+          checklistPending: 0,
           correctionsWithOthers: 1,
         }),
         row({ auditId: '3' }),
@@ -135,6 +140,27 @@ describe('auditor work list', () => {
       submittedThisMonth: 4,
     });
   });
+
+  it.each([
+    { checklistPending: 1 },
+    { documentsPending: 1 },
+    { checklistTotal: 0 },
+  ])(
+    'keeps unfinished work in Needs you despite outstanding vendor corrections: %p',
+    (unfinished) => {
+      const list = buildWorklist([
+        row({
+          status: 'CORRECTION_PENDING',
+          correctionsWithOthers: 2,
+          checklistPending: 0,
+          ...unfinished,
+        }),
+      ]);
+      expect(list.needsYou).toHaveLength(1);
+      expect(list.waiting).toHaveLength(0);
+      expect(list.needsYou[0].action).toBe('Continue audit');
+    },
+  );
 
   it('handles an auditor with nothing assigned', () => {
     expect(buildWorklist([])).toEqual({

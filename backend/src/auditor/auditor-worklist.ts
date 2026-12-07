@@ -21,6 +21,7 @@ export interface WorklistRow {
   checklistTotal: number;
   checklistPending: number;
   documentsReviewed: number;
+  documentsPending: number;
   /** Corrections uploaded and waiting for this auditor to re-check. */
   correctionsToRecheck: number;
   /** Corrections requested and not yet uploaded by the vendor or branch. */
@@ -117,7 +118,13 @@ function classify(row: WorklistRow): WorklistItem {
     };
 
   // Nothing for the auditor to do until the vendor or branch uploads.
-  if (status === 'CORRECTION_PENDING' && row.correctionsWithOthers > 0) {
+  if (
+    status === 'CORRECTION_PENDING' &&
+    row.correctionsWithOthers > 0 &&
+    row.checklistTotal > 0 &&
+    row.checklistPending === 0 &&
+    row.documentsPending === 0
+  ) {
     const days = row.oldestRequestDays;
     return {
       ...row,
@@ -136,7 +143,9 @@ function classify(row: WorklistRow): WorklistItem {
 
   const started = !NOT_STARTED.has(status);
   const action = started ? 'Continue audit' : 'Start audit';
-  const progress = started ? ` ${progressText(row)}.` : '';
+  const progress = started
+    ? ` ${progressText(row)}.${row.documentsPending > 0 ? ` ${plural(row.documentsPending, 'document')} awaiting review.` : ''}`
+    : '';
   const timing =
     row.daysToDue !== null && row.daysToDue < 0
       ? 'OVERDUE'
@@ -150,7 +159,7 @@ function classify(row: WorklistRow): WorklistItem {
     reason: timing,
     action,
     detail: `${due}.${progress}${started ? '' : ' Not started.'}`,
-    tab: null,
+    tab: row.documentsPending > 0 ? 'documents' : null,
   };
 }
 
