@@ -206,6 +206,12 @@ export class BranchDocumentsService {
     return this.docRepo.save(doc);
   }
 
+  async findById(docId: string): Promise<BranchDocumentEntity> {
+    const doc = await this.docRepo.findOne({ where: { id: docId } });
+    if (!doc) throw new NotFoundException('Document not found');
+    return doc;
+  }
+
   /* ── review (CRM / AUDITOR role) ─────────── */
 
   async review(

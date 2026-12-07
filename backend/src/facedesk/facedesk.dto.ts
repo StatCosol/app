@@ -14,13 +14,32 @@ import {
   IsArray,
   IsBoolean,
   IsIn,
+  IsNotEmpty,
   IsNumber,
   IsOptional,
   IsString,
   Max,
+  MaxLength,
   Min,
   ValidateNested,
 } from 'class-validator';
+
+export class RegisterFaceDeskDeviceDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(128)
+  installToken: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(128)
+  androidId: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  appVersion?: string;
+}
 
 export class FaceFrameDto {
   @IsOptional()

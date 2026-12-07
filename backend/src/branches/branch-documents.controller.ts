@@ -32,7 +32,7 @@ import { UpdateBranchRegistrationDto } from './dto/update-branch-registration.dt
 import { UploadBranchDocumentDto } from './dto/upload-branch-document.dto';
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
-import { ReqUser } from '../access/access-scope.service';
+import { AccessScopeService, ReqUser } from '../access/access-scope.service';
 import { makeSafeUploadOptions, assertSafeFile } from '../common/safe-upload';
 import { Throttle } from '@nestjs/throttler';
 import { AiDocumentCheckService } from '../ai/ai-document-check.service';
@@ -306,6 +306,7 @@ export class CrmBranchDocumentsController {
   constructor(
     private readonly svc: BranchDocumentsService,
     private readonly assignmentsService: AssignmentsService,
+    private readonly access: AccessScopeService,
   ) {}
 
   /** GET /api/crm/branch-documents?branchId=...&category=...&status=... */
@@ -350,6 +351,8 @@ export class CrmBranchDocumentsController {
     if (!['APPROVED', 'REJECTED'].includes(body.status)) {
       throw new BadRequestException('status must be APPROVED or REJECTED');
     }
+    const doc = await this.svc.findById(docId);
+    await this.access.assertClientAllowed(user, doc.clientId);
     return this.svc.review(
       docId,
       body.status,

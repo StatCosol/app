@@ -84,7 +84,8 @@ export class PayrollRunsService {
       .orderBy('r.created_at', 'DESC');
     excludeTestPayrollRecords(qb, ['r.title', 'r.approvalComments']);
 
-    if (user.userType === 'BRANCH' && user.branchIds?.length) {
+    if (user.userType === 'BRANCH') {
+      if (!user.branchIds?.length) return [];
       qb.andWhere('(r.branch_id IN (:...ubids) OR r.branch_id IS NULL)', {
         ubids: user.branchIds,
       });
@@ -252,9 +253,9 @@ export class PayrollRunsService {
     await this.scope.assertPayrollAccessToClient(user, run.clientId);
 
     const status = String(run.status || '').toUpperCase();
-    if (status === 'APPROVED') {
+    if (status === 'APPROVED' || status === 'SUBMITTED') {
       throw new BadRequestException(
-        `Cannot delete run in "${status}" state. Approved runs are locked.`,
+        `Cannot delete run in "${status}" state. Submitted and approved runs are locked.`,
       );
     }
 

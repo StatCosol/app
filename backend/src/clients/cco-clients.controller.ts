@@ -58,7 +58,9 @@ export class CcoClientsController {
   @ApiOperation({ summary: 'Create' })
   @Post()
   async create(@CurrentUser() user: ReqUser, @Body() dto: CreateClientDto) {
-    this.logger.log('POST /api/cco/clients', dto);
+    this.logger.log(
+      `POST /api/cco/clients clientCode=${dto.clientCode ?? ''} clientName=${dto.clientName ?? ''}`,
+    );
     const ccoId = this.ccoIdOrNull(user);
     if (ccoId) {
       if (!dto.assignedCrmId) {

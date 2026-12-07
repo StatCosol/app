@@ -35,8 +35,8 @@ export class IdleTimeoutService implements OnDestroy {
   private timeoutId: ReturnType<typeof setTimeout> | null = null;
   private alarmId: ReturnType<typeof setTimeout> | null = null;
   private warnAlarmId: ReturnType<typeof setTimeout> | null = null;
-  private rafId: number | null = null;
-  private lastRafCheck = 0;
+  private lastActivityWrite = 0;
+  private readonly ACTIVITY_THROTTLE_MS = 5 * 1000;
   private warningShown = false;
   private started = false;
   private monitoringInitialized = false;
@@ -48,12 +48,15 @@ export class IdleTimeoutService implements OnDestroy {
 
   private readonly onActivity = () => {
     if (this.loggingOut) return;
+    const now = Date.now();
+    if (now - this.lastActivityWrite < this.ACTIVITY_THROTTLE_MS) return;
     const idle = this.getIdleMs();
     if (idle >= this.idleTimeoutMs && this.auth.isLoggedIn()) {
       this.doLogout();
       return;
     }
-    this.setLastActivity(Date.now());
+    this.lastActivityWrite = now;
+    this.setLastActivity(now);
     this.warningShown = false;
     this.scheduleAlarms();
   };
@@ -72,17 +75,6 @@ export class IdleTimeoutService implements OnDestroy {
     if (this.loggingOut) return;
     this.check();
     if (!this.loggingOut) this.scheduleAlarms();
-  };
-
-  /** rAF-based polling: fires reliably when the tab is visible/painted. */
-  private readonly rafLoop = () => {
-    if (this.loggingOut) return;
-    const now = Date.now();
-    if (now - this.lastRafCheck >= this.CHECK_INTERVAL_MS) {
-      this.lastRafCheck = now;
-      this.check();
-    }
-    this.rafId = requestAnimationFrame(this.rafLoop);
   };
 
   constructor(
@@ -160,10 +152,6 @@ export class IdleTimeoutService implements OnDestroy {
 
       // Strategy 3: self-healing setTimeout chain
       this.scheduleTimeout();
-
-      // Strategy 4: requestAnimationFrame (fires reliably when tab is visible)
-      this.lastRafCheck = Date.now();
-      this.rafId = requestAnimationFrame(this.rafLoop);
     });
 
     // Immediate check on start (e.g. page was reloaded after being idle)
@@ -238,10 +226,6 @@ export class IdleTimeoutService implements OnDestroy {
       clearTimeout(this.warnAlarmId);
       this.warnAlarmId = null;
     }
-    if (this.rafId) {
-      cancelAnimationFrame(this.rafId);
-      this.rafId = null;
-    }
     this.started = false;
     this.monitoringInitialized = false;
   }
@@ -306,16 +290,36 @@ export class IdleTimeoutService implements OnDestroy {
     this.loggingOut = true;
     this.stop();
 
+    const refreshToken = this.auth.getRefreshToken();
     try { sessionStorage.removeItem(this.STORAGE_KEY); } catch {}
     sessionStorage.removeItem('accessToken');
     sessionStorage.removeItem('refreshToken');
     sessionStorage.removeItem('user');
+    sessionStorage.removeItem('encryptionKey');
     localStorage.removeItem('accessToken');
     localStorage.removeItem('refreshToken');
     localStorage.removeItem('user');
 
+    // Clear Android WebView persisted ESS session if running inside wrapper
+    try {
+      const native = (window as Window & { StatcoSession?: { postMessage(value: string): void } })
+        .StatcoSession;
+      native?.postMessage(JSON.stringify({ action: 'clear' }));
+    } catch { /* ignore */ }
+
+    // Best-effort refresh-token family revocation before navigation
+    if (refreshToken && typeof navigator?.sendBeacon === 'function') {
+      try {
+        const body = new Blob([JSON.stringify({ refreshToken })], {
+          type: 'application/json',
+        });
+        navigator.sendBeacon(`${environment.apiBaseUrl}/api/v1/auth/logout`, body);
+      } catch { /* ignore */ }
+    }
+
     // Hard redirect — bypasses Angular router entirely
     const isEss = window.location.pathname.includes('/ess/');
-    window.location.href = isEss ? '/ess/login' : '/login';
+    const prefix = window.location.pathname.startsWith('/app/') ? '/app' : '';
+    window.location.href = `${prefix}${isEss ? '/ess/login' : '/login'}`;
   }
 }

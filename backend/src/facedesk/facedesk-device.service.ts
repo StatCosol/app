@@ -115,16 +115,28 @@ export class FaceDeskDeviceService {
     clientId: string;
     branchId: string | null;
   }> {
-    const device = await this.repo.findOne({ where: { installToken } });
+    const normalizedToken =
+      typeof installToken === 'string' ? installToken.trim() : '';
+    const normalizedAndroidId =
+      typeof androidId === 'string' ? androidId.trim() : '';
+    if (!normalizedToken) {
+      throw new UnauthorizedException('Invalid install token');
+    }
+    if (!normalizedAndroidId) {
+      throw new BadRequestException('androidId is required');
+    }
+    const device = await this.repo.findOne({
+      where: { installToken: normalizedToken },
+    });
     if (!device || device.deviceStatus === 'REVOKED') {
       throw new UnauthorizedException('Invalid install token');
     }
-    if (device.androidId && androidId && device.androidId !== androidId) {
+    if (device.androidId && device.androidId !== normalizedAndroidId) {
       throw new UnauthorizedException(
         'Device already bound to another Android ID',
       );
     }
-    device.androidId = androidId || device.androidId;
+    device.androidId = normalizedAndroidId;
     device.deviceStatus = 'ONLINE';
     // Rotate the install token into a long-lived device token so a leaked
     // provision QR/token cannot be reused after first registration.
@@ -166,7 +178,14 @@ export class FaceDeskDeviceService {
     installToken: string,
     androidId?: string,
   ): Promise<FaceDeskDeviceContext> {
-    const device = await this.repo.findOne({ where: { installToken } });
+    const normalizedToken =
+      typeof installToken === 'string' ? installToken.trim() : '';
+    if (!normalizedToken) {
+      throw new UnauthorizedException('Invalid or revoked device token');
+    }
+    const device = await this.repo.findOne({
+      where: { installToken: normalizedToken },
+    });
     if (!device || device.deviceStatus === 'REVOKED') {
       throw new UnauthorizedException('Device not authorized');
     }

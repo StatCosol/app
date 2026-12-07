@@ -103,7 +103,7 @@ export class SharedFilePreviewModalComponent implements OnChanges {
     this.mode = 'none';
 
     const url = this.file?.url || '';
-    if (!url) return;
+    if (!url || !this.isSafePreviewUrl(url)) return;
 
     const mime = String(this.file?.mimeType || '').toLowerCase();
     if (mime.includes('pdf') || url.toLowerCase().endsWith('.pdf')) {
@@ -118,5 +118,20 @@ export class SharedFilePreviewModalComponent implements OnChanges {
     }
 
     this.mode = 'none';
+  }
+
+  private isSafePreviewUrl(url: string): boolean {
+    const trimmed = url.trim();
+    if (/^blob:/i.test(trimmed)) return true;
+    if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return true;
+    try {
+      const parsed = new URL(trimmed, window.location.origin);
+      return (
+        (parsed.protocol === 'https:' || parsed.protocol === 'http:') &&
+        parsed.origin === window.location.origin
+      );
+    } catch {
+      return false;
+    }
   }
 }

@@ -42,11 +42,27 @@ export class ProtectedFileService {
   open(url: string, preferredFileName?: string | null): Observable<void> {
     // Open the tab synchronously while the click's user activation is still
     // valid; navigating it after the authenticated fetch avoids the popup
-    // blocker turning every View into a download.
+    // blocker turning every View into a download. Sever opener immediately.
     const viewer = window.open('', '_blank');
+    if (viewer) {
+      try {
+        viewer.opener = null;
+      } catch {
+        // Ignore cross-context restriction.
+      }
+    }
     return this.fetch(url, preferredFileName).pipe(
       map((file) => {
-        if (viewer && !viewer.closed) {
+        const mime = (file.mimeType || '').toLowerCase();
+        const isActiveContent =
+          mime.includes('text/html') ||
+          mime.includes('image/svg') ||
+          mime.includes('xhtml') ||
+          mime.includes('javascript');
+        if (isActiveContent) {
+          if (viewer && !viewer.closed) viewer.close();
+          this.triggerDownload(file.objectUrl, file.fileName);
+        } else if (viewer && !viewer.closed) {
           viewer.location.href = file.objectUrl;
         } else {
           const opened = window.open(file.objectUrl, '_blank', 'noopener,noreferrer');
