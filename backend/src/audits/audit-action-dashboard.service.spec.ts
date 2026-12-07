@@ -172,7 +172,7 @@ describe('audit action dashboard', () => {
       }).find((a) => a.kind === 'STATUTORY'),
     ).toEqual({
       kind: 'STATUTORY',
-      text: 'Statutory checklist pending: 20 point(s) not yet answered in Telangana Factory Part B (12), Environment (3), PESO (1) and 1 more.',
+      text: 'Statutory checklist pending: 20 point(s) awaiting review in Telangana Factory Part B (12), Environment (3), PESO (1) and 1 more.',
       tab: 'statutory',
       button: 'Continue statutory checklist',
     });

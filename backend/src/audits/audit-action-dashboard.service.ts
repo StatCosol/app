@@ -86,7 +86,7 @@ function statutoryText(parts: StatutoryPending[]): string {
     .map((p) => `${p.name} (${p.pending})`)
     .join(', ');
   const more = parts.length > 3 ? ` and ${parts.length - 3} more` : '';
-  return `Statutory checklist pending: ${total} point(s) not yet answered in ${named}${more}.`;
+  return `Statutory checklist pending: ${total} point(s) awaiting review in ${named}${more}.`;
 }
 
 /** Audits with something newly received come first, then by due date. */
@@ -373,7 +373,12 @@ export class AuditActionDashboardService {
                 // Only Factory audits use the statutory catalogue.
                 factoryCatalogue
                   ? this.db.query(
-                      `SELECT s.categories, COALESCE((SELECT array_agg(w.item_id::text) FROM audit_entry_answers w WHERE w.audit_id=s.audit_id), ARRAY[]::text[]) AS answered FROM audit_entry_sessions s WHERE s.audit_id=$1`,
+                      `SELECT s.categories, COALESCE((SELECT array_agg(w.item_id::text) FROM audit_entry_answers w WHERE w.audit_id=s.audit_id AND
+                        (s.audit_mode IS DISTINCT FROM 'ONLINE' OR w.document_token = COALESCE((
+                          SELECT d.id::text || ':' || d.review_version::text FROM audit_entry_documents d
+                          WHERE d.audit_id=w.audit_id AND d.item_id=w.item_id
+                          ORDER BY d.revision DESC LIMIT 1
+                        ), ''))), ARRAY[]::text[]) AS answered FROM audit_entry_sessions s WHERE s.audit_id=$1`,
                       [a.auditId],
                     )
                   : Promise.resolve([]),
