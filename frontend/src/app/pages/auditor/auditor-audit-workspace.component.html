@@ -266,7 +266,20 @@
     @if (activeTab === 'documents') {
       <section class="card mb-5" aria-label="Document filters">
         <h2>Documents for this audit</h2>
-        <p class="section-intro">Choose a document group, then narrow the list. Client, audit period and assigned audit remain fixed to the audit shown above.</p>
+        <p class="section-intro">Pick who uploaded, or choose a document group and narrow the list. Client, audit period and assigned audit remain fixed to the audit shown above.</p>
+        @if (documentScopes.length) {
+          <div class="document-scopes" role="group" aria-label="Uploaded for this audit">
+            <p class="document-scopes__title">Uploaded for this audit</p>
+            <div class="document-scopes__list">
+              @for (scope of documentScopes; track scope.key) {
+                <button type="button" class="document-scope" [class.document-scope--active]="isDocumentScopeActive(scope)" [class.document-scope--pending]="scope.pending > 0" [attr.aria-pressed]="isDocumentScopeActive(scope)" (click)="selectDocumentScope(scope)">
+                  <span class="document-scope__name">{{ scope.label }}</span>
+                  <span class="document-scope__count">{{ scope.pending ? scope.pending + ' to review' : 'All reviewed' }} · {{ scope.total }} file(s)</span>
+                </button>
+              }
+            </div>
+          </div>
+        }
         <div class="document-filters">
           <label>Document group
             <select [(ngModel)]="documentGroup" (ngModelChange)="changeDocumentFilters('group')">
@@ -317,7 +330,7 @@
             </label>
           }
         </div>
-        <p role="status">{{ documentSelectionReady ? visibleDocuments.length + ' matching document(s) in the selected scope' : 'Select a document group and its branch / contractor to display documents.' }}</p>
+        <p role="status">{{ documentSelectionReady ? visibleDocuments.length + ' matching document(s) in the selected scope' + (visibleNeedReviewCount ? ' · ' + visibleNeedReviewCount + ' waiting for your review, listed first' : '') : (documentScopes.length ? 'Pick an uploader above, or select a document group and its branch / contractor.' : 'Select a document group and its branch / contractor to display documents.') }}</p>
         @if (documentSelectionReady && !visibleDocuments.length && !loadingDocs && !loadingEvidence) { <p>No documents match these filters. Change a filter to see other documents in this audit.</p> }
       </section>
       @if (documentsError) { <div role="alert" class="card">{{ documentsError }} <button type="button" class="standard-action btn btn-secondary" (click)="loadAuditDocuments()" title="Retry documents" aria-label="Retry documents" data-action-label="Retry documents" data-action-icon="refresh"><ui-icon name="refresh" [size]="20" /> <span>Retry documents</span></button></div> }
@@ -440,8 +453,12 @@
 
         @if (!loadingDocs && contractorDocuments.length) {
 <p class="comparison-help">Payroll comparison is optional and requires your verification. Scanned English PDFs: up to 5 pages and 10 MB. Review larger or unclear documents manually.</p>
+@let contractorRows = filteredContractorDocuments;
 <div class="document-list">
- @for (doc of filteredContractorDocuments; track doc) {
+ @for (doc of contractorRows; track doc; let docIndex = $index) {
+  @if (startsContractorBlock(contractorRows, docIndex)) {
+   <h3 class="document-contractor-heading">{{ doc.contractorName || 'No contractor specified' }} <span>{{ contractorBlockSummary(contractorRows, doc) }}</span></h3>
+  }
   <article class="document-review" [attr.aria-label]="'Review ' + (doc.title || doc.fileName)">
    <header class="document-review__heading"><div>
                   <div class="strong">{{ doc.title || doc.fileName }}</div>

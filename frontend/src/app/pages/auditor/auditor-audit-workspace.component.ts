@@ -35,6 +35,19 @@ import { auditContext } from './audit-context';
 import { ProtectedFileService } from '../../shared/files/services/protected-file.service';
 import { ConfirmDialogService } from '../../shared/ui/confirm-dialog/confirm-dialog.service';
 
+/** One uploader of documents for this audit: the branch, or one contractor at one branch. */
+interface DocumentScope {
+  key: string;
+  group: 'BRANCH' | 'CONTRACTOR';
+  branchId: string;
+  contractorId: string;
+  name: string;
+  branchName: string;
+  label?: string;
+  total: number;
+  pending: number;
+}
+
 interface ChecklistItem {
   label: string;
   done: boolean;
@@ -228,7 +241,98 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
 
   get visibleDocuments(): any[] {
     if (!this.documentSelectionReady) return [];
-    return this.matchingDocuments.filter(row => !this.documentFileFilter || String(row.id) === this.documentFileFilter);
+    const rows = this.matchingDocuments.filter(row => !this.documentFileFilter || String(row.id) === this.documentFileFilter);
+    return this.documentGroup === 'SUPPORTING' ? rows : this.orderDocuments(rows);
+  }
+
+  private documentNeedsReview(row: any): boolean {
+    return !['APPROVED', 'REJECTED', 'NOT_APPLICABLE'].includes(String(row.status || '').toUpperCase());
+  }
+
+  /**
+   * Files waiting for a decision come first, then by document type and name.
+   * When several contractors are shown together each contractor's files stay
+   * in one block, so one vendor's challan is never read as another's.
+   */
+  private orderDocuments(rows: any[]): any[] {
+    const byVendor = this.showsSeveralContractors;
+    const rank = (row: any) => this.documentNeedsReview(row) ? 0 : row.status === 'REJECTED' ? 1 : 2;
+    const text = (value: unknown) => String(value || '').toLowerCase();
+    return rows
+      .map((row, index) => ({ row, index }))
+      .sort((a, b) =>
+        (byVendor ? text(a.row.contractorName).localeCompare(text(b.row.contractorName)) : 0) ||
+        (byVendor ? String(a.row.contractorUserId || '').localeCompare(String(b.row.contractorUserId || '')) : 0) ||
+        rank(a.row) - rank(b.row) ||
+        text(this.formatLabel(this.documentType(a.row))).localeCompare(text(this.formatLabel(this.documentType(b.row)))) ||
+        text(a.row.title || a.row.fileName).localeCompare(text(b.row.title || b.row.fileName)) ||
+        a.index - b.index)
+      .map(entry => entry.row);
+  }
+
+  get showsSeveralContractors(): boolean {
+    return this.documentGroup === 'CONTRACTOR' && this.documentContractorFilter === 'ALL';
+  }
+
+  /** True for the first file of each contractor when several are listed together. */
+  startsContractorBlock(rows: any[], index: number): boolean {
+    if (!this.showsSeveralContractors) return false;
+    return index === 0 || String(rows[index - 1].contractorUserId || '') !== String(rows[index].contractorUserId || '');
+  }
+
+  contractorBlockSummary(rows: any[], row: any): string {
+    const own = rows.filter(other => String(other.contractorUserId || '') === String(row.contractorUserId || ''));
+    const pending = own.filter(other => this.documentNeedsReview(other)).length;
+    return `${own.length} file(s) · ${pending ? pending + ' to review' : 'all reviewed'}`;
+  }
+
+  get visibleNeedReviewCount(): number {
+    return this.documentGroup === 'SUPPORTING' ? 0 : this.visibleDocuments.filter(row => this.documentNeedsReview(row)).length;
+  }
+
+  /**
+   * Who has uploaded for this audit, with what is still waiting for a
+   * decision. One click selects that uploader's files; nothing is combined.
+   */
+  get documentScopes(): DocumentScope[] {
+    const scopes = new Map<string, DocumentScope>();
+    const add = (group: 'BRANCH' | 'CONTRACTOR', row: any) => {
+      const branchId = this.documentBranchId(row);
+      const contractorId = group === 'CONTRACTOR' ? String(row.contractorUserId || '__UNASSIGNED__') : '';
+      const key = `${group}|${branchId}|${contractorId}`;
+      const scope = scopes.get(key) || {
+        key, group, branchId, contractorId,
+        name: group === 'BRANCH' ? 'Branch / unit documents' : row.contractorName || row.contractorEmail || 'No contractor specified',
+        branchName: row.branchName || (branchId === '__UNASSIGNED__' ? 'No branch specified' : this.audit?.branch?.branchName || 'Audit branch'),
+        total: 0, pending: 0,
+      };
+      scope.total++;
+      if (this.documentNeedsReview(row)) scope.pending++;
+      scopes.set(key, scope);
+    };
+    this.branchDocuments.forEach(row => add('BRANCH', row));
+    this.contractorDocuments.forEach(row => add('CONTRACTOR', row));
+    const list = Array.from(scopes.values());
+    const severalBranches = new Set(list.map(scope => scope.branchId)).size > 1;
+    return list
+      .map(scope => ({ ...scope, label: severalBranches ? `${scope.name} — ${scope.branchName}` : scope.name }))
+      .sort((a, b) => (a.group === b.group ? 0 : a.group === 'BRANCH' ? -1 : 1) || a.label!.localeCompare(b.label!));
+  }
+
+  isDocumentScopeActive(scope: DocumentScope): boolean {
+    return this.documentGroup === scope.group && this.contractorDocBranchFilter === scope.branchId &&
+      (scope.group !== 'CONTRACTOR' || this.documentContractorFilter === scope.contractorId);
+  }
+
+  selectDocumentScope(scope: DocumentScope): void {
+    this.documentGroup = scope.group;
+    this.changeDocumentFilters('group');
+    this.contractorDocBranchFilter = scope.branchId;
+    this.changeDocumentFilters('branch');
+    if (scope.group === 'CONTRACTOR') {
+      this.documentContractorFilter = scope.contractorId;
+      this.changeDocumentFilters('contractor');
+    }
   }
 
   get filteredBranchDocuments(): any[] {
