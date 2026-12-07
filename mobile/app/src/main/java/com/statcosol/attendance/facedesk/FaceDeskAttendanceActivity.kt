@@ -67,6 +67,7 @@ class FaceDeskAttendanceActivity : AppCompatActivity() {
     private lateinit var embedder: FaceEmbedder
     private lateinit var detector: FaceDetector
     private lateinit var cameraExecutor: ExecutorService
+    private var captureSession: FaceCaptureSession? = null
     private lateinit var voice: KioskVoiceGuide
     private lateinit var chrome: KioskChrome
 
@@ -175,6 +176,7 @@ class FaceDeskAttendanceActivity : AppCompatActivity() {
     private fun startCamera() {
         val future = ProcessCameraProvider.getInstance(this)
         future.addListener({
+            if (isFinishing || isDestroyed) return@addListener
             try {
                 val provider = future.get()
                 // Size the stream to THIS camera before building the analysis
@@ -218,6 +220,8 @@ class FaceDeskAttendanceActivity : AppCompatActivity() {
                         }
                     },
                 )
+                captureSession?.close()
+                captureSession = session
                 analysis.setAnalyzer(cameraExecutor, session)
                 provider.unbindAll()
                 val camera = provider.bindToLifecycle(
@@ -365,6 +369,7 @@ class FaceDeskAttendanceActivity : AppCompatActivity() {
     }
 
     private fun releaseCamera() {
+        captureSession?.close()
         try {
             ProcessCameraProvider.getInstance(this).get().unbindAll()
         } catch (e: Exception) {
@@ -798,10 +803,19 @@ class FaceDeskAttendanceActivity : AppCompatActivity() {
     override fun onDestroy() {
         super.onDestroy()
         pinDialog?.dismiss(); pinDialog = null
-        voice.shutdown()
-        cameraExecutor.shutdown()
-        detector.close()
-        if (::embedder.isInitialized) embedder.close()
+        if (::voice.isInitialized) voice.shutdown()
+        if (::cameraExecutor.isInitialized) cameraExecutor.shutdown()
+        val session = captureSession
+        captureSession = null
+        val releaseResources = {
+            if (::detector.isInitialized) detector.close()
+            if (::embedder.isInitialized) embedder.close()
+        }
+        if (session != null) {
+            session.close(onDrained = releaseResources)
+        } else {
+            releaseResources()
+        }
     }
 
     companion object {
