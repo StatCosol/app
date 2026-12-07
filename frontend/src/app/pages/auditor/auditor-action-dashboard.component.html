@@ -45,7 +45,10 @@
           <option value="REPORT">Report actions / status</option>
           <option value="AI_FAILED">AI review failed</option>
           <option value="AI_READY">AI drafts ready</option>
-          <option value="CHECKLIST">Checklist to prepare</option>
+          <option value="STATUTORY">Imported statutory checklist</option>
+          <option value="REVIEW">Checklist review pending</option>
+          <option value="SITE_REVIEW">Site inspection pending</option>
+          <option value="CHECKLIST">Checklist availability / coverage</option>
           <option value="CONTINUE">Continue audit</option>
           <option value="OVERDUE">Overdue</option>
           <option value="TODAY">Due today</option>
@@ -137,7 +140,7 @@
                 <p>{{ action.text }}</p>
               </div>
               <a
-                [routerLink]="['/auditor/audits', a.auditId, 'workspace']"
+                [routerLink]="actionRoute(a, action)"
                 [queryParams]="params(a, action)"
                 [attr.aria-label]="
                   action.button + ' — ' + a.clientName + ' — ' + (a.auditCode || a.auditId)

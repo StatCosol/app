@@ -101,6 +101,70 @@ describe('audit action dashboard', () => {
       ),
     ).toBe(true);
   });
+  it('recognizes an existing template without creating audit rows', () => {
+    const actions = auditActions([], [], {
+      templateCount: 45,
+      templateItems: [],
+    });
+    expect(actions.find((a) => a.kind === 'CHECKLIST')?.text).toContain(
+      'already available',
+    );
+    expect(JSON.stringify(actions)).not.toContain('not been prepared');
+    expect(actions.some((a) => a.kind === 'REPORT')).toBe(false);
+  });
+  it('matches existing uploads against available template points before initialization', () => {
+    const actions = auditActions(
+      [],
+      [
+        {
+          id: 'd',
+          sourceTable: 'branch_documents',
+          docType: 'TRAINING',
+          fileName: 'training.pdf',
+          status: 'SUBMITTED',
+        },
+      ],
+      { templateCount: 1, templateItems: [item] },
+    );
+    expect(actions.some((a) => a.kind === 'UPLOAD')).toBe(true);
+    expect(actions.some((a) => a.kind === 'MISSING')).toBe(false);
+  });
+  it('does not request documents for site inspection points', () => {
+    const actions = auditActions(
+      [{ ...item, kind: 'SITE_INSPECTION' }],
+      [],
+      {},
+    );
+    expect(actions.some((a) => a.kind === 'MISSING')).toBe(false);
+    expect(actions.some((a) => a.kind === 'SITE_REVIEW')).toBe(true);
+  });
+  it('does not claim report readiness with unverified generated remarks', () => {
+    const actions = auditActions(
+      [
+        {
+          ...item,
+          status: 'COMPLIED',
+          automatedRemarks: 'Draft',
+          automationReviewed: false,
+        },
+      ],
+      [],
+      {},
+    );
+    expect(actions.some((a) => a.kind === 'REPORT')).toBe(false);
+    expect(actions.some((a) => a.kind === 'REVIEW')).toBe(true);
+  });
+  it('opens the previously imported Factory catalogue and preserves saved scope', () => {
+    expect(
+      auditActions([item], [], {
+        factoryCatalogue: true,
+        entryConfigured: true,
+      }).find((a) => a.kind === 'STATUTORY'),
+    ).toMatchObject({
+      tab: 'statutory',
+      button: 'Continue statutory checklist',
+    });
+  });
   it('requires an auditor before any query', async () => {
     const db = { query: jest.fn() };
     await expect(

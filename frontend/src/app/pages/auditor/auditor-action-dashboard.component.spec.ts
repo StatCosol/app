@@ -63,6 +63,23 @@ describe('Auditor action dashboard', () => {
     expect(fixture.nativeElement.querySelector('table')).toBeNull();
     expect(fixture.nativeElement.querySelector('.deadline').textContent).toContain('07 Dec 2026');
   });
+  it('opens saved statutory scope without requiring reselection', () => {
+    load([
+      {
+        ...audit,
+        actions: [
+          {
+            kind: 'STATUTORY',
+            tab: 'statutory',
+            text: 'Existing imported checklist',
+            button: 'Continue statutory checklist',
+          },
+        ],
+      },
+    ]);
+    const href = fixture.nativeElement.querySelector('.audit-card a').getAttribute('href');
+    expect(href).toContain('/auditor/entry?auditId=audit-a');
+  });
   it('uses explicit action eligibility for submitted audits with draft reports', () => {
     load();
     expect(fixture.componentInstance.count('TODAY')).toBe(1);

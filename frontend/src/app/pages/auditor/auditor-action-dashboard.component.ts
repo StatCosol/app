@@ -163,7 +163,13 @@ export class AuditorActionDashboardComponent implements OnInit, OnDestroy {
   label(value: string) {
     return value.replace(/_/g, ' ');
   }
+  actionRoute(a: DashboardAudit, action: DashboardAction) {
+    return action.tab === 'statutory'
+      ? ['/auditor/entry']
+      : ['/auditor/audits', a.auditId, 'workspace'];
+  }
   params(a: DashboardAudit, action: DashboardAction) {
+    if (action.tab === 'statutory') return { auditId: a.auditId };
     return {
       tab: action.tab,
       clientId: a.clientId,
