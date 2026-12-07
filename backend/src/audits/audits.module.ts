@@ -1,3 +1,5 @@
+import { AuditActionDashboardController } from './audit-action-dashboard.controller';
+import { AuditActionDashboardService } from './audit-action-dashboard.service';
 import { AuditProgrammeService } from './audit-programme.service';
 import { AuditProgrammeController } from './audit-programme.controller';
 import { ClientAuditAssignmentService } from './client-audit-assignment.service';
@@ -88,6 +90,7 @@ import {
     forwardRef(() => AutomationModule),
   ],
   controllers: [
+    AuditActionDashboardController,
     AuditProgrammeController,
     ClientAuditAssignmentController,
     StatutoryAuditEntryController,
@@ -110,6 +113,7 @@ import {
     AuditCopilotStatsController,
   ],
   providers: [
+    AuditActionDashboardService,
     AuditProgrammeService,
     ClientAuditAssignmentService,
     StatutoryAuditEntryService,
