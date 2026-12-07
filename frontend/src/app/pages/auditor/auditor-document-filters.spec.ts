@@ -105,6 +105,69 @@ describe('Auditor document filters', () => {
     expect(c.documentFileFilter).toBe(''); expect(c.visibleDocuments.map(d => d.id)).toEqual(['one']);
   });
 
+  it('lists each uploader once with what is waiting, and selects that uploader in one step', () => {
+    const c = setup();
+    c.audit = { status: 'IN_PROGRESS', clientId: 'client', branchId: 'branch-a', auditType: 'FACTORY' };
+    c.contractorDocuments = documents.filter(d => d.branchId === 'branch-a').map(d => ({ ...d }));
+    expect(c.documentScopes.map(s => [s.label, s.total, s.pending])).toEqual([
+      ['Branch / unit documents', 1, 1],
+      ['Vendor A', 2, 1],
+      ['Vendor B', 1, 1],
+    ]);
+    // Nothing is combined until the auditor picks an uploader.
+    expect(c.visibleDocuments).toEqual([]);
+    const vendorB = c.documentScopes[2];
+    c.selectDocumentScope(vendorB);
+    expect(c.isDocumentScopeActive(vendorB)).toBe(true);
+    expect(c.isDocumentScopeActive(c.documentScopes[1])).toBe(false);
+    expect([c.documentGroup, c.contractorDocBranchFilter, c.documentContractorFilter]).toEqual(['CONTRACTOR', 'branch-a', 'vendor-b']);
+    expect(c.visibleDocuments.map(d => d.id)).toEqual(['three']);
+    c.selectDocumentScope(c.documentScopes[0]);
+    expect(c.filteredBranchDocuments.map(d => d.id)).toEqual(['branch-doc']);
+    expect(c.filteredContractorDocuments).toEqual([]);
+  });
+
+  it('names the branch on each uploader only when an audit spans several branches', () => {
+    const c = setup();
+    expect(c.documentScopes.map(s => s.label)).toEqual([
+      'Branch / unit documents — Branch A',
+      'Vendor A — Branch A',
+      'Vendor A — Branch B',
+      'Vendor B — Branch A',
+    ]);
+  });
+
+  it('lists files waiting for review first, then by document type', () => {
+    const c = setup();
+    c.contractorDocuments = [
+      { id: 'approved', branchId: 'branch-a', contractorUserId: 'vendor-a', contractorName: 'Vendor A', docType: 'ATTENDANCE', fileName: 'a.pdf', status: 'APPROVED' },
+      { id: 'wages', branchId: 'branch-a', contractorUserId: 'vendor-a', contractorName: 'Vendor A', docType: 'WAGES', fileName: 'w.pdf', status: 'SUBMITTED' },
+      { id: 'rejected', branchId: 'branch-a', contractorUserId: 'vendor-a', contractorName: 'Vendor A', docType: 'BONUS', fileName: 'b.pdf', status: 'REJECTED' },
+      { id: 'esi', branchId: 'branch-a', contractorUserId: 'vendor-a', contractorName: 'Vendor A', docType: 'ESI', fileName: 'e.pdf', status: 'SUBMITTED' },
+    ];
+    c.documentGroup = 'CONTRACTOR'; c.contractorDocBranchFilter = 'branch-a'; c.documentContractorFilter = 'vendor-a';
+    expect(c.visibleDocuments.map(d => d.id)).toEqual(['esi', 'wages', 'rejected', 'approved']);
+    expect(c.visibleNeedReviewCount).toBe(2);
+  });
+
+  it('keeps each contractor in one block when several are shown together', () => {
+    const c = setup();
+    c.contractorDocuments = [
+      { id: 'b-pf', branchId: 'branch-a', contractorUserId: 'vendor-b', contractorName: 'Vendor B', docType: 'PF', fileName: 'b-pf.pdf', status: 'SUBMITTED' },
+      { id: 'a-done', branchId: 'branch-a', contractorUserId: 'vendor-a', contractorName: 'Vendor A', docType: 'ESI', fileName: 'a-esi.pdf', status: 'APPROVED' },
+      { id: 'b-esi', branchId: 'branch-a', contractorUserId: 'vendor-b', contractorName: 'Vendor B', docType: 'ESI', fileName: 'b-esi.pdf', status: 'SUBMITTED' },
+      { id: 'a-pf', branchId: 'branch-a', contractorUserId: 'vendor-a', contractorName: 'Vendor A', docType: 'PF', fileName: 'a-pf.pdf', status: 'SUBMITTED' },
+    ];
+    c.documentGroup = 'CONTRACTOR'; c.contractorDocBranchFilter = 'branch-a'; c.documentContractorFilter = 'ALL';
+    const rows = c.visibleDocuments;
+    expect(rows.map(d => d.id)).toEqual(['a-pf', 'a-done', 'b-esi', 'b-pf']);
+    expect(rows.map((_, i) => c.startsContractorBlock(rows, i))).toEqual([true, false, true, false]);
+    expect(c.contractorBlockSummary(rows, rows[0])).toBe('2 file(s) · 1 to review');
+    // A single contractor needs no heading.
+    c.documentContractorFilter = 'vendor-a';
+    expect(c.startsContractorBlock(c.visibleDocuments, 0)).toBe(false);
+  });
+
   it('cancels old audit responses and clears the previous documents on scope change', () => {
     const pending = new Subject<any>();
     const c = setup({ auditorListAuditDocuments: () => pending }); c.auditDocuments = documents;
