@@ -33,7 +33,11 @@ import { UploadBranchDocumentDto } from './dto/upload-branch-document.dto';
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { AccessScopeService, ReqUser } from '../access/access-scope.service';
-import { makeSafeUploadOptions, assertSafeFile } from '../common/safe-upload';
+import {
+  makeSafeUploadOptions,
+  assertSafeFile,
+  assertSafeFileOnDisk,
+} from '../common/safe-upload';
 import { Throttle } from '@nestjs/throttler';
 import { AiDocumentCheckService } from '../ai/ai-document-check.service';
 import { BranchDocumentPrecheckDto } from '../ai/dto/document-precheck.dto';
@@ -148,7 +152,7 @@ export class ClientBranchDocumentsController {
     @Body() dto: UploadBranchDocumentDto,
     @UploadedFile() file: Express.Multer.File,
   ) {
-    assertSafeFile(file);
+    assertSafeFileOnDisk(file);
     await this.branchAccess.assertBranchUserOnly(user.userId, id);
     const saved = await this.svc.upload(
       id,
@@ -175,7 +179,7 @@ export class ClientBranchDocumentsController {
     @CurrentUser() user: ReqUser,
     @UploadedFile() file: Express.Multer.File,
   ) {
-    assertSafeFile(file);
+    assertSafeFileOnDisk(file);
     // Master users cannot reupload documents
     const isMaster = await this.branchAccess.isMasterUser(user.userId);
     if (isMaster) {
@@ -482,7 +486,7 @@ export class CrmBranchRegistrationsController {
     @UploadedFile() file: Express.Multer.File,
     @Query('field') field?: string,
   ) {
-    assertSafeFile(file);
+    assertSafeFileOnDisk(file);
     if (user.roleCode === 'CRM') {
       const assigned = await this.assignmentsService.isClientAssignedToCrm(
         clientId,

@@ -1,6 +1,7 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { DataSource } from 'typeorm';
+import { CronLockService } from '../common/services/cron-lock.service';
 
 /**
  * Permanently deletes `client_deletion_archive` rows whose `purge_after`
@@ -13,10 +14,23 @@ import { DataSource } from 'typeorm';
 export class ClientArchivePurgeCronService {
   private readonly logger = new Logger(ClientArchivePurgeCronService.name);
 
-  constructor(private readonly dataSource: DataSource) {}
+  constructor(
+    private readonly dataSource: DataSource,
+    @Optional() private readonly cronLock?: CronLockService,
+  ) {}
 
   @Cron('0 0 4 * * *', { timeZone: 'Asia/Kolkata' }) // 04:00 IST daily
   async handlePurge(): Promise<void> {
+    if (this.cronLock) {
+      await this.cronLock.runExclusive('client-archive-purge-daily', () =>
+        this.executePurge(),
+      );
+      return;
+    }
+    await this.executePurge();
+  }
+
+  private async executePurge(): Promise<void> {
     this.logger.log('Starting client_deletion_archive purge…');
     try {
       const result = await this.dataSource.query(

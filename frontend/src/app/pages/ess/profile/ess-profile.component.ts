@@ -156,23 +156,26 @@ import { PageHeaderComponent } from '../../../shared/ui';
             </div>
             <div class="info-row">
               <span class="label">{{ 'Account Number' | t }}</span>
-              @if (!editing) {
+              @if (!editing || emp.bankAccount) {
 <span class="value font-mono">{{ emp.bankAccount || '-' }}</span>
 }
-              @if (editing) {
+              @if (editing && !emp.bankAccount) {
 <input autocomplete="off" id="ess-bank-account" name="bankAccount" [(ngModel)]="editForm.bankAccount" class="edit-input" [placeholder]="'Account Number' | t" />
 }
             </div>
             <div class="info-row">
               <span class="label">{{ 'IFSC' | t }}</span>
-              @if (!editing) {
+              @if (!editing || emp.ifsc) {
 <span class="value font-mono">{{ emp.ifsc || '-' }}</span>
 }
-              @if (editing) {
+              @if (editing && !emp.ifsc) {
 <input autocomplete="off" id="ess-ifsc" name="ifsc" [(ngModel)]="editForm.ifsc" class="edit-input" [placeholder]="'IFSC Code' | t" />
 }
             </div>
           </div>
+          @if (editing && (emp.bankAccount || emp.ifsc)) {
+            <p class="text-xs text-gray-500 mt-2">{{ 'Existing bank account / IFSC details can only be updated by HR or Payroll.' | t }}</p>
+          }
         </div>
 
 }
@@ -306,7 +309,9 @@ export class EssProfileComponent implements OnInit, OnDestroy {
     this.saving = true;
     this.saveSuccess = false;
     // Merge edits into profile for optimistic UI, then persist
-    const payload = { ...this.editForm };
+    const payload: Record<string, unknown> = { ...this.editForm };
+    if (this.emp.bankAccount) delete payload['bankAccount'];
+    if (this.emp.ifsc) delete payload['ifsc'];
     this.api.updateProfile(payload)
       .pipe(
         takeUntil(this.destroy$),

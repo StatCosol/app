@@ -1,12 +1,13 @@
 import { operationalDate } from '../common/operational-date';
 import { actualRegistrationSql } from '../common/actual-records';
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { DataSource } from 'typeorm';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { EscalationEntity } from './entities/escalation.entity';
 import { RiskService } from '../risk/risk.service';
+import { CronLockService } from '../common/services/cron-lock.service';
 
 /**
  * Daily cron (3 AM) — auto-escalation engine.
@@ -22,11 +23,22 @@ export class EscalationCronService {
     private readonly riskService: RiskService,
     @InjectRepository(EscalationEntity)
     private readonly escRepo: Repository<EscalationEntity>,
+    @Optional() private readonly cronLock?: CronLockService,
   ) {}
 
   // 08:30 IST (the 03:00 UTC it always ran at).
   @Cron('0 30 8 * * *', { timeZone: 'Asia/Kolkata' })
   async run(): Promise<void> {
+    if (this.cronLock) {
+      await this.cronLock.runExclusive('escalation-check-daily', () =>
+        this.executeRun(),
+      );
+      return;
+    }
+    await this.executeRun();
+  }
+
+  private async executeRun(): Promise<void> {
     this.logger.log('Starting auto-escalation check...');
 
     const month = operationalDate().slice(0, 7);

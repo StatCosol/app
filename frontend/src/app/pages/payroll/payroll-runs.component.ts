@@ -775,11 +775,16 @@ export class PayrollRunsComponent implements OnInit, OnDestroy {
       'Arrears Attendance Bonus',
       'Other Deductions',
     ];
+    const escapeCsv = (v: unknown): string => {
+      let s = v === null || v === undefined ? '' : String(v);
+      if (/^[\s]*[=+\-@\t\r]/.test(s)) s = `'${s}`;
+      return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
     // Pre-fill employee codes/names from the run's employee list
     const dataRows = this.runEmployees.map((emp) =>
-      [emp.empCode || '', emp.employeeName || '', '', '', '', '', '', '', '', '', ''].join(','),
+      [escapeCsv(emp.empCode || ''), escapeCsv(emp.employeeName || ''), '', '', '', '', '', '', '', '', ''].join(','),
     );
-    const csv = [headers.join(','), ...dataRows].join('\n');
+    const csv = '\uFEFF' + [headers.map(escapeCsv).join(','), ...dataRows].join('\n');
     const blob = new Blob([csv], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -1832,7 +1837,8 @@ export class PayrollRunsComponent implements OnInit, OnDestroy {
       ...er.map((c) => c.name),
     ];
     const escape = (v: any): string => {
-      const s = v === null || v === undefined ? '' : String(v);
+      let s = v === null || v === undefined ? '' : String(v);
+      if (/^[\s]*[=+\-@\t\r]/.test(s)) s = `'${s}`;
       if (/[",\n\r]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
       return s;
     };

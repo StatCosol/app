@@ -506,8 +506,13 @@ export class BranchRegistrationsComponent implements OnInit, OnDestroy {
       ]);
     }
 
+    const safeCsv = (raw: unknown): string => {
+      let s = String(raw ?? '');
+      if (/^[\s]*[=+\-@\t\r]/.test(s)) s = `'${s}`;
+      return `"${s.replace(/"/g, '""')}"`;
+    };
     const csv = ['"Field","Value"']
-      .concat(rows.map(([k, v]) => `"${k.replace(/"/g, '""')}","${String(v).replace(/"/g, '""')}"`))
+      .concat(rows.map(([k, v]) => `${safeCsv(k)},${safeCsv(v)}`))
       .join('\n');
 
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
