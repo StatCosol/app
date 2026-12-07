@@ -32,8 +32,16 @@ const MAGIC_BYTES: Array<{ bytes: number[]; exts: string[] }> = [
   { bytes: [0xd0, 0xcf, 0x11, 0xe0], exts: ['.xls', '.doc'] }, // OLE2 (legacy Office)
 ];
 
+const BINARY_SIGNATURE_EXTENSIONS = new Set(
+  MAGIC_BYTES.flatMap((entry) => entry.exts),
+);
+
 /**
- * Validate an uploaded file's extension and (optionally) magic bytes.
+ * Validate an uploaded file's extension and (when buffer is present) magic bytes.
+ *
+ * For known binary document/image formats, non-empty buffers must match the
+ * claimed extension's signature so disguised scripts/HTML/executables renamed
+ * to `.pdf`, `.png`, `.xlsx`, etc. are rejected.
  *
  * @param originalname  The original filename from the client
  * @param buffer        The file buffer (only needed for magic-byte check)
@@ -54,18 +62,27 @@ export function validateUploadedFile(
     );
   }
 
-  if (requireKnownSignature) {
+  const enforceSignature =
+    requireKnownSignature ||
+    (!!buffer && buffer.length > 0 && BINARY_SIGNATURE_EXTENSIONS.has(ext));
+
+  if (enforceSignature) {
     const signatures = MAGIC_BYTES.filter((m) => m.exts.includes(ext));
     const matches =
       buffer &&
-      signatures.some((m) => m.bytes.every((b, i) => buffer[i] === b));
+      signatures.some(
+        (m) =>
+          buffer.length >= m.bytes.length &&
+          m.bytes.every((b, i) => buffer[i] === b),
+      );
     const emptyZip =
       ext === '.zip' &&
       buffer &&
+      buffer.length >= 4 &&
       [0x50, 0x4b, 0x05, 0x06].every((b, i) => buffer[i] === b);
     if (!matches && !emptyZip)
       throw new BadRequestException(
-        'File content does not match the document type',
+        `File content does not match the "${ext}" document type`,
       );
   }
 

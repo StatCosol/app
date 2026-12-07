@@ -9,6 +9,7 @@ import { PayrollRunComponentValueEntity } from '../entities/payroll-run-componen
 import { PayrollClientSetupEntity } from '../entities/payroll-client-setup.entity';
 import { RegistersRecordEntity } from '../entities/registers-record.entity';
 import { BranchEntity } from '../../branches/entities/branch.entity';
+import { sanitizeEcrField } from '../../common/csv-sanitize';
 
 /**
  * PF ECR (Electronic Challan cum Return) Generator
@@ -145,8 +146,8 @@ export class PfEcrGenerator {
 
       lines.push(
         [
-          emp.uan,
-          emp.employeeName,
+          sanitizeEcrField(emp.uan),
+          sanitizeEcrField(emp.employeeName),
           grossWage,
           epfWages,
           epsWages,

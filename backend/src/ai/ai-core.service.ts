@@ -13,9 +13,14 @@ const ALGO = 'aes-256-gcm';
 const IV_LEN = 12;
 const TAG_LEN = 16;
 
-function deriveEncryptionKey(raw: string): Buffer {
+function deriveEncryptionKey(raw: string, isProd = false): Buffer {
   if (!raw) {
-    // Fallback key for dev — in production AI_ENCRYPTION_KEY env var MUST be set
+    if (isProd) {
+      throw new Error(
+        'AI_ENCRYPTION_KEY environment variable must be set in production',
+      );
+    }
+    // Fallback key for local dev/test only
     return crypto.scryptSync(DEV_AI_ENCRYPTION_PASSPHRASE, 'salt', 32);
   }
   // Accept hex-encoded 32-byte key or derive from passphrase
@@ -67,6 +72,7 @@ export class AiCoreService {
   ) {
     this.encryptionKey = deriveEncryptionKey(
       _config.get<string>('AI_ENCRYPTION_KEY', ''),
+      _config.get<string>('NODE_ENV', '') === 'production',
     );
   }
 

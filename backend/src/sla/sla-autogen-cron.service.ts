@@ -1,9 +1,10 @@
 import { actualRegistrationSql } from '../common/actual-records';
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { DataSource } from 'typeorm';
 import { SlaComplianceResolverService } from '../compliances/sla-compliance-resolver.service';
 import { SlaComplianceScheduleService } from '../compliances/sla-compliance-schedule.service';
+import { CronLockService } from '../common/services/cron-lock.service';
 
 type Priority = 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
 
@@ -20,12 +21,23 @@ export class SlaAutogenCronService {
     private readonly ds: DataSource,
     private readonly resolver: SlaComplianceResolverService,
     private readonly schedule: SlaComplianceScheduleService,
+    @Optional() private readonly cronLock?: CronLockService,
   ) {}
 
   // 08:00 IST (the 02:30 UTC it always ran at). Its date maths uses the
   // server's UTC calendar, which matches India's only after 05:30 IST.
   @Cron('0 0 8 * * *', { timeZone: 'Asia/Kolkata' })
   async runDaily(): Promise<void> {
+    if (this.cronLock) {
+      await this.cronLock.runExclusive('sla-autogen-daily', () =>
+        this.executeDaily(),
+      );
+      return;
+    }
+    await this.executeDaily();
+  }
+
+  private async executeDaily(): Promise<void> {
     this.logger.log('SLA auto-generation started...');
 
     const branches: { id: string; clientid: string }[] = await this.ds.query(

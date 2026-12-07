@@ -10,6 +10,7 @@ import { EmployeeEntity } from '../employees/entities/employee.entity';
 import { ClientEntity } from '../clients/entities/client.entity';
 import { ReqUser } from '../access/access-scope.service';
 import { excludeTestPayrollRecords } from './payroll-operational-records';
+import { formatCsvCell } from '../common/csv-sanitize';
 
 /** Run statuses considered safe to include in compliance reports. */
 const REPORTABLE_RUN_STATUSES = ['APPROVED'];
@@ -142,11 +143,11 @@ export class PayrollReportsService {
     const rows = runEmps.map((re) => {
       const emp = this.lookupEmp(empMap, re);
       return [
-        re.employeeCode,
-        `"${re.employeeName}"`,
-        `"${emp?.bankName || ''}"`,
-        emp?.bankAccount || '',
-        emp?.ifsc || '',
+        formatCsvCell(re.employeeCode),
+        formatCsvCell(re.employeeName),
+        formatCsvCell(emp?.bankName || ''),
+        formatCsvCell(emp?.bankAccount || ''),
+        formatCsvCell(emp?.ifsc || ''),
         re.netPay,
       ].join(',');
     });
@@ -266,9 +267,9 @@ export class PayrollReportsService {
       const overtimeHours = Number(r.re_ot_hours) || 0;
       return [
         i + 1,
-        r.re_employee_code,
-        `"${r.re_employee_name}"`,
-        `"${r.re_designation || ''}"`,
+        formatCsvCell(r.re_employee_code),
+        formatCsvCell(r.re_employee_name),
+        formatCsvCell(r.re_designation || ''),
         period,
         daysPresent,
         daysAbsent,
@@ -481,9 +482,9 @@ export class PayrollReportsService {
       const annualTds = Number(r.annual_tds || 0);
       return [
         i + 1,
-        r.re_employee_code,
-        `"${r.re_employee_name}"`,
-        emp?.pan || '',
+        formatCsvCell(r.re_employee_code),
+        formatCsvCell(r.re_employee_name),
+        formatCsvCell(emp?.pan || ''),
         annualGross.toFixed(2),
         Number(r.annual_deductions || 0).toFixed(2),
         Number(r.annual_net || 0).toFixed(2),

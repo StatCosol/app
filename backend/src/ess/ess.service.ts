@@ -276,7 +276,65 @@ export class EssService {
     const emp = await this.empRepo.findOne({ where: { id: empId } });
     if (!emp) throw new NotFoundException('Employee not found');
 
+    // Prevent self-service overwriting of already-configured bank details
+    // (payroll fraud vector) while still allowing first-time onboarding entry
+    // with strict format validation.
+    const incomingAccount =
+      body.bankAccount !== undefined
+        ? body.bankAccount?.trim() || null
+        : undefined;
+    const incomingIfsc =
+      body.ifsc !== undefined
+        ? body.ifsc?.trim().toUpperCase() || null
+        : undefined;
+    const incomingBankName =
+      body.bankName !== undefined ? body.bankName?.trim() || null : undefined;
+
+    if (
+      incomingAccount !== undefined &&
+      emp.bankAccount &&
+      incomingAccount !== emp.bankAccount.trim()
+    ) {
+      throw new ForbiddenException(
+        'Existing bank account cannot be changed via self-service. Please contact HR or Payroll.',
+      );
+    }
+    if (
+      incomingIfsc !== undefined &&
+      emp.ifsc &&
+      incomingIfsc !== emp.ifsc.trim().toUpperCase()
+    ) {
+      throw new ForbiddenException(
+        'Existing IFSC code cannot be changed via self-service. Please contact HR or Payroll.',
+      );
+    }
+    if (incomingAccount && !/^[A-Za-z0-9]{6,24}$/.test(incomingAccount)) {
+      throw new BadRequestException(
+        'Bank account number must be 6–24 alphanumeric characters',
+      );
+    }
+    if (incomingIfsc && !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(incomingIfsc)) {
+      throw new BadRequestException(
+        'IFSC code must match format e.g. SBIN0001234',
+      );
+    }
+    if (
+      incomingBankName &&
+      (/^[\s]*[=+\-@\t\r]/.test(incomingBankName) ||
+        incomingBankName.length > 120)
+    ) {
+      throw new BadRequestException('Invalid bank name');
+    }
+
     // Only allow safe self-service fields — no salary, role, or code changes
+    const sanitizedBody = {
+      ...body,
+      ...(incomingAccount !== undefined
+        ? { bankAccount: incomingAccount }
+        : {}),
+      ...(incomingIfsc !== undefined ? { ifsc: incomingIfsc } : {}),
+      ...(incomingBankName !== undefined ? { bankName: incomingBankName } : {}),
+    };
     const allowed: (keyof typeof body)[] = [
       'phone',
       'email',
@@ -287,8 +345,8 @@ export class EssService {
       'maritalStatus',
     ];
     for (const key of allowed) {
-      if (body[key] !== undefined) {
-        (emp[key] as string | null | undefined) = body[key] ?? null;
+      if (sanitizedBody[key] !== undefined) {
+        (emp[key] as string | null | undefined) = sanitizedBody[key] ?? null;
       }
     }
     return this.empRepo.save(emp);
@@ -1065,22 +1123,45 @@ export class EssService {
     }
 
     if (days > 0) {
-      await this.ds.query(
-        `INSERT INTO comp_off_ledger (id, client_id, employee_id, entry_date, entry_type, days, reason, ref_attendance_id, remarks, created_at)
-         VALUES (gen_random_uuid(), $1, $2, $3::date, 'ACCRUAL', $4, $5, $6, $7, NOW())`,
-        [emp.clientId, emp.id, date, days, reason, attendanceId, remarks],
-      );
+      const accrued = await this.ds.transaction(async (mgr) => {
+        // Serialize per-employee/day Comp-Off accrual so repeated checkout
+        // cycles on the same holiday or week-off cannot accrue duplicate days.
+        await mgr.query(
+          `SELECT pg_advisory_xact_lock(hashtext('comp_off:' || $1 || ':' || $2))`,
+          [emp.id, date],
+        );
+        const existing = await mgr.query(
+          `SELECT 1 FROM comp_off_ledger
+            WHERE employee_id = $1
+              AND entry_date = $2::date
+              AND entry_type = 'ACCRUAL'
+              AND reason = $3
+            LIMIT 1`,
+          [emp.id, date, reason],
+        );
+        if (existing.length > 0) {
+          return 0;
+        }
 
-      // Update leave balance
-      await this.ds.query(
-        `INSERT INTO leave_balances (id, employee_id, client_id, year, leave_type, opening, accrued, used, lapsed, available, created_at)
-         VALUES (gen_random_uuid(), $1, $2, EXTRACT(YEAR FROM $3::date)::int, 'COMP_OFF', 0, $4, 0, 0, $4, NOW())
-         ON CONFLICT (employee_id, year, leave_type)
-         DO UPDATE SET accrued = leave_balances.accrued + $4,
-                       available = leave_balances.available + $4,
-                       last_updated_at = NOW()`,
-        [emp.id, emp.clientId, date, days],
-      );
+        await mgr.query(
+          `INSERT INTO comp_off_ledger (id, client_id, employee_id, entry_date, entry_type, days, reason, ref_attendance_id, remarks, created_at)
+           VALUES (gen_random_uuid(), $1, $2, $3::date, 'ACCRUAL', $4, $5, $6, $7, NOW())`,
+          [emp.clientId, emp.id, date, days, reason, attendanceId, remarks],
+        );
+
+        // Update leave balance
+        await mgr.query(
+          `INSERT INTO leave_balances (id, employee_id, client_id, year, leave_type, opening, accrued, used, lapsed, available, created_at)
+           VALUES (gen_random_uuid(), $1, $2, EXTRACT(YEAR FROM $3::date)::int, 'COMP_OFF', 0, $4, 0, 0, $4, NOW())
+           ON CONFLICT (employee_id, year, leave_type)
+           DO UPDATE SET accrued = leave_balances.accrued + $4,
+                         available = leave_balances.available + $4,
+                         last_updated_at = NOW()`,
+          [emp.id, emp.clientId, date, days],
+        );
+        return days;
+      });
+      return accrued;
     }
     return days;
   }
@@ -1576,9 +1657,21 @@ export class EssService {
         throw new BadRequestException(
           `No leave policy found for type ${dto.leaveType}`,
         );
-      if (!policy.allowNegative && totalDays > available) {
+      const pendingRows: Array<{ pending?: string | number }> = await mgr.query(
+        `SELECT COALESCE(SUM(CAST(total_days AS DECIMAL(10,2))), 0) AS pending
+           FROM leave_applications
+          WHERE employee_id = $1
+            AND leave_type = $2
+            AND status = 'SUBMITTED'
+            AND EXTRACT(YEAR FROM from_date::date)::int = $3`,
+        [empId, dto.leaveType, yr],
+      );
+      const pendingDays =
+        parseFloat(String(pendingRows?.[0]?.pending ?? 0)) || 0;
+      const effectiveAvailable = Math.max(0, available - pendingDays);
+      if (!policy.allowNegative && totalDays > effectiveAvailable) {
         throw new BadRequestException(
-          `Insufficient leave balance. Available: ${available}, Requested: ${totalDays}`,
+          `Insufficient leave balance. Available: ${effectiveAvailable}, Requested: ${totalDays}`,
         );
       }
 

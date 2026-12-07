@@ -1163,7 +1163,9 @@ export class BranchFaceFailuresComponent implements OnInit {
     if (!this.topSubjects.length) return;
     const header = ['Subject Type', 'Name', 'Code/Contractor', 'Count', 'Avg Match %', 'Last Failed At', 'Top Reason'];
     const esc = (v: unknown): string => {
-      const s = v === null || v === undefined ? '' : String(v);
+      if (typeof v === 'number' && Number.isFinite(v)) return String(v);
+      let s = v === null || v === undefined ? '' : String(v);
+      if (/^[\s]*[=+\-@\t\r]/.test(s)) s = `'${s}`;
       return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
     };
     const lines = [header.join(',')];
