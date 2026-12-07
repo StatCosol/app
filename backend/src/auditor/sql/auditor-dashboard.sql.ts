@@ -98,6 +98,104 @@ LIMIT $7 OFFSET $8;
 `;
 
 /**
+ * GET /api/auditor/dashboard/worklist
+ * Every open audit of this auditor with what is outstanding on it.
+ * Parameters: $1=auditorUserId (JWT), $2=clientId
+ * Dates are counted in India time: the server clock is UTC, and an audit due
+ * "today" must not read as overdue before 05:30.
+ */
+export const AUDITOR_WORKLIST_SQL = `
+WITH today AS (SELECT (now() AT TIME ZONE 'Asia/Kolkata')::date AS d),
+my_audits AS (
+  SELECT a.*
+  FROM audits a
+  WHERE ${actualAuditSql()} AND a.assigned_auditor_id = $1::uuid
+    AND ($2::uuid IS NULL OR a.client_id = $2)
+    AND a.status IN (${ACTIVE_AUDIT_STATUSES})
+),
+items AS (
+  SELECT i.audit_id, COUNT(*)::int AS total,
+         COUNT(*) FILTER (WHERE i.status IN ('PENDING','UPLOADED') OR (COALESCE(i.automated_remarks, '') <> '' AND NOT COALESCE(i.automation_reviewed, false)))::int AS pending
+  FROM audit_checklist_items i JOIN my_audits a ON a.id = i.audit_id
+  GROUP BY i.audit_id
+),
+reviews AS (
+  SELECT r.audit_id, COUNT(DISTINCT (r.document_id, r.source_table))::int AS reviewed
+  FROM audit_document_reviews r JOIN my_audits a ON a.id = r.audit_id
+  GROUP BY r.audit_id
+),
+scoped_documents AS (
+  SELECT a.id AS audit_id, bd.id AS document_id, 'branch_documents' AS source_table
+  FROM my_audits a JOIN branch_documents bd ON bd.client_id=a.client_id AND bd.branch_id=a.branch_id
+    AND bd.period_year=CASE WHEN split_part(a.period_code,'-',1) ~ '^[0-9]{4}$' THEN split_part(a.period_code,'-',1)::int ELSE a.period_year END
+    AND (CASE WHEN split_part(a.period_code,'-',2) ~ '^[0-9]{1,2}$' THEN bd.period_month=split_part(a.period_code,'-',2)::int ELSE TRUE END)
+  UNION ALL
+  SELECT a.id, cd.id, 'contractor_documents'
+  FROM my_audits a JOIN contractor_documents cd ON cd.client_id=a.client_id
+    AND (a.contractor_user_id IS NULL OR cd.contractor_user_id=a.contractor_user_id)
+    AND (a.branch_id IS NULL OR cd.branch_id=a.branch_id)
+    AND (cd.audit_id=a.id OR cd.doc_month=a.period_code)
+),
+documents_pending AS (
+  SELECT d.audit_id, COUNT(*)::int AS pending
+  FROM scoped_documents d
+  WHERE NOT EXISTS (SELECT 1 FROM audit_document_reviews r WHERE r.audit_id=d.audit_id AND r.document_id=d.document_id AND r.source_table=d.source_table)
+  GROUP BY d.audit_id
+),
+ncs AS (
+  SELECT n.audit_id,
+         COUNT(*) FILTER (WHERE n.status IN ('REUPLOADED','REVERIFICATION_PENDING'))::int AS to_recheck,
+         COUNT(*) FILTER (WHERE n.status IN ('NC_RAISED','AWAITING_REUPLOAD'))::int AS with_others,
+         MIN(n.raised_at) FILTER (WHERE n.status IN ('NC_RAISED','AWAITING_REUPLOAD')) AS oldest_request,
+         STRING_AGG(DISTINCT n.requested_to_role, ',')
+           FILTER (WHERE n.status IN ('NC_RAISED','AWAITING_REUPLOAD')) AS roles
+  FROM audit_non_compliances n JOIN my_audits a ON a.id = n.audit_id
+  GROUP BY n.audit_id
+)
+SELECT
+  a.id AS "auditId",
+  a.audit_code AS "auditCode",
+  a.audit_type AS "auditType",
+  a.period_code AS "periodCode",
+  a.status,
+  a.client_id AS "clientId",
+  c.client_name AS "clientName",
+  b.branchname AS "branchName",
+  cu.name AS "contractorName",
+  TO_CHAR(a.due_date, 'YYYY-MM-DD') AS "dueDate",
+  (a.due_date - (SELECT d FROM today))::int AS "daysToDue",
+  COALESCE(items.total, 0) AS "checklistTotal",
+  COALESCE(items.pending, 0) AS "checklistPending",
+  COALESCE(reviews.reviewed, 0) AS "documentsReviewed",
+  COALESCE(documents_pending.pending, 0) AS "documentsPending",
+  COALESCE(ncs.to_recheck, 0) AS "correctionsToRecheck",
+  COALESCE(ncs.with_others, 0) AS "correctionsWithOthers",
+  ((SELECT d FROM today) - (ncs.oldest_request AT TIME ZONE 'Asia/Kolkata')::date)::int AS "oldestRequestDays",
+  ncs.roles AS "waitingOnRoles"
+FROM my_audits a
+LEFT JOIN clients c ON c.id = a.client_id
+LEFT JOIN client_branches b ON b.id = a.branch_id
+LEFT JOIN users cu ON cu.id = a.contractor_user_id
+LEFT JOIN items ON items.audit_id = a.id
+LEFT JOIN reviews ON reviews.audit_id = a.id
+LEFT JOIN documents_pending ON documents_pending.audit_id = a.id
+LEFT JOIN ncs ON ncs.audit_id = a.id
+ORDER BY a.due_date ASC NULLS LAST, a.id ASC
+LIMIT 1000;
+`;
+
+/** Audits this auditor submitted in the current India-time month. $1, $2 as above. */
+export const AUDITOR_SUBMITTED_THIS_MONTH_SQL = `
+SELECT COUNT(*)::int AS n
+FROM audits a
+WHERE ${actualAuditSql()} AND a.assigned_auditor_id = $1::uuid
+  AND ($2::uuid IS NULL OR a.client_id = $2)
+  AND a.submitted_at IS NOT NULL
+  AND DATE_TRUNC('month', a.submitted_at AT TIME ZONE 'Asia/Kolkata')
+    = DATE_TRUNC('month', now() AT TIME ZONE 'Asia/Kolkata');
+`;
+
+/**
  * C3) GET /api/auditor/dashboard/observations
  * Parameters: $1=auditorUserId (JWT), $2=clientId, $3=status, $4=risk, $5=limit, $6=offset
  */

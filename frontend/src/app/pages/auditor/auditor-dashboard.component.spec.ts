@@ -1,101 +1,196 @@
-import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { TestBed } from '@angular/core/testing';
 import { HttpClientTestingModule } from '@angular/common/http/testing';
 import { Router } from '@angular/router';
-import { AuditorObservationsService } from '../../core/auditor-observations.service';
 import { RouterTestingModule } from '@angular/router/testing';
-import { AuditorDashboardComponent } from './auditor-dashboard.component';
-import { DashboardService } from '../../core/dashboard.service';
 import { Subject } from 'rxjs';
-import { page } from 'vitest/browser';
+import { vi } from 'vitest';
+import {
+  AuditorDashboardComponent,
+  auditTypeLabel,
+  periodLabel,
+} from './auditor-dashboard.component';
+import { DashboardService } from '../../core/dashboard.service';
+import { AuditorWorklist, AuditorWorklistItem } from './auditor-dashboard.dto';
 
-describe('AuditorDashboardComponent', () => {
-  let component: AuditorDashboardComponent;
-  let fixture: ComponentFixture<AuditorDashboardComponent>;
+const item = (over: Partial<AuditorWorklistItem>): AuditorWorklistItem => ({
+  auditId: 'a1',
+  auditCode: 'AUD-1',
+  auditType: 'CONTRACTOR',
+  periodCode: '2026-11',
+  status: 'IN_PROGRESS',
+  clientId: 'c1',
+  clientName: 'Client One',
+  branchName: 'Hyderabad Factory',
+  contractorName: 'Demo Facility Services',
+  dueDate: '2026-12-20',
+  daysToDue: 13,
+  checklistTotal: 10,
+  checklistPending: 4,
+  documentsReviewed: 0,
+  correctionsToRecheck: 0,
+  correctionsWithOthers: 0,
+  oldestRequestDays: null,
+  waitingOnRoles: null,
+  reason: 'CONTINUE',
+  action: 'Continue audit',
+  detail: 'Due in 13 days. 6 of 10 checklist points done.',
+  tab: null,
+  ...over,
+});
 
-  beforeEach(async () => {
+const list = (needsYou: AuditorWorklistItem[], waiting: AuditorWorklistItem[] = [], submittedThisMonth = 0): AuditorWorklist => ({
+  needsYou,
+  waiting,
+  counts: { needsYou: needsYou.length, waiting: waiting.length, overdue: 0, submittedThisMonth },
+});
+
+describe('Auditor dashboard work list', () => {
+  afterEach(() => TestBed.resetTestingModule());
+
+  async function setup() {
     await TestBed.configureTestingModule({
       imports: [AuditorDashboardComponent, HttpClientTestingModule, RouterTestingModule],
     }).compileComponents();
-
-    fixture = TestBed.createComponent(AuditorDashboardComponent);
-    component = fixture.componentInstance;
-  });
-
-  it('should create', () => {
-    expect(component).toBeTruthy();
-  });
-
-  it('should start in loading state', () => {
-    expect(component.loading).toBe(true);
-  });
-
-  it('should have default summary values', () => {
-    expect(component.summary.assignedAuditsCount).toBe(0);
-    expect(component.summary.overdueAuditsCount).toBe(0);
-    expect(component.summary.reportsPendingCount).toBe(0);
-  });
-
-  it('should have table column definitions', () => {
-    expect(component.auditColumns.length).toBeGreaterThan(0);
-    expect(component.observationColumns.length).toBeGreaterThan(0);
-    expect(component.evidenceColumns.length).toBeGreaterThan(0);
-  });
-
-  it('should default to ACTIVE audit tab', () => {
-    expect(component.auditTab).toBe('ACTIVE');
-  });
-  it('offers Start Audit for planned assignments', () => {
-    expect(component.getAuditActionLabel({ status: 'PLANNED' } as any)).toBe('Start Audit');
-  });
-
-  it('routes follow-up and closure to scoped verification without changing records', () => {
-    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
-    const update = vi.spyOn(TestBed.inject(AuditorObservationsService), 'update');
-    const observation = { auditId: 'audit-a', observationId: 'observation-a' } as any;
-    component.followUpObservation(observation);
-    component.closeObservation(observation);
-    expect(navigate).toHaveBeenCalledTimes(2);
-    expect(navigate).toHaveBeenCalledWith(['/auditor/observations'], {
-      queryParams: { auditId: 'audit-a', observationId: 'observation-a' },
+    const requests: Subject<AuditorWorklist>[] = [];
+    vi.spyOn(TestBed.inject(DashboardService), 'getAuditorWorklist').mockImplementation(() => {
+      const request = new Subject<AuditorWorklist>();
+      requests.push(request);
+      return request;
     });
-    expect(update).not.toHaveBeenCalled();
-  });
-});
-
-describe('Dashboard assigned-client selector',()=>{
-  afterEach(()=>TestBed.resetTestingModule());
-  async function setup(){
-    await TestBed.configureTestingModule({imports:[AuditorDashboardComponent,HttpClientTestingModule,RouterTestingModule]}).compileComponents();
-    const fixture=TestBed.createComponent(AuditorDashboardComponent), component=fixture.componentInstance;
-    vi.spyOn(component,'loadAllData').mockImplementation(()=>{});
-    vi.spyOn(component,'loadReferenceData').mockImplementation(()=>{});
-    const navigate=vi.spyOn(TestBed.inject(Router),'navigate').mockResolvedValue(true);
-    const requests:Subject<any>[]=[];
-    vi.spyOn(TestBed.inject(DashboardService),'getAuditorAudits').mockImplementation(()=>{const req=new Subject<any>();requests.push(req);return req;});
-    component.loading=false;
-    const render=async()=>{fixture.changeDetectorRef.markForCheck();fixture.detectChanges();await Promise.resolve();fixture.detectChanges();};
-    await render();return{fixture,component,navigate,requests,render};
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    const fixture = TestBed.createComponent(AuditorDashboardComponent);
+    const render = async () => {
+      fixture.changeDetectorRef.markForCheck();
+      fixture.detectChanges();
+      // Not whenStable(): the open request holds a timeout timer.
+      await Promise.resolve();
+      fixture.detectChanges();
+    };
+    await render();
+    const root = fixture.nativeElement as HTMLElement;
+    const text = () => (root.textContent || '').replace(/\s+/g, ' ');
+    const figure = (label: string) =>
+      Array.from(root.querySelectorAll('.worklist-summary__item'))
+        .find((el) => el.querySelector('.worklist-summary__label')?.textContent?.trim() === label)
+        ?.querySelector('strong')?.textContent?.trim();
+    return { fixture, component: fixture.componentInstance, requests, navigate, render, root, text, figure };
   }
-  const rows=Array.from({length:35},(_,i)=>({auditId:'audit-'+i,auditCode:'AUD-'+i,clientId:'client-one',clientName:'Client One',branchId:'branch-'+(i%3),branchName:'Branch '+(i%3),auditType:'CONTRACTOR',dueDate:'2026-11-30',status:'PLANNED'}));
-  it.each([390,768,1440])('groups 35 assignments into one client choice and opens its branches at %ipx',async width=>{
-    await page.viewport(width,900);const t=await setup();t.component.loadActionableAudits();t.requests[0].next({items:rows});t.requests[0].complete();await t.render();
-    expect(t.component.quickClientOptions).toEqual([{value:'',label:'Choose an assigned client'},{value:'client-one',label:'Client One · 35 active audits'}]);
-    const root=t.fixture.nativeElement as HTMLElement;
-    const select=Array.from(root.querySelectorAll('select')).find(s=>Array.from(s.options).some(o=>o.text==='Client One · 35 active audits'))!;
-    expect(select.options).toHaveLength(2);
-    select.value=select.options[1].value;select.dispatchEvent(new Event('change'));await t.render();
-    Array.from(root.querySelectorAll('button')).find(b=>b.textContent?.trim()==='Open client branches')!.click();await t.render();
-    expect(t.navigate).toHaveBeenLastCalledWith(['/auditor/audits'],{queryParams:{clientId:'client-one'}});
-    expect(root.textContent).not.toContain('Select an audit to start');
-    expect(select.getBoundingClientRect().right).toBeLessThanOrEqual(width);
-    await page.screenshot({path:'../../../../../docs/reviews/2026-11-28/dashboard-assigned-client-'+width+'.png'});
+
+  it('shows the audits in the order the server ranked them, each with one action', async () => {
+    const t = await setup();
+    t.requests[0].next(list([
+      item({ auditId: 'r', reason: 'RECHECK', action: 'Re-check corrections', tab: 'corrected', detail: '2 corrections uploaded and waiting for your re-check. Due in 3 days.' }),
+      item({ auditId: 'o', reason: 'OVERDUE', daysToDue: -4, detail: 'Overdue by 4 days. 6 of 10 checklist points done.' }),
+      item({ auditId: 's', reason: 'START', status: 'PLANNED', action: 'Start audit', detail: 'Due in 13 days. Not started.' }),
+    ], [], 3));
+    t.requests[0].complete();
+    await t.render();
+
+    const rows = Array.from(t.root.querySelectorAll('.worklist-row'));
+    expect(rows.map((r) => r.getAttribute('data-reason'))).toEqual(['RECHECK', 'OVERDUE', 'START']);
+    expect(rows.map((r) => r.querySelector('.worklist-chip')!.textContent!.trim())).toEqual(['Re-check', 'Overdue', 'Not started']);
+    expect(rows.map((r) => r.querySelectorAll('button').length)).toEqual([1, 1, 1]);
+    expect(rows[0].textContent).toContain('Hyderabad Factory · Demo Facility Services');
+    expect(rows[0].textContent).toContain('Contractor audit · Nov 2026 · AUD-1');
+    expect(rows[0].textContent).toContain('2 corrections uploaded and waiting for your re-check.');
+    // A started audit shows progress; one not started has nothing to show.
+    expect(rows[1].querySelector('.worklist-progress')).not.toBeNull();
+    expect(rows[2].querySelector('.worklist-progress')).toBeNull();
+    expect(t.figure('Need you')).toBe('3');
+    expect(t.figure('Overdue')).toBe('1');
+    expect(t.figure('Submitted this month')).toBe('3');
+    // One client: no picker. No waiting audits: no empty second section.
+    expect(t.root.querySelector('ui-form-select')).toBeNull();
+    expect(t.text()).not.toContain('Corrections you asked for');
   });
-  it('ignores a stale client list and prevents navigation after a failed reload',async()=>{
-    const t=await setup();t.component.loadActionableAudits();t.component.loadActionableAudits();
-    t.requests[1].next({items:rows});t.requests[1].complete();t.requests[0].next({items:[{...rows[0],clientId:'stale'}]});t.requests[0].complete();
-    expect(t.component.quickClientOptions.map(o=>o.value)).toEqual(['','client-one']);
-    t.component.selectedQuickClientId='client-one';t.component.loadActionableAudits();t.component.openAssignedClient();expect(t.navigate).not.toHaveBeenCalled();
-    t.requests[2].error(new Error('load failed'));await t.render();t.component.openAssignedClient();
-    expect(t.component.quickClientsError).toBe(true);expect(t.component.selectedQuickClientId).toBe('');expect(t.navigate).not.toHaveBeenCalled();
+
+  it('opens an audit at the step that needs attention', async () => {
+    const t = await setup();
+    t.requests[0].next(list([
+      item({ auditId: 'r', reason: 'RECHECK', action: 'Re-check corrections', tab: 'corrected' }),
+      item({ auditId: 'c' }),
+    ]));
+    t.requests[0].complete();
+    await t.render();
+    const buttons = Array.from(t.root.querySelectorAll('.worklist-row button')) as HTMLButtonElement[];
+    expect(buttons.map((b) => b.textContent!.trim())).toEqual(['Re-check corrections', 'Continue audit']);
+    buttons[0].click();
+    expect(t.navigate).toHaveBeenLastCalledWith(['/auditor/audits', 'r', 'workspace'], { queryParams: { tab: 'corrected' } });
+    buttons[1].click();
+    expect(t.navigate).toHaveBeenLastCalledWith(['/auditor/audits', 'c', 'workspace'], { queryParams: {} });
+  });
+
+  it('lists audits waiting on a vendor or branch separately, and says so when nothing needs the auditor', async () => {
+    const t = await setup();
+    t.requests[0].next(list([], [
+      item({ auditId: 'w', reason: 'WAITING', status: 'CORRECTION_PENDING', action: 'View audit', tab: 'corrected', detail: '3 corrections with the contractor, oldest requested 12 days ago.' }),
+    ]));
+    t.requests[0].complete();
+    await t.render();
+    expect(t.text()).toContain('Nothing needs you right now');
+    expect(t.text()).toContain('Your open audits are waiting on corrections from others.');
+    expect(t.figure('Waiting on others')).toBe('1');
+    const waiting = t.root.querySelector('.worklist--quiet .worklist-row')!;
+    expect(waiting.textContent).toContain('3 corrections with the contractor, oldest requested 12 days ago.');
+    expect(waiting.querySelector('.worklist-progress')).toBeNull();
+  });
+
+  it('offers a client picker only when there are several clients, and filters both lists and the figures', async () => {
+    const t = await setup();
+    t.requests[0].next(list(
+      [item({ auditId: '1' }), item({ auditId: '2', clientId: 'c2', clientName: 'Client Two', daysToDue: -1, reason: 'OVERDUE' })],
+      [item({ auditId: '3', clientId: 'c2', clientName: 'Client Two', reason: 'WAITING' })],
+    ));
+    t.requests[0].complete();
+    await t.render();
+    expect(t.component.clientOptions).toEqual([
+      { value: '', label: 'All clients (3)' },
+      { value: 'c1', label: 'Client One (1)' },
+      { value: 'c2', label: 'Client Two (2)' },
+    ]);
+    expect(t.root.querySelector('ui-form-select')).not.toBeNull();
+    t.component.clientFilter = 'c1';
+    t.component.applyClientFilter();
+    await t.render();
+    expect(t.root.querySelectorAll('.worklist-row').length).toBe(1);
+    expect(t.figure('Need you')).toBe('1');
+    expect(t.figure('Waiting on others')).toBe('0');
+    expect(t.figure('Overdue')).toBe('0');
+  });
+
+  it('says plainly when the list cannot be loaded and retries on request', async () => {
+    const t = await setup();
+    t.requests[0].error({ error: { message: ['not a string'] } });
+    await t.render();
+    expect(t.text()).toContain('Your audits could not be loaded.');
+    expect(t.root.querySelector('.worklist-row')).toBeNull();
+    (Array.from(t.root.querySelectorAll('button')).find((b) => b.textContent!.trim() === 'Try again') as HTMLButtonElement).click();
+    expect(t.requests.length).toBe(2);
+    t.requests[1].next(list([item({})]));
+    t.requests[1].complete();
+    await t.render();
+    expect(t.root.querySelectorAll('.worklist-row').length).toBe(1);
+    expect(t.text()).not.toContain('could not be loaded');
+  });
+
+  it('ignores a slow earlier reply once a newer load has started', async () => {
+    const t = await setup();
+    t.component.load();
+    t.requests[1].next(list([item({ auditId: 'new' })]));
+    t.requests[1].complete();
+    t.requests[0].next(list([item({ auditId: 'stale' }), item({ auditId: 'stale-2' })]));
+    await t.render();
+    expect(t.component.needsYou.map((i) => i.auditId)).toEqual(['new']);
+  });
+
+  it('writes audit types and periods in plain words', () => {
+    expect(auditTypeLabel('CONTRACTOR')).toBe('Contractor audit');
+    expect(auditTypeLabel('SHOPS_ESTABLISHMENT')).toBe('Shops & Establishments audit');
+    expect(auditTypeLabel('FSSAI')).toBe('FSSAI audit');
+    expect(auditTypeLabel(null)).toBe('');
+    expect(periodLabel('2026-11')).toBe('Nov 2026');
+    expect(periodLabel('2026-Q3')).toBe('2026-Q3');
+    expect(periodLabel('2026-13')).toBe('2026-13');
+    expect(periodLabel(null)).toBe('');
   });
 });

@@ -1,503 +1,122 @@
-<div class="max-w-7xl mx-auto px-4 sm:px-6 py-6">
+<div class="worklist-page">
+  <ui-page-header
+    title="Your audits"
+    subtitle="What needs you first, then what you are waiting on."
+    icon="clipboard-check">
+    <ui-button variant="secondary" [routerLink]="['/auditor/audits']" icon="eye" [iconOnly]="false" label="All assigned audits">All assigned audits</ui-button>
+  </ui-page-header>
+
   @if (loading) {
-<ui-loading-spinner text="Loading dashboard..."></ui-loading-spinner>
-}
-
-  @if (!loading && summary) {
-
-    @if (errorMsg) {
-<div class="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg mb-6 flex items-center justify-between">
+    <ui-loading-spinner text="Loading your audits..."></ui-loading-spinner>
+  } @else if (errorMsg) {
+    <div class="worklist-error" role="alert">
       <span>{{ errorMsg }}</span>
-      <button type="button" (click)="errorMsg = null; loadAllData()" class="standard-action text-red-800 font-semibold hover:underline ml-4" title="Retry" aria-label="Retry" data-action-label="Retry" data-action-icon="refresh"><ui-icon name="refresh" [size]="20" /> <span>Retry</span></button>
+      <ui-button variant="secondary" size="sm" (clicked)="load()" icon="refresh" [iconOnly]="false" label="Try again">Try again</ui-button>
     </div>
-}
-
-    <ui-page-header title="AuditXpert Workboard" icon="clipboard-check">
-      <ui-button variant="primary" [routerLink]="['/auditor/audits']" icon="eye" [iconOnly]="false" label="Open assigned clients">Open assigned clients</ui-button>
-    </ui-page-header>
-
-    <div class="card dashboard-priority mb-6">
-      <div>
-        <div class="dashboard-priority__eyebrow">Recommended next step</div>
-        <h2>{{ priorityAction.title }}</h2>
-        <p>{{ priorityAction.detail }}</p>
+  } @else {
+    <!-- How am I doing: one compact line, not a wall of tiles. -->
+    <div class="worklist-summary" role="group" aria-label="Summary">
+      <div class="worklist-summary__item worklist-summary__item--strong">
+        <span class="worklist-summary__label">Need you</span>
+        <strong>{{ needsYou.length }}</strong>
       </div>
-      <div class="dashboard-priority__actions">
-        <div class="dashboard-priority__meta">{{ totalUrgentItems }} active work item(s)</div>
-        <ui-button variant="primary" (clicked)="openPriorityAction()" icon="eye" [iconOnly]="false" label="Open Priority Queue">Open Priority Queue</ui-button>
+      <div class="worklist-summary__item">
+        <span class="worklist-summary__label">Waiting on others</span>
+        <strong>{{ waiting.length }}</strong>
       </div>
-    </div>
-
-    <details class="card mb-6 dashboard-filters">
-      <summary>
-        <span class="card-title">Filters</span>
-        <span class="text-sm text-gray-500">{{ activeFilterSummary }}</span>
-      </summary>
-
-      <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 items-end mt-4">
+      <div class="worklist-summary__item" [class.worklist-summary__item--alert]="overdueShown > 0">
+        <span class="worklist-summary__label">Overdue</span>
+        <strong>{{ overdueShown }}</strong>
+      </div>
+      <a class="worklist-summary__item worklist-summary__item--link" [routerLink]="['/auditor/reports']">
+        <span class="worklist-summary__label">Submitted this month</span>
+        <strong>{{ worklist.counts.submittedThisMonth }}</strong>
+      </a>
+      @if (showClientFilter) {
         <ui-form-select
+          class="worklist-summary__filter"
           label="Client"
-          [(ngModel)]="filter.clientId"
-          [options]="clientOptions">
+          [options]="clientOptions"
+          [(ngModel)]="clientFilter"
+          (ngModelChange)="applyClientFilter()">
         </ui-form-select>
-        <ui-form-select
-          label="Audit Type"
-          [(ngModel)]="filter.auditType"
-          [options]="auditTypeOptions">
-        </ui-form-select>
-        <ui-form-input
-          label="Due from"
-          type="date"
-          [(ngModel)]="filter.fromDate"
-          placeholder="YYYY-MM-DD">
-        </ui-form-input>
-        <div class="field-action-group">
-        <ui-form-input class="action-field"
-          label="Due to"
-          type="date"
-          [(ngModel)]="filter.toDate"
-          placeholder="YYYY-MM-DD">
-        </ui-form-input>
-        <div class="attached-actions">
-          <ui-button variant="primary" (clicked)="applyFilters()" icon="search" [iconOnly]="false" label="Apply">Apply</ui-button>
-          <ui-button variant="secondary" (clicked)="resetFilters()" icon="undo" [iconOnly]="false" label="Reset">Reset</ui-button>
-        </div>
-        </div>
-      </div>
-    </details>
-
-    <app-audit-schedules />
-
-    <div class="kpi-cards-grid-6">
-      <ui-kpi-tile label="Assigned component audits" [value]="summary.totalAssigned" color="blue" detail="Individual audit components within your schedules" (tileClick)="drillAssignedAudits()">
-        <svg slot="icon" width="24" height="24" fill="none" stroke="#3b82f6" stroke-width="2" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4"/>
-        </svg>
-      </ui-kpi-tile>
-
-      <ui-kpi-tile label="Planned" [value]="summary.pending" color="amber" detail="Assigned audits ready to start" (tileClick)="drillPending()">
-        <svg slot="icon" width="24" height="24" fill="none" stroke="#f59e0b" stroke-width="2" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/>
-        </svg>
-      </ui-kpi-tile>
-
-      <ui-kpi-tile label="In Progress" [value]="summary.inProgress" color="blue" detail="Audits that need continued review" (tileClick)="drillInProgress()">
-        <svg slot="icon" width="24" height="24" fill="none" stroke="#3b82f6" stroke-width="2" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/>
-        </svg>
-      </ui-kpi-tile>
-
-      <ui-kpi-tile label="Submitted" [value]="summary.submitted" color="emerald" detail="Already sent forward for review" (tileClick)="drillSubmitted()">
-        <svg slot="icon" width="24" height="24" fill="none" stroke="#10b981" stroke-width="2" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/>
-        </svg>
-      </ui-kpi-tile>
-
-      <ui-kpi-tile label="Reverification" [value]="summary.reverificationPending" color="violet" detail="Corrections waiting for you" (tileClick)="drillReverification()">
-        <svg slot="icon" width="24" height="24" fill="none" stroke="#8b5cf6" stroke-width="2" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
-        </svg>
-      </ui-kpi-tile>
-
-      <ui-kpi-tile label="Closed" [value]="summary.closed" color="emerald" detail="Audit cycles fully wrapped up" (tileClick)="drillClosed()">
-        <svg slot="icon" width="24" height="24" fill="none" stroke="#10b981" stroke-width="2" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/>
-        </svg>
-      </ui-kpi-tile>
-    </div>
-
-    <div class="flex gap-4 flex-wrap mb-6 text-sm">
-      <button class="standard-action" (click)="openStatusQueue('CORRECTION_PENDING')">Waiting for stakeholder corrections: {{ summary.correctionPending }}</button>
-      <button class="standard-action" (click)="openStatusQueue('COMPLETED')">Completed / pending submission: {{ summary.completed }}</button>
-    </div>
-
-    <!-- Phase 1: Quick Audit Selector -->
-    <div class="card mb-6 border-l-4 border-brand-500">
-      <div class="flex items-start justify-between gap-4 flex-wrap mb-3">
-        <div>
-          <h3 class="card-title mb-1">Start with your assigned client</h3>
-        </div>
-        <button type="button"
-                class="relative inline-flex items-center gap-2 px-3 py-2 text-sm font-medium rounded-lg border border-gray-200 hover:border-amber-300 hover:bg-amber-50 transition-colors"
-                (click)="openAlertPopup()">
-          <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"/></svg>
-          Timeline Alerts
-          @if (alertItems.length > 0) {
-<span
-                class="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 text-xs font-semibold rounded-full bg-red-500 text-white">
-            {{ alertItems.length }}
-          </span>
-}
-        </button>
-      </div>
-      <div class="field-action-group">
-        <ui-form-select class="action-field"
-          label="Assigned client"
-          [(ngModel)]="selectedQuickClientId"
-          [options]="quickClientOptions">
-        </ui-form-select>
-        <div class="attached-actions"><ui-button variant="primary" [disabled]="quickClientsLoading || !selectedQuickClientId" (clicked)="openAssignedClient()" icon="eye" [iconOnly]="false" label="Open client branches">
-          Open client branches
-        </ui-button></div>
-      </div>
-      @if (quickClientsError) {
-        <p class="text-red-700 mt-3" role="alert">Assigned clients could not be loaded.</p>
-        <ui-button variant="secondary" (clicked)="loadActionableAudits()" icon="refresh" label="Retry assigned clients">Retry</ui-button>
       }
     </div>
 
-    <div class="dashboard-grid-2 mb-6">
-      <div class="card">
-        <div class="flex items-start justify-between gap-4 mb-4">
-          <div>
-            <h3 class="card-title mb-1">Upcoming Schedule</h3>
-            <p class="text-sm text-gray-600">The next audits that are not yet due.</p>
-          </div>
-          <div class="text-sm text-gray-500">{{ upcomingDue.length }} upcoming</div>
-        </div>
+    <section class="worklist-section" aria-labelledby="needs-you-heading">
+      <header class="worklist-section__head">
+        <h2 id="needs-you-heading">Needs you</h2>
+        <p>Most urgent first. Each audit opens at the step that needs attention.</p>
+      </header>
 
-        @if (upcomingShown.length > 0) {
-<div class="overflow-x-auto">
-          <table class="min-w-full divide-y divide-gray-200">
-            <thead class="bg-gray-50">
-              <tr>
-                <th class="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Client</th>
-                <th class="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Branch</th>
-                <th class="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Contractor</th>
-                <th class="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Type</th>
-                <th class="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Period</th>
-                <th class="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Due</th>
-                <th class="px-4 py-2 text-center text-xs font-medium text-gray-500 uppercase">Status</th>
-                <th class="px-4 py-2 text-center text-xs font-medium text-gray-500 uppercase">Action</th>
-              </tr>
-            </thead>
-            <tbody class="bg-white divide-y divide-gray-200">
-              @for (a of upcomingShown; track a.id) {
-<tr>
-                <td class="px-4 py-2 text-sm">{{ a.clientName }}</td>
-                <td class="px-4 py-2 text-sm">{{ auditContext(a).branch }}</td>
-                <td class="px-4 py-2 text-sm">{{ auditContext(a).contractor }}</td>
-                <td class="px-4 py-2 text-sm">{{ formatAuditType(a.auditType) }}</td>
-                <td class="px-4 py-2 text-sm">{{ a.periodCode }}</td>
-                <td class="px-4 py-2 text-sm whitespace-nowrap">{{ a.dueDate ? (a.dueDate | date:"mediumDate") : "—" }}</td>
-                <td class="px-4 py-2 text-center"><ui-status-badge [status]="formatStatus(a.status)"></ui-status-badge></td>
-                <td class="px-4 py-2 text-center">
-                  <ui-button variant="primary" size="sm" (clicked)="openAudit({ auditId: a.id })" icon="eye" [iconOnly]="false" label="Open">Open</ui-button>
-                </td>
-              </tr>
-}
-            </tbody>
-          </table>
-        </div>
-}
-
-        @if (upcomingDue.length > upcomingLimit) {
-<p class="mt-3 text-sm text-gray-600">{{ upcomingDue.length - upcomingLimit }} more in assigned schedules.</p>
-}
-
-        @if (upcomingShown.length === 0) {
-<ui-empty-state
-         
-          title="No upcoming audits"
-          description="Nothing assigned is due later. Overdue audits are listed in assigned schedules.">
+      @if (needsYou.length === 0) {
+        <ui-empty-state
+          title="Nothing needs you right now"
+          [description]="waiting.length ? 'Your open audits are waiting on corrections from others.' : 'You have no open audits assigned.'">
         </ui-empty-state>
-}
-      </div>
+      } @else {
+        <ol class="worklist">
+          @for (item of needsYou; track item.auditId) {
+            <li class="worklist-row" [attr.data-reason]="item.reason">
+              <span class="worklist-chip" [attr.data-reason]="item.reason">{{ reasonLabel(item) }}</span>
+              <div class="worklist-row__main">
+                <h3>{{ item.clientName || 'Client' }}</h3>
+                @if (place(item)) {
+                  <p class="worklist-row__place">{{ place(item) }}</p>
+                }
+                <p class="worklist-row__kind">{{ kind(item) }}</p>
+                <p class="worklist-row__detail">{{ item.detail }}</p>
+                @if (item.reason !== 'START' && donePercent(item) !== null) {
+                  <div class="worklist-progress" role="img"
+                    [attr.aria-label]="donePercent(item) + '% of checklist points done'">
+                    <span [style.width.%]="donePercent(item)"></span>
+                  </div>
+                }
+              </div>
+              <ui-button
+                class="worklist-row__action"
+                variant="primary"
+                (clicked)="open(item)"
+                [label]="item.action + ': ' + (item.clientName || 'audit') + (place(item) ? ', ' + place(item) : '')">{{ item.action }}</ui-button>
+            </li>
+          }
+        </ol>
+      }
+    </section>
 
-      <div class="card">
-        <div class="flex items-start justify-between gap-4 mb-4">
-          <div>
-            <h3 class="card-title mb-1">Recently Submitted</h3>
-            <p class="text-sm text-gray-600">Audits already sent for downstream review.</p>
-          </div>
-          <div class="text-sm text-gray-500">{{ recentSubmitted.length }} audit(s)</div>
-        </div>
+    @if (waiting.length > 0) {
+      <section class="worklist-section" aria-labelledby="waiting-heading">
+        <header class="worklist-section__head">
+          <h2 id="waiting-heading">Waiting on others</h2>
+          <p>Corrections you asked for that have not come back. Longest outstanding first.</p>
+        </header>
+        <ol class="worklist worklist--quiet">
+          @for (item of waiting; track item.auditId) {
+            <li class="worklist-row" data-reason="WAITING">
+              <span class="worklist-chip" data-reason="WAITING">{{ reasonLabel(item) }}</span>
+              <div class="worklist-row__main">
+                <h3>{{ item.clientName || 'Client' }}</h3>
+                @if (place(item)) {
+                  <p class="worklist-row__place">{{ place(item) }}</p>
+                }
+                <p class="worklist-row__kind">{{ kind(item) }}</p>
+                <p class="worklist-row__detail">{{ item.detail }}</p>
+              </div>
+              <ui-button
+                class="worklist-row__action"
+                variant="secondary"
+                (clicked)="open(item)"
+                [label]="'View audit: ' + (item.clientName || 'audit') + (place(item) ? ', ' + place(item) : '')">View audit</ui-button>
+            </li>
+          }
+        </ol>
+      </section>
+    }
 
-        @if (recentSubmitted.length > 0) {
-<div class="overflow-x-auto">
-          <table class="min-w-full divide-y divide-gray-200">
-            <thead class="bg-gray-50">
-              <tr>
-                <th class="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Client</th>
-                <th class="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Branch</th>
-                <th class="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Type</th>
-                <th class="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Period</th>
-                <th class="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Score</th>
-                <th class="px-4 py-2 text-center text-xs font-medium text-gray-500 uppercase">Status</th>
-              </tr>
-            </thead>
-            <tbody class="bg-white divide-y divide-gray-200">
-              @for (a of recentSubmitted; track a) {
-<tr>
-                <td class="px-4 py-2 text-sm">{{ a.clientName }}</td>
-                <td class="px-4 py-2 text-sm">{{ auditContext(a).branch }}</td>
-                <td class="px-4 py-2 text-sm">{{ formatAuditType(a.auditType) }}</td>
-                <td class="px-4 py-2 text-sm">{{ a.periodCode }}</td>
-                <td class="px-4 py-2 text-sm font-medium">{{ a.score !== null && a.score !== undefined ? a.score + '%' : '-' }}</td>
-                <td class="px-4 py-2 text-center"><ui-status-badge [status]="formatStatus(a.status)"></ui-status-badge></td>
-              </tr>
-}
-            </tbody>
-          </table>
-        </div>
-}
-
-        @if (recentSubmitted.length === 0) {
-<ui-empty-state
-         
-          title="No recent submissions"
-          description="Submitted audits will appear here after you complete a review round.">
-        </ui-empty-state>
-}
-      </div>
-    </div>
-
-    <div class="dashboard-stack mb-6">
-      <div class="card">
-        <div class="flex items-start justify-between gap-4 mb-4">
-          <div>
-            <h3 class="card-title mb-1">Open Observations</h3>
-          </div>
-          <div class="text-sm text-gray-500">{{ observations.length }} observation(s)</div>
-        </div>
-
-        @if (observations.length > 0) {
-<ui-data-table
-         
-          [columns]="observationColumns"
-          [data]="observations">
-
-          <ng-template uiTableCell="clientName" let-row>
-            {{ row.clientName }}
-          </ng-template>
-
-          <ng-template uiTableCell="branchName" let-row>
-            {{ auditContext(row).branch }}
-          </ng-template>
-
-          <ng-template uiTableCell="title" let-row>
-            <span class="font-medium">{{ row.title }}</span>
-          </ng-template>
-
-          <ng-template uiTableCell="risk" let-row>
-            <ui-status-badge [status]="formatStatus(row.risk)"></ui-status-badge>
-          </ng-template>
-
-          <ng-template uiTableCell="ageingDays" let-row>
-            <span
-              class="badge"
-              [ngClass]="{
-                'badge-danger': row.ageingDays > 10,
-                'badge-warning': row.ageingDays > 5 && row.ageingDays <= 10,
-                'badge-info': row.ageingDays <= 5
-              }">
-              {{ row.ageingDays }}d
-            </span>
-          </ng-template>
-
-          <ng-template uiTableCell="owner" let-row>
-            <div class="font-medium">{{ row.ownerName || row.ownerRole }}</div>
-            <div class="text-xs text-gray-500">{{ row.ownerRole }}</div>
-          </ng-template>
-
-          <ng-template uiTableCell="status" let-row>
-            <ui-status-badge [status]="formatStatus(row.status)"></ui-status-badge>
-          </ng-template>
-
-          <ng-template uiTableCell="actions" let-row>
-            <div class="flex flex-col gap-1.5 w-24">
-              <ui-button variant="secondary" size="sm" [fullWidth]="true" (clicked)="followUpObservation(row)" icon="undo" [iconOnly]="false" label="Follow-up">Follow-up</ui-button>
-              <ui-button variant="primary" size="sm" [fullWidth]="true" (clicked)="updateObservation(row)" icon="pencil" [iconOnly]="false" label="Update">Update</ui-button>
-              <ui-button variant="secondary" size="sm" [fullWidth]="true" (clicked)="closeObservation(row)" icon="eye" [iconOnly]="false" label="Review closure">Review closure</ui-button>
-            </div>
-          </ng-template>
-        </ui-data-table>
-}
-
-        @if (observations.length === 0) {
-<ui-empty-state
-         
-          title="No pending observations"
-          description="All observations are addressed for the current filter set.">
-        </ui-empty-state>
-}
-      </div>
-
-      <div class="card">
-        <div class="flex items-start justify-between gap-4 mb-4">
-          <div>
-            <h3 class="card-title mb-1">Pending Evidence</h3>
-          </div>
-          <div class="text-sm text-gray-500">{{ evidence.length }} item(s)</div>
-        </div>
-
-        @if (evidence.length > 0) {
-<ui-data-table
-         
-          [columns]="evidenceColumns"
-          [data]="evidence">
-
-          <ng-template uiTableCell="clientName" let-row>
-            {{ row.clientName }}
-          </ng-template>
-
-          <ng-template uiTableCell="branchName" let-row>
-            {{ auditContext(row).branch }}
-          </ng-template>
-
-          <ng-template uiTableCell="evidenceName" let-row>
-            <span class="font-medium">{{ row.evidenceName }}</span>
-          </ng-template>
-
-          <ng-template uiTableCell="requestedOn" let-row>
-            {{ row.requestedOn }}
-          </ng-template>
-
-          <ng-template uiTableCell="pendingDays" let-row>
-            <span
-              class="badge"
-              [ngClass]="{
-                'badge-danger': row.pendingDays > 7,
-                'badge-warning': row.pendingDays > 3 && row.pendingDays <= 7,
-                'badge-info': row.pendingDays <= 3
-              }">
-              {{ row.pendingDays }}d
-            </span>
-          </ng-template>
-
-          <ng-template uiTableCell="status" let-row>
-            <ui-status-badge [status]="formatStatus(row.status)"></ui-status-badge>
-          </ng-template>
-
-        </ui-data-table>
-}
-
-        @if (evidence.length === 0) {
-<ui-empty-state
-         
-          title="No pending evidence"
-          description="All required evidence has been received for the current filter set.">
-        </ui-empty-state>
-}
-      </div>
-    </div>
-
-    <div class="card mb-6">
-      <div class="flex items-start justify-between gap-4 mb-4">
-        <div>
-          <h3 class="card-title mb-1">Recent Activity · all assigned work</h3>
-        </div>
-        <div class="text-sm text-gray-500">{{ recentActivities.length }} event(s)</div>
-      </div>
-
-      @if (recentActivities.length > 0) {
-<div class="space-y-4">
-        @for (activity of recentActivities; track activity) {
-<div class="flex gap-4 border-l-2 border-gray-300 pl-4 pb-4">
-          <div class="flex-shrink-0">
-            <div
-              class="w-8 h-8 rounded-full flex items-center justify-center text-white text-xs"
-              [ngClass]="{
-                'bg-brand-500': activity.activityType === 'AUDIT_STARTED',
-                'bg-purple-500': activity.activityType === 'OBSERVATION_ADDED',
-                'bg-green-500': activity.activityType === 'EVIDENCE_RECEIVED',
-                'bg-brand-800': activity.activityType === 'REPORT_SUBMITTED',
-                'bg-gray-500': activity.activityType === 'OTHER'
-              }">
-              @if (activity.activityType === 'AUDIT_STARTED') {
-<svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
-                <path d="M10 18a8 8 0 100-16 8 8 0 000 16zm1-11a1 1 0 10-2 0v3.586L7.707 9.293a1 1 0 00-1.414 1.414l3 3a1 1 0 001.414 0l3-3a1 1 0 00-1.414-1.414L11 10.586V7z" />
-              </svg>
-}
-              @if (activity.activityType === 'OBSERVATION_ADDED') {
-<svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
-                <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm1-11a1 1 0 10-2 0v2H7a1 1 0 100 2h2v2a1 1 0 102 0v-2h2a1 1 0 100-2h-2V7z" clip-rule="evenodd" />
-              </svg>
-}
-              @if (activity.activityType === 'EVIDENCE_RECEIVED') {
-<svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
-                <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd" />
-              </svg>
-}
-              @if (activity.activityType === 'REPORT_SUBMITTED') {
-<svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
-                <path d="M4 4a2 2 0 012-2h4.586A2 2 0 0112 2.586L15.414 6A2 2 0 0116 7.414V16a2 2 0 01-2 2H6a2 2 0 01-2-2V4z" />
-              </svg>
-}
-              @if (activity.activityType === 'OTHER') {
-<span>•</span>
-}
-            </div>
-          </div>
-          <div class="flex-1">
-            <p class="text-sm font-medium text-gray-900">{{ activityLabel(activity.description) }}</p>
-            <div class="flex gap-3 text-xs text-gray-500 mt-1 flex-wrap">
-              @if (activity.clientName) {
-<span>{{ activity.clientName }}</span>
-}
-              @if (activity.auditName) {
-<span>{{ activity.auditName }}</span>
-}
-              <span>{{ activity.timestamp ? (activity.timestamp | date:'short') : '' }}</span>
-            </div>
-          </div>
-        </div>
-}
-      </div>
-}
-
-      @if (recentActivities.length === 0) {
-<ui-empty-state
-       
-        title="No recent activity"
-        description="New activity will appear here as assigned audits move forward.">
-      </ui-empty-state>
-}
-    </div>
-  
-}
-
-  <!-- Phase 1: Timeline alert popup -->
-  @if (showAlertPopup) {
-<div
-       class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
-       (click)="closeAlertPopup()">
-    <div class="bg-white rounded-xl shadow-xl max-w-md w-full p-6"
-         (click)="$event.stopPropagation()">
-      <div class="flex items-start justify-between mb-4">
-        <div class="flex items-center gap-3">
-          <div class="w-10 h-10 rounded-full bg-amber-100 flex items-center justify-center">
-            <svg width="20" height="20" fill="none" stroke="#f59e0b" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01M5 19h14a2 2 0 001.84-2.75L13.74 4a2 2 0 00-3.48 0L3.16 16.25A2 2 0 005 19z"/></svg>
-          </div>
-          <h3 class="text-lg font-semibold text-gray-900">Timeline Alerts</h3>
-        </div>
-        <button type="button" class="text-gray-400 hover:text-gray-600" (click)="closeAlertPopup()" aria-label="Close">
-          <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
-        </button>
-      </div>
-      <ul class="space-y-2 mb-5">
-        @for (item of alertItems; track item) {
-<li
-            class="flex items-start gap-3 p-3 rounded-lg"
-            [ngClass]="{
-              'bg-red-50 border border-red-200': item.tone === 'red',
-              'bg-amber-50 border border-amber-200': item.tone === 'amber',
-              'bg-brand-50 border border-brand-200': item.tone === 'blue'
-            }">
-          <span class="mt-0.5 inline-block w-2 h-2 rounded-full"
-                [ngClass]="{
-                  'bg-red-500': item.tone === 'red',
-                  'bg-amber-500': item.tone === 'amber',
-                  'bg-brand-500': item.tone === 'blue'
-                }"></span>
-          <span class="text-sm text-gray-800">{{ item.text }}</span>
-        </li>
-}
-      </ul>
-      <div class="flex justify-end gap-2">
-        <ui-button variant="secondary" (clicked)="closeAlertPopup()">Dismiss</ui-button>
-      </div>
-    </div>
-  </div>
-}
+    <nav class="worklist-links" aria-label="Other auditor pages">
+      <a [routerLink]="['/auditor/observations']">Observations</a>
+      <a [routerLink]="['/auditor/reports']">Reports</a>
+      <a [routerLink]="['/auditor/notifications']">Notifications</a>
+    </nav>
+  }
 </div>

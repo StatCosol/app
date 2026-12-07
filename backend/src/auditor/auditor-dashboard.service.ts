@@ -11,7 +11,10 @@ import {
   AUDITOR_AUDITS_SQL,
   AUDITOR_OBSERVATIONS_SQL,
   AUDITOR_REPORTS_SQL,
+  AUDITOR_WORKLIST_SQL,
+  AUDITOR_SUBMITTED_THIS_MONTH_SQL,
 } from './sql/auditor-dashboard.sql';
+import { buildWorklist, Worklist, WorklistRow } from './auditor-worklist';
 
 export interface AuditorSummaryDto {
   assigned_audits_count: number;
@@ -122,6 +125,28 @@ export class AuditorDashboardService {
       p.offset,
       query.auditType?.trim().toUpperCase() || null,
     ]);
+  }
+
+  /**
+   * The auditor's open audits as two lists: what needs them now, in order,
+   * and what is waiting on a vendor or branch.
+   */
+  async getWorklist(
+    auditorUserId: string,
+    query: FilterQuery,
+  ): Promise<Worklist> {
+    const { clientId } = normalizeDateFilters(query);
+    const [rows, submitted] = await Promise.all([
+      this.db.many<WorklistRow>(AUDITOR_WORKLIST_SQL, [
+        auditorUserId,
+        clientId,
+      ]),
+      this.db.many<{ n: number }>(AUDITOR_SUBMITTED_THIS_MONTH_SQL, [
+        auditorUserId,
+        clientId,
+      ]),
+    ]);
+    return buildWorklist(rows, Number(submitted[0]?.n) || 0);
   }
 
   /**
