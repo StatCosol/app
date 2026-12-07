@@ -78,20 +78,6 @@ export class AuditorDashboardController {
   }
 
   /**
-   * GET /api/auditor/dashboard/worklist
-   * The auditor's open audits as "needs you" (ordered by urgency, one action
-   * each) and "waiting on others". Query: clientId (optional).
-   */
-  @ApiOperation({ summary: 'Get Worklist' })
-  @Get('worklist')
-  async getWorklist(
-    @CurrentUser() user: ReqUser,
-    @Query() query: AuditorSummaryQueryDto,
-  ) {
-    return this.dashboardService.getWorklist(user.id, query);
-  }
-
-  /**
    * GET /api/auditor/dashboard/observations
    * Returns observations pending closure for auditor's audits
    *

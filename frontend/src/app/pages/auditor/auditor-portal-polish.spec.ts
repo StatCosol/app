@@ -1,7 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { HttpClientTestingModule } from '@angular/common/http/testing';
 import { RouterTestingModule } from '@angular/router/testing';
-import { AuditorDashboardComponent } from './auditor-dashboard.component';
 import { AuditorReportsComponent } from './reports/auditor-reports.component';
 import { AuditorObservationsComponent } from './observations/auditor-observations.component';
 import {
@@ -15,7 +14,6 @@ describe('Auditor portal polish', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [
-        AuditorDashboardComponent,
         AuditorReportsComponent,
         AuditorObservationsComponent,
         HttpClientTestingModule,

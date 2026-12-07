@@ -45,10 +45,10 @@
           <option value="REPORT">Report actions / status</option>
           <option value="AI_FAILED">AI review failed</option>
           <option value="AI_READY">AI drafts ready</option>
-          <option value="STATUTORY">Imported statutory checklist</option>
+          <option value="STATUTORY">Statutory checklist pending</option>
           <option value="REVIEW">Checklist review pending</option>
           <option value="SITE_REVIEW">Site inspection pending</option>
-          <option value="CHECKLIST">Checklist availability / coverage</option>
+          <option value="CHECKLIST">Not started</option>
           <option value="CONTINUE">Continue audit</option>
           <option value="OVERDUE">Overdue</option>
           <option value="TODAY">Due today</option>
@@ -100,13 +100,12 @@
           <div>
             <p class="client">{{ a.clientName }}</p>
             <h3>
-              {{ a.scheduleTitle || 'Standalone audit assignment' }}
+              {{ title(a) }}
               <span>· {{ a.periodCode || 'Period not specified' }}</span>
             </h3>
-            <p class="reference">
-              {{ a.scheduleId ? 'Schedule ID: ' + a.scheduleId : 'No grouped schedule' }} · Audit
-              {{ a.auditCode || a.auditId }}
-            </p>
+            @if (a.scheduleTitle) {
+              <p class="reference">Schedule: {{ a.scheduleTitle }}</p>
+            }
             <p class="scope">
               {{ a.branchName || 'Branch not specified' }} → {{ label(a.auditType) }}
               @if (a.contractorName) {
@@ -135,7 +134,7 @@
                 <span
                   class="event"
                   [class.attention]="action.kind === 'AI_FAILED' || action.kind === 'MISSING'"
-                  >{{ label(action.kind) }}</span
+                  >{{ kindLabel(action.kind) }}</span
                 >
                 <p>{{ action.text }}</p>
               </div>

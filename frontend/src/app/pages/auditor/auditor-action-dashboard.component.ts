@@ -35,6 +35,22 @@ export interface DashboardAudit {
   deadlineActionable: boolean;
   actions: DashboardAction[];
 }
+/** What happened, in the words an auditor would use. */
+const KIND_LABELS: Record<string, string> = {
+  CORRECTION: 'Resubmitted',
+  UPLOAD: 'Documents uploaded',
+  RETURNED: 'Returned by CRM',
+  AI_FAILED: 'AI review failed',
+  AI_READY: 'AI review completed',
+  REVIEW: 'Review pending',
+  SITE_REVIEW: 'Site inspection pending',
+  STATUTORY: 'Statutory checklist',
+  REPORT: 'Report',
+  CHECKLIST: 'Not started',
+  MISSING: 'Upload pending',
+  WAITING: 'Awaiting correction',
+  CONTINUE: 'In progress',
+};
 export function deadlineDays(today: string, due: string | null): number | null {
   if (!due) return null;
   const n =
@@ -162,6 +178,13 @@ export class AuditorActionDashboardComponent implements OnInit, OnDestroy {
   }
   label(value: string) {
     return value.replace(/_/g, ' ');
+  }
+  /** The audit number is the reference an auditor quotes, so it leads the card. */
+  title(a: DashboardAudit) {
+    return a.auditCode ? 'Audit ' + a.auditCode : a.scheduleTitle || 'Audit';
+  }
+  kindLabel(kind: string) {
+    return KIND_LABELS[kind] || this.label(kind);
   }
   actionRoute(a: DashboardAudit, action: DashboardAction) {
     return action.tab === 'statutory'

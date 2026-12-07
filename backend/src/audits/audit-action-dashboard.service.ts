@@ -1,7 +1,4 @@
-import {
-  auditChecklistEntries,
-  missingChecklistEntries,
-} from './audit-checklist-template.helpers';
+import { auditChecklistEntries } from './audit-checklist-template.helpers';
 import { ENTRY_CATEGORIES } from './statutory-audit-entry.catalogue';
 import { Injectable, ForbiddenException } from '@nestjs/common';
 
@@ -31,12 +28,91 @@ export interface AuditDashboardAction {
   button: string;
 }
 
+/**
+ * Lines are shown most urgent first: what an auditee just sent, then what the
+ * auditor has to decide, then what is still awaited from others.
+ */
+const ACTION_ORDER = [
+  'CORRECTION',
+  'UPLOAD',
+  'RETURNED',
+  'AI_FAILED',
+  'AI_READY',
+  'REVIEW',
+  'SITE_REVIEW',
+  'STATUTORY',
+  'REPORT',
+  'CHECKLIST',
+  'MISSING',
+  'WAITING',
+  'CONTINUE',
+];
+const actionRank = (kind: string) => {
+  const rank = ACTION_ORDER.indexOf(kind);
+  return rank < 0 ? ACTION_ORDER.length : rank;
+};
+
+/** "Telangana Factory_Part B_2018" reads as "Telangana Factory Part B". */
+export function categoryLabel(name: string): string {
+  return String(name || '')
+    .replace(/[_ ]?2018$/, '')
+    .replace(/_/g, ' ')
+    .trim();
+}
+
+export interface StatutoryPending {
+  name: string;
+  pending: number;
+}
+
+/** Unanswered points per selected statutory category, in catalogue order. */
+export function statutoryPending(
+  selected: string[],
+  answeredItemIds: string[],
+): StatutoryPending[] {
+  const answered = new Set(answeredItemIds.map(String));
+  return ENTRY_CATEGORIES.filter((c) => selected.includes(c.name))
+    .map((c) => ({
+      name: categoryLabel(c.name),
+      pending: c.items.filter((i) => !answered.has(String(i.id))).length,
+    }))
+    .filter((c) => c.pending > 0);
+}
+
+function statutoryText(parts: StatutoryPending[]): string {
+  const total = parts.reduce((sum, p) => sum + p.pending, 0);
+  const named = parts
+    .slice(0, 3)
+    .map((p) => `${p.name} (${p.pending})`)
+    .join(', ');
+  const more = parts.length > 3 ? ` and ${parts.length - 3} more` : '';
+  return `Statutory checklist pending: ${total} point(s) awaiting review in ${named}${more}.`;
+}
+
+/** Audits with something newly received come first, then by due date. */
+export function auditRank(actions: AuditDashboardAction[]): number {
+  const kinds = actions.map((a) => a.kind);
+  if (kinds.includes('CORRECTION')) return 0;
+  if (kinds.includes('UPLOAD')) return 1;
+  if (kinds.includes('RETURNED')) return 2;
+  return 3;
+}
+
 export function auditActions(
   items: any[],
   docs: CopilotDocument[],
   facts: any,
 ): AuditDashboardAction[] {
   const out: AuditDashboardAction[] = [];
+  const sorted = () =>
+    out
+      .map((action, index) => ({ action, index }))
+      .sort(
+        (a, b) =>
+          actionRank(a.action.kind) - actionRank(b.action.kind) ||
+          a.index - b.index,
+      )
+      .map((x) => x.action);
 
   const add = (kind: string, text: string, tab: string, button: string) =>
     out.push({ kind, text, tab, button });
@@ -64,7 +140,7 @@ export function auditActions(
       'submit',
       'View CRM remarks',
     );
-    return out;
+    return sorted();
   }
 
   if (facts.reportStatus && facts.reportStatus !== 'DRAFT') {
@@ -79,7 +155,7 @@ export function auditActions(
       'View report status',
     );
 
-    return out;
+    return sorted();
   }
 
   if (facts.returned && facts.reportStatus === 'DRAFT')
@@ -93,28 +169,30 @@ export function auditActions(
   if (facts.templateCount && !items.length)
     add(
       'CHECKLIST',
-      `${facts.templateCount} checklist points are already available for this audit type. Open this audit to start using the existing template.`,
+      `Audit not started. ${facts.templateCount} checklist points are already available for this audit type.`,
       'checklist',
-      'Open existing checklist',
+      'Start audit',
     );
-  if (facts.missingTemplateCount && items.length)
-    add(
-      'CHECKLIST',
-      `${facts.missingTemplateCount} additional template points are available. Existing decisions and evidence are preserved.`,
-      'checklist',
-      'Review checklist coverage',
-    );
-  if (facts.factoryCatalogue)
-    add(
-      'STATUTORY',
-      facts.entryConfigured
-        ? 'Your saved statutory checklist scope is available. Continue its existing answers and evidence.'
-        : `${ENTRY_CATEGORIES.length} previously imported Factory categories are available. Confirm the applicable scope for this audit; no checklist reupload is needed.`,
-      'statutory',
-      facts.entryConfigured
-        ? 'Continue statutory checklist'
-        : 'Open imported checklist',
-    );
+  // A checklist that is merely available is not news. The statutory checklist
+  // gets a line only while it needs the auditor: scope not chosen yet, or
+  // points still unanswered, named by part.
+  if (facts.factoryCatalogue) {
+    const parts: StatutoryPending[] = facts.statutoryPending || [];
+    if (!facts.entryConfigured)
+      add(
+        'STATUTORY',
+        'Statutory checklist scope not selected yet. Choose the categories that apply to this audit.',
+        'statutory',
+        'Select statutory scope',
+      );
+    else if (parts.length)
+      add(
+        'STATUTORY',
+        statutoryText(parts),
+        'statutory',
+        'Continue statutory checklist',
+      );
+  }
   const reviewPending = items.filter(
     (i) =>
       ['PENDING', 'UPLOADED'].includes(i.status) ||
@@ -220,7 +298,7 @@ export function auditActions(
       'Continue audit',
     );
 
-  return out;
+  return sorted();
 }
 
 @Injectable()
@@ -255,16 +333,19 @@ export class AuditActionDashboardService {
       results.push(
         ...(await Promise.all(
           rows.slice(offset, offset + 4).map(async (a: any) => {
-            const [listed, items, factsRows, entries] = await Promise.all([
-              this.documents.listDocumentsForAudit(user, a.auditId),
+            const factoryCatalogue =
+              a.auditType === 'FACTORY' && !a.contractorUserId;
+            const [listed, items, factsRows, entries, statutory] =
+              await Promise.all([
+                this.documents.listDocumentsForAudit(user, a.auditId),
 
-              this.db.query(
-                `SELECT i.id,i.item_label AS "itemLabel",i.doc_type AS "docType",i.status,i.evidence_kind AS kind,i.automated_remarks AS "automatedRemarks",i.automation_reviewed AS "automationReviewed",i.is_required AS "isRequired",i.linked_doc_id AS "linkedDocId",i.linked_doc_table AS "linkedDocTable",(SELECT count(*) FROM audit_item_evidence e WHERE e.item_id=i.id AND e.audit_id=i.audit_id) AS files FROM audit_checklist_items i WHERE i.audit_id=$1`,
-                [a.auditId],
-              ),
+                this.db.query(
+                  `SELECT i.id,i.item_label AS "itemLabel",i.doc_type AS "docType",i.status,i.evidence_kind AS kind,i.automated_remarks AS "automatedRemarks",i.automation_reviewed AS "automationReviewed",i.is_required AS "isRequired",i.linked_doc_id AS "linkedDocId",i.linked_doc_table AS "linkedDocTable",(SELECT count(*) FROM audit_item_evidence e WHERE e.item_id=i.id AND e.audit_id=i.audit_id) AS files FROM audit_checklist_items i WHERE i.audit_id=$1`,
+                  [a.auditId],
+                ),
 
-              this.db.query(
-                `SELECT
+                this.db.query(
+                  `SELECT
 
             (SELECT EXISTS(SELECT 1 FROM audit_logs l WHERE l.entity_type='AUDIT' AND l.entity_id=$1 AND l.action='RETURNED_FOR_CORRECTION' AND l.snapshot->>'reportId'=(SELECT id::text FROM audit_reports WHERE audit_id=$1 ORDER BY updated_at DESC,created_at DESC LIMIT 1))) AS returned,
             (SELECT status FROM audit_reports WHERE audit_id=$1 ORDER BY updated_at DESC,created_at DESC LIMIT 1) AS "reportStatus",
@@ -279,17 +360,29 @@ export class AuditActionDashboardService {
             (SELECT count(*) FROM audit_copilot_suggestions s JOIN audit_checklist_items ci ON ci.id=s.item_id AND ci.audit_id=s.audit_id AND ci.evidence_revision=s.evidence_revision WHERE s.audit_id=$1 AND kind='CHECKLIST' AND outcome='PENDING' AND source='AI') AS "aiReady",
 
             (SELECT count(*) FROM audit_copilot_suggestions s JOIN audit_checklist_items ci ON ci.id=s.item_id AND ci.audit_id=s.audit_id AND ci.evidence_revision=s.evidence_revision WHERE s.audit_id=$1 AND kind='CHECKLIST' AND outcome='PENDING' AND suggestion->>'aiFailed'='true') AS "aiFailed"`,
-                [a.auditId],
-              ),
-              auditChecklistEntries(
-                {
-                  auditType: a.auditType,
-                  clientId: a.clientId,
-                  contractorUserId: a.contractorUserId,
-                },
-                this.db,
-              ),
-            ]);
+                  [a.auditId],
+                ),
+                auditChecklistEntries(
+                  {
+                    auditType: a.auditType,
+                    clientId: a.clientId,
+                    contractorUserId: a.contractorUserId,
+                  },
+                  this.db,
+                ),
+                // Only Factory audits use the statutory catalogue.
+                factoryCatalogue
+                  ? this.db.query(
+                      `SELECT s.categories, COALESCE((SELECT array_agg(w.item_id::text) FROM audit_entry_answers w WHERE w.audit_id=s.audit_id AND
+                        (s.audit_mode IS DISTINCT FROM 'ONLINE' OR w.document_token = COALESCE((
+                          SELECT d.id::text || ':' || d.review_version::text FROM audit_entry_documents d
+                          WHERE d.audit_id=w.audit_id AND d.item_id=w.item_id
+                          ORDER BY d.revision DESC LIMIT 1
+                        ), ''))), ARRAY[]::text[]) AS answered FROM audit_entry_sessions s WHERE s.audit_id=$1`,
+                      [a.auditId],
+                    )
+                  : Promise.resolve([]),
+              ]);
 
             const docs = [
               ...listed.branchDocuments,
@@ -307,8 +400,6 @@ export class AuditActionDashboardService {
               actions: auditActions(items, docs, {
                 ...(factsRows[0] || {}),
                 templateCount: entries.length,
-                missingTemplateCount: missingChecklistEntries(entries, items)
-                  .length,
                 templateItems: entries.map(([itemLabel, docType, kind], i) => ({
                   id: `template-${i}`,
                   itemLabel,
@@ -318,8 +409,15 @@ export class AuditActionDashboardService {
                   status: 'PENDING',
                   files: 0,
                 })),
-                factoryCatalogue:
-                  a.auditType === 'FACTORY' && !a.contractorUserId,
+                factoryCatalogue,
+                statutoryPending: statutory?.[0]
+                  ? statutoryPending(
+                      Array.isArray(statutory[0].categories)
+                        ? statutory[0].categories
+                        : [],
+                      statutory[0].answered || [],
+                    )
+                  : [],
               }),
             };
           }),
@@ -327,6 +425,16 @@ export class AuditActionDashboardService {
       );
     }
 
-    return { today: operationalDate(), items: results };
+    // Stable sort: within a rank the due-date order from the query is kept.
+    const ranked = results
+      .map((audit, index) => ({ audit, index }))
+      .sort(
+        (x, y) =>
+          auditRank(x.audit.actions) - auditRank(y.audit.actions) ||
+          x.index - y.index,
+      )
+      .map((x) => x.audit);
+
+    return { today: operationalDate(), items: ranked };
   }
 }
