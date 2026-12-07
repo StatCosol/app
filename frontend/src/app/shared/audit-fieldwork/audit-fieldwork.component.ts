@@ -145,7 +145,7 @@ export class AuditFieldworkComponent implements OnChanges, OnDestroy {
       reviewed: this.items.filter((i) =>
         ['COMPLIED', 'NON_COMPLIED', 'NOT_APPLICABLE'].includes(i.status),
       ).length,
-      waiting: this.items.filter((i) => i.status === 'UPLOADED').length,
+      waiting: this.items.filter((i) => this.readyForReview(i)).length,
       corrections: this.items.filter((i) => i.status === 'NON_COMPLIED').length,
     };
   }
@@ -161,8 +161,19 @@ export class AuditFieldworkComponent implements OnChanges, OnDestroy {
           (this.filter === 'SITE_INSPECTION' && i.kind === 'SITE_INSPECTION') ||
           (this.filter === 'DOCUMENT' && i.kind === 'DOCUMENT') ||
           (this.filter === 'PENDING' && ['PENDING', 'UPLOADED'].includes(i.status)) ||
+          (this.filter === 'UPLOADED' && this.readyForReview(i)) ||
           i.status === this.filter),
     );
+  }
+  readyForReview(point: AuditPoint): boolean {
+    return point.status === 'UPLOADED' ||
+      (point.status === 'PENDING' && point.evidence.length > 0);
+  }
+  pointLabel(point: AuditPoint): string {
+    if (this.readyForReview(point)) return 'Ready for review';
+    if (point.status === 'PENDING' && point.kind === 'SITE_INSPECTION')
+      return 'Inspection pending';
+    return this.label(point.status);
   }
   label(status: string) {
     return (
