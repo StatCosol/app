@@ -111,7 +111,10 @@ export class MonthlyCloseService {
         ),
       );
     }
-    const stages = await Promise.all(stageTasks.map((task) => task()));
+    const stages: CloseStage[] = [];
+    for (const task of stageTasks) {
+      stages.push(await task());
+    }
     return {
       clientId,
       branchId,
@@ -181,9 +184,12 @@ export class MonthlyCloseService {
 
   private async payroll(q: MonthlyCloseQueryDto) {
     const rows = await this.db.query(
-      `SELECT id, status, payroll_category, title FROM payroll_runs
-      WHERE client_id = $1 AND branch_id = $2 AND period_year = EXTRACT(YEAR FROM $3::date)
-      AND period_month = EXTRACT(MONTH FROM $3::date) ORDER BY created_at DESC`,
+      `SELECT pr.id, pr.status,
+        to_jsonb(pr)->>'payroll_category' AS payroll_category,
+        to_jsonb(pr)->>'title' AS title
+      FROM payroll_runs pr
+      WHERE pr.client_id = $1 AND pr.branch_id = $2 AND pr.period_year = EXTRACT(YEAR FROM $3::date)
+      AND pr.period_month = EXTRACT(MONTH FROM $3::date) ORDER BY pr.created_at DESC`,
       this.values(q),
     );
     const issues = rows

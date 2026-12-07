@@ -375,13 +375,14 @@ due_in_period AS (
 open_queries AS (
   SELECT COUNT(*)::int AS cnt
   FROM notifications n
+  LEFT JOIN notification_reads nr
+    ON nr.notification_id = n.id
+   AND nr.user_id = $1::uuid
   WHERE COALESCE(n.is_archived, FALSE) = FALSE
     AND n.status <> 'CLOSED'
+    AND nr.id IS NULL
     AND n.read_at IS NULL
-    AND (
-      n.assigned_to_user_id = $1::uuid
-      OR (n.client_id IS NOT NULL AND n.client_id IN (SELECT client_id FROM crm_clients))
-    )
+    AND (n.assigned_to_user_id = $1::uuid OR n.created_by_user_id = $1::uuid)
     AND ($2::uuid IS NULL OR n.client_id = $2)
 )
 SELECT
@@ -519,13 +520,7 @@ LIMIT $5 OFFSET $6;
  * Parameters: $1=crmUserId (JWT), $2=status, $3=clientId, $4=fromDate, $5=toDate, $6=limit, $7=offset
  */
 export const CRM_QUERIES_SQL = `
-WITH ${IST_TODAY_CTE},
-crm_clients AS (
-  SELECT ca.client_id
-  FROM client_assignments_current ca
-  WHERE ca.assignment_type = 'CRM'
-    AND ca.assigned_to_user_id = $1::uuid
-)
+WITH ${IST_TODAY_CTE}
 SELECT
   n.id AS query_id,
   n.created_by_role AS from_role,
@@ -538,27 +533,27 @@ SELECT
   GREATEST(0, (ist.today - (n.created_at AT TIME ZONE 'Asia/Kolkata')::date))::int AS ageing_days,
   CASE
     WHEN n.status = 'CLOSED' THEN 'CLOSED'
-    WHEN n.read_at IS NULL THEN 'UNREAD'
+    WHEN nr.id IS NULL AND n.read_at IS NULL THEN 'UNREAD'
     ELSE n.status
   END AS status,
   n.created_at
 FROM notifications n
 CROSS JOIN ist
+LEFT JOIN notification_reads nr
+  ON nr.notification_id = n.id
+ AND nr.user_id = $1::uuid
 LEFT JOIN users u ON u.id = n.created_by_user_id
 LEFT JOIN clients c ON c.id = n.client_id
 LEFT JOIN client_branches b ON b.id = n.branch_id
 WHERE COALESCE(n.is_archived, FALSE) = FALSE
-  AND (
-    n.assigned_to_user_id = $1::uuid
-    OR (n.client_id IS NOT NULL AND n.client_id IN (SELECT client_id FROM crm_clients))
-  )
+  AND (n.assigned_to_user_id = $1::uuid OR n.created_by_user_id = $1::uuid)
   AND ($3::uuid IS NULL OR n.client_id = $3)
   AND ($4::date IS NULL OR (n.created_at AT TIME ZONE 'Asia/Kolkata')::date >= $4)
   AND ($5::date IS NULL OR (n.created_at AT TIME ZONE 'Asia/Kolkata')::date <= $5)
   AND (
     $2::text IS NULL
-    OR ($2::text = 'UNREAD' AND n.status <> 'CLOSED' AND n.read_at IS NULL)
-    OR ($2::text = 'READ' AND n.status <> 'CLOSED' AND n.read_at IS NOT NULL)
+    OR ($2::text = 'UNREAD' AND n.status <> 'CLOSED' AND nr.id IS NULL AND n.read_at IS NULL)
+    OR ($2::text = 'READ' AND n.status <> 'CLOSED' AND (nr.id IS NOT NULL OR n.read_at IS NOT NULL))
     OR ($2::text = 'OPEN' AND n.status <> 'CLOSED')
     OR ($2::text = 'CLOSED' AND n.status = 'CLOSED')
   )

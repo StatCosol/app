@@ -6,6 +6,7 @@ import {
   CRM_DUE_COMPLIANCES_SQL,
   CRM_PRIORITY_TODAY_SQL,
   CRM_QUERIES_SQL,
+  CRM_SUMMARY_SQL,
   CRM_TOP_RISK_CLIENTS_SQL,
   CRM_UPCOMING_AUDITS_SQL,
 } from './sql/crm-dashboard.sql';
@@ -69,6 +70,17 @@ describe('CrmDashboardService', () => {
       "base.status NOT IN ('APPROVED', 'NOT_APPLICABLE')",
     );
     expect(CRM_QUERIES_SQL).toContain('FROM notifications n');
+    expect(CRM_QUERIES_SQL).toContain('LEFT JOIN notification_reads nr');
+    expect(CRM_QUERIES_SQL).toContain(
+      '(n.assigned_to_user_id = $1::uuid OR n.created_by_user_id = $1::uuid)',
+    );
     expect(CRM_QUERIES_SQL).not.toContain('AND 1=0');
+    expect(CRM_QUERIES_SQL).not.toContain(
+      'IN (SELECT client_id FROM crm_clients)',
+    );
+    expect(CRM_SUMMARY_SQL).toContain('LEFT JOIN notification_reads nr');
+    expect(CRM_SUMMARY_SQL).toContain(
+      '(n.assigned_to_user_id = $1::uuid OR n.created_by_user_id = $1::uuid)',
+    );
   });
 });
