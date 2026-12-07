@@ -776,6 +776,7 @@ export class PayrollRunsComponent implements OnInit, OnDestroy {
       'Other Deductions',
     ];
     const escapeCsv = (v: unknown): string => {
+      if (typeof v === 'number' && Number.isFinite(v)) return String(v);
       let s = v === null || v === undefined ? '' : String(v);
       if (/^[\s]*[=+\-@\t\r]/.test(s)) s = `'${s}`;
       return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
@@ -1837,6 +1838,7 @@ export class PayrollRunsComponent implements OnInit, OnDestroy {
       ...er.map((c) => c.name),
     ];
     const escape = (v: any): string => {
+      if (typeof v === 'number' && Number.isFinite(v)) return String(v);
       let s = v === null || v === undefined ? '' : String(v);
       if (/^[\s]*[=+\-@\t\r]/.test(s)) s = `'${s}`;
       if (/[",\n\r]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
