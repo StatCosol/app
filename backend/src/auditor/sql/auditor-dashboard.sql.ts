@@ -22,8 +22,7 @@ const ACTIVE_AUDIT_STATUSES =
  * ⚠️ CRITICAL: $1 must come from JWT token, never from query params
  */
 export const AUDITOR_SUMMARY_SQL = `
-WITH ${IST_TODAY_CTE},
-my_audits AS (
+WITH my_audits AS (
   SELECT a.*
   FROM audits a
   WHERE ${actualAuditSql('a')} AND a.assigned_auditor_id = $1::uuid
@@ -46,10 +45,10 @@ reports AS (
 )
 SELECT
   (SELECT COUNT(*) FROM my_audits WHERE status IN (${ACTIVE_AUDIT_STATUSES})) AS assigned_audits_count,
-  (SELECT COUNT(*) FROM my_audits CROSS JOIN ist WHERE status IN (${ACTIVE_AUDIT_STATUSES}) AND due_date < ist.today) AS overdue_audits_count,
-  (SELECT COUNT(*) FROM my_audits CROSS JOIN ist WHERE status IN (${ACTIVE_AUDIT_STATUSES})
-     AND due_date >= ist.today
-     AND due_date < (ist.today + ($5::int || ' days')::interval)
+  (SELECT COUNT(*) FROM my_audits WHERE status IN (${ACTIVE_AUDIT_STATUSES}) AND due_date < CURRENT_DATE) AS overdue_audits_count,
+  (SELECT COUNT(*) FROM my_audits WHERE status IN (${ACTIVE_AUDIT_STATUSES})
+     AND due_date >= CURRENT_DATE
+     AND due_date < (CURRENT_DATE + ($5::int || ' days')::interval)
   ) AS due_soon_audits_count,
   (SELECT open_cnt FROM obs) AS observations_open_count,
   (SELECT high_open_cnt FROM obs) AS high_risk_open_count,
@@ -61,8 +60,7 @@ SELECT
  * Parameters: $1=auditorUserId (JWT), $2=clientId, $3=fromDate, $4=toDate, $5=windowDays, $6=tab, $7=limit, $8=offset, $9=auditType
  */
 export const AUDITOR_AUDITS_SQL = `
-WITH ${IST_TODAY_CTE},
-my_audits AS (
+WITH my_audits AS (
   SELECT a.*
   FROM audits a
   WHERE ${actualAuditSql('a')} AND a.assigned_auditor_id = $1
@@ -88,17 +86,16 @@ SELECT
   COALESCE(a.score, 0) AS "progressPct",
   a.updated_at AS "lastUpdatedAt"
 FROM my_audits a
-CROSS JOIN ist
 LEFT JOIN clients c ON c.id = a.client_id
 LEFT JOIN client_branches b ON b.id = a.branch_id
 LEFT JOIN users cu ON cu.id = a.contractor_user_id
 WHERE
   (
     ($6::text = 'ACTIVE' AND a.status IN (${ACTIVE_AUDIT_STATUSES}))
-    OR ($6::text = 'OVERDUE' AND a.status IN (${ACTIVE_AUDIT_STATUSES}) AND a.due_date < ist.today)
+    OR ($6::text = 'OVERDUE' AND a.status IN (${ACTIVE_AUDIT_STATUSES}) AND a.due_date < CURRENT_DATE)
     OR ($6::text = 'DUE_SOON' AND a.status IN (${ACTIVE_AUDIT_STATUSES})
-        AND a.due_date >= ist.today
-        AND a.due_date < (ist.today + ($5::int || ' days')::interval))
+        AND a.due_date >= CURRENT_DATE
+        AND a.due_date < (CURRENT_DATE + ($5::int || ' days')::interval))
     OR ($6::text = 'COMPLETED' AND a.status IN ('COMPLETED','SUBMITTED','CLOSED'))
   )
 ORDER BY a.due_date ASC, a.updated_at DESC, a.id ASC

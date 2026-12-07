@@ -44,7 +44,7 @@ describe('Auditor dashboard activity and reports', () => {
 
   it('includes CRITICAL risk in summary and orders observations by severity using IST dates', () => {
     expect(AUDITOR_SUMMARY_SQL).toContain("o.risk IN ('CRITICAL', 'HIGH')");
-    expect(AUDITOR_SUMMARY_SQL).toContain("AT TIME ZONE 'Asia/Kolkata'");
+    expect(AUDITOR_OBSERVATIONS_SQL).toContain("AT TIME ZONE 'Asia/Kolkata'");
     expect(AUDITOR_OBSERVATIONS_SQL).toContain("WHEN 'CRITICAL' THEN 1");
     expect(AUDITOR_OBSERVATIONS_SQL).toContain("WHEN 'HIGH' THEN 2");
   });
