@@ -33,6 +33,8 @@ export class AuthService {
 
   // prevents "dual logout" / multiple navigations
   private loggingOut = false;
+  // monotonic counter bumped on every auth reset so in-flight refreshes cannot resurrect sessions
+  private sessionEpoch = 0;
 
   constructor(
     private http: HttpClient,
@@ -152,6 +154,7 @@ export class AuthService {
 
   /** Clears all auth-related keys from storage */
   private clearAuthState(): void {
+    this.sessionEpoch++;
     this.sessionReset$.next();
     this.syncNativeSession(true);
     sessionStorage.removeItem(this.TOKEN_KEY);
@@ -204,12 +207,13 @@ export class AuthService {
     if (!refreshToken) {
       return throwError(() => new Error('No refresh token'));
     }
+    const epochAtStart = this.sessionEpoch;
     return this.http
       .post<any>(`${environment.apiBaseUrl}/api/v1/auth/refresh`, { refreshToken })
       .pipe(
         tap((res) => {
-          // Don't restore tokens if a logout was triggered while refresh was in-flight
-          if (this.loggingOut) return;
+          // Don't restore tokens if a logout/login occurred while refresh was in-flight
+          if (this.loggingOut || this.sessionEpoch !== epochAtStart) return;
           sessionStorage.setItem(this.TOKEN_KEY, res.accessToken);
           sessionStorage.setItem(this.REFRESH_KEY, res.refreshToken);
           if (res?.user) {

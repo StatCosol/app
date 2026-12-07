@@ -496,7 +496,11 @@ export class ClientEmployeesController {
     if (!emp.email)
       throw new BadRequestException('Employee has no email address');
 
-    const essUser = await this.usersService.findByEmail(emp.email);
+    const essUser = await this.usersService.findEssUserForEmployee(
+      clientId,
+      emp.id,
+      emp.email,
+    );
     if (!essUser)
       throw new NotFoundException('No ESS login found for this employee');
 

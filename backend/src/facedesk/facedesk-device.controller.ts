@@ -26,6 +26,7 @@ import { FaceDeskTicketService } from './facedesk-ticket.service';
 import {
   MarkAttendanceDto,
   OfflineSyncDto,
+  RegisterFaceDeskDeviceDto,
   SaveEnrollmentDto,
   ValidateQualityDto,
 } from './facedesk.dto';
@@ -57,18 +58,11 @@ export class FaceDeskDeviceController {
   @ApiOperation({ summary: 'Device — bind androidId to an install token' })
   @Public()
   @Post('register')
-  async register(
-    @Body()
-    body: {
-      installToken: string;
-      androidId: string;
-      appVersion?: string;
-    },
-  ) {
+  async register(@Body() body: RegisterFaceDeskDeviceDto) {
     const res = await this.devices.register(
-      body?.installToken,
-      body?.androidId,
-      body?.appVersion,
+      body.installToken,
+      body.androidId,
+      body.appVersion,
     );
     const eff = await this.settings.getEffective(res.clientId);
     const branding = await this.devices.getKioskBranding(res.deviceId);

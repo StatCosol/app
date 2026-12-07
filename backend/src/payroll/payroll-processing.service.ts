@@ -447,6 +447,12 @@ export class PayrollProcessingService {
         'Draft-only attendance requires a DRAFT run',
       );
 
+    if (run.status === 'APPROVED' || run.status === 'SUBMITTED') {
+      throw new BadRequestException(
+        `Cannot upload attendance for a ${run.status} payroll run`,
+      );
+    }
+
     let employees = await this.runEmpRepo.find({ where: { runId } });
     if (options.draftOnly && !employees.length)
       throw new BadRequestException(

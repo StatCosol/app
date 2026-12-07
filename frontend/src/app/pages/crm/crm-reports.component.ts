@@ -7,6 +7,7 @@ import { ReportsService } from '../../core/reports.service';
 import { AuthService } from '../../core/auth.service';
 import { environment } from '../../../environments/environment';
 import { CrmClientsApi } from '../../core/api/crm-clients.api';
+import { ProtectedFileService } from '../../shared/files/services/protected-file.service';
 import { PageHeaderComponent, LoadingSpinnerComponent, StatusBadgeComponent, ActionButtonComponent, KpiTileComponent } from '../../shared/ui';
 
 @Component({
@@ -44,7 +45,7 @@ export class CrmReportsComponent implements OnInit, OnDestroy {
   contractorPerf: any[] = [];
   error: string | null = null;
 
-  constructor(private reports: ReportsService, private auth: AuthService, private crmClientsApi: CrmClientsApi, private cdr: ChangeDetectorRef) {}
+  constructor(private reports: ReportsService, private auth: AuthService, private crmClientsApi: CrmClientsApi, private protectedFiles: ProtectedFileService, private cdr: ChangeDetectorRef) {}
 
   ngOnInit(): void {
     this.loadClients();
@@ -104,7 +105,12 @@ export class CrmReportsComponent implements OnInit, OnDestroy {
     if (this.filters.status) params.set('status', this.filters.status);
 
     const url = `${environment.apiBaseUrl}/api/v1/reports/overdue/export?${params.toString()}`;
-    window.open(this.auth.authenticateUrl(url), '_blank');
+    this.protectedFiles.download(url, 'overdue-report.xlsx').pipe(takeUntil(this.destroy$)).subscribe({
+      error: () => {
+        this.error = 'Failed to download overdue report.';
+        this.cdr.markForCheck();
+      },
+    });
   }
 
   private load(): void {

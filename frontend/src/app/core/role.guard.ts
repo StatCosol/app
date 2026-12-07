@@ -10,7 +10,13 @@ export const roleGuard = (roles: string[]): CanActivateFn => {
     // If not logged in, redirect to appropriate login page
     if (!auth.isLoggedIn || !auth.isLoggedIn()) {
       // Employee routes or current ESS URL -> ESS login; everything else -> main login
-      if (roles.includes('EMPLOYEE') || window.location.pathname.startsWith('/ess/')) {
+      const pathname = window.location.pathname || '';
+      if (
+        roles.includes('EMPLOYEE') ||
+        state?.url?.startsWith('/ess/') ||
+        pathname.startsWith('/ess/') ||
+        pathname.startsWith('/app/ess/')
+      ) {
         return router.parseUrl('/ess/login');
       }
       return router.createUrlTree(['/login'], { queryParams: { returnUrl: state.url } });

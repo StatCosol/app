@@ -60,6 +60,60 @@ export class SalaryRevisionService {
     return this.repo.save(entity);
   }
 
+  async createForUser(
+    dto: {
+      clientId?: string;
+      employeeId: string;
+      effectiveDate: string;
+      previousCtc: number;
+      newCtc: number;
+      reason?: string;
+      approvedByUserId?: string;
+      componentSnapshot?: Record<string, unknown>;
+    },
+    user: ReqUser,
+  ) {
+    if (!dto.employeeId || !dto.effectiveDate) {
+      throw new BadRequestException(
+        'employeeId and effectiveDate are required',
+      );
+    }
+    const emp = await this.empRepo.findOne({
+      where: { id: dto.employeeId },
+      select: ['id', 'clientId', 'branchId'],
+    });
+    if (!emp) {
+      throw new NotFoundException('Employee not found');
+    }
+    if (
+      dto.clientId &&
+      user.roleCode !== 'CLIENT' &&
+      dto.clientId !== emp.clientId
+    ) {
+      throw new BadRequestException('Employee does not belong to client');
+    }
+    await this.access.assertDocumentInScope(user, {
+      clientId: emp.clientId,
+      branchId: emp.branchId ?? null,
+    });
+    return this.create({ ...dto, clientId: emp.clientId }, user.userId);
+  }
+
+  async listForEmployeeForUser(employeeId: string, user: ReqUser) {
+    const emp = await this.empRepo.findOne({
+      where: { id: employeeId },
+      select: ['id', 'clientId', 'branchId'],
+    });
+    if (!emp) {
+      throw new NotFoundException('Employee not found');
+    }
+    await this.access.assertDocumentInScope(user, {
+      clientId: emp.clientId,
+      branchId: emp.branchId ?? null,
+    });
+    return this.listForEmployee(emp.clientId, employeeId);
+  }
+
   async listForEmployee(clientId: string, employeeId: string) {
     return this.repo.find({
       where: { clientId, employeeId },

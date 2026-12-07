@@ -103,14 +103,18 @@ export class ReportsService {
 
   static exportCsv(rows: any[], columns: { key: string; label: string }[], filename: string): void {
     if (!rows?.length) return;
-    const header = columns.map(c => `"${c.label}"`).join(',');
+    const escapeCell = (raw: unknown): string => {
+      let s = String(raw ?? '');
+      if (/^[\s]*[=+\-@\t\r]/.test(s)) {
+        s = `'${s}`;
+      }
+      return `"${s.replace(/"/g, '""')}"`;
+    };
+    const header = columns.map(c => escapeCell(c.label)).join(',');
     const body = rows.map(r =>
-      columns.map(c => {
-        const v = r[c.key] ?? '';
-        return `"${String(v).replace(/"/g, '""')}"`;
-      }).join(','),
+      columns.map(c => escapeCell(r[c.key])).join(','),
     ).join('\n');
-    const csv = `${header}\n${body}`;
+    const csv = `\uFEFF${header}\n${body}`;
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);

@@ -1210,6 +1210,44 @@ export class UsersService implements OnModuleInit {
     return query.getOne();
   }
 
+  /**
+   * Look up an active ESS login strictly bound to this client and employee.
+   * Prevents cross-role or cross-tenant password resets if an employee email
+   * collides with another user account.
+   */
+  async findEssUserForEmployee(
+    clientId: string,
+    employeeId: string,
+    email?: string | null,
+  ): Promise<UserEntity | null> {
+    const employeeRole = await this.findRoleByCode('EMPLOYEE');
+    if (!employeeRole) return null;
+
+    const byEmployee = await this.usersRepo
+      .createQueryBuilder('user')
+      .addSelect('user.employeeId')
+      .where('user.employeeId = :employeeId', { employeeId })
+      .andWhere('user.clientId = :clientId', { clientId })
+      .andWhere('user.roleId = :roleId', { roleId: employeeRole.id })
+      .andWhere('user.deletedAt IS NULL')
+      .getOne();
+    if (byEmployee) return byEmployee;
+
+    if (!email) return null;
+    const byEmail = await this.usersRepo
+      .createQueryBuilder('user')
+      .addSelect('user.employeeId')
+      .where('LOWER(user.email) = :email', { email: email.toLowerCase() })
+      .andWhere('user.clientId = :clientId', { clientId })
+      .andWhere('user.roleId = :roleId', { roleId: employeeRole.id })
+      .andWhere('user.deletedAt IS NULL')
+      .getOne();
+    if (byEmail && (!byEmail.employeeId || byEmail.employeeId === employeeId)) {
+      return byEmail;
+    }
+    return null;
+  }
+
   async findById(id: string): Promise<UserEntity | null> {
     return this.usersRepo
       .createQueryBuilder('user')

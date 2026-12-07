@@ -482,6 +482,13 @@ export class FilesService {
       throw new ForbiddenException();
     }
 
+    // Contractors have dedicated authorization paths for their own contractor
+    // documents and assigned audit resubmissions above; client-wide scope must
+    // never let a contractor download company/employee/payroll documents.
+    if (user.roleCode === 'CONTRACTOR') {
+      throw new ForbiddenException();
+    }
+
     if (!owner.clientId) throw new ForbiddenException();
 
     // Client, assigned-clients and branch scoping all live in one place

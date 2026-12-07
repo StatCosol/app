@@ -10,7 +10,10 @@ export const moduleAccessGuard = (moduleCode: string | string[]): CanActivateFn 
       ? auth.hasAnyModule(moduleCode)
       : auth.hasModule(moduleCode);
     if (allowed) return true;
-    const fallback = window.location.pathname.startsWith('/branch')
+    const pathname = window.location.pathname || '';
+    const isBranchContext =
+      pathname.startsWith('/branch') || pathname.startsWith('/app/branch');
+    const fallback = isBranchContext
       ? '/branch/dashboard'
       : auth.getClientModuleHomePath();
     return router.parseUrl(fallback);
