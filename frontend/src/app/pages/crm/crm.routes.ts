@@ -114,7 +114,11 @@ export const CRM_ROUTES: Routes = [
           import('../monthly-close/monthly-close.component').then((m) => m.MonthlyCloseComponent),
       },
       // ── Top-level pages ──
-      { path: 'dashboard', loadComponent: CrmDashboardActionPageComponent },
+      {
+        path: 'dashboard',
+        loadComponent: CrmDashboardActionPageComponent,
+        canActivate: [roleGuard(['CRM'])],
+      },
       {
         path: 'clients',
         children: [

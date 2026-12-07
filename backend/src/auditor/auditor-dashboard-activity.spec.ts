@@ -1,5 +1,9 @@
 import { AuditorDashboardController } from './auditor-dashboard.controller';
-import { AUDITOR_REPORTS_SQL } from './sql/auditor-dashboard.sql';
+import {
+  AUDITOR_OBSERVATIONS_SQL,
+  AUDITOR_REPORTS_SQL,
+  AUDITOR_SUMMARY_SQL,
+} from './sql/auditor-dashboard.sql';
 
 describe('Auditor dashboard activity and reports', () => {
   it('names the audit and client for each activity, only for the auditor’s own audits', async () => {
@@ -27,11 +31,21 @@ describe('Auditor dashboard activity and reports', () => {
     expect(result).toEqual({ items: rows });
   });
 
-  it('returns the latest report status so the list can lock Edit report', () => {
+  it('returns the latest report status, reportId, auditName, and score', () => {
+    expect(AUDITOR_REPORTS_SQL).toContain('AS "reportId"');
+    expect(AUDITOR_REPORTS_SQL).toContain('AS "auditName"');
+    expect(AUDITOR_REPORTS_SQL).toContain('AS "score"');
     expect(AUDITOR_REPORTS_SQL).toContain('AS "reportStatus"');
     expect(AUDITOR_REPORTS_SQL).toContain('AS "reportHeld"');
     expect(AUDITOR_REPORTS_SQL).toMatch(
       /ORDER BY r\.updated_at DESC, r\.created_at DESC\s+LIMIT 1/,
     );
+  });
+
+  it('includes CRITICAL risk in summary and orders observations by severity using IST dates', () => {
+    expect(AUDITOR_SUMMARY_SQL).toContain("o.risk IN ('CRITICAL', 'HIGH')");
+    expect(AUDITOR_SUMMARY_SQL).toContain("AT TIME ZONE 'Asia/Kolkata'");
+    expect(AUDITOR_OBSERVATIONS_SQL).toContain("WHEN 'CRITICAL' THEN 1");
+    expect(AUDITOR_OBSERVATIONS_SQL).toContain("WHEN 'HIGH' THEN 2");
   });
 });

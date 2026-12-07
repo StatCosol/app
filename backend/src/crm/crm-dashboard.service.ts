@@ -234,9 +234,12 @@ export class CrmDashboardService {
         `SELECT
            cd.id,
            cd.doc_type       AS "docType",
-             cd.doc_type       AS "documentType",
-             cd.created_at     AS "requestedOn",
-             GREATEST(0, CURRENT_DATE - cd.created_at::date)::int AS "pendingDays",
+           cd.doc_type       AS "documentType",
+           cd.created_at     AS "requestedOn",
+           GREATEST(
+             0,
+             ((NOW() AT TIME ZONE 'Asia/Kolkata')::date - (cd.created_at AT TIME ZONE 'Asia/Kolkata')::date)
+           )::int AS "pendingDays",
            cd.doc_month      AS "docMonth",
            cd.status,
            cd.created_at     AS "uploadedAt",
@@ -246,13 +249,14 @@ export class CrmDashboardService {
            c.client_name     AS "clientName"
          ${PENDING_CONTRACTOR_REVIEWS_FROM}
            AND ($2::uuid IS NULL OR c.id = $2)
+           AND ($3::uuid IS NULL OR cd.branch_id = $3)
          ORDER BY cd.created_at DESC, cd.id DESC
-         LIMIT $3 OFFSET $4`,
-        [crmUserId, f.clientId, p.limit, p.offset],
+         LIMIT $4 OFFSET $5`,
+        [crmUserId, f.clientId, f.branchId, p.limit, p.offset],
       );
     } catch (err) {
       this.logger.error('getPendingDocuments failed', (err as Error)?.message);
-      return [];
+      throw err;
     }
   }
 

@@ -6,17 +6,41 @@
   margin-bottom: 1rem;
 }
 
-.error-card {
-  border: 1px solid #fecaca;
-  background: #fef2f2;
-  color: #991b1b;
+.error-card,
+.warn-card {
   border-radius: 12px;
-  padding: 0.7rem 0.8rem;
+  padding: 0.75rem 0.95rem;
   margin-bottom: 1rem;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.7rem;
+  gap: 0.75rem;
+  font-size: 0.875rem;
+}
+
+.error-card {
+  border: 1px solid #fecaca;
+  background: #fef2f2;
+  color: #991b1b;
+}
+
+.warn-card {
+  border: 1px solid #fde68a;
+  background: #fffbeb;
+  color: #92400e;
+}
+
+.on-behalf-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.65rem 0.9rem;
+  border-radius: 12px;
+  border: 1px solid #dbeafe;
+  background: #eff6ff;
+  color: #1e3a8a;
+  font-size: 0.82rem;
 }
 
 .section-head {
@@ -24,102 +48,59 @@
   justify-content: space-between;
   align-items: baseline;
   gap: 0.6rem;
-  margin-bottom: 0.6rem;
+  margin-bottom: 0.7rem;
 }
 
 .section-head h3 {
   margin: 0;
-  font-size: 1rem;
+  font-size: 0.98rem;
   font-weight: 700;
-  color: #111827;
+  color: #0f172a;
 }
 
 .section-head span {
-  color: #5b6472;
-  font-size: 0.75rem;
+  color: #64748b;
+  font-size: 0.76rem;
 }
 
 .shortcut-card,
 .panel {
   background: #fff;
-  border: 1px solid #e5e7eb;
+  border: 1px solid #e2e8f0;
   border-radius: 14px;
-  padding: 1rem;
-  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.04);
+  padding: 1rem 1.1rem;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
 }
 
 .shortcut-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 0.55rem;
 }
 
 .shortcut-btn {
   border: 1px solid #dbeafe;
-  background: #eff6ff;
-  color: #1d4ed8;
+  background: #f8fafc;
+  color: #0a1f44;
   border-radius: 10px;
-  font-size: 0.8rem;
-  font-weight: 700;
+  font-size: 0.78rem;
+  font-weight: 600;
   padding: 0.55rem 0.65rem;
-  text-align: left;
+  text-align: center;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 
 .shortcut-btn:hover {
-  background: #dbeafe;
+  background: #eff6ff;
+  border-color: #93c5fd;
+  color: #1d4ed8;
 }
 
 .kpi-grid {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 0.6rem;
-}
-
-.kpi-card {
-  border: 1px solid #e5e7eb;
-  background: linear-gradient(180deg, #fff 0%, #f8fafc 100%);
-  border-radius: 12px;
-  padding: 0.65rem;
-}
-
-.kpi-card h4 {
-  margin: 0 0 0.35rem;
-  color: #5b6472;
-  font-size: 0.72rem;
-  text-transform: uppercase;
-  letter-spacing: 0.02em;
-}
-
-.kpi-card div {
-  color: #111827;
-  font-size: 1.2rem;
-  font-weight: 800;
-  line-height: 1.1;
-}
-
-.kpi-card p {
-  margin: 0.28rem 0 0;
-  color: #5b6472;
-  font-size: 0.72rem;
-}
-
-.kpi-card.click {
-  cursor: pointer;
-}
-
-.kpi-card.good {
-  border-color: #86efac;
-  background: #f0fdf4;
-}
-
-.kpi-card.warn {
-  border-color: #fde68a;
-  background: #fffbeb;
-}
-
-.kpi-card.bad {
-  border-color: #fecaca;
-  background: #fef2f2;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.85rem;
 }
 
 .grid-2 {
@@ -137,23 +118,24 @@
 .tabs {
   display: flex;
   gap: 0.35rem;
-  margin-bottom: 0.6rem;
+  margin-bottom: 0.7rem;
   flex-wrap: wrap;
 }
 
 .tabs button {
-  border: 1px solid #d1d5db;
+  border: 1px solid #cbd5e1;
   background: #fff;
-  color: #374151;
+  color: #334155;
   border-radius: 999px;
   font-size: 0.75rem;
-  font-weight: 700;
-  padding: 0.28rem 0.7rem;
+  font-weight: 600;
+  padding: 0.3rem 0.75rem;
+  cursor: pointer;
 }
 
 .tabs button.active {
-  background: #0A1F44;
-  border-color: #0A1F44;
+  background: #0a1f44;
+  border-color: #0a1f44;
   color: #fff;
 }
 
@@ -164,35 +146,35 @@
 table {
   width: 100%;
   border-collapse: collapse;
-  min-width: 620px;
+  min-width: 600px;
 }
 
 th,
 td {
-  border-bottom: 1px solid #e5e7eb;
+  border-bottom: 1px solid #e2e8f0;
   text-align: left;
-  padding: 0.5rem 0.5rem;
+  padding: 0.55rem 0.5rem;
   font-size: 0.8rem;
-  color: #1f2937;
+  color: #1e293b;
   vertical-align: middle;
 }
 
 th {
-  color: #5b6472;
+  color: #64748b;
   text-transform: uppercase;
-  letter-spacing: 0.02em;
-  font-size: 0.71rem;
+  letter-spacing: 0.03em;
+  font-size: 0.7rem;
   font-weight: 700;
 }
 
 .pill {
   display: inline-flex;
   border-radius: 999px;
-  border: 1px solid #d1d5db;
-  color: #374151;
+  border: 1px solid #cbd5e1;
+  color: #334155;
   font-size: 0.7rem;
   font-weight: 700;
-  padding: 0.08rem 0.5rem;
+  padding: 0.1rem 0.5rem;
 }
 
 .pill.high {
@@ -204,22 +186,24 @@ th {
 .workflow-cards {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 0.55rem;
+  gap: 0.65rem;
 }
 
 .workflow-card {
-  border: 1px solid #e5e7eb;
+  border: 1px solid #e2e8f0;
   border-radius: 12px;
   background: #fff;
-  padding: 0.65rem;
+  padding: 0.75rem;
   text-align: left;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 
 .workflow-card:hover {
-  border-color: #bfdbfe;
+  border-color: #93c5fd;
   background: #eff6ff;
 }
 
@@ -228,27 +212,27 @@ th {
   width: 100%;
   margin: 0;
   font-size: 0.72rem;
-  font-weight: 600;
-  color: #5b6472;
+  font-weight: 700;
+  color: #64748b;
   text-transform: uppercase;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.03em;
 }
 
 .workflow-card .wf-count {
   display: block;
-  font-size: 1.35rem;
+  font-size: 1.4rem;
   font-weight: 800;
-  color: #111827;
+  color: #0f172a;
   line-height: 1.2;
-  margin: 0.25rem 0 0.15rem;
+  margin: 0.3rem 0 0.15rem;
 }
 
 .workflow-card p {
   display: block;
   margin: 0;
-  color: #5b6472;
-  font-size: 0.72rem;
-  line-height: 1.3;
+  color: #64748b;
+  font-size: 0.73rem;
+  line-height: 1.35;
 }
 
 .list {
@@ -258,15 +242,21 @@ th {
 }
 
 .list-row {
-  border: 1px solid #e5e7eb;
+  border: 1px solid #e2e8f0;
   border-radius: 10px;
   background: #fff;
-  padding: 0.52rem;
+  padding: 0.55rem 0.65rem;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 0.55rem;
   text-align: left;
+  cursor: pointer;
+}
+
+.list-row:not(.static):hover {
+  border-color: #93c5fd;
+  background: #f8fafc;
 }
 
 .list-row.static {
@@ -276,116 +266,76 @@ th {
 .list-row strong {
   display: block;
   font-size: 0.8rem;
-  color: #111827;
+  color: #0f172a;
 }
 
 .list-row span {
   display: block;
   font-size: 0.74rem;
-  color: #5b6472;
+  color: #64748b;
 }
 
 .list-row .right {
   text-align: right;
+  flex-shrink: 0;
 }
 
 .list-row .right span {
-  color: #111827;
+  color: #0f172a;
   font-weight: 700;
 }
 
 .list-row .right small {
-  color: #5b6472;
+  color: #64748b;
   font-size: 0.7rem;
-}
-
-.trend {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-}
-
-.trend-row {
-  display: grid;
-  grid-template-columns: 70px 1fr 120px;
-  gap: 0.55rem;
-  align-items: center;
-}
-
-.month {
-  color: #374151;
-  font-size: 0.76rem;
-  font-weight: 600;
-}
-
-.bars {
-  display: flex;
-  flex-direction: column;
-  gap: 0.22rem;
-}
-
-.bar {
-  height: 7px;
-  border-radius: 999px;
-}
-
-.bar.overdue {
-  background: #ef4444;
-}
-
-.bar.completed {
-  background: #10b981;
-}
-
-.meta {
-  display: flex;
-  justify-content: flex-end;
-  gap: 0.5rem;
-  color: #5b6472;
-  font-size: 0.72rem;
 }
 
 .ageing-list {
   display: flex;
   flex-direction: column;
-  gap: 0.55rem;
+  gap: 0.7rem;
+  padding-top: 0.35rem;
 }
 
 .age-row {
   display: grid;
-  grid-template-columns: 45px 1fr 28px;
-  gap: 0.45rem;
+  grid-template-columns: 48px 1fr 34px;
+  gap: 0.55rem;
   align-items: center;
 }
 
 .age-row span {
-  color: #374151;
-  font-size: 0.76rem;
+  color: #334155;
+  font-size: 0.78rem;
   font-weight: 600;
 }
 
 .age-track {
-  background: #f3f4f6;
-  border: 1px solid #e5e7eb;
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
   border-radius: 999px;
-  height: 8px;
+  height: 10px;
   overflow: hidden;
 }
 
 .age-fill {
   background: #f97316;
   height: 100%;
+  border-radius: 999px;
 }
 
 .age-row strong {
   text-align: right;
-  color: #111827;
-  font-size: 0.76rem;
+  color: #0f172a;
+  font-size: 0.8rem;
 }
 
 @media (max-width: 1180px) {
-  .kpi-grid {
+  .shortcut-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .grid-3 {
     grid-template-columns: 1fr;
@@ -394,20 +344,14 @@ th {
 
 @media (max-width: 940px) {
   .shortcut-grid,
-  .workflow-cards {
-    grid-template-columns: 1fr;
-  }
+  .workflow-cards,
   .grid-2 {
     grid-template-columns: 1fr;
   }
 }
 
-@media (max-width: 680px) {
+@media (max-width: 640px) {
   .kpi-grid {
-    grid-template-columns: 1fr 1fr;
-  }
-  .trend-row {
-    grid-template-columns: 60px 1fr 90px;
+    grid-template-columns: 1fr;
   }
 }
-
