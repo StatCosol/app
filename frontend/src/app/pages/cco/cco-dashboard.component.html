@@ -20,23 +20,19 @@
     </div>
   }
 
-  @if (!loading && fatalError) {
-    <div role="alert" class="bg-white rounded-2xl border border-red-200 p-8 text-center shadow-sm">
-      <ui-empty-state title="CCO dashboard unavailable" [description]="fatalError"></ui-empty-state>
+  @if (!loading && (dataUnavailable || fatalError)) {
+    <div role="alert" class="bg-white rounded-2xl border border-amber-300 p-8 text-center shadow-sm">
+      <ui-empty-state
+        title="CCO dashboard unavailable"
+        [description]="fatalError || 'Dashboard data could not be refreshed. Totals are unavailable until all required data loads.'">
+      </ui-empty-state>
       <div class="mt-4">
         <ui-button variant="primary" size="sm" (clicked)="reload()">Retry</ui-button>
       </div>
     </div>
   }
 
-  @if (!loading && partialWarning && !fatalError) {
-    <div role="status" class="rounded-xl bg-amber-50 border border-amber-200 text-amber-900 px-4 py-3 flex items-center justify-between gap-3">
-      <span class="text-sm">{{ partialWarning }}</span>
-      <ui-button variant="secondary" size="sm" (clicked)="reload()">Retry</ui-button>
-    </div>
-  }
-
-  @if (!loading && !fatalError) {
+  @if (!loading && !dataUnavailable && !fatalError) {
     <!-- KPI Grid -->
     <div class="kpi-cards-grid">
       <ui-kpi-tile

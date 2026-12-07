@@ -94,8 +94,8 @@ export class CcoDashboardComponent implements OnInit, OnDestroy {
   oversight: OversightItem[] = [];
   filteredOversight: OversightItem[] = [];
   loading = true;
+  dataUnavailable = false;
   fatalError = '';
-  partialWarning = '';
   searchTerm = '';
 
   crmOverdueChartLabels: string[] = [];
@@ -145,8 +145,8 @@ export class CcoDashboardComponent implements OnInit, OnDestroy {
 
   reload(): void {
     this.loading = true;
+    this.dataUnavailable = false;
     this.fatalError = '';
-    this.partialWarning = '';
     this.cdr.markForCheck();
     this.reload$.next();
   }
@@ -209,43 +209,45 @@ export class CcoDashboardComponent implements OnInit, OnDestroy {
     this.reload$
       .pipe(
         switchMap(() => {
-          let secondaryFailed = 0;
+          let failed = false;
+          const markUnavailable = <T>(fallback: T) => {
+            failed = true;
+            return of(fallback);
+          };
+
           return forkJoin({
             dashboard: this.dash.getDashboard().pipe(
               timeout(15000),
-              catchError(() => of(null as CcoDashboardData | null)),
+              catchError(() => markUnavailable(null as CcoDashboardData | null)),
             ),
             crms: this.dash.getCrmsUnderMe().pipe(
               timeout(15000),
-              catchError(() => {
-                secondaryFailed++;
-                return of(null as CrmInfo[] | null);
-              }),
+              catchError(() => markUnavailable(null as CrmInfo[] | null)),
             ),
             oversight: this.dash.getOversight().pipe(
               timeout(15000),
-              catchError(() => {
-                secondaryFailed++;
-                return of(null as OversightItem[] | null);
-              }),
+              catchError(() => markUnavailable(null as OversightItem[] | null)),
             ),
           }).pipe(
             finalize(() => {
               this.loading = false;
               this.cdr.markForCheck();
             }),
-            switchMap((res) => of({ ...res, secondaryFailed })),
+            switchMap((res) => of({ ...res, failed })),
           );
         }),
         takeUntil(this.destroy$),
       )
       .subscribe({
-        next: ({ dashboard, crms, oversight, secondaryFailed }) => {
-          if (!dashboard) {
-            this.fatalError = 'Failed to load CCO dashboard summary. Please retry.';
+        next: ({ dashboard, crms, oversight, failed }) => {
+          if (failed || !dashboard) {
+            this.dataUnavailable = true;
+            this.fatalError =
+              'Dashboard data could not be refreshed. Totals are unavailable until all required data loads.';
             this.cdr.markForCheck();
             return;
           }
+          this.dataUnavailable = false;
           this.data = dashboard;
           this.crms = crms || [];
           this.oversight = oversight || [];
@@ -263,15 +265,12 @@ export class CcoDashboardComponent implements OnInit, OnDestroy {
               ]
             : [];
 
-          if (secondaryFailed > 0) {
-            this.partialWarning =
-              'Some oversight panels could not be refreshed. Available metrics are shown below.';
-          }
           this.loading = false;
           this.cdr.markForCheck();
         },
         error: () => {
           this.loading = false;
+          this.dataUnavailable = true;
           this.fatalError = 'Failed to load dashboard. Please try again.';
           this.cdr.markForCheck();
         },
