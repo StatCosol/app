@@ -63,6 +63,43 @@ describe('Auditor action dashboard', () => {
     expect(fixture.nativeElement.querySelector('table')).toBeNull();
     expect(fixture.nativeElement.querySelector('.deadline').textContent).toContain('07 Dec 2026');
   });
+  it('heads each card with the audit number and labels events in plain words', () => {
+    load([
+      audit,
+      {
+        ...audit,
+        auditId: 'audit-b',
+        auditCode: 'AUD-456',
+        scheduleId: null,
+        scheduleTitle: null,
+        actions: [
+          { kind: 'UPLOAD', text: '3 uploaded', tab: 'documents', button: 'Review uploads' },
+          { kind: 'MISSING', text: '2 missing', tab: 'checklist', button: 'View' },
+          { kind: 'AI_READY', text: '1 ready', tab: 'checklist', button: 'Review' },
+        ],
+      },
+    ]);
+    const cards = Array.from(
+      fixture.nativeElement.querySelectorAll('.audit-card'),
+    ) as HTMLElement[];
+    expect(cards[0].querySelector('h3')!.textContent).toContain('Audit AUD-123');
+    expect(cards[0].querySelector('.reference')!.textContent).toContain(
+      'Schedule: November review',
+    );
+    expect(cards[1].querySelector('h3')!.textContent).toContain('Audit AUD-456');
+    expect(cards[1].querySelector('.reference')).toBeNull();
+    const text = fixture.nativeElement.textContent;
+    expect(text).not.toContain('Standalone audit assignment');
+    expect(text).not.toContain('Schedule ID');
+    const labels = (card: HTMLElement) =>
+      Array.from(card.querySelectorAll('.event')).map((e) => e.textContent!.trim());
+    expect(labels(cards[0])).toEqual(['Resubmitted']);
+    expect(labels(cards[1])).toEqual([
+      'Documents uploaded',
+      'Upload pending',
+      'AI review completed',
+    ]);
+  });
   it('opens saved statutory scope without requiring reselection', () => {
     load([
       {

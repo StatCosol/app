@@ -100,40 +100,6 @@ export interface AuditorActivityItem {
   auditName?: string;
 }
 
-/** One open audit on the auditor's work list, with its single next action. */
-export interface AuditorWorklistItem {
-  auditId: string;
-  auditCode: string | null;
-  auditType: string | null;
-  periodCode: string | null;
-  status: string;
-  clientId: string;
-  clientName: string | null;
-  branchName: string | null;
-  contractorName: string | null;
-  dueDate: string | null;
-  /** Negative when overdue; null when the audit has no due date. */
-  daysToDue: number | null;
-  checklistTotal: number;
-  checklistPending: number;
-  documentsReviewed: number;
-  correctionsToRecheck: number;
-  correctionsWithOthers: number;
-  oldestRequestDays: number | null;
-  waitingOnRoles: string | null;
-  reason: 'RECHECK' | 'OVERDUE' | 'DUE_SOON' | 'CONTINUE' | 'START' | 'WAITING';
-  action: string;
-  detail: string;
-  /** Workspace tab to open; null opens the workspace's default. */
-  tab: 'corrected' | 'documents' | null;
-}
-
-export interface AuditorWorklist {
-  needsYou: AuditorWorklistItem[];
-  waiting: AuditorWorklistItem[];
-  counts: { needsYou: number; waiting: number; overdue: number; submittedThisMonth: number };
-}
-
 /** API response wrappers */
 export interface AuditorAuditsResponse {
   items: AuditorAuditItem[];

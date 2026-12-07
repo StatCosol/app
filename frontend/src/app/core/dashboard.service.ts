@@ -20,7 +20,6 @@ import {
   AuditorEvidenceResponse,
   AuditorReportsResponse,
   AuditorActivityResponse,
-  AuditorWorklist,
 } from '../pages/auditor/auditor-dashboard.dto';
 import { PfEsiSummaryResponse, ContractorUploadSummaryResponse } from '../pages/client/dashboard/client-dashboard.types';
 
@@ -113,11 +112,6 @@ export class DashboardService {
       }
     });
     return this.http.get<AuditorSummary>(`${this.baseUrl}/api/v1/auditor/dashboard/summary`, { params });
-  }
-
-  /** The auditor's open audits: what needs them, in order, and what is waiting on others. */
-  getAuditorWorklist(): Observable<AuditorWorklist> {
-    return this.http.get<AuditorWorklist>(`${this.baseUrl}/api/v1/auditor/dashboard/worklist`);
   }
 
   /** Get auditor's assigned audits (tab: ACTIVE, OVERDUE, DUE_SOON, COMPLETED) */

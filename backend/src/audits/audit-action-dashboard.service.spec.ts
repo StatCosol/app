@@ -1,7 +1,11 @@
 import {
   auditActions,
+  auditRank,
+  categoryLabel,
+  statutoryPending,
   AuditActionDashboardService,
 } from './audit-action-dashboard.service';
+import { ENTRY_CATEGORIES } from './statutory-audit-entry.catalogue';
 const item = {
   id: 'point',
   itemLabel: 'Training',
@@ -154,16 +158,121 @@ describe('audit action dashboard', () => {
     expect(actions.some((a) => a.kind === 'REPORT')).toBe(false);
     expect(actions.some((a) => a.kind === 'REVIEW')).toBe(true);
   });
-  it('opens the previously imported Factory catalogue and preserves saved scope', () => {
+  it('names the statutory parts that still have unanswered points', () => {
     expect(
       auditActions([item], [], {
         factoryCatalogue: true,
         entryConfigured: true,
+        statutoryPending: [
+          { name: 'Telangana Factory Part B', pending: 12 },
+          { name: 'Environment', pending: 3 },
+          { name: 'PESO', pending: 1 },
+          { name: 'FSSAI', pending: 4 },
+        ],
       }).find((a) => a.kind === 'STATUTORY'),
-    ).toMatchObject({
+    ).toEqual({
+      kind: 'STATUTORY',
+      text: 'Statutory checklist pending: 20 point(s) not yet answered in Telangana Factory Part B (12), Environment (3), PESO (1) and 1 more.',
       tab: 'statutory',
       button: 'Continue statutory checklist',
     });
+  });
+  it('says nothing about a statutory checklist that is fully answered', () => {
+    expect(
+      auditActions([item], [], {
+        factoryCatalogue: true,
+        entryConfigured: true,
+        statutoryPending: [],
+      }).some((a) => a.kind === 'STATUTORY'),
+    ).toBe(false);
+  });
+  it('asks for the statutory scope only while none is selected', () => {
+    expect(
+      auditActions([item], [], { factoryCatalogue: true }).find(
+        (a) => a.kind === 'STATUTORY',
+      ),
+    ).toMatchObject({ tab: 'statutory', button: 'Select statutory scope' });
+  });
+  it('does not report extra template points as an event', () => {
+    const actions = auditActions([item], [], { missingTemplateCount: 5 });
+    expect(JSON.stringify(actions)).not.toContain('additional template');
+  });
+  it('puts what was just received first and what is awaited from others last', () => {
+    const actions = auditActions(
+      [item],
+      [
+        {
+          id: 'doc',
+          sourceTable: 'contractor_documents',
+          docType: 'TRAINING',
+          fileName: 'training.pdf',
+          status: 'SUBMITTED',
+        },
+      ],
+      { waiting: 1, resubmitted: 1, aiReady: 2, aiFailed: 1 },
+    );
+    expect(actions.map((a) => a.kind)).toEqual([
+      'CORRECTION',
+      'UPLOAD',
+      'AI_FAILED',
+      'AI_READY',
+      'REVIEW',
+      'WAITING',
+    ]);
+  });
+  it('counts unanswered statutory points per selected category', () => {
+    const [first, second] = ENTRY_CATEGORIES;
+    const answered = first.items.slice(1).map((i) => i.id);
+    expect(statutoryPending([first.name, second.name], answered)).toEqual([
+      { name: categoryLabel(first.name), pending: 1 },
+      { name: categoryLabel(second.name), pending: second.items.length },
+    ]);
+    expect(
+      statutoryPending(
+        [first.name],
+        first.items.map((i) => i.id),
+      ),
+    ).toEqual([]);
+    expect(categoryLabel('Telangana Factory_Part B_2018')).toBe(
+      'Telangana Factory Part B',
+    );
+    expect(categoryLabel('PESO 2018')).toBe('PESO');
+  });
+  it('ranks audits with resubmissions, then uploads, then CRM returns first', () => {
+    const kind = (k: string) => [{ kind: k, text: '', tab: '', button: '' }];
+    expect(
+      ['MISSING', 'RETURNED', 'UPLOAD', 'CORRECTION'].map((k) =>
+        auditRank(kind(k)),
+      ),
+    ).toEqual([3, 2, 1, 0]);
+  });
+  it('lists an audit with a resubmission before an earlier-due audit without one', async () => {
+    const db = {
+      query: jest.fn(async (sql: string, params: any[]) => {
+        if (sql.includes('FROM audits a'))
+          return [
+            { auditId: 'early', clientId: 'c', branchId: 'b' },
+            { auditId: 'resubmitted', clientId: 'c', branchId: 'b' },
+          ];
+        if (sql.includes('FROM audit_checklist_items i')) return [item];
+        if (sql.includes('AS resubmitted'))
+          return [{ resubmitted: params[0] === 'resubmitted' ? 1 : 0 }];
+        return [];
+      }),
+    };
+    const documents = {
+      listDocumentsForAudit: jest
+        .fn()
+        .mockResolvedValue({ branchDocuments: [], contractorDocuments: [] }),
+    };
+    const result = await new AuditActionDashboardService(
+      db as any,
+      documents as any,
+    ).list({ roleCode: 'AUDITOR', userId: 'auditor' } as any);
+    expect(result.items.map((a: any) => a.auditId)).toEqual([
+      'resubmitted',
+      'early',
+    ]);
   });
   it('requires an auditor before any query', async () => {
     const db = { query: jest.fn() };
