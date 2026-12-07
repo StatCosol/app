@@ -1283,8 +1283,6 @@ async function bootstrap() {
         `CREATE TABLE IF NOT EXISTS recurring_invoice_configs (id UUID PRIMARY KEY DEFAULT gen_random_uuid(),billing_client_id UUID NOT NULL REFERENCES billing_clients(id),invoice_name VARCHAR(150) NOT NULL,frequency billing_frequency NOT NULL DEFAULT 'MONTHLY',service_description TEXT NOT NULL,default_amount NUMERIC(14,2) NOT NULL,default_gst_rate NUMERIC(5,2) DEFAULT 18,start_date DATE NOT NULL,end_date DATE,next_run_date DATE NOT NULL,is_active BOOLEAN DEFAULT TRUE,created_by UUID NOT NULL,created_at TIMESTAMP DEFAULT NOW(),updated_at TIMESTAMP DEFAULT NOW())`,
         `CREATE TABLE IF NOT EXISTS invoice_audit_logs (id UUID PRIMARY KEY DEFAULT gen_random_uuid(),invoice_id UUID NOT NULL REFERENCES invoices(id) ON DELETE CASCADE,action VARCHAR(50) NOT NULL,old_status VARCHAR(30),new_status VARCHAR(30),changed_by UUID,payload JSONB,changed_at TIMESTAMP NOT NULL DEFAULT NOW())`,
         `CREATE INDEX IF NOT EXISTS idx_audit_logs_invoice ON invoice_audit_logs(invoice_id)`,
-        `INSERT INTO billing_settings (tenant_id,legal_name,trade_name,gstin,pan,address,state_code,state_name,email,phone,bank_account_name,bank_name,account_number,ifsc_code,branch_name,invoice_prefix,proforma_prefix,credit_note_prefix,default_gst_rate,default_payment_terms_days,authorized_signatory_name,authorized_signatory_designation,terms_and_conditions) SELECT '00000000-0000-0000-0000-000000000000','StatCo Solutions','StatCo Solutions','36LNIPK6065M1Z6','LNIPK6065M','D.No 8-3-228/595/3, Rehamat Nagar, Yusufguda, Hyderabad, Telangana - 500045','36','Telangana','Compliance@statcosol.com','+91 9000607839','Kallepalli Lakshmana Kumar','State Bank of India','44043172246','SBIN0014267','Dolapeta','STS/INV','STS/PI','STS/CN',18,30,'Kallepalli Lakshmana Kumar','Proprietor','We declare that this invoice shows the actual price of the services provided and that all particulars are true and correct.' WHERE NOT EXISTS (SELECT 1 FROM billing_settings LIMIT 1)`,
-        `UPDATE billing_settings SET branch_name='Dolapeta' WHERE branch_name IS NULL OR branch_name='' OR branch_name='Yusufguda'`,
         `ALTER TABLE invoices ALTER COLUMN due_date DROP NOT NULL`,
         // BCC for invoice email. In this list rather than a block of its own:
         // a standalone patch ran before these tables were created, so on a
@@ -1300,6 +1298,42 @@ async function bootstrap() {
           await ds.query(s);
         } catch (e: any) {
           logger.warn(`Billing schema stmt skipped: ${e?.message}`);
+        }
+      }
+      // Optional env-driven initial billing_settings seed for fresh databases.
+      // Existing live databases already hold billing_settings and are never
+      // modified; proprietor GSTIN/PAN/bank details are no longer hardcoded in
+      // source control.
+      const seedGstin = process.env.BILLING_SEED_GSTIN?.trim();
+      const seedPan = process.env.BILLING_SEED_PAN?.trim();
+      if (seedGstin && seedPan) {
+        try {
+          await ds.query(
+            `INSERT INTO billing_settings (tenant_id,legal_name,trade_name,gstin,pan,address,state_code,state_name,email,phone,bank_account_name,bank_name,account_number,ifsc_code,branch_name,invoice_prefix,proforma_prefix,credit_note_prefix,default_gst_rate,default_payment_terms_days,authorized_signatory_name,authorized_signatory_designation,terms_and_conditions)
+             SELECT '00000000-0000-0000-0000-000000000000',$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'STS/INV','STS/PI','STS/CN',18,30,$15,$16,$17
+             WHERE NOT EXISTS (SELECT 1 FROM billing_settings LIMIT 1)`,
+            [
+              process.env.BILLING_SEED_LEGAL_NAME || 'StatCo Solutions',
+              process.env.BILLING_SEED_TRADE_NAME || 'StatCo Solutions',
+              seedGstin,
+              seedPan,
+              process.env.BILLING_SEED_ADDRESS || '',
+              process.env.BILLING_SEED_STATE_CODE || '36',
+              process.env.BILLING_SEED_STATE_NAME || 'Telangana',
+              process.env.BILLING_SEED_EMAIL || 'Compliance@statcosol.com',
+              process.env.BILLING_SEED_PHONE || '',
+              process.env.BILLING_SEED_BANK_ACCOUNT_NAME || '',
+              process.env.BILLING_SEED_BANK_NAME || '',
+              process.env.BILLING_SEED_ACCOUNT_NUMBER || '',
+              process.env.BILLING_SEED_IFSC_CODE || '',
+              process.env.BILLING_SEED_BRANCH_NAME || '',
+              process.env.BILLING_SEED_SIGNATORY_NAME || '',
+              process.env.BILLING_SEED_SIGNATORY_DESIGNATION || 'Proprietor',
+              'We declare that this invoice shows the actual price of the services provided and that all particulars are true and correct.',
+            ],
+          );
+        } catch (e: any) {
+          logger.warn(`Billing settings env seed skipped: ${e?.message}`);
         }
       }
       logger.log('Schema patch: accounts & billing tables OK');

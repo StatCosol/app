@@ -69,6 +69,7 @@ frontend/.vitest-attachments/
 # via `az containerapp show`. Commit only the sanitized template; treat the live
 # YAML as a local-only file.
 backend-app.yaml
+schema-dump.txt
 
 # Large deliverable artifacts and logs
 delivery/
