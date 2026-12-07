@@ -328,3 +328,42 @@ describe('Audit fieldwork', () => {
     c.ngOnDestroy();
   });
 });
+
+
+describe('Mapped evidence review readiness', () => {
+  it('counts and filters pending mapped files as ready without changing saved decisions', () => {
+    const { c, http } = setup();
+    const rows = [
+      { ...point('mapped'), status: 'PENDING', kind: 'DOCUMENT', evidence: [{ id: 'contractor_documents:file', fileName: 'register.pdf' }] },
+      { ...point('empty'), status: 'PENDING', kind: 'DOCUMENT' },
+      { ...point('verified'), status: 'COMPLIED', evidence: [{ id: 'reviewed-file' }] },
+      point('uploaded'),
+    ];
+    http.get.mockReturnValue(of(response(rows as any))); c.load();
+    expect(c.pointLabel(c.items[0])).toBe('Ready for review');
+    expect(c.counts.waiting).toBe(2);
+    expect(c.counts.reviewed).toBe(1);
+    c.filter = 'UPLOADED';
+    expect(c.visible.map(i => i.id)).toEqual(['mapped', 'uploaded']);
+    expect(c.items[0].status).toBe('PENDING');
+    expect(http.post).not.toHaveBeenCalled(); c.ngOnDestroy();
+  });
+  it('distinguishes an empty document point from an unperformed site inspection', () => {
+    const { c, http } = setup();
+    http.get.mockReturnValue(of(response([
+      { ...point('doc'), status: 'PENDING', kind: 'DOCUMENT' },
+      { ...point('site'), status: 'PENDING' },
+    ] as any))); c.load();
+    expect(c.items.map(i => c.pointLabel(i))).toEqual(['Awaiting evidence', 'Inspection pending']);
+    expect(c.counts.waiting).toBe(0); c.ngOnDestroy();
+  });
+  it('preserves explicit decisions when evidence is attached', () => {
+    const { c } = setup();
+    for (const [status, label] of [['COMPLIED', 'Verified'], ['NON_COMPLIED', 'Correction needed'], ['NOT_APPLICABLE', 'Not applicable']]) {
+      const item = { ...point(), status, evidence: [{ id: 'file' }] } as any;
+      expect(c.pointLabel(item)).toBe(label);
+      expect(c.readyForReview(item)).toBe(false);
+    }
+    c.ngOnDestroy();
+  });
+});
