@@ -600,6 +600,7 @@ class FaceDeskEnrollmentActivity : AppCompatActivity() {
         voice.shutdown()
         cameraExecutor.shutdown()
         detector.close()
+        if (::embedder.isInitialized) embedder.close()
     }
 
     companion object {

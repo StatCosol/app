@@ -707,7 +707,7 @@ class FaceDeskAttendanceActivity : AppCompatActivity() {
             fixedLength = null,
             cancelable = true,
             onSubmit = { pin ->
-                if (pin == config.faceDeskAdminPin) {
+                if (config.faceDeskAdminPin.isNotBlank() && pin == config.faceDeskAdminPin) {
                     startActivity(Intent(this, FaceDeskEnrollPickerActivity::class.java))
                 } else {
                     runOnUiThread { tvResult.text = getString(R.string.facedesk_wrong_pin) }
@@ -801,6 +801,7 @@ class FaceDeskAttendanceActivity : AppCompatActivity() {
         voice.shutdown()
         cameraExecutor.shutdown()
         detector.close()
+        if (::embedder.isInitialized) embedder.close()
     }
 
     companion object {

@@ -24,14 +24,15 @@ class FaceEmbedder(context: Context) {
     }
 
     private fun loadModelFile(context: Context): MappedByteBuffer {
-        val assetFileDescriptor = context.assets.openFd(MODEL_FILENAME)
-        val inputStream = FileInputStream(assetFileDescriptor.fileDescriptor)
-        val fileChannel = inputStream.channel
-        return fileChannel.map(
-            FileChannel.MapMode.READ_ONLY,
-            assetFileDescriptor.startOffset,
-            assetFileDescriptor.declaredLength,
-        )
+        return context.assets.openFd(MODEL_FILENAME).use { afd ->
+            FileInputStream(afd.fileDescriptor).use { inputStream ->
+                inputStream.channel.map(
+                    FileChannel.MapMode.READ_ONLY,
+                    afd.startOffset,
+                    afd.declaredLength,
+                )
+            }
+        }
     }
 
     fun embed(bitmap: Bitmap): FloatArray {

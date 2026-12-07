@@ -99,8 +99,30 @@ class MobileAttendanceApiClient(private val config: DeviceConfig) {
     private fun executeRaw(request: Request): String {
         http.newCall(request).execute().use { resp ->
             val body = resp.body?.string() ?: throw IOException("empty body")
-            if (!resp.isSuccessful) throw IOException("${request.url.encodedPath} ${resp.code}: $body")
+            if (!resp.isSuccessful) {
+                throw MobileHttpStatusException(
+                    resp.code,
+                    "${request.url.encodedPath} ${resp.code}: $body",
+                )
+            }
             return body
         }
     }
+
+    companion object {
+        private val HTTP_PATH_STATUS_REGEX = Regex("""^/\S+\s+(\d{3}):""")
+
+        /**
+         * Extract an HTTP status code from a server rejection without
+         * misclassifying unrelated 3-digit numbers in network errors (such as
+         * port `:443` in `Failed to connect to host:443`).
+         */
+        fun parseHttpStatus(e: Throwable): Int {
+            if (e is MobileHttpStatusException) return e.statusCode
+            val msg = e.message.orEmpty()
+            return HTTP_PATH_STATUS_REGEX.find(msg)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+        }
+    }
 }
+
+class MobileHttpStatusException(val statusCode: Int, message: String) : IOException(message)
