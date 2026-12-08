@@ -124,7 +124,21 @@ export class SalesService {
     } else if (bucket === 'archived') {
       where.isArchived = true;
     }
-    if (q.stage) where.stage = q.stage;
+    if (q.stage) {
+      where.stage = q.stage;
+    } else if (q.stages) {
+      const validStages = new Set<string>(Object.values(LeadStage));
+      const parsed = q.stages
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (parsed.some((s) => !validStages.has(s))) {
+        throw new BadRequestException('Invalid stage in stages filter');
+      }
+      if (parsed.length) {
+        where.stage = In(parsed as LeadStage[]);
+      }
+    }
     if (q.priority) where.priority = q.priority;
     if (q.source) where.source = q.source;
     if (q.ownerUserId) where.ownerUserId = q.ownerUserId;

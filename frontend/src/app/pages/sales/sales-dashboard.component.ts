@@ -104,7 +104,7 @@ import {
             label="In Negotiation"
             [value]="inNegotiation()"
             color="amber"
-            (tileClick)="goTo('/sales/leads', { bucket: 'open', stage: 'NEGOTIATION' })">
+            (tileClick)="goTo('/sales/leads', { bucket: 'open', stages: 'PROPOSAL_SENT,NEGOTIATION,AGREEMENT_SENT' })">
             <ui-icon slot="icon" name="briefcase" class="text-amber-600" />
           </ui-kpi-tile>
           <ui-kpi-tile

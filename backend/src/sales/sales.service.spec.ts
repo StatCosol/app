@@ -13,7 +13,11 @@ import {
 describe('SalesService', () => {
   let service: SalesService;
   let ds: { query: jest.Mock; transaction: jest.Mock };
-  let leadRepo: { find: jest.Mock; findOne: jest.Mock };
+  let leadRepo: {
+    find: jest.Mock;
+    findAndCount: jest.Mock;
+    findOne: jest.Mock;
+  };
 
   beforeEach(async () => {
     ds = {
@@ -22,6 +26,7 @@ describe('SalesService', () => {
     };
     leadRepo = {
       find: jest.fn().mockResolvedValue([]),
+      findAndCount: jest.fn().mockResolvedValue([[], 0]),
       findOne: jest.fn(),
     };
 
@@ -130,5 +135,31 @@ describe('SalesService', () => {
       outstanding: 5000,
       overdueAmount: 2000,
     });
+  });
+
+  it('supports multi-stage filtering via comma-separated stages query', async () => {
+    await service.list(
+      { id: 'sales-1', userId: 'sales-1', roleCode: 'SALES' },
+      { bucket: 'open', stages: 'PROPOSAL_SENT,NEGOTIATION,AGREEMENT_SENT' },
+    );
+
+    expect(leadRepo.findAndCount).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          ownerUserId: 'sales-1',
+          stage: expect.objectContaining({
+            _type: 'in',
+            _value: ['PROPOSAL_SENT', 'NEGOTIATION', 'AGREEMENT_SENT'],
+          }),
+        }),
+      }),
+    );
+
+    await expect(
+      service.list(
+        { id: 'sales-1', userId: 'sales-1', roleCode: 'SALES' },
+        { stages: 'INVALID_STAGE' },
+      ),
+    ).rejects.toThrow('Invalid stage');
   });
 });
