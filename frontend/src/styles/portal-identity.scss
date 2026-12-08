@@ -21,7 +21,7 @@
     color: #fff;
     box-shadow: none !important;
   }
-  :is(.dash-hero, .dashboard-hero) :is(h1,h2,h3) { color: #fff !important; }
+  :is(.dash-hero, .dashboard-hero, .hero-shell, .action-dashboard .heading) :is(h1,h2,h3) { color: #fff !important; }
   :is(.dash-hero__glow, .hero-glow) { display:none; }
   :is(.page-heading, .page-header, .page-head, ui-page-header) :is(h1,h2) {
     color: var(--portal-ink);

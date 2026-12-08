@@ -13,11 +13,10 @@ describe('Auditor menu during navigation completion', () => {
     sidebar.toggleGroup(work);
     events.next(new NavigationEnd(1, '/auditor/dashboard', '/auditor/dashboard'));
     expect(work.expanded).toBe(true);
-    // The current page's group stays open next to the one the user opened.
-    expect(sidebar.navGroups.filter(g => g.expanded).map(g => g.label)).toEqual(['Overview', 'Audit Work']);
+    // Opening Audit Work collapses Overview (accordion behavior).
+    expect(sidebar.navGroups.filter(g => g.expanded).map(g => g.label)).toEqual(['Audit Work']);
     router.url = '/auditor/analytics/repeat-ncs';
     events.next(new NavigationEnd(2, router.url, router.url));
-    expect(work.expanded).toBe(true);
     expect(sidebar.navGroups.find(g => g.label === 'Insights')?.expanded).toBe(true);
     expect(sidebar.navGroups.find(g => g.label === 'Overview')?.expanded).toBe(false);
     sidebar.ngOnDestroy();
@@ -59,6 +58,6 @@ it('preserves a menu click before the login URL is replaced', () => {
   router.url = '/auditor/dashboard';
   events.next(new NavigationEnd(1, '/login', router.url));
   expect(work.expanded).toBe(true);
-  expect(sidebar.navGroups.filter(g => g.expanded)).toHaveLength(2);
+  expect(sidebar.navGroups.filter(g => g.expanded)).toHaveLength(1);
   sidebar.ngOnDestroy();
 });

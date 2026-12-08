@@ -54,9 +54,12 @@
 .workspace-ui :is(.sidebar-panel, .sidebar-dark) { background: #f5f7f0 !important; color: #2d483d; border-right: 1px solid #d6dfd1; box-shadow: 4px 0 24px #193c3006; }
 .workspace-ui :is(.sidebar-panel, .sidebar-dark) :is(span, p, a, button, svg) { color: inherit; }
 .workspace-ui :is(.sidebar-panel, .sidebar-dark) :is(.sidebar-item, .sidebar-section, .sidebar-icon) { color: #456052; }
-.workspace-ui :is(.sidebar-panel, .sidebar-dark) :is(.sidebar-item, .sidebar-section):hover { background: #e5ede1; color: #173f2d; }
+.workspace-ui :is(.sidebar-panel, .sidebar-dark) :is(.sidebar-item, .sidebar-section):hover { background: #e5ede1 !important; color: #173f2d !important; }
+.workspace-ui :is(.sidebar-panel, .sidebar-dark) :is(.sidebar-item, .sidebar-section):hover :is(.sidebar-icon, svg) { color: #173f2d !important; }
 .workspace-ui :is(.sidebar-panel, .sidebar-dark) :is(.sidebar-active, .collapsed-active) { background: #163f32 !important; color: #fff !important; box-shadow: none !important; border-radius: 8px; }
-.workspace-ui :is(.sidebar-panel, .sidebar-dark) :is(.sidebar-active, .collapsed-active) .sidebar-icon { color: #d3edb6; }
+.workspace-ui :is(.sidebar-panel, .sidebar-dark) :is(.sidebar-active, .collapsed-active):hover { background: #163f32 !important; color: #fff !important; }
+.workspace-ui :is(.sidebar-panel, .sidebar-dark) :is(.sidebar-active, .collapsed-active) .sidebar-icon,
+.workspace-ui :is(.sidebar-panel, .sidebar-dark) :is(.sidebar-active, .collapsed-active):hover :is(.sidebar-icon, svg) { color: #d3edb6 !important; }
 .workspace-ui :is(.sidebar-panel, .sidebar-dark) .sidebar-active::before { background: #bfdf8b !important; box-shadow: none !important; }
 .workspace-ui :is(.sidebar-panel, .sidebar-dark) input { color: #213f32; background: #fff; border-color: #ccd9ca; }
 .workspace-ui :is(.sidebar-panel, .sidebar-dark) input::placeholder { color: #587063; }
@@ -165,7 +168,7 @@ app-auditor-layout.workspace-ui main .standard-action {
 
 /* One page-title style: every workspace page title matches the shared page heading.
    Dark hero banners keep their white titles. */
-.workspace-ui main h1:not(:is([class*="hero"], .hero, .dash-hero, .dashboard-hero, .ctr-hero, .greet) h1):not([class*="hero"]):not(.greet-title):not(.text-white) {
+.workspace-ui main h1:not(:is([class*="hero"], .hero, .hero-shell, .dash-hero, .dashboard-hero, .ctr-hero, .greet, .action-dashboard .heading) h1):not([class*="hero"]):not(.greet-title):not(.text-white) {
   color: #183c32 !important;
   font-size: 2rem !important;
   line-height: 2.5rem !important;
@@ -173,7 +176,7 @@ app-auditor-layout.workspace-ui main .standard-action {
   letter-spacing: -.03em;
 }
 @media (max-width: 640px) {
-  .workspace-ui main h1:not(:is([class*="hero"], .hero, .dash-hero, .dashboard-hero, .ctr-hero, .greet) h1):not([class*="hero"]):not(.greet-title):not(.text-white) {
+  .workspace-ui main h1:not(:is([class*="hero"], .hero, .hero-shell, .dash-hero, .dashboard-hero, .ctr-hero, .greet, .action-dashboard .heading) h1):not([class*="hero"]):not(.greet-title):not(.text-white) {
     font-size: 1.375rem !important; line-height: 1.85rem !important;
   }
 }

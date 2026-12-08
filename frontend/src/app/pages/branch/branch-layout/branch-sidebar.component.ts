@@ -666,18 +666,26 @@ export class BranchSidebarComponent implements OnInit, OnDestroy {
 
   private autoExpandCompliance(): void {
     const openGroups = loadOpenGroups('branch');
+    const activeItem = this.navItems.find(
+      item => item.children?.some(c => this.isCurrentPage(c.route)),
+    );
+    const remembered = !activeItem
+      ? this.navItems.find(item => item.children && openGroups.has(item.label))
+      : undefined;
+    const target = activeItem || remembered;
     for (const item of this.navItems) {
       if (!item.children) continue;
-      const shouldExpand = item.children.some(c => this.isCurrentPage(c.route));
-      if (shouldExpand || openGroups.has(item.label)) item.expanded = true;
+      item.expanded = item === target;
     }
     this.menuRegistry?.publish(this.navItems);
   }
 
   /** Toggle a collapsible group (collapse others) */
   toggleGroup(item: SidebarItem): void {
-    // Groups stay open independently; the choice is remembered for this portal.
-    item.expanded = toggleRememberedGroup('branch', item.label, !!item.expanded);
+    const willExpand = toggleRememberedGroup('branch', item.label, !!item.expanded);
+    for (const nav of this.navItems) {
+      if (nav.children) nav.expanded = nav.label === item.label ? willExpand : false;
+    }
   }
 
   /** Sum all badges for a group */
