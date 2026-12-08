@@ -1,21 +1,16 @@
 <div class="max-w-7xl mx-auto px-4 sm:px-6 py-6">
-  <ui-page-header 
-    title="Contractor Management" 
-    description="" 
-    icon="user-group">
+  <ui-page-header
+    eyebrow="CRM WORKSPACE"
+    title="Contractor Management"
+    description="Register contractors, map branches, and manage quotations"
+    [breadcrumbs]="[{ label: 'CRM Dashboard', route: '/crm/dashboard' }, { label: 'Contractors' }]">
     <ui-client-context-strip [inline]="true"></ui-client-context-strip>
-  </ui-page-header>
-
-  <div class="flex items-center justify-end mb-6">
     @if (!showForm) {
-<ui-button variant="primary" (clicked)="openRegistrationForm()" icon="user-plus" [iconOnly]="true" label="Register New Contractor">
-      <svg class="w-4 h-4 inline-block mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6"/>
-      </svg>
-      Register New Contractor
-    </ui-button>
-}
-  </div>
+      <ui-button variant="primary" (clicked)="openRegistrationForm()" icon="user-plus">
+        Register New Contractor
+      </ui-button>
+    }
+  </ui-page-header>
 
   <!-- Registration Form -->
   @if (showForm) {

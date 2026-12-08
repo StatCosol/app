@@ -2,6 +2,7 @@
 
   <div class="header">
     <div>
+      <p class="text-[11px] font-bold uppercase tracking-[0.09em] text-brand-700 mb-1">CRM COMPLIANCE</p>
       <h1 class="title">Registrations &amp; Licences</h1>
       <p class="sub">CRM can add/edit/delete branch registrations. Client &amp; Branch users can view expiry tracking.</p>
     </div>
@@ -28,7 +29,10 @@
     </select>
 
     @if (recordScope === 'ACTUAL') {
-    <button type="button" class="compact-action btn" (click)="openCreate()" [disabled]="!selectedBranchId || loading" title="Add" aria-label="Add" data-action-label="Add" data-action-icon="plus"><ui-icon name="plus" [size]="20" /></button>
+      <button type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-brand-600 text-white hover:bg-brand-700 shadow-xs transition disabled:opacity-50" (click)="openCreate()" [disabled]="!selectedBranchId || loading" aria-label="Add">
+        <ui-icon name="plus" [size]="15" />
+        <span>Add Registration</span>
+      </button>
     }
   </div>
   <p class="sub" role="status">{{ recordScope === 'TEST' ? 'Test evidence only — these counts are excluded from operational dashboards, expiry tracking and reminders. Documents are available for review.' : 'Actual registrations only — test evidence is excluded from these counts.' }}</p>

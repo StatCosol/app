@@ -1,8 +1,13 @@
-<ui-page-header title="CRM Compliance Tasks" subtitle="Task approvals, rejections, and assignments">
+<div class="max-w-7xl mx-auto px-4 sm:px-6 py-6">
+<ui-page-header
+  eyebrow="CRM COMPLIANCE"
+  title="CRM Compliance Tasks"
+  subtitle="Task approvals, rejections, and assignments"
+  [breadcrumbs]="[{ label: 'CRM Dashboard', route: '/crm/dashboard' }, { label: 'Compliance Tasks' }]">
   <ui-button variant="secondary" (clicked)="goBack()">← Back</ui-button>
 </ui-page-header>
 
-<div class="max-w-7xl mx-auto px-4 sm:px-6 py-6">
+<div>
   <!-- ─── KPI Cards ─── -->
   @if (kpis) {
 <div class="grid grid-cols-2 md:grid-cols-5 gap-3 mb-6">
@@ -204,15 +209,16 @@
     </ng-template>
     <ng-template uiTableCell="actions" let-row>
       @if (canReview(row.status)) {
-<div class="flex items-center justify-end gap-2">
-        <ui-button variant="primary" size="sm" (clicked)="approve(row)" icon="check-circle" [iconOnly]="true" label="Approve">Approve</ui-button>
-        <ui-button variant="danger" size="sm" (clicked)="reject(row)" icon="x-circle" [iconOnly]="true" label="Reject">Reject</ui-button>
-      </div>
-}
+        <div class="flex items-center justify-end gap-2">
+          <ui-button variant="primary" size="sm" (clicked)="approve(row)" icon="check-circle">Approve</ui-button>
+          <ui-button variant="danger" size="sm" (clicked)="reject(row)" icon="x-circle">Reject</ui-button>
+        </div>
+      }
       @if (!canReview(row.status)) {
-<span class="text-xs text-gray-400">—</span>
-}
+        <span class="text-xs text-gray-400">—</span>
+      }
     </ng-template>
   </ui-data-table>
 }
+</div>
 </div>
