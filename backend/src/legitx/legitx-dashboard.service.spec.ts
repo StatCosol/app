@@ -62,5 +62,18 @@ describe('LegitxDashboardService', () => {
       branchAvgPercent: 75,
       contractorAvgPercent: 75,
     });
+    expect(one.mock.calls[0][0]).toContain("ct.status <> 'NOT_APPLICABLE'");
+  });
+
+  it('excludes NOT_APPLICABLE tasks in compliance trend SQL', async () => {
+    const many = jest.fn().mockResolvedValue([]);
+    const svc = new LegitxDashboardService({ one: jest.fn(), many } as any);
+    await (svc as any).getComplianceTrend({
+      month: 9,
+      year: 2026,
+      clientId: 'c1',
+      allowedBranchIds: 'ALL',
+    });
+    expect(many.mock.calls[0][0]).toContain("ct.status <> 'NOT_APPLICABLE'");
   });
 });

@@ -554,6 +554,7 @@ export class LegitxDashboardService {
     const compConditions: string[] = [
       'ct.period_year = $1',
       'ct.period_month = $2',
+      "ct.status <> 'NOT_APPLICABLE'",
     ];
 
     if (scope.clientId) {
@@ -653,6 +654,7 @@ export class LegitxDashboardService {
     const trendParams: unknown[] = [minKey, maxKey];
     const trendConditions = [
       '(ct.period_year * 12 + ct.period_month) BETWEEN $1 AND $2',
+      "ct.status <> 'NOT_APPLICABLE'",
     ];
 
     if (scope.clientId) {
