@@ -34,6 +34,8 @@ import {
   FormInputComponent,
   SelectOption,
   KpiTileComponent,
+  DashboardHeroComponent,
+  HeroMetric,
 } from '../../shared/ui';
 
 type Range = '7d' | '30d' | '90d';
@@ -64,6 +66,7 @@ const RANGE_DAYS: Record<Range, number> = {
     LowestBranchesComponent,
     RiskRankingComponent,
     KpiTileComponent,
+    DashboardHeroComponent,
   ],
   templateUrl: './admin-dashboard.component.html',
   styleUrls: ['./admin-dashboard.component.scss'],
@@ -79,6 +82,7 @@ export class AdminDashboardComponent implements OnInit, OnDestroy {
   stateCode: string | null = null;
   from: string | null = null;
   to: string | null = null;
+  escalationSearch = '';
 
   clients: Array<{ id: string; name: string }> = [];
   states: string[] = [];
@@ -201,7 +205,42 @@ export class AdminDashboardComponent implements OnInit, OnDestroy {
     this.from = null;
     this.to = null;
     this.dateRange = '30d';
+    this.escalationSearch = '';
     this.loadAll();
+  }
+
+  get activeFilterCount(): number {
+    return [this.clientId, this.stateCode, this.from, this.to].filter(Boolean).length;
+  }
+
+  get heroMetrics(): HeroMetric[] {
+    if (!this.summary) return [];
+    return [
+      { label: 'Active Clients', value: this.summary.clients, tone: 'sky' },
+      { label: 'Active Branches', value: this.summary.branches, tone: 'emerald' },
+      {
+        label: 'Overdue Audits',
+        value: this.summary.overdueAudits,
+        tone: this.summary.overdueAudits > 0 ? 'red' : 'emerald',
+      },
+      {
+        label: 'Due Soon (' + this.dateRange + ')',
+        value: this.summary.dueSoon,
+        tone: this.summary.dueSoon > 0 ? 'amber' : 'default',
+      },
+    ];
+  }
+
+  get filteredEscalations() {
+    const rows = this.summary?.escalations || [];
+    const term = this.escalationSearch.trim().toLowerCase();
+    if (!term) return rows;
+    return rows.filter((r) =>
+      [r.clientName, r.issueType, r.reason, r.ownerName, r.ownerRole]
+        .join(' ')
+        .toLowerCase()
+        .includes(term),
+    );
   }
 
   sendDigestNow(): void {

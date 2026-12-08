@@ -6,6 +6,7 @@ import {
   ChangeDetectionStrategy,
 } from '@angular/core';
 import { CommonModule, DecimalPipe } from '@angular/common';
+import { FormsModule } from '@angular/forms';
 import { RouterModule, Router } from '@angular/router';
 import { Subject, forkJoin, of } from 'rxjs';
 import { takeUntil, finalize, timeout, catchError, switchMap } from 'rxjs/operators';
@@ -20,7 +21,8 @@ import {
 import { ToastService } from '../../../shared/toast/toast.service';
 import { AuditCopilotService, CopilotStats } from '../../../core/audit-copilot.service';
 import {
-  PageHeaderComponent,
+  DashboardHeroComponent,
+  HeroMetric,
   KpiTileComponent,
   ChartCardComponent,
   ChartCardDataset,
@@ -39,9 +41,10 @@ import {
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     CommonModule,
+    FormsModule,
     RouterModule,
     DecimalPipe,
-    PageHeaderComponent,
+    DashboardHeroComponent,
     KpiTileComponent,
     ChartCardComponent,
     LoadingSpinnerComponent,
@@ -53,14 +56,21 @@ import {
   ],
   template: `
     <div class="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
-      <ui-page-header
+      <ui-dashboard-hero
+        [eyebrow]="status?.aiEnabled ? 'AI Intelligence Hub · Engine Active' : 'AI Intelligence Hub · Rule-Based Mode'"
         title="AI Intelligence Hub"
-        subtitle="Predictive compliance risk scoring, AI-assisted audit observations, and payroll anomaly detection">
+        subtitle="Predictive compliance risk scoring, AI-assisted audit observations, and payroll anomaly detection."
+        [dotTone]="status?.aiEnabled ? 'emerald' : 'amber'"
+        [ringValue]="heroRingValue"
+        [ringLabel]="heroRingLabel"
+        [ringSuffix]="heroRingSuffix"
+        [ringTone]="heroRingTone"
+        [metrics]="heroMetrics">
         <div slot="actions" class="flex flex-wrap items-center gap-2">
           <ui-button variant="secondary" size="sm" [disabled]="loading" (clicked)="reload()">Refresh</ui-button>
           <ui-button variant="primary" size="sm" (clicked)="navigateTo('ai-config')">AI Config</ui-button>
         </div>
-      </ui-page-header>
+      </ui-dashboard-hero>
 
       @if (loading) {
         <div class="py-16 flex justify-center">
@@ -324,17 +334,37 @@ import {
         }
 
         <!-- High Risk Clients Table -->
-        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
-          <div class="flex items-center justify-between px-6 py-4 border-b border-slate-100">
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-hidden">
+          <div class="flex flex-wrap items-center justify-between gap-3 px-6 py-4 border-b border-slate-100">
             <div>
-              <h2 class="text-base font-semibold text-slate-900">High Risk Clients</h2>
+              <h2 class="text-base font-bold text-slate-900">High Risk Clients</h2>
               <p class="text-xs text-slate-500">Top active clients flagged HIGH or CRITICAL</p>
             </div>
-            <ui-button variant="secondary" size="sm" (clicked)="navigateTo('ai-risk')">View All</ui-button>
+            <div class="flex flex-wrap items-center gap-2">
+              <div class="inline-flex rounded-lg border border-slate-200 p-0.5 bg-slate-50">
+                @for (tier of riskTierFilters; track tier) {
+                  <button
+                    type="button"
+                    class="px-2.5 py-1 text-xs font-semibold rounded-md transition-colors"
+                    [class.bg-brand-800]="riskLevelFilter === tier"
+                    [class.text-white]="riskLevelFilter === tier"
+                    [class.text-slate-600]="riskLevelFilter !== tier"
+                    (click)="riskLevelFilter = tier">
+                    {{ tier }}
+                  </button>
+                }
+              </div>
+              <input
+                type="search"
+                [(ngModel)]="clientSearch"
+                placeholder="Search client..."
+                class="w-40 sm:w-48 px-3 py-1.5 text-xs border border-slate-300 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500" />
+              <ui-button variant="secondary" size="sm" (clicked)="navigateTo('ai-risk')">View All</ui-button>
+            </div>
           </div>
 
-          @if (highRiskClients.length > 0) {
-            <ui-data-table [columns]="riskColumns" [data]="highRiskClients" [pageSize]="10">
+          @if (filteredHighRiskClients.length > 0) {
+            <ui-data-table [columns]="riskColumns" [data]="filteredHighRiskClients" [pageSize]="10">
               <ng-template uiTableCell="risk_score" let-row>
                 <span class="font-bold text-base" [ngClass]="{
                   'text-red-600': row.risk_score >= 80,
@@ -364,27 +394,42 @@ import {
         </div>
 
         <!-- Active Insights -->
-        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-6">
-          <div class="flex items-center justify-between mb-4">
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200/80 p-6">
+          <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
             <div>
-              <h2 class="text-base font-semibold text-slate-900">Active Insights</h2>
+              <h2 class="text-base font-bold text-slate-900">Active Insights</h2>
               <p class="text-xs text-slate-500">Actionable anomalies and compliance recommendations</p>
             </div>
-            @if (insights.length > 0) {
-              <span class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700">
-                {{ insights.length }} open
-              </span>
-            }
+            <div class="flex flex-wrap items-center gap-2">
+              <div class="inline-flex rounded-lg border border-slate-200 p-0.5 bg-slate-50">
+                @for (sev of severityFilters; track sev) {
+                  <button
+                    type="button"
+                    class="px-2.5 py-1 text-xs font-semibold rounded-md transition-colors"
+                    [class.bg-brand-800]="insightSeverityFilter === sev"
+                    [class.text-white]="insightSeverityFilter === sev"
+                    [class.text-slate-600]="insightSeverityFilter !== sev"
+                    (click)="insightSeverityFilter = sev">
+                    {{ sev }}
+                  </button>
+                }
+              </div>
+              @if (filteredInsights.length > 0) {
+                <span class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700">
+                  {{ filteredInsights.length }} open
+                </span>
+              }
+            </div>
           </div>
 
-          @if (insights.length === 0) {
+          @if (filteredInsights.length === 0) {
             <ui-empty-state
               title="No Active Insights"
-              description="AI insights will appear here after running risk assessments.">
+              description="No insights match the selected severity filter.">
             </ui-empty-state>
           } @else {
             <div class="space-y-3">
-              @for (insight of insights; track trackInsight($index, insight)) {
+              @for (insight of filteredInsights; track trackInsight($index, insight)) {
                 <div
                   class="border rounded-xl p-4 flex items-start justify-between gap-4"
                   [ngClass]="{
@@ -430,6 +475,17 @@ export class AiDashboardComponent implements OnInit, OnDestroy {
   insights: AiInsight[] = [];
   copilot: CopilotStats | null = null;
   readonly dismissingIds = new Set<string>();
+  riskLevelFilter: 'ALL' | 'CRITICAL' | 'HIGH' = 'ALL';
+  insightSeverityFilter: 'ALL' | 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW' = 'ALL';
+  clientSearch = '';
+  readonly riskTierFilters: Array<'ALL' | 'CRITICAL' | 'HIGH'> = ['ALL', 'CRITICAL', 'HIGH'];
+  readonly severityFilters: Array<'ALL' | 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW'> = [
+    'ALL',
+    'CRITICAL',
+    'HIGH',
+    'MEDIUM',
+    'LOW',
+  ];
 
   riskChartLabels = ['Critical', 'High', 'Medium', 'Low'];
   riskChartDatasets: ChartCardDataset[] = [];
@@ -462,6 +518,65 @@ export class AiDashboardComponent implements OnInit, OnDestroy {
   get avgScoreDisplay(): string {
     if (!this.summary) return '—';
     return String(Math.round(Number(this.summary.avg_score) || 0));
+  }
+
+  get heroRingValue(): number | null {
+    if (this.copilot?.overall?.acceptanceRate !== null && this.copilot?.overall?.acceptanceRate !== undefined) {
+      return Number(this.copilot.overall.acceptanceRate);
+    }
+    return this.summary ? Math.round(Number(this.summary.avg_score) || 0) : null;
+  }
+
+  get heroRingLabel(): string {
+    if (this.copilot?.overall?.acceptanceRate !== null && this.copilot?.overall?.acceptanceRate !== undefined) {
+      return 'Co-Pilot Accept';
+    }
+    return 'Avg Risk Score';
+  }
+
+  get heroRingSuffix(): string {
+    if (this.copilot?.overall?.acceptanceRate !== null && this.copilot?.overall?.acceptanceRate !== undefined) {
+      return '%';
+    }
+    return '';
+  }
+
+  get heroRingTone(): 'auto' | 'emerald' | 'amber' | 'red' | 'sky' {
+    if (this.copilot?.overall?.acceptanceRate !== null && this.copilot?.overall?.acceptanceRate !== undefined) {
+      return 'auto';
+    }
+    const score = Number(this.summary?.avg_score) || 0;
+    return score >= 70 ? 'red' : score >= 45 ? 'amber' : 'emerald';
+  }
+
+  get heroMetrics(): HeroMetric[] {
+    if (!this.summary) return [];
+    return [
+      { label: 'Clients Assessed', value: this.summary.total_assessed ?? 0, tone: 'sky' },
+      { label: 'Critical Risk', value: this.criticalCount, tone: this.criticalCount > 0 ? 'red' : 'emerald' },
+      { label: 'High Risk', value: this.highCount, tone: this.highCount > 0 ? 'amber' : 'default' },
+      { label: 'Open Insights', value: this.insights.length, tone: 'default' },
+    ];
+  }
+
+  get filteredHighRiskClients(): HighRiskClient[] {
+    const q = this.clientSearch.trim().toLowerCase();
+    return this.highRiskClients.filter((row) => {
+      if (this.riskLevelFilter !== 'ALL' && String(row.risk_level || '').toUpperCase() !== this.riskLevelFilter) {
+        return false;
+      }
+      if (q) {
+        return `${row.client_name || ''} ${row.client_code || ''}`.toLowerCase().includes(q);
+      }
+      return true;
+    });
+  }
+
+  get filteredInsights(): AiInsight[] {
+    if (this.insightSeverityFilter === 'ALL') return this.insights;
+    return this.insights.filter(
+      (i) => String(i.severity || '').toUpperCase() === this.insightSeverityFilter,
+    );
   }
 
   copilotKindLabel(kind: string): string {

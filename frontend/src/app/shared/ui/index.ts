@@ -64,3 +64,7 @@ export type { IconName } from './icon/icon.component';
 // Chart Card
 export { ChartCardComponent } from './chart-card/chart-card.component';
 export type { ChartCardDataset } from './chart-card/chart-card.component';
+
+// Dashboard Hero
+export { DashboardHeroComponent } from './dashboard-hero/dashboard-hero.component';
+export type { HeroMetric } from './dashboard-hero/dashboard-hero.component';

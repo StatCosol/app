@@ -1,15 +1,18 @@
 <div class="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
-  <ui-page-header
+  <ui-dashboard-hero
+    eyebrow="Executive Command · Board View"
     title="CEO Dashboard"
-    description="Executive view of compliance health, audit closure trends, and portfolio risk"
-    icon="chart-bar">
+    subtitle="Executive view of compliance health, audit closure trends, and portfolio risk."
+    [ringValue]="loading() || fatalError() ? null : summary().complianceScore30d"
+    ringLabel="30d Compliance"
+    [metrics]="loading() || fatalError() ? [] : heroMetrics()">
     <div slot="actions" class="flex flex-wrap items-center gap-2">
       <ui-button variant="secondary" size="sm" (clicked)="goToSales()">Sales</ui-button>
       <ui-button variant="secondary" size="sm" (clicked)="goToReceivables()">Receivables</ui-button>
       <ui-button variant="secondary" size="sm" [disabled]="loading()" (clicked)="loadAll()">Refresh</ui-button>
       <ui-button variant="primary" size="sm" [disabled]="loading()" (clicked)="exportCSV()">Export CSV</ui-button>
     </div>
-  </ui-page-header>
+  </ui-dashboard-hero>
 
   @if (loading()) {
     <div class="py-16 flex justify-center">
@@ -219,6 +222,24 @@
 
     <app-at-risk-next-month />
 
+    <!-- Executive Quick Filter Bar -->
+    <div class="bg-white rounded-2xl border border-slate-200/80 px-4 py-3 shadow-sm flex flex-wrap items-center justify-between gap-3">
+      <div class="relative w-full sm:w-80">
+        <input
+          type="search"
+          [ngModel]="searchQuery()"
+          (ngModelChange)="searchQuery.set($event)"
+          placeholder="Quick-filter risk clients, CRMs, or team..."
+          class="w-full pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-brand-500 focus:border-brand-500" />
+        <svg class="absolute left-3 top-2.5 w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+        </svg>
+      </div>
+      <div class="text-xs text-slate-500 font-medium">
+        Showing {{ filteredTopOverdueClients().length }} risk clients · {{ filteredTeamPerformance().length }} team members
+      </div>
+    </div>
+
     <!-- Top Risk Clients & Branch Ranking -->
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
       <div class="card">
@@ -226,10 +247,10 @@
           <h3 class="card-title">Top 10 Risk Clients</h3>
           <span class="text-xs text-slate-500">Sorted by overdue count</span>
         </div>
-        @if (topOverdueClients().length > 0) {
+        @if (filteredTopOverdueClients().length > 0) {
           <ui-data-table
             [columns]="clientOverviewColumns"
-            [data]="topOverdueClients()"
+            [data]="filteredTopOverdueClients()"
             emptyMessage="No clients with overdue items">
             <ng-template uiTableCell="overdueCount" let-row>
               <span class="font-semibold" [ngClass]="{ 'text-red-600': row.overdueCount > 0, 'text-emerald-700': row.overdueCount === 0 }">
@@ -282,9 +303,9 @@
       <div class="card">
         <div class="flex items-center justify-between mb-4">
           <h3 class="card-title">CCO / CRM / Auditor Performance</h3>
-          <span class="text-xs text-slate-500">{{ teamPerformance().length }} members</span>
+          <span class="text-xs text-slate-500">{{ filteredTeamPerformance().length }} members</span>
         </div>
-        <ui-data-table [columns]="teamColumns" [data]="teamPerformance()" emptyMessage="No team performance data">
+        <ui-data-table [columns]="teamColumns" [data]="filteredTeamPerformance()" emptyMessage="No team performance data">
           <ng-template uiTableCell="roleCode" let-row>
             <ui-status-badge [status]="row.roleCode"></ui-status-badge>
           </ng-template>

@@ -8,6 +8,7 @@ import {
   ChangeDetectionStrategy,
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { Subject, forkJoin, of } from 'rxjs';
 import { timeout, finalize, catchError, switchMap } from 'rxjs/operators';
@@ -26,7 +27,8 @@ import {
   CeoAuditClosureTrendItem,
 } from './ceo-dashboard.service';
 import {
-  PageHeaderComponent,
+  DashboardHeroComponent,
+  HeroMetric,
   ActionButtonComponent,
   LoadingSpinnerComponent,
   DataTableComponent,
@@ -83,7 +85,8 @@ function escapeCsvCell(v: unknown): string {
   imports: [
     AtRiskNextMonthComponent,
     CommonModule,
-    PageHeaderComponent,
+    FormsModule,
+    DashboardHeroComponent,
     ActionButtonComponent,
     LoadingSpinnerComponent,
     DataTableComponent,
@@ -110,14 +113,45 @@ export class CeoDashboardComponent implements OnInit {
   summary = signal<CeoSummary>({ ...DEFAULT_SUMMARY });
   governance = signal<CeoGovernanceCompliance>({ ...DEFAULT_GOVERNANCE });
 
+  searchQuery = signal('');
   clientOverview = signal<CeoClientOverviewItem[]>([]);
   topOverdueClients = computed(() =>
     [...this.clientOverview()]
       .sort((a, b) => (Number(b.overdueCount) || 0) - (Number(a.overdueCount) || 0))
       .slice(0, 10),
   );
+  filteredTopOverdueClients = computed(() => {
+    const q = this.searchQuery().trim().toLowerCase();
+    const list = this.topOverdueClients();
+    if (!q) return list;
+    return list.filter((c) =>
+      `${c.clientName || ''} ${c.clientCode || ''} ${c.crmName || ''}`.toLowerCase().includes(q),
+    );
+  });
 
   teamPerformance = signal<CeoCcoCrmPerformanceItem[]>([]);
+  filteredTeamPerformance = computed(() => {
+    const q = this.searchQuery().trim().toLowerCase();
+    const list = this.teamPerformance();
+    if (!q) return list;
+    return list.filter((t) =>
+      `${t.userName || ''} ${t.roleCode || ''}`.toLowerCase().includes(q),
+    );
+  });
+
+  heroMetrics = computed<HeroMetric[]>(() => {
+    const s = this.summary();
+    return [
+      { label: 'Portfolio Clients', value: s.totalClients, tone: 'sky' },
+      { label: 'Active Branches', value: s.totalBranches, tone: 'emerald' },
+      { label: 'Active Audits', value: s.activeAudits, tone: 'default' },
+      {
+        label: 'Overdue Items',
+        value: s.overdueCompliances,
+        tone: s.overdueCompliances > 0 ? 'red' : 'emerald',
+      },
+    ];
+  });
   escalations = signal<CeoEscalationItem[]>([]);
   complianceTrend = signal<CeoComplianceTrendItem[]>([]);
   topRiskBranches = signal<CeoBranchRankingItem[]>([]);

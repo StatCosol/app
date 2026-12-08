@@ -1,9 +1,15 @@
-<div class="max-w-7xl mx-auto px-4 sm:px-6 py-6">
-  <ui-page-header
+<div class="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-5">
+  <ui-dashboard-hero
+    eyebrow="CRM Action Workbench · Live Operations"
     title="CRM Action Workbench"
-    subtitle="Prioritize high-risk clients, low-coverage branches, pending reviews, and filing workflows from one board.">
-    <ui-button variant="secondary" [disabled]="loading" (clicked)="loadAll()" icon="refresh">Refresh</ui-button>
-  </ui-page-header>
+    subtitle="Prioritize high-risk clients, low-coverage branches, pending reviews, and filing workflows from one board."
+    [ringValue]="dataUnavailable || loading ? null : kpis.compliancePct"
+    ringLabel="MCD Compliance"
+    [metrics]="dataUnavailable || loading ? [] : heroMetrics">
+    <div slot="actions" class="flex flex-wrap items-center gap-2">
+      <ui-button variant="secondary" size="sm" [disabled]="loading" (clicked)="loadAll()" icon="refresh">Refresh</ui-button>
+    </div>
+  </ui-dashboard-hero>
 
   @if (dataUnavailable) {
     <div role="alert" class="error-card">
@@ -31,11 +37,20 @@
       </div>
     }
 
-    <!-- Action-First Shortcuts -->
+    <!-- Action-First Shortcuts + Live Portfolio Search -->
     <section class="shortcut-card mb-4">
       <div class="section-head">
-        <h3>Quick Workspaces</h3>
-        <span>Jump directly to operational queues</span>
+        <div>
+          <h3>Quick Workspaces</h3>
+          <span>Jump directly to operational queues or live-filter tables below</span>
+        </div>
+        <div class="search-box">
+          <input
+            type="search"
+            [(ngModel)]="searchTerm"
+            placeholder="Filter client, branch, item, or audit..."
+            class="crm-search-input" />
+        </div>
       </div>
       <div class="shortcut-grid">
         @for (item of shortcuts; track item.route) {
@@ -143,13 +158,13 @@
         @if (detailLoading) {
           <ui-loading-spinner text="Loading due compliances..." size="md"></ui-loading-spinner>
         }
-        @if (!detailLoading && !dueItems.length) {
+        @if (!detailLoading && !filteredDueItems.length) {
           <ui-empty-state
             title="No items in selected tab"
-            description="No due compliance records for this view.">
+            description="No due compliance records match this view.">
           </ui-empty-state>
         }
-        @if (!detailLoading && dueItems.length) {
+        @if (!detailLoading && filteredDueItems.length) {
           <div class="table-wrap max-h-[520px] overflow-y-auto">
             <table>
               <thead>
@@ -162,7 +177,7 @@
                 </tr>
               </thead>
               <tbody>
-                @for (row of dueItems; track row.scheduleId || row.refId || (row.clientId + '-' + row.branchId + '-' + $index)) {
+                @for (row of filteredDueItems; track row.scheduleId || row.refId || (row.clientId + '-' + row.branchId + '-' + $index)) {
                   <tr>
                     <td>{{ row.clientName }}</td>
                     <td>{{ row.branchName }}</td>
@@ -216,15 +231,15 @@
           <h3>Low Coverage Branches</h3>
           <span>Branch-level exceptions</span>
         </div>
-        @if (!lowCoverage.length) {
+        @if (!filteredLowCoverage.length) {
           <ui-empty-state
             title="No low-coverage branches"
-            description="All assigned branches meet coverage thresholds.">
+            description="All matching assigned branches meet coverage thresholds.">
           </ui-empty-state>
         }
-        @if (lowCoverage.length) {
+        @if (filteredLowCoverage.length) {
           <div class="list">
-            @for (row of lowCoverage; track row.branchId || (row.clientId + '-' + $index)) {
+            @for (row of filteredLowCoverage; track row.branchId || (row.clientId + '-' + $index)) {
               <button type="button" class="list-row" (click)="openClientWorkspace(row.clientId)">
                 <div>
                   <strong>{{ row.clientName }}</strong>
@@ -361,13 +376,13 @@
         <h3>Top Risk Clients</h3>
         <span>Ranked by MCD compliance %, overdue tasks &amp; open observations</span>
       </div>
-      @if (!riskClients.length) {
+      @if (!filteredRiskClients.length) {
         <ui-empty-state
           title="No risk clients found"
-          description="Assigned client risk rankings appear here once compliance activity exists.">
+          description="No assigned risk clients match your current filter.">
         </ui-empty-state>
       }
-      @if (riskClients.length) {
+      @if (filteredRiskClients.length) {
         <div class="table-wrap max-h-[520px] overflow-y-auto">
           <table>
             <thead>
@@ -383,7 +398,7 @@
               </tr>
             </thead>
             <tbody>
-              @for (row of riskClients; track row.clientId) {
+              @for (row of filteredRiskClients; track row.clientId) {
                 <tr>
                   <td>{{ row.clientName }}</td>
                   <td>{{ row.compliancePct }}%</td>
@@ -409,13 +424,13 @@
         <h3>Upcoming Audits</h3>
         <span>Next 15 days</span>
       </div>
-      @if (!upcomingAudits.length) {
+      @if (!filteredUpcomingAudits.length) {
         <ui-empty-state
           title="No upcoming audits"
-          description="No audits scheduled in the next 15 days.">
+          description="No upcoming audits match your current filter.">
         </ui-empty-state>
       }
-      @if (upcomingAudits.length) {
+      @if (filteredUpcomingAudits.length) {
         <div class="table-wrap max-h-[520px] overflow-y-auto">
           <table>
             <thead>
@@ -429,7 +444,7 @@
               </tr>
             </thead>
             <tbody>
-              @for (row of upcomingAudits; track row.auditId) {
+              @for (row of filteredUpcomingAudits; track row.auditId) {
                 <tr>
                   <td>{{ row.auditCode || row.auditType }}</td>
                   <td>{{ row.clientName }}</td>

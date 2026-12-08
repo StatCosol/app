@@ -1,8 +1,11 @@
 <div class="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
-  <ui-page-header
+  <ui-dashboard-hero
+    eyebrow="Compliance Oversight · CCO Portal"
     title="CCO Dashboard"
-    description="Compliance oversight, CRM team performance, and escalation management"
-    icon="view-grid">
+    subtitle="Compliance oversight, CRM team performance, and escalation management."
+    [ringValue]="onTrackCrmPct"
+    ringLabel="CRMs On Track"
+    [metrics]="heroMetrics">
     <div slot="actions" class="flex flex-wrap items-center gap-2">
       <ui-button variant="secondary" size="sm" [disabled]="loading" (clicked)="reload()">Refresh</ui-button>
       <ui-button variant="secondary" size="sm" [disabled]="loading || filteredOversight.length === 0" (clicked)="exportCsv()">
@@ -12,7 +15,7 @@
         Approvals ({{ data.pendingApprovals }})
       </ui-button>
     </div>
-  </ui-page-header>
+  </ui-dashboard-hero>
 
   @if (loading) {
     <div class="py-16 flex justify-center">
@@ -82,23 +85,38 @@
       </ui-kpi-tile>
     </div>
 
-    <!-- Search Bar -->
-    <div class="bg-white rounded-2xl border border-slate-200 px-4 py-3 shadow-sm flex flex-wrap items-center justify-between gap-3">
-      <div class="relative w-full sm:w-72">
-        <input
-          autocomplete="off"
-          id="cd-search-term"
-          name="searchTerm"
-          type="text"
-          [(ngModel)]="searchTerm"
-          (ngModelChange)="applySearch()"
-          placeholder="Filter CRMs, clients, or branches..."
-          class="workspace-search w-full pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500" />
-        <svg class="absolute left-2.5 top-2.5 w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
-        </svg>
+    <!-- Search & Status Filter Bar -->
+    <div class="bg-white rounded-2xl border border-slate-200/80 px-4 py-3 shadow-sm flex flex-wrap items-center justify-between gap-3">
+      <div class="flex flex-wrap items-center gap-2.5 flex-1 min-w-[240px]">
+        <div class="relative w-full sm:w-72">
+          <input
+            autocomplete="off"
+            id="cd-search-term"
+            name="searchTerm"
+            type="text"
+            [(ngModel)]="searchTerm"
+            (ngModelChange)="applySearch()"
+            placeholder="Filter CRMs, clients, or branches..."
+            class="workspace-search w-full pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-brand-500 focus:border-brand-500" />
+          <svg class="absolute left-3 top-2.5 w-4 h-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+          </svg>
+        </div>
+        <div class="inline-flex rounded-lg border border-slate-200 p-0.5 bg-slate-50">
+          @for (mode of crmFilterModes; track mode.value) {
+            <button
+              type="button"
+              class="px-2.5 py-1 text-xs font-semibold rounded-md transition-colors"
+              [class.bg-brand-800]="crmFilterMode === mode.value"
+              [class.text-white]="crmFilterMode === mode.value"
+              [class.text-slate-600]="crmFilterMode !== mode.value"
+              (click)="setCrmFilterMode(mode.value)">
+              {{ mode.label }}
+            </button>
+          }
+        </div>
       </div>
-      <div class="text-xs text-slate-500">
+      <div class="text-xs text-slate-500 font-medium">
         Showing {{ filteredCrms.length }} CRMs · {{ filteredOversight.length }} open escalations
       </div>
     </div>

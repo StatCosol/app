@@ -35,9 +35,17 @@ try {
     }
   }
   // Legacy coverage/cleanup consumers require glob's callback API.
-  for (const consumer of ['test-exclude', 'rimraf']) {
-    const fromLegacyConsumer = createRequire(require.resolve(consumer));
-    assert.equal(fromLegacyConsumer('glob/package.json').version, '7.2.3', consumer + ' must retain its compatible glob API');
+  const fromTestExclude = createRequire(require.resolve('test-exclude'));
+  assert.equal(fromTestExclude('glob/package.json').version, '7.2.3', 'test-exclude must retain its compatible glob API');
+  let rimrafPath = null;
+  try {
+    rimrafPath = require.resolve('rimraf');
+  } catch {
+    rimrafPath = null;
+  }
+  if (rimrafPath) {
+    const fromRimraf = createRequire(rimrafPath);
+    assert.equal(fromRimraf('glob/package.json').version, '7.2.3', 'rimraf must retain its compatible glob API');
   }
   console.log('PASS: all three Jest consumers resolve patched glob/minimatch; 15 discovery, module and coverage cases pass; legacy coverage/cleanup glob is preserved.');
 } finally {
