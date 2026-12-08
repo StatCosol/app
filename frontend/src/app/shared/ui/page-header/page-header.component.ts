@@ -46,13 +46,13 @@ export type PageHeaderBadgeTone = 'default' | 'emerald' | 'amber' | 'red' | 'sky
       }
 
       <!-- Header Row -->
-      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div class="min-w-0">
+      <div class="flex flex-wrap items-start sm:items-center justify-between gap-4">
+        <div class="min-w-0 flex-1 basis-60">
           @if (eyebrow) {
             <p class="text-[11px] font-bold uppercase tracking-[0.09em] text-brand-700 mb-1">{{ eyebrow }}</p>
           }
           <div class="flex flex-wrap items-center gap-2.5">
-            <h1 class="text-2xl font-bold text-slate-900 tracking-tight leading-tight">{{ title }}</h1>
+            <h1 class="text-2xl font-bold text-slate-900 tracking-tight leading-tight break-words">{{ title }}</h1>
             @if (badge) {
               <span [class]="'inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold ' + badgeClasses">
                 {{ badge }}
@@ -63,7 +63,7 @@ export type PageHeaderBadgeTone = 'default' | 'emerald' | 'amber' | 'red' | 'sky
             <p class="mt-1 text-sm text-slate-500">{{ subtitle }}</p>
           }
         </div>
-        <div class="flex flex-wrap items-center gap-2.5 shrink-0">
+        <div class="flex flex-wrap items-center gap-2.5 max-w-full min-w-0">
           <ng-content></ng-content>
         </div>
       </div>
