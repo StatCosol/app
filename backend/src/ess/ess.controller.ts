@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Body,
   Controller,
+  ForbiddenException,
   Get,
   Param,
   ParseUUIDPipe,
@@ -539,6 +540,21 @@ export class ClientApprovalsController {
     );
   }
 
+  private async assertApprovalBranchAccess(
+    user: ReqUser,
+    branchId?: string | null,
+  ): Promise<void> {
+    const userId = this.actorUserId(user);
+    if (branchId) {
+      await this.branchAccess.assertBranchAccess(userId, branchId);
+      return;
+    }
+    const isMaster = await this.branchAccess.isMasterUser(userId);
+    if (!isMaster) {
+      throw new ForbiddenException('Not in branch scope');
+    }
+  }
+
   @ApiOperation({ summary: 'Get unified approval detail' })
   @Get(':id')
   async getOne(
@@ -554,12 +570,7 @@ export class ClientApprovalsController {
       id,
       this.normalizeType(type),
     );
-    if (item.branchId) {
-      await this.branchAccess.assertBranchAccess(
-        this.actorUserId(user),
-        item.branchId,
-      );
-    }
+    await this.assertApprovalBranchAccess(user, item.branchId);
     return item;
   }
 
@@ -577,12 +588,7 @@ export class ClientApprovalsController {
       id,
       this.normalizeType(type),
     );
-    if (item.branchId) {
-      await this.branchAccess.assertBranchAccess(
-        this.actorUserId(user),
-        item.branchId,
-      );
-    }
+    await this.assertApprovalBranchAccess(user, item.branchId);
     return this.svc.getClientApprovalHistory(
       clientId,
       id,
@@ -602,12 +608,7 @@ export class ClientApprovalsController {
     if (!clientId) throw new BadRequestException('Client context required');
     const type = this.normalizeType(queryType || body?.type);
     const item = await this.svc.getClientApprovalById(clientId, id, type);
-    if (item.branchId) {
-      await this.branchAccess.assertBranchAccess(
-        this.actorUserId(user),
-        item.branchId,
-      );
-    }
+    await this.assertApprovalBranchAccess(user, item.branchId);
     return this.svc.approveClientApproval(clientId, id, user?.id, type);
   }
 
@@ -623,12 +624,7 @@ export class ClientApprovalsController {
     if (!clientId) throw new BadRequestException('Client context required');
     const type = this.normalizeType(queryType || body?.type);
     const item = await this.svc.getClientApprovalById(clientId, id, type);
-    if (item.branchId) {
-      await this.branchAccess.assertBranchAccess(
-        this.actorUserId(user),
-        item.branchId,
-      );
-    }
+    await this.assertApprovalBranchAccess(user, item.branchId);
     return this.svc.rejectClientApproval(
       clientId,
       id,
@@ -645,7 +641,32 @@ export class ClientApprovalsController {
 @Controller({ path: 'leave-management', version: '1' })
 @Roles('CLIENT')
 export class LeaveManagementController {
-  constructor(private readonly svc: EssService) {}
+  constructor(
+    private readonly svc: EssService,
+    private readonly branchAccess: BranchAccessService,
+  ) {}
+
+  private async assertMasterClient(user: ReqUser): Promise<void> {
+    if (user?.roleCode === 'ADMIN') return;
+    const userId = user?.userId || user?.id;
+    const isMaster = userId
+      ? await this.branchAccess.isMasterUser(userId)
+      : false;
+    if (!isMaster) {
+      throw new ForbiddenException(
+        'Only client master users can manage leave policies and balances',
+      );
+    }
+  }
+
+  private async resolveAllowedBranches(
+    user: ReqUser,
+  ): Promise<string[] | 'ALL'> {
+    if (user?.roleCode === 'ADMIN') return 'ALL';
+    const userId = user?.userId || user?.id;
+    if (!userId) return [];
+    return this.branchAccess.getAllowedBranchIds(userId, user?.roleCode);
+  }
 
   @ApiOperation({ summary: 'List Policies' })
   @Get('policies')
@@ -657,45 +678,49 @@ export class LeaveManagementController {
 
   @ApiOperation({ summary: 'Create Policy' })
   @Post('policies')
-  createPolicy(
+  async createPolicy(
     @CurrentUser() user: ReqUser,
     @Body() body: CreateLeavePolicyDto,
   ) {
     const clientId = user?.clientId;
     if (!clientId) throw new BadRequestException('Client context required');
+    await this.assertMasterClient(user);
     return this.svc.createLeavePolicy(clientId, body);
   }
 
   @ApiOperation({ summary: 'Update Policy' })
   @Put('policies/:id')
-  updatePolicy(
+  async updatePolicy(
     @CurrentUser() user: ReqUser,
     @Param('id') id: string,
     @Body() body: UpdateLeavePolicyDto,
   ) {
     const clientId = user?.clientId;
     if (!clientId) throw new BadRequestException('Client context required');
+    await this.assertMasterClient(user);
     return this.svc.updateLeavePolicy(clientId, id, body);
   }
 
   @ApiOperation({ summary: 'Seed Defaults' })
   @Post('seed-defaults')
   @Roles('ADMIN', 'CLIENT')
-  seedDefaults(@CurrentUser() user: ReqUser) {
+  async seedDefaults(@CurrentUser() user: ReqUser) {
     const clientId = user?.clientId;
     if (!clientId) throw new BadRequestException('Client context required');
+    await this.assertMasterClient(user);
     return this.svc.seedDefaultLeavePolicies(clientId);
   }
 
   @ApiOperation({ summary: 'Initialize Balances' })
   @Post('initialize-balances')
   @Roles('ADMIN', 'CLIENT')
-  initializeBalances(
+  async initializeBalances(
     @CurrentUser() user: ReqUser,
     @Body() body: { year?: number },
   ) {
     const clientId = user?.clientId;
     if (!clientId) throw new BadRequestException('Client context required');
+    await this.assertMasterClient(user);
     const year = body.year || new Date().getFullYear();
     return this.svc.initializeLeaveBalances(clientId, year);
   }
@@ -703,12 +728,13 @@ export class LeaveManagementController {
   @ApiOperation({ summary: 'Accrue Monthly Earned Leave' })
   @Post('accrue-el')
   @Roles('ADMIN', 'CLIENT')
-  accrueEL(
+  async accrueEL(
     @CurrentUser() user: ReqUser,
     @Body() body: { year?: number; month?: number },
   ) {
     const clientId = user?.clientId;
     if (!clientId) throw new BadRequestException('Client context required');
+    await this.assertMasterClient(user);
     const now = new Date();
     const year = body.year || now.getFullYear();
     const month = body.month || now.getMonth() + 1;
@@ -719,20 +745,21 @@ export class LeaveManagementController {
 
   @ApiOperation({ summary: 'List all attendance discrepancy notes (HR view)' })
   @Get('discrepancy-notes')
-  listDiscrepancyNotes(
+  async listDiscrepancyNotes(
     @CurrentUser() user: ReqUser,
     @Query('status') status?: string,
   ) {
     const clientId = user?.clientId;
     if (!clientId) throw new BadRequestException('Client context required');
-    return this.svc.listDiscrepancyNotes(clientId, undefined, status);
+    const allowedBranches = await this.resolveAllowedBranches(user);
+    return this.svc.listDiscrepancyNotes(clientId, allowedBranches, status);
   }
 
   @ApiOperation({
     summary: 'Acknowledge / resolve a discrepancy note (HR action)',
   })
   @Post('discrepancy-notes/:id/action')
-  actionDiscrepancyNote(
+  async actionDiscrepancyNote(
     @CurrentUser() user: ReqUser,
     @Param('id') id: string,
     @Body()
@@ -748,12 +775,14 @@ export class LeaveManagementController {
         'action must be ACKNOWLEDGED, RESOLVED, or DISMISSED',
       );
     }
+    const allowedBranches = await this.resolveAllowedBranches(user);
     return this.svc.actionDiscrepancyNote(
       id,
       user?.id,
       clientId,
       body.action,
       body.hrResponse,
+      allowedBranches,
     );
   }
 }

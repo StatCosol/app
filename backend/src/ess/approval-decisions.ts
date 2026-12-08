@@ -28,8 +28,7 @@ export function assertClientBranchScope(
   if (
     allowedBranchIds &&
     allowedBranchIds !== 'ALL' &&
-    row.branchId &&
-    !allowedBranchIds.includes(row.branchId)
+    (!row.branchId || !allowedBranchIds.includes(row.branchId))
   ) {
     throw new ForbiddenException('Not in branch scope');
   }

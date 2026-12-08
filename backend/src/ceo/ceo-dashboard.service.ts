@@ -393,7 +393,7 @@ export class CeoDashboardService {
         (SELECT COUNT(*)::int FROM active_tasks t, ist
          WHERE t.status = 'OVERDUE'
             OR (t.status IN ('PENDING', 'IN_PROGRESS', 'REJECTED') AND t.due_date < ist.today)) AS overdue_compliances,
-        (SELECT COUNT(*)::int FROM approval_requests WHERE status = 'PENDING') AS pending_approvals,
+        (SELECT COUNT(*)::int FROM approval_requests WHERE status = 'PENDING' AND request_type <> 'DELETE_CONTRACTOR_EMPLOYEE') AS pending_approvals,
         COALESCE(
           (SELECT ROUND(
              (COUNT(CASE WHEN t.status IN ('APPROVED', 'COMPLETED') THEN 1 END)::numeric
@@ -607,7 +607,7 @@ export class CeoDashboardService {
         END as entity_name
       FROM approval_requests ar
       LEFT JOIN users u ON ar.requester_user_id = u.id
-      WHERE 1=1
+      WHERE ar.request_type <> 'DELETE_CONTRACTOR_EMPLOYEE'
         ${status !== 'ALL' ? `AND ar.status = $3` : ''}
       ORDER BY ar.created_at DESC
       LIMIT $1 OFFSET $2

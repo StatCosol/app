@@ -1812,6 +1812,7 @@ export class UsersService implements OnModuleInit {
   ) {
     const qb = this.deletionRepo
       .createQueryBuilder('r')
+      .where('r.status = :status', { status: 'PENDING' })
       .andWhere(
         `(
           (r.requiredApproverUserId IS NULL AND r.requiredApproverRole = :role)
@@ -2137,6 +2138,10 @@ export class UsersService implements OnModuleInit {
         approverUserId,
         approverRoleCode,
         req.remarks ?? null,
+      );
+    } else {
+      throw new BadRequestException(
+        `Unsupported deletion request entity type '${String(req.entityType ?? 'UNKNOWN')}'`,
       );
     }
 
