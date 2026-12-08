@@ -1,5 +1,5 @@
 import { MenuRegistry } from '../../../shared/navigation/menu-registry';
-import { loadOpenGroups, toggleRememberedGroup } from '../../../shared/navigation/nav-group-memory';
+import { applyRememberedGroups, toggleRememberedGroup } from '../../../shared/navigation/nav-group-memory';
 import { activeNavigationItem, collapsedNavigationItems } from '../../../shared/navigation/active-navigation-item';
 import { ResponsiveNavigationDirective } from '../../../shared/directives/responsive-navigation.directive';
 import { Component, Input, Output, EventEmitter, OnChanges, OnDestroy, OnInit, SimpleChanges, ChangeDetectionStrategy, inject } from '@angular/core';
@@ -636,17 +636,8 @@ export class ClientSidebarComponent implements OnInit, OnChanges, OnDestroy {
   }
 
   private syncExpandedWithRoute(url: string): void {
-    const openGroups = loadOpenGroups('client');
     const active = activeNavigationItem(this.navigationUrl(url), this.navGroups.flatMap(group => group.items));
-    let matched = false;
-    this.navGroups.forEach(g => {
-      const match = g.items.some(item => item === active);
-      g.expanded = match || openGroups.has(g.label);
-      if (match) matched = true;
-    });
-    if (!matched) {
-      this.navGroups.forEach(g => g.expanded = openGroups.has(g.label));
-    }
+    applyRememberedGroups('client', this.navGroups, g => g.items.some(item => item === active));
     this.menuRegistry?.publish(this.navGroups);
   }
 
