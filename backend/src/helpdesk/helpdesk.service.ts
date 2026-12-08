@@ -1015,4 +1015,88 @@ export class HelpdeskService {
     }
     return t;
   }
+
+  /** Aggregated PF Team dashboard KPIs, category/client breakdowns, and recent open tickets */
+  async getPfTeamStats(user: ReqUser) {
+    if (!user?.id || user.roleCode !== 'PF_TEAM') {
+      throw new ForbiddenException('PF Team access required');
+    }
+
+    const baseScope = this.ticketRepo
+      .createQueryBuilder('t')
+      .where('t.category IN (:...cats)', { cats: [...PF_TEAM_CATEGORIES] })
+      .andWhere(
+        '(t.assigned_to_user_id IS NULL OR t.assigned_to_user_id = :uid)',
+        { uid: user.id },
+      )
+      .andWhere(requestScopeSql());
+
+    const [summaryRow, catRows, clientRows, recentOpen] = await Promise.all([
+      baseScope
+        .clone()
+        .select([
+          'COUNT(*)::int AS total',
+          "COUNT(*) FILTER (WHERE t.status = 'OPEN')::int AS open",
+          'COUNT(*) FILTER (WHERE t.status = \'IN_PROGRESS\')::int AS "inProgress"',
+          'COUNT(*) FILTER (WHERE t.status = \'AWAITING_CLIENT\')::int AS "awaitingClient"',
+          "COUNT(*) FILTER (WHERE t.status = 'RESOLVED')::int AS resolved",
+          "COUNT(*) FILTER (WHERE t.status = 'CLOSED')::int AS closed",
+          "COUNT(*) FILTER (WHERE t.sla_due_at IS NOT NULL AND t.sla_due_at < NOW() AND t.status NOT IN ('RESOLVED', 'CLOSED'))::int AS \"slaBreached\"",
+        ])
+        .getRawOne<Record<string, number | string>>(),
+      baseScope
+        .clone()
+        .select(['t.category AS category', 'COUNT(*)::int AS count'])
+        .groupBy('t.category')
+        .orderBy('count', 'DESC')
+        .getRawMany<{ category: string; count: number | string }>(),
+      baseScope
+        .clone()
+        .leftJoin('clients', 'c', 'c.id = t.client_id')
+        .select([
+          't.client_id AS "clientId"',
+          'COALESCE(c.client_name, \'Unknown\') AS "clientName"',
+          'COUNT(*)::int AS total',
+          "COUNT(*) FILTER (WHERE t.status IN ('OPEN', 'IN_PROGRESS', 'AWAITING_CLIENT'))::int AS open",
+        ])
+        .groupBy('t.client_id')
+        .addGroupBy('c.client_name')
+        .orderBy('total', 'DESC')
+        .limit(20)
+        .getRawMany<{
+          clientId: string;
+          clientName: string;
+          total: number | string;
+          open: number | string;
+        }>(),
+      baseScope
+        .clone()
+        .leftJoinAndSelect('t.client', 'c')
+        .andWhere("t.status IN ('OPEN', 'IN_PROGRESS', 'AWAITING_CLIENT')")
+        .orderBy('t.created_at', 'DESC')
+        .take(8)
+        .getMany(),
+    ]);
+
+    return {
+      total: Number(summaryRow?.total ?? 0),
+      open: Number(summaryRow?.open ?? 0),
+      inProgress: Number(summaryRow?.inProgress ?? 0),
+      awaitingClient: Number(summaryRow?.awaitingClient ?? 0),
+      resolved: Number(summaryRow?.resolved ?? 0),
+      closed: Number(summaryRow?.closed ?? 0),
+      slaBreached: Number(summaryRow?.slaBreached ?? 0),
+      byCategory: catRows.map((r) => ({
+        category: r.category || 'OTHER',
+        count: Number(r.count ?? 0),
+      })),
+      byClient: clientRows.map((r) => ({
+        clientId: r.clientId,
+        clientName: r.clientName || 'Unknown',
+        total: Number(r.total ?? 0),
+        open: Number(r.open ?? 0),
+      })),
+      recentOpen,
+    };
+  }
 }

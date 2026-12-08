@@ -1,6 +1,8 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { HttpClientTestingModule } from '@angular/common/http/testing';
+import { Router } from '@angular/router';
 import { RouterTestingModule } from '@angular/router/testing';
+import { vi } from 'vitest';
 import { PayrollDashboardComponent } from './payroll-dashboard.component';
 
 describe('PayrollDashboardComponent', () => {
@@ -33,5 +35,12 @@ describe('PayrollDashboardComponent', () => {
       { status: 'COMPLETED' } as any,
     ];
     expect(component.activeRunsCount).toBe(2);
+  });
+
+  it('navigates assigned client cards to the specific client overview route', () => {
+    const router = TestBed.inject(Router);
+    const navSpy = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+    component.openClient({ id: 'c-42', name: 'Acme' } as any);
+    expect(navSpy).toHaveBeenCalledWith(['/payroll/clients', 'c-42', 'overview']);
   });
 });

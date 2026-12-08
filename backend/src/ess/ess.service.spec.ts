@@ -183,4 +183,67 @@ describe('EssService', () => {
       expect(summary.lastOutTime).toBeNull();
     });
   });
+
+  it('filters approved/completed runs and maps canonical PF_EMP/ESI_EMP/PF_EPS/LWF_EMP codes in getContributions', async () => {
+    (service as any).empRepo.findOne.mockResolvedValueOnce({
+      id: 'emp-1',
+      employeeCode: 'E001',
+      clientId: 'client-1',
+    });
+    const runEmpQb: any = {
+      innerJoin: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      select: jest.fn().mockReturnThis(),
+      orderBy: jest.fn().mockReturnThis(),
+      addOrderBy: jest.fn().mockReturnThis(),
+      getRawMany: jest.fn().mockResolvedValue([
+        {
+          runEmployeeId: 're-1',
+          periodYear: 2026,
+          periodMonth: 9,
+          grossEarnings: '20000',
+        },
+      ]),
+    };
+    const compQb: any = {
+      where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      getMany: jest.fn().mockResolvedValue([
+        { runEmployeeId: 're-1', componentCode: 'PF_EMP', amount: '1800' },
+        { runEmployeeId: 're-1', componentCode: 'PF_ER', amount: '1800' },
+        { runEmployeeId: 're-1', componentCode: 'PF_EPS', amount: '1250' },
+        { runEmployeeId: 're-1', componentCode: 'ESI_EMP', amount: '150' },
+        { runEmployeeId: 're-1', componentCode: 'ESI_ER', amount: '650' },
+        { runEmployeeId: 're-1', componentCode: 'LWF_EMP', amount: '20' },
+      ]),
+    };
+    (service as any).runEmpRepo.createQueryBuilder = jest.fn(() => runEmpQb);
+    (service as any).compValRepo.createQueryBuilder = jest.fn(() => compQb);
+
+    const rows = await service.getContributions({
+      userId: 'u1',
+      employeeId: 'emp-1',
+    } as any);
+
+    expect(runEmpQb.andWhere).toHaveBeenCalledWith(
+      'r.status IN (:...statuses)',
+      { statuses: ['APPROVED', 'COMPLETED'] },
+    );
+    expect(rows).toEqual([
+      {
+        periodYear: 2026,
+        periodMonth: 9,
+        grossEarnings: '20000',
+        pfEmployee: '1800',
+        pfEmployer: '1800',
+        epsEmployer: '1250',
+        esiEmployee: '150',
+        esiEmployer: '650',
+        pt: '0',
+        lwfEmployee: '20',
+        lwfEmployer: '0',
+      },
+    ]);
+  });
 });

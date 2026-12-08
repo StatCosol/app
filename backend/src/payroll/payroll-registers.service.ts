@@ -358,6 +358,11 @@ export class PayrollRegistersService {
     if (!file) throw new BadRequestException('File is required');
     if (!dto?.clientId) throw new BadRequestException('clientId is required');
     if (!dto?.title) throw new BadRequestException('title is required');
+    await this.scope.assertPayrollAccessToClient(
+      user,
+      dto.clientId,
+      user.roleCode === 'CRM' ? { allowReadOnly: true } : undefined,
+    );
     const row = this.rrRepo.create({
       clientId: dto.clientId,
       branchId: dto.branchId ?? null,
@@ -381,40 +386,37 @@ export class PayrollRegistersService {
     if (!['PAYROLL', 'ADMIN', 'CRM', 'CEO', 'CCO'].includes(user.roleCode)) {
       throw new ForbiddenException('Only payroll/admin/CRM/CEO/CCO allowed');
     }
-    let ids: string[] = [];
 
-    if (['ADMIN', 'CRM', 'CEO', 'CCO'].includes(user.roleCode)) {
+    if (['ADMIN', 'CEO', 'CCO'].includes(user.roleCode)) {
       if (q?.clientId) {
-        ids = [q.clientId];
-      } else {
-        const rows = await this.clientRepo
-          .createQueryBuilder('c')
-          .select('c.id', 'id')
-          .where('c.is_deleted = false')
-          .getRawMany<{ id: string }>();
-        ids = rows.map((r) => r.id);
+        return { ids: [q.clientId], q };
       }
-    } else {
-      const assignedClientIds = await this.assignRepo
-        .createQueryBuilder('a')
-        .select('a.client_id', 'clientId')
-        .where('a.payroll_user_id = :uid', { uid: user.id })
-        .andWhere('a.status = :s', { s: 'ACTIVE' })
-        .andWhere('a.end_date IS NULL')
-        .getRawMany<{ clientId: string }>();
-
-      ids = assignedClientIds.map((r) => r.clientId);
+      const ids =
+        typeof this.scope?.getAssignedClientIds === 'function'
+          ? await this.scope.getAssignedClientIds(user)
+          : (
+              await this.clientRepo
+                .createQueryBuilder('c')
+                .select('c.id', 'id')
+                .where('c.is_deleted = false')
+                .getRawMany<{ id: string }>()
+            ).map((r) => r.id);
       if (ids.length === 0) return [];
-
-      if (q?.clientId) {
-        if (!ids.includes(q.clientId)) {
-          throw new ForbiddenException('Not assigned to this client');
-        }
-        ids = [q.clientId];
-      }
+      return { ids, q };
     }
 
-    return { ids, q };
+    // PAYROLL and CRM are strictly assignment-scoped
+    const assignedIds = await this.scope.getAssignedClientIds(user);
+    if (assignedIds.length === 0) return [];
+
+    if (q?.clientId) {
+      if (!assignedIds.includes(q.clientId)) {
+        throw new ForbiddenException('Not assigned to this client');
+      }
+      return { ids: [q.clientId], q };
+    }
+
+    return { ids: assignedIds, q };
   }
 
   private buildPayrollRegistersQb(ids: string[], q: Record<string, any>) {

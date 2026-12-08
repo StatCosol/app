@@ -1,4 +1,5 @@
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
+import { DashboardHeroComponent, HeroMetric } from '../../../shared/ui';
 import { Component, OnInit, OnDestroy, ChangeDetectorRef , ChangeDetectionStrategy} from '@angular/core';
 
 import { RouterModule } from '@angular/router';
@@ -8,7 +9,7 @@ import { I18nService, injectI18n, markT } from '../../../core/i18n/i18n.service'
 /** Status words shown in Recent Activity (translated at runtime from the API value). */
 export const ESS_STATUS_WORDS = [markT('approved'), markT('rejected'), markT('pending'), markT('submitted'), markT('cancelled'), markT('draft')];
 import { finalize, takeUntil } from 'rxjs/operators';
-import { forkJoin, Subject } from 'rxjs';
+import { forkJoin, Subject, Subscription } from 'rxjs';
 import {
   EssApiService,
   EssProfile,
@@ -31,16 +32,28 @@ interface TimelineEntry {
   selector: 'app-ess-dashboard',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [IconComponent, RouterModule, ...I18N_PIPES],
+  imports: [IconComponent, DashboardHeroComponent, RouterModule, ...I18N_PIPES],
   template: `
     <div class="dash">
-      <!-- ===== GREETING ===== -->
-      <div class="greeting">
-        <div>
-          <h1 class="greet-title">{{ 'Welcome back, {name}' | t: { name: profile?.name || ('Employee' | t) } }}</h1>
-          <p class="greet-sub">{{ 'Here’s your snapshot for {date}' | t: { date: todayLabel } }}</p>
+      <!-- ===== MODERN ENTERPRISE SAAS HERO ===== -->
+      <ui-dashboard-hero
+        [eyebrow]="'Employee Self-Service' | t"
+        [title]="'Welcome back, {name}' | t: { name: profile?.name || ('Employee' | t) }"
+        [subtitle]="'Here’s your snapshot for {date}' | t: { date: todayLabel }"
+        [liveDot]="true"
+        dotTone="emerald"
+        [metrics]="heroMetrics">
+        <div slot="actions" class="flex flex-wrap items-center gap-2">
+          <a routerLink="/ess/payslips" class="ess-hero-btn ess-hero-btn--primary">
+            <ui-icon name="download" [size]="16" />
+            <span>{{ 'Download Payslip' | t }}</span>
+          </a>
+          <a routerLink="/ess/leave" class="ess-hero-btn">
+            <ui-icon name="calendar" [size]="16" />
+            <span>{{ 'Apply Leave' | t }}</span>
+          </a>
         </div>
-      </div>
+      </ui-dashboard-hero>
 
       <!-- ===== SKELETON ===== -->
       @if (loading) {
@@ -142,7 +155,7 @@ interface TimelineEntry {
 <div class="tl-entry" [class.tl-last]="last">
             <div class="tl-dot" [style.background]="e.color"></div>
             <div class="tl-body">
-              <span class="tl-label" [innerHTML]="e.icon + ' ' + e.label"></span>
+              <span class="tl-label">{{ e.icon }} {{ e.label }}</span>
               <span class="tl-meta">{{ e.meta }}</span>
             </div>
           </div>
@@ -191,10 +204,17 @@ interface TimelineEntry {
 
     .dash { max-width: 1280px; margin: 0 auto; padding: 0 1rem; display: flex; flex-direction: column; gap: 24px; }
 
-    /* greeting */
-    .greeting { padding: 4px 0; }
-    .greet-title { font-size: 24px; font-weight: 800; color: #0f172a; letter-spacing: -.4px; }
-    .greet-sub { font-size: 14px; color: #5b6472; margin-top: 2px; }
+    /* hero action buttons */
+    .ess-hero-btn {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 8px 14px; border-radius: 10px;
+      font-size: 13px; font-weight: 600; color: #f8fafc;
+      text-decoration: none;
+      background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.22);
+      transition: background .15s, transform .15s;
+    }
+    .ess-hero-btn:hover { background: rgba(255,255,255,.2); transform: translateY(-1px); }
+    .ess-hero-btn--primary { background: rgba(56,189,248,.22); border-color: rgba(125,211,252,.45); }
 
     /* KPI ROW */
     .kpi-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
@@ -316,6 +336,8 @@ export class EssDashboardComponent implements OnInit, OnDestroy {
   loading = false;
   errorMsg = '';
   private readonly destroy$ = new Subject<void>();
+  private loadSub?: Subscription;
+  private loadSeq = 0;
   profile: EssProfile | null = null;
   statutory: StatutoryDetails | null = null;
   contributions: ContributionRow[] = [];
@@ -345,14 +367,32 @@ export class EssDashboardComponent implements OnInit, OnDestroy {
     return this.i18n.t('Tap to view & download');
   }
 
+  private get latestContribution(): ContributionRow | null {
+    if (!this.contributions.length) return null;
+    return this.contributions.reduce((latest, row) => {
+      const latestKey = (latest.periodYear || 0) * 100 + (latest.periodMonth || 0);
+      const rowKey = (row.periodYear || 0) * 100 + (row.periodMonth || 0);
+      return rowKey > latestKey ? row : latest;
+    }, this.contributions[0]);
+  }
+
+  get heroMetrics(): HeroMetric[] {
+    return [
+      { label: this.i18n.t('Latest payslip'), value: this.netPay },
+      { label: this.i18n.t('Leave'), value: `${this.totalLeaveAvailable} ${this.i18n.t('days')}`, tone: this.totalLeaveAvailable > 0 ? 'emerald' : 'amber' },
+      { label: 'PF / UAN', value: this.statutory?.pf?.uan ? 'Active' : 'Pending', tone: this.statutory?.pf?.uan ? 'emerald' : 'amber' },
+      { label: 'ESI / IP', value: this.statutory?.esi?.ipNumber ? 'Active' : 'N/A' },
+    ];
+  }
+
   get lastPfContrib(): string {
-    const c = this.contributions[0];
+    const c = this.latestContribution;
     if (!c) return this.i18n.t('No contributions');
     return this.i18n.t('Last: {month}', { month: this.monthYear(c.periodMonth, c.periodYear) });
   }
 
   get lastEsiContrib(): string {
-    const c = this.contributions[0];
+    const c = this.latestContribution;
     if (!c) return this.i18n.t('No contributions');
     return this.i18n.t('Last: {month}', { month: this.monthYear(c.periodMonth, c.periodYear) });
   }
@@ -370,8 +410,15 @@ export class EssDashboardComponent implements OnInit, OnDestroy {
   constructor(private api: EssApiService, private cdr: ChangeDetectorRef, private i18n: I18nService = injectI18n()) {}
 
   ngOnInit(): void {
+    this.loadData();
+  }
+
+  private loadData(): void {
+    this.loadSub?.unsubscribe();
+    const seq = ++this.loadSeq;
     this.loading = true;
-    forkJoin({
+    this.cdr.markForCheck();
+    this.loadSub = forkJoin({
       profile: this.api.getProfile(),
       statutory: this.api.getStatutory(),
       contributions: this.api.getContributions(),
@@ -382,11 +429,15 @@ export class EssDashboardComponent implements OnInit, OnDestroy {
     })
       .pipe(
         takeUntil(this.destroy$),
-        finalize(() => { this.loading = false; this.cdr.detectChanges(); }),
+        finalize(() => {
+          if (seq !== this.loadSeq) return;
+          this.loading = false;
+          this.cdr.markForCheck();
+        }),
       )
       .subscribe({
         next: (res) => {
-          this.loading = false;
+          if (seq !== this.loadSeq) return;
           this.profile = res.profile;
           this.statutory = res.statutory;
           this.contributions = res.contributions ?? [];
@@ -395,22 +446,25 @@ export class EssDashboardComponent implements OnInit, OnDestroy {
           this.nominations = res.nominations ?? [];
           this.payslips = res.payslips ?? [];
           this.buildTimeline();
+          this.cdr.markForCheck();
         },
         error: () => {
-          this.loading = false;
+          if (seq !== this.loadSeq) return;
           this.errorMsg = this.i18n.t('Could not load your data. Please try again.');
           this.profile = null;
           this.statutory = null;
+          this.cdr.markForCheck();
         },
       });
   }
 
   reload(): void {
     this.errorMsg = '';
-    this.ngOnInit();
+    this.loadData();
   }
 
   ngOnDestroy(): void {
+    this.loadSub?.unsubscribe();
     this.destroy$.next();
     this.destroy$.complete();
   }
@@ -428,13 +482,29 @@ export class EssDashboardComponent implements OnInit, OnDestroy {
       });
     }
 
-    // Recent leave decisions
-    for (const la of this.leaveApps.filter(a => a.status !== 'PENDING').slice(0, 3)) {
-      const approved = la.status === 'APPROVED';
+    // Recent leave updates (accurate icons for approved, pending/submitted, cancelled, rejected)
+    for (const la of this.leaveApps.slice(0, 3)) {
+      const status = String(la.status || '').toUpperCase();
+      const icon =
+        status === 'APPROVED'
+          ? '✅'
+          : status === 'REJECTED'
+            ? '❌'
+            : status === 'CANCELLED'
+              ? '⊘'
+              : '⏳';
+      const color =
+        status === 'APPROVED'
+          ? '#059669'
+          : status === 'REJECTED'
+            ? '#dc2626'
+            : status === 'CANCELLED'
+              ? '#64748b'
+              : '#d97706';
       entries.push({
-        icon: approved ? '✅' : '❌',
-        color: approved ? '#059669' : '#dc2626',
-        label: this.i18n.t('Leave {status} — {type} ({days} days)', { status: this.i18n.t(la.status.toLowerCase()), type: la.leaveType, days: la.totalDays }),
+        icon,
+        color,
+        label: this.i18n.t('Leave {status} — {type} ({days} days)', { status: this.i18n.t(status.toLowerCase()), type: la.leaveType, days: la.totalDays }),
         meta: la.actionedAt ? this.i18n.formatDate(la.actionedAt) : la.fromDate || '',
       });
     }
