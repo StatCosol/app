@@ -4,11 +4,11 @@ type Db = { query(sql: string, params?: any[]): Promise<any> };
 /** Use audit-point decisions once fieldwork is in use; do not double-count uploads. */
 export async function fieldworkScore(db: Db, auditId: string) {
   const [r] = await db.query(
-    `SELECT COUNT(*) FILTER(WHERE status IN ('COMPLIED','NON_COMPLIED'))::int AS total, COUNT(*) FILTER(WHERE status='COMPLIED')::int AS complied, COUNT(*) FILTER(WHERE status='NON_COMPLIED')::int AS "nonComplied", (EXISTS(SELECT 1 FROM audit_item_reviews WHERE audit_id=$1) OR EXISTS(SELECT 1 FROM audit_item_evidence WHERE audit_id=$1)) AS managed FROM audit_checklist_items WHERE audit_id=$1 AND (EXISTS(SELECT 1 FROM audit_item_reviews WHERE audit_id=$1) OR EXISTS(SELECT 1 FROM audit_item_evidence WHERE audit_id=$1))`,
+    `SELECT COUNT(*) FILTER(WHERE status IN ('COMPLIED','NON_COMPLIED'))::int AS total, COUNT(*) FILTER(WHERE status='COMPLIED')::int AS complied, COUNT(*) FILTER(WHERE status='NON_COMPLIED')::int AS "nonComplied", COUNT(*) FILTER(WHERE status IN ('COMPLIED','NON_COMPLIED','NOT_APPLICABLE'))::int AS decided, (EXISTS(SELECT 1 FROM audit_item_reviews WHERE audit_id=$1) OR EXISTS(SELECT 1 FROM audit_item_evidence WHERE audit_id=$1)) AS managed FROM audit_checklist_items WHERE audit_id=$1 AND (EXISTS(SELECT 1 FROM audit_item_reviews WHERE audit_id=$1) OR EXISTS(SELECT 1 FROM audit_item_evidence WHERE audit_id=$1))`,
     [auditId],
   );
-  return r?.managed && r.total > 0
-    ? { ...r, score: Math.round((r.complied / r.total) * 100) }
+  return r?.managed && Number(r.decided || 0) > 0
+    ? { ...r, score: r.total ? Math.round((r.complied / r.total) * 100) : 100 }
     : null;
 }
 export async function fieldworkAppendix(
