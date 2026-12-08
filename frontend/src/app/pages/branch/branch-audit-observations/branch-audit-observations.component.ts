@@ -21,6 +21,7 @@ import { TimelineEvent as SharedTimelineEvent } from '../../../shared/components
 import { SharedFilePreviewModalComponent } from '../../../shared/components/file-preview';
 import { SharedFilePreviewData } from '../../../shared/components/file-preview/file-preview.model';
 import { DueDateBadgeComponent, StatusChipComponent } from '../../../shared/components/status';
+import { PageHeaderComponent } from '../../../shared/ui/page-header/page-header.component';
 
 type ObservationSeverity = 'CRITICAL' | 'MAJOR' | 'MINOR';
 type ObservationStatus = 'OPEN' | 'IN_PROGRESS' | 'CLOSED';
@@ -88,6 +89,7 @@ interface ClosureDraft {
     SharedFilePreviewModalComponent,
     StatusChipComponent,
     DueDateBadgeComponent,
+    PageHeaderComponent,
   ],
   templateUrl: './branch-audit-observations.component.html',
   styleUrls: ['./branch-audit-observations.component.scss'],

@@ -14,24 +14,34 @@ import {
 } from '../../../core/contractor-employees-api.service';
 import { ToastService } from '../../../shared/toast/toast.service';
 import { ConfirmDialogService } from '../../../shared/ui/confirm-dialog/confirm-dialog.service';
+import { PageHeaderComponent, FilterBarComponent, ActionButtonComponent } from '../../../shared/ui';
 
 @Component({
   selector: 'app-branch-contractors',
   standalone: true,
-  imports: [IconComponent, CommonModule, FormsModule],
+  imports: [IconComponent, CommonModule, FormsModule, PageHeaderComponent, FilterBarComponent, ActionButtonComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="page-container">
-      <div class="page-header">
-        <div>
-          <h1 class="page-title">Contractors</h1>
-          <p class="page-subtitle">Contractor-wise document upload status &amp; compliance</p>
-        </div>
-        <div class="flex items-center gap-3">
-          <label for="contractor-month" class="sr-only">Month</label>
+      <ui-page-header
+        eyebrow="BRANCH COMPLIANCE"
+        title="Contractors"
+        description="Contractor-wise document upload status & compliance"
+        icon="user-group"
+        [badge]="contractors.length ? contractors.length + (contractors.length === 1 ? ' Contractor' : ' Contractors') : ''"
+        badgeTone="default">
+        <ui-button variant="secondary" size="sm" icon="refresh" [loading]="loading" (clicked)="loadData()">Refresh</ui-button>
+      </ui-page-header>
+
+      <ui-filter-bar ariaLabel="Contractor compliance filters" [showClear]="false">
+        <label class="flex flex-col gap-1 text-xs text-gray-600" for="contractor-month">
+          <span class="text-[11px] font-semibold uppercase tracking-wider text-gray-500">Compliance Month</span>
           <input autocomplete="off" id="contractor-month" name="currentMonth" type="month" [(ngModel)]="currentMonth" (change)="loadData()" class="month-picker" />
-        </div>
-      </div>
+        </label>
+        <span slot="meta" class="text-xs font-medium text-gray-500">
+          Overall upload: {{ overallPercent | number:'1.0-0' }}%
+        </span>
+      </ui-filter-bar>
 
       <!-- Overall upload % card -->
       <div class="overall-card">
@@ -117,9 +127,12 @@ import { ConfirmDialogService } from '../../../shared/ui/confirm-dialog/confirm-
           </div>
           <button
             type="button"
-            class="compact-action refresh-btn"
+            class="inline-flex items-center gap-1.5 refresh-btn"
             (click)="loadDeleteRequests()"
-            [disabled]="loadingDeleteRequests" title="Refresh" aria-label="Refresh" data-action-label="Refresh" data-action-icon="refresh"><ui-icon name="refresh" [size]="20" /></button>
+            [disabled]="loadingDeleteRequests" aria-label="Refresh">
+            <ui-icon name="refresh" [size]="14" />
+            <span>Refresh</span>
+          </button>
         </div>
 
         @if (loadingDeleteRequests) {
@@ -154,8 +167,10 @@ import { ConfirmDialogService } from '../../../shared/ui/confirm-dialog/confirm-
                 <td class="text-slate-600">{{ req.reason || '-' }}</td>
                 <td class="text-slate-500">{{ req.createdAt | date:'medium' }}</td>
                 <td class="text-right whitespace-nowrap">
-                  <button type="button" class="compact-action approve-btn" (click)="approveDeleteRequest(req)" title="Approve Delete" aria-label="Approve Delete" data-action-label="Approve Delete" data-action-icon="check-circle"><ui-icon name="check-circle" [size]="20" /></button>
-                  <button type="button" class="compact-action reject-btn" (click)="rejectDeleteRequest(req)" title="Reject" aria-label="Reject" data-action-label="Reject" data-action-icon="x-circle"><ui-icon name="x-circle" [size]="20" /></button>
+                  <div class="inline-flex items-center gap-2">
+                    <button type="button" class="inline-flex items-center gap-1 approve-btn" (click)="approveDeleteRequest(req)" aria-label="Approve Delete"><ui-icon name="check-circle" [size]="15" /><span>Approve</span></button>
+                    <button type="button" class="inline-flex items-center gap-1 reject-btn" (click)="rejectDeleteRequest(req)" aria-label="Reject"><ui-icon name="x-circle" [size]="15" /><span>Reject</span></button>
+                  </div>
                 </td>
               </tr>
 }

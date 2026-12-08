@@ -82,8 +82,12 @@ interface UnifiedApprovalItem {
   template: `
     <div class="page-wrap">
       <ui-page-header
+        eyebrow="CLIENT WORKSPACE"
         title="Approvals Workbench"
-        subtitle="Unified queue for leave and nomination approvals with comparison and decision timeline.">
+        subtitle="Unified queue for leave and nomination approvals with comparison and decision timeline."
+        [badge]="!loading && !loadErrors.length ? allCount + ' Pending' : ''"
+        [badgeTone]="ageingCount8Plus > 0 ? 'amber' : 'default'">
+        <ui-button variant="secondary" size="sm" icon="refresh" [loading]="loading" (clicked)="load()">Refresh</ui-button>
       </ui-page-header>
 
       <section class="workspace-card mb-4">
@@ -128,10 +132,10 @@ interface UnifiedApprovalItem {
             </select>
           </label>
           <div class="filter-actions attached-actions">
-            <ui-button size="sm" variant="secondary" [disabled]="loading" (clicked)="load()" icon="search" [iconOnly]="true" label="Apply">
+            <ui-button size="sm" variant="secondary" [disabled]="loading" (clicked)="load()" icon="search">
               Apply
             </ui-button>
-            <ui-button size="sm" variant="ghost" [disabled]="loading" (clicked)="clearFilters()" icon="undo" [iconOnly]="true" label="Reset">
+            <ui-button size="sm" variant="ghost" [disabled]="loading" (clicked)="clearFilters()" icon="undo">
               Reset
             </ui-button>
           </div>
@@ -166,11 +170,13 @@ interface UnifiedApprovalItem {
           </div>
 
           @if (loadErrors.length) {
-<div class="text-sm text-red-600 mb-3" role="alert">
-            @for (e of loadErrors; track e) { <div>{{ e }}</div> }
-            <button type="button" class="standard-action" (click)="load()">Retry</button>
-          </div>
-}
+            <div class="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 mb-3 flex items-start justify-between gap-3" role="alert">
+              <div class="space-y-1">
+                @for (e of loadErrors; track e) { <div>{{ e }}</div> }
+              </div>
+              <button type="button" class="standard-action inline-flex items-center px-3 py-1.5 rounded-lg bg-white border border-red-200 text-red-700 text-xs font-semibold hover:bg-red-50 shrink-0" (click)="load()">Retry</button>
+            </div>
+          }
           @if (!filteredQueue.length && !loadErrors.length) {
 <ui-empty-state
            

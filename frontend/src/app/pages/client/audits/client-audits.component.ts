@@ -9,12 +9,12 @@ import { Subject, Subscription } from 'rxjs';
 import { finalize, takeUntil, timeout } from 'rxjs/operators';
 import { ClientAuditsService } from '../../../core/client-audits.service';
 import { ReportsService } from '../../../core/reports.service';
-import { PageHeaderComponent, DataTableComponent, TableCellDirective, TableColumn, FormSelectComponent, StatusBadgeComponent } from '../../../shared/ui';
+import { PageHeaderComponent, DataTableComponent, TableCellDirective, TableColumn, FormSelectComponent, StatusBadgeComponent, FilterBarComponent } from '../../../shared/ui';
 
 @Component({
   standalone: true,
   selector: 'app-client-audits',
-  imports: [AuditFieldworkComponent, AuditFilePreviewComponent, TableCellDirective, IconComponent, FormsModule, PageHeaderComponent, DataTableComponent, FormSelectComponent, StatusBadgeComponent],
+  imports: [AuditFieldworkComponent, AuditFilePreviewComponent, TableCellDirective, IconComponent, FormsModule, PageHeaderComponent, DataTableComponent, FormSelectComponent, StatusBadgeComponent, FilterBarComponent],
   templateUrl: './client-audits.component.html',
   changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['../shared/client-theme.scss', './client-audits.component.scss'],
