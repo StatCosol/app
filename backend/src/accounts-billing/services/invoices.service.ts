@@ -272,7 +272,7 @@ export class InvoicesService {
     }
     if (query.overdue === 'true') {
       qb.andWhere(
-        `inv.invoice_type = :overdueTaxInvoice AND inv.invoice_status IN (:...overdueIssuedStatuses) AND inv.payment_status IN ('UNPAID', 'PARTIALLY_PAID') AND inv.balance_outstanding > 0 AND inv.due_date IS NOT NULL AND inv.due_date < :todayIst::date`,
+        `inv.invoice_type = :overdueTaxInvoice AND inv.invoice_status IN (:...overdueIssuedStatuses) AND inv.payment_status IN ('UNPAID', 'PARTIALLY_PAID') AND inv.balance_outstanding > 0 AND (inv.invoice_status = 'OVERDUE' OR (inv.due_date IS NOT NULL AND inv.due_date < :todayIst::date))`,
         {
           overdueTaxInvoice: InvoiceType.TAX_INVOICE,
           overdueIssuedStatuses: ISSUED_INVOICE_STATUSES,
@@ -808,7 +808,7 @@ export class InvoicesService {
         'COUNT(*) FILTER (WHERE inv.invoice_status = \'APPROVED\')::int as "approvedCount"',
         `COUNT(*) FILTER (WHERE ${issuedTaxInvoice} AND inv.payment_status IN ('UNPAID', 'PARTIALLY_PAID') AND inv.balance_outstanding > 0)::int as "pendingPaymentCount"`,
         `COUNT(*) FILTER (WHERE ${issuedTaxInvoice} AND inv.payment_status = 'PAID')::int as "paidCount"`,
-        `COUNT(*) FILTER (WHERE ${issuedTaxInvoice} AND inv.payment_status IN ('UNPAID', 'PARTIALLY_PAID') AND inv.balance_outstanding > 0 AND inv.due_date IS NOT NULL AND inv.due_date < :todayIst::date)::int as "overdueCount"`,
+        `COUNT(*) FILTER (WHERE ${issuedTaxInvoice} AND inv.payment_status IN ('UNPAID', 'PARTIALLY_PAID') AND inv.balance_outstanding > 0 AND (inv.invoice_status = 'OVERDUE' OR (inv.due_date IS NOT NULL AND inv.due_date < :todayIst::date)))::int as "overdueCount"`,
         `COALESCE(SUM(inv.grand_total) FILTER (WHERE ${issuedTaxInvoice}), 0) as "totalBilled"`,
         `COALESCE(SUM(inv.amount_received) FILTER (WHERE ${issuedTaxInvoice}), 0) as "totalReceived"`,
         `COALESCE(SUM(inv.balance_outstanding) FILTER (WHERE ${issuedTaxInvoice}), 0) as "totalOutstanding"`,

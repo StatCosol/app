@@ -319,7 +319,8 @@ async function main() {
       reportRows.push(await repo(entities.Invoice).save({
         tenantId: client.tenantId, billingClientId: reportClient.id, createdBy: userId,
         invoiceNumber: `REPORT/${reportRows.length + 1}`, invoiceType: type, invoiceStatus: status,
-        invoiceDate: '2026-09-27', financialYear: '2026-27', dueDate: '2026-09-01',
+        invoiceDate: '2026-09-27', financialYear: '2026-27',
+        dueDate: status === InvoiceStatus.OVERDUE ? '2026-09-01' : '2099-12-31',
         grandTotal: total, taxableValue: total, amountReceived: received, balanceOutstanding: total - received,
         paymentStatus,
         items: [1, 2].map(sequence => ({ serviceDescription: `Sample ${sequence}`, sequence,

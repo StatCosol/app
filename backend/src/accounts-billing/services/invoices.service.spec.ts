@@ -68,7 +68,7 @@ describe('InvoicesService Proforma conversion', () => {
     expect(dashboardColumns).toContain(
       'invoice_status IN (:...issuedStatuses)',
     );
-    expect(dashboardColumns).not.toContain("invoice_status = 'OVERDUE'");
+    expect(dashboardColumns).toContain('inv.due_date < :todayIst::date');
     expect(queryBuilder.setParameters).toHaveBeenCalledWith({
       taxInvoice: InvoiceType.TAX_INVOICE,
       issuedStatuses: expect.not.arrayContaining([
