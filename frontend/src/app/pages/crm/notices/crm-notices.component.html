@@ -1,14 +1,22 @@
 <div class="page">
   <ui-page-header
+    eyebrow="CRM COMPLIANCE"
     title="Notice & Inspection Tracker"
     subtitle="Track department notices, show-cause orders, inspections, and response timelines">
-    <button class="compact-action btn btn-primary btn-sm" (click)="toggleCreate()" title="+ New Notice" aria-label="+ New Notice" data-action-label="+ New Notice" data-action-icon="plus"><ui-icon name="plus" [size]="20" /><span class="compact-action-label">
-      {{ showCreate ? 'Cancel' : '+ New Notice' }}
-    </span></button>
+    <button type="button" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold text-white bg-brand-600 hover:bg-brand-700 shadow-sm transition"
+            (click)="toggleCreate()" aria-label="+ New Notice">
+      <ui-icon name="plus" [size]="15" />
+      <span>{{ showCreate ? 'Cancel' : 'New Notice' }}</span>
+    </button>
   </ui-page-header>
 
   <!-- KPI Cards -->
-  @if (kpiError) { <p role="alert">{{ kpiError }} <button type="button" class="btn btn-secondary" (click)="loadAll()">Retry totals</button></p> }
+  @if (kpiError) {
+    <div role="alert" class="mb-4 flex items-center justify-between gap-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+      <span>{{ kpiError }}</span>
+      <button type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-white border border-red-200 text-red-700 hover:bg-red-100 transition" (click)="loadAll()">Retry totals</button>
+    </div>
+  }
   @if (kpis) {
 <section class="kpi-grid">
     <div class="kpi-card">

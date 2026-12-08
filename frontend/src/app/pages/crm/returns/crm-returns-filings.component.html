@@ -1,7 +1,9 @@
 <div class="page">
   <ui-page-header
+    eyebrow="RETURNS & FILINGS"
     title="Returns Filing Workspace"
-    subtitle="Prepared, reviewed, filed, acknowledged, and rejected workflow with filing evidence">
+    subtitle="Prepared, reviewed, filed, acknowledged, and rejected workflow with filing evidence"
+    [breadcrumbs]="[{ label: 'CRM Dashboard', route: '/crm/dashboard' }, { label: 'Returns Filing' }]">
     <ui-button variant="secondary" size="sm" (clicked)="goBack()">← Back</ui-button>
   </ui-page-header>
 
@@ -68,11 +70,11 @@
         Pending only
       </label>
 
-      <ui-button variant="secondary" size="sm" (clicked)="loadFilings()" icon="refresh" [iconOnly]="true" label="Refresh">Refresh</ui-button>
-      <ui-button variant="ghost" size="sm" (clicked)="exportCsv()" icon="download" [iconOnly]="true" label="Export">Export</ui-button>
+      <ui-button variant="secondary" size="sm" (clicked)="loadFilings()" icon="refresh">Refresh</ui-button>
+      <ui-button variant="ghost" size="sm" (clicked)="exportCsv()" icon="download">Export CSV</ui-button>
       <ui-button variant="ghost" size="sm" [disabled]="exportingCsv" (clicked)="exportServerCsv()">{{ exportingCsv ? 'Exporting...' : 'Server Export' }}</ui-button>
-      <ui-button variant="ghost" size="sm" [disabled]="exportingXlsx" (clicked)="exportServerXlsx()" icon="download" [iconOnly]="true" label="Export Excel">{{ exportingXlsx ? 'Exporting...' : 'Export Excel' }}</ui-button>
-      <ui-button variant="primary" size="sm" (clicked)="toggleCreateForm()" icon="plus" [iconOnly]="true" label="+ Add Return">{{ showCreateForm ? 'Cancel' : '+ Add Return' }}</ui-button>
+      <ui-button variant="ghost" size="sm" [disabled]="exportingXlsx" (clicked)="exportServerXlsx()" icon="download">{{ exportingXlsx ? 'Exporting...' : 'Export Excel' }}</ui-button>
+      <ui-button variant="primary" size="sm" (clicked)="toggleCreateForm()" icon="plus">{{ showCreateForm ? 'Cancel' : 'Add Return' }}</ui-button>
       <ui-button variant="ghost" size="sm" (clicked)="toggleAutomationPanel()">{{ showAutomationPanel ? 'Hide Auto' : 'Automation' }}</ui-button>
     </div>
   </section>
