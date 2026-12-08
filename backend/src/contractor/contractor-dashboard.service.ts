@@ -3,6 +3,7 @@ import {
   actualAuditSql,
   actualAuditObservationSql,
 } from '../common/actual-records';
+import { operationalDate } from '../common/operational-date';
 import { Injectable, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -50,37 +51,39 @@ export class ContractorDashboardService {
   }
 
   private parseMonth(month?: string) {
-    const now = new Date();
-    if (!month)
-      return {
-        start: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)),
-        end: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)),
-      };
-    const [y, m] = month.split('-').map(Number);
+    const key = month || operationalDate().slice(0, 7);
+    const match = /^(\d{4})-(\d{2})$/.exec(key);
+    const y = match ? Number(match[1]) : NaN;
+    const m = match ? Number(match[2]) : NaN;
     if (!y || !m || m < 1 || m > 12)
       throw new BadRequestException('Invalid month format, expected YYYY-MM');
+    const nextY = m === 12 ? y + 1 : y;
+    const nextM = m === 12 ? 1 : m + 1;
     return {
-      start: new Date(Date.UTC(y, m - 1, 1)),
-      end: new Date(Date.UTC(y, m, 1)),
+      month: key,
+      start: new Date(`${y}-${String(m).padStart(2, '0')}-01T00:00:00+05:30`),
+      end: new Date(
+        `${nextY}-${String(nextM).padStart(2, '0')}-01T00:00:00+05:30`,
+      ),
     };
   }
 
   private expandMonths(from?: string, to?: string): string[] {
-    const now = new Date();
-    const toMonth = to
-      ? this.parseMonth(to).start
-      : new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
-    const fromMonth = from
-      ? this.parseMonth(from).start
-      : new Date(
-          Date.UTC(toMonth.getUTCFullYear(), toMonth.getUTCMonth() - 5, 1),
-        );
+    const toKey = to
+      ? this.parseMonth(to).month
+      : operationalDate().slice(0, 7);
+    const [toY, toM] = toKey.split('-').map(Number);
+    const toDate = new Date(Date.UTC(toY, toM - 1, 1));
+    const fromKey = from ? this.parseMonth(from).month : null;
+    const fromDate = fromKey
+      ? (() => {
+          const [fy, fm] = fromKey.split('-').map(Number);
+          return new Date(Date.UTC(fy, fm - 1, 1));
+        })()
+      : new Date(Date.UTC(toY, toM - 6, 1));
     const months: string[] = [];
-    const cursor = new Date(fromMonth);
-    while (
-      cursor <
-      new Date(Date.UTC(toMonth.getUTCFullYear(), toMonth.getUTCMonth() + 1, 1))
-    ) {
+    const cursor = new Date(fromDate);
+    while (cursor <= toDate) {
       months.push(monthKey(cursor));
       cursor.setUTCMonth(cursor.getUTCMonth() + 1);
     }
@@ -130,18 +133,73 @@ export class ContractorDashboardService {
     return map;
   }
 
+  private async getSatisfiedRequiredCounts(
+    clientId: string,
+    contractorIds: string[],
+    branchIds: string[],
+    start: Date,
+    end: Date,
+    month?: string,
+  ): Promise<Map<string, number>> {
+    if (!contractorIds.length) return new Map();
+    const monthStr = month ?? operationalDate(start).slice(0, 7);
+    const hasBranches = branchIds.length > 0;
+    const params: unknown[] = [clientId, contractorIds, monthStr, start, end];
+    let branchFilterReq = '';
+    let branchFilterDoc = '';
+    if (hasBranches) {
+      params.push(branchIds);
+      branchFilterReq = ` AND (r.branch_id IS NULL OR r.branch_id = ANY($6))`;
+      branchFilterDoc = ` AND d.branch_id = ANY($6)`;
+    }
+    const rows: Array<{ contractorId: string; uploadedDistinct: string }> =
+      await this.requiredRepo.manager.query(
+        `SELECT r.contractor_user_id AS "contractorId",
+                COUNT(*) FILTER (
+                  WHERE EXISTS (
+                    SELECT 1
+                    FROM contractor_documents d
+                    WHERE ${actualContractorDocumentSql('d')}
+                      AND d.client_id = r.client_id
+                      AND d.contractor_user_id = r.contractor_user_id
+                      AND d.doc_type = r.doc_type
+                      AND (r.branch_id IS NULL OR d.branch_id = r.branch_id)
+                      ${branchFilterDoc}
+                      AND d.status NOT IN ('REJECTED', 'EXPIRED')
+                      AND (
+                        d.doc_month = $3
+                        OR (d.doc_month IS NULL AND d.created_at >= $4 AND d.created_at < $5)
+                      )
+                  )
+                )::int AS "uploadedDistinct"
+         FROM contractor_required_documents r
+         WHERE r.client_id = $1
+           AND r.contractor_user_id = ANY($2)
+           AND r.is_required = TRUE
+           ${branchFilterReq}
+         GROUP BY r.contractor_user_id`,
+        params,
+      );
+    const map = new Map<string, number>();
+    rows.forEach((r) =>
+      map.set(String(r.contractorId), Number(r.uploadedDistinct || 0)),
+    );
+    return map;
+  }
+
   private async getDocStats(
     clientId: string,
     contractorIds: string[],
     branchIds: string[],
     start: Date,
     end: Date,
+    month?: string,
   ) {
     if (!contractorIds.length) return new Map<string, DocStats>();
+    const monthStr = month ?? operationalDate(start).slice(0, 7);
     const qb = this.docRepo
       .createQueryBuilder('d')
       .select('d.contractor_user_id', 'contractorId')
-      .addSelect('COUNT(DISTINCT d.doc_type)', 'uploadedDistinct')
       .addSelect(
         "SUM(CASE WHEN d.status = 'REJECTED' THEN 1 ELSE 0 END)",
         'rejectedCount',
@@ -155,25 +213,44 @@ export class ContractorDashboardService {
       .andWhere('d.contractor_user_id IN (:...contractorIds)', {
         contractorIds,
       })
-      .andWhere('d.created_at BETWEEN :start AND :end', { start, end });
+      .andWhere(
+        '(d.doc_month = :monthStr OR (d.doc_month IS NULL AND d.created_at >= :start AND d.created_at < :end))',
+        { monthStr, start, end },
+      );
     if (branchIds.length) {
       qb.andWhere('d.branch_id IN (:...branchIds)', { branchIds });
     }
-    const rows = await qb.groupBy('d.contractor_user_id').getRawMany();
+    const [rows, satisfiedMap] = await Promise.all([
+      qb.groupBy('d.contractor_user_id').getRawMany(),
+      this.getSatisfiedRequiredCounts(
+        clientId,
+        contractorIds,
+        branchIds,
+        start,
+        end,
+        monthStr,
+      ),
+    ]);
     const map = new Map<string, DocStats>();
     rows.forEach(
       (r: {
         contractorId: string;
-        uploadedDistinct: string;
         rejectedCount: string;
         expiredCount: string;
-      }) =>
-        map.set(String(r.contractorId), {
-          uploadedDistinct: Number(r.uploadedDistinct || 0),
+      }) => {
+        const id = String(r.contractorId);
+        map.set(id, {
+          uploadedDistinct: satisfiedMap.get(id) ?? 0,
           rejectedCount: Number(r.rejectedCount || 0),
           expiredCount: Number(r.expiredCount || 0),
-        }),
+        });
+      },
     );
+    satisfiedMap.forEach((uploadedDistinct, id) => {
+      if (!map.has(id)) {
+        map.set(id, { uploadedDistinct, rejectedCount: 0, expiredCount: 0 });
+      }
+    });
     return map;
   }
 
@@ -183,8 +260,10 @@ export class ContractorDashboardService {
     branchIds: string[],
     start: Date,
     end: Date,
+    month?: string,
   ) {
     if (!contractorIds.length) return new Map<string, MonthlyDocStats>();
+    const monthStr = month ?? operationalDate(start).slice(0, 7);
     const qb = this.docRepo
       .createQueryBuilder('d')
       .select('d.contractor_user_id', 'contractorId')
@@ -209,19 +288,31 @@ export class ContractorDashboardService {
         "SUM(CASE WHEN d.status = 'EXPIRED' THEN 1 ELSE 0 END)",
         'expiredDocs',
       )
-      .addSelect('COUNT(DISTINCT d.doc_type)', 'uploadedDistinct')
       .where('d.client_id = :clientId', { clientId })
       .andWhere(actualContractorDocumentSql('d'))
       .andWhere('d.contractor_user_id IN (:...contractorIds)', {
         contractorIds,
       })
-      .andWhere('d.created_at BETWEEN :start AND :end', { start, end });
+      .andWhere(
+        '(d.doc_month = :monthStr OR (d.doc_month IS NULL AND d.created_at >= :start AND d.created_at < :end))',
+        { monthStr, start, end },
+      );
 
     if (branchIds.length) {
       qb.andWhere('d.branch_id IN (:...branchIds)', { branchIds });
     }
 
-    const rows = await qb.groupBy('d.contractor_user_id').getRawMany();
+    const [rows, satisfiedMap] = await Promise.all([
+      qb.groupBy('d.contractor_user_id').getRawMany(),
+      this.getSatisfiedRequiredCounts(
+        clientId,
+        contractorIds,
+        branchIds,
+        start,
+        end,
+        monthStr,
+      ),
+    ]);
     const map = new Map<string, MonthlyDocStats>();
     rows.forEach(
       (r: {
@@ -232,17 +323,18 @@ export class ContractorDashboardService {
         pendingReviewDocs: string;
         uploadedDocs: string;
         expiredDocs: string;
-        uploadedDistinct: string;
-      }) =>
-        map.set(String(r.contractorId), {
+      }) => {
+        const id = String(r.contractorId);
+        map.set(id, {
           totalDocs: Number(r.totalDocs || 0),
           approvedDocs: Number(r.approvedDocs || 0),
           rejectedDocs: Number(r.rejectedDocs || 0),
           pendingReviewDocs: Number(r.pendingReviewDocs || 0),
           uploadedDocs: Number(r.uploadedDocs || 0),
           expiredDocs: Number(r.expiredDocs || 0),
-          uploadedDistinct: Number(r.uploadedDistinct || 0),
-        }),
+          uploadedDistinct: satisfiedMap.get(id) ?? 0,
+        });
+      },
     );
     return map;
   }
@@ -427,9 +519,14 @@ export class ContractorDashboardService {
     const totalUploaded = scored.reduce((s, c) => s + c.uploadedDistinct, 0);
 
     const uploadPercent =
-      totalRequired > 0 ? Math.round((totalUploaded / totalRequired) * 100) : 0;
-    const accumulatedScore = scored.length
-      ? Math.round(scored.reduce((s, c) => s + c.score, 0) / scored.length)
+      totalRequired > 0
+        ? Math.min(100, Math.round((totalUploaded / totalRequired) * 100))
+        : 0;
+    const scorable = scored.filter(
+      (c) => c.requiredCount > 0 || c.rejectedCount > 0 || c.expiredCount > 0,
+    );
+    const accumulatedScore = scorable.length
+      ? Math.round(scorable.reduce((s, c) => s + c.score, 0) / scorable.length)
       : 0;
     const avgAuditRiskPoints = scored.length
       ? Math.round(
@@ -529,9 +626,14 @@ export class ContractorDashboardService {
     const totalUploaded = scored.reduce((s, c) => s + c.uploadedDistinct, 0);
 
     const branchUploadPercent =
-      totalRequired > 0 ? Math.round((totalUploaded / totalRequired) * 100) : 0;
-    const branchScore = scored.length
-      ? Math.round(scored.reduce((s, c) => s + c.score, 0) / scored.length)
+      totalRequired > 0
+        ? Math.min(100, Math.round((totalUploaded / totalRequired) * 100))
+        : 0;
+    const scorable = scored.filter(
+      (c) => c.requiredCount > 0 || c.rejectedCount > 0 || c.expiredCount > 0,
+    );
+    const branchScore = scorable.length
+      ? Math.round(scorable.reduce((s, c) => s + c.score, 0) / scorable.length)
       : 0;
     const branchAuditRiskPoints = scored.length
       ? Math.round(
@@ -577,50 +679,95 @@ export class ContractorDashboardService {
       where: { clientId, contractorUserId: contractorId, isRequired: true },
     });
 
-    const rows = await this.docRepo
-      .createQueryBuilder('d')
-      .select("to_char(date_trunc('month', d.created_at), 'YYYY-MM')", 'month')
-      .addSelect('COUNT(DISTINCT d.doc_type)', 'uploadedDistinct')
-      .addSelect(
-        "SUM(CASE WHEN d.status = 'REJECTED' THEN 1 ELSE 0 END)",
-        'rejectedCount',
-      )
-      .addSelect(
-        "SUM(CASE WHEN d.status = 'EXPIRED' THEN 1 ELSE 0 END)",
-        'expiredCount',
-      )
-      .where('d.client_id = :clientId', { clientId })
-      .andWhere(actualContractorDocumentSql('d'))
-      .andWhere('d.contractor_user_id = :contractorId', { contractorId })
-      .andWhere('d.created_at BETWEEN :start AND :end', {
-        start: rangeStart,
-        end: rangeEnd,
-      })
-      .groupBy("to_char(date_trunc('month', d.created_at), 'YYYY-MM')")
-      .getRawMany();
+    const monthExpr =
+      "COALESCE(d.doc_month, to_char(d.created_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM'))";
+
+    const [penaltyRows, satisfiedRows, riskByMonth] = await Promise.all([
+      this.docRepo
+        .createQueryBuilder('d')
+        .select(monthExpr, 'month')
+        .addSelect(
+          "SUM(CASE WHEN d.status = 'REJECTED' THEN 1 ELSE 0 END)",
+          'rejectedCount',
+        )
+        .addSelect(
+          "SUM(CASE WHEN d.status = 'EXPIRED' THEN 1 ELSE 0 END)",
+          'expiredCount',
+        )
+        .where('d.client_id = :clientId', { clientId })
+        .andWhere(actualContractorDocumentSql('d'))
+        .andWhere('d.contractor_user_id = :contractorId', { contractorId })
+        .andWhere(`${monthExpr} IN (:...months)`, { months })
+        .groupBy(monthExpr)
+        .getRawMany(),
+      requiredCount > 0
+        ? this.requiredRepo.manager.query<
+            Array<{ month: string; uploadedDistinct: string }>
+          >(
+            `SELECT m.month AS "month",
+                    COUNT(*) FILTER (
+                      WHERE EXISTS (
+                        SELECT 1
+                        FROM contractor_documents d
+                        WHERE ${actualContractorDocumentSql('d')}
+                          AND d.client_id = r.client_id
+                          AND d.contractor_user_id = r.contractor_user_id
+                          AND d.doc_type = r.doc_type
+                          AND (r.branch_id IS NULL OR d.branch_id = r.branch_id)
+                          AND d.status NOT IN ('REJECTED', 'EXPIRED')
+                          AND ${monthExpr} = m.month
+                      )
+                    )::int AS "uploadedDistinct"
+             FROM unnest($3::text[]) AS m(month)
+             JOIN contractor_required_documents r
+               ON r.client_id = $1
+              AND r.contractor_user_id = $2
+              AND r.is_required = TRUE
+             GROUP BY m.month`,
+            [clientId, contractorId, months],
+          )
+        : Promise.resolve([]),
+      this.getAuditRiskPointsByMonth(
+        clientId,
+        contractorId,
+        rangeStart,
+        rangeEnd,
+      ),
+    ]);
+
+    if (
+      requiredCount === 0 &&
+      penaltyRows.length === 0 &&
+      riskByMonth.size === 0
+    ) {
+      return [];
+    }
+
+    const satisfiedByMonth = new Map<string, number>();
+    satisfiedRows.forEach((r) =>
+      satisfiedByMonth.set(String(r.month), Number(r.uploadedDistinct || 0)),
+    );
 
     const statMap = new Map<string, DocStats>();
-    rows.forEach(
-      (r: {
-        month: string;
-        uploadedDistinct: string;
-        rejectedCount: string;
-        expiredCount: string;
-      }) =>
-        statMap.set(String(r.month), {
-          uploadedDistinct: Number(r.uploadedDistinct || 0),
+    penaltyRows.forEach(
+      (r: { month: string; rejectedCount: string; expiredCount: string }) => {
+        const key = String(r.month);
+        statMap.set(key, {
+          uploadedDistinct: satisfiedByMonth.get(key) ?? 0,
           rejectedCount: Number(r.rejectedCount || 0),
           expiredCount: Number(r.expiredCount || 0),
-        }),
+        });
+      },
     );
-
-    // Audit risk points per month for this contractor
-    const riskByMonth = await this.getAuditRiskPointsByMonth(
-      clientId,
-      contractorId,
-      rangeStart,
-      rangeEnd,
-    );
+    satisfiedByMonth.forEach((uploadedDistinct, key) => {
+      if (!statMap.has(key)) {
+        statMap.set(key, {
+          uploadedDistinct,
+          rejectedCount: 0,
+          expiredCount: 0,
+        });
+      }
+    });
 
     const timeline = months.map((m) => {
       const stat = statMap.get(m) || {
@@ -636,7 +783,10 @@ export class ContractorDashboardService {
       );
       const uploadedPercent =
         requiredCount > 0
-          ? Math.round((stat.uploadedDistinct / requiredCount) * 100)
+          ? Math.min(
+              100,
+              Math.round((stat.uploadedDistinct / requiredCount) * 100),
+            )
           : 0;
       const missingCount = Math.max(requiredCount - stat.uploadedDistinct, 0);
       const ncPoints = stat.rejectedCount; // weight 1 for now
@@ -706,7 +856,7 @@ export class ContractorDashboardService {
   ): Promise<Map<string, number>> {
     const rows: Array<{ month: string; riskPoints: string }> =
       await this.docRepo.manager.query(
-        `SELECT to_char(date_trunc('month', ao.created_at), 'YYYY-MM') AS "month",
+        `SELECT to_char(ao.created_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM') AS "month",
               SUM(CASE WHEN ao.risk = 'CRITICAL' THEN 4
                        WHEN ao.risk = 'HIGH' THEN 3
                        WHEN ao.risk = 'MEDIUM' THEN 2
@@ -718,7 +868,7 @@ export class ContractorDashboardService {
          AND a.contractor_user_id = $2
          AND ao.created_at >= $3
          AND ao.created_at < $4
-       GROUP BY to_char(date_trunc('month', ao.created_at), 'YYYY-MM')`,
+       GROUP BY to_char(ao.created_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM')`,
         [clientId, contractorId, start, end],
       );
 

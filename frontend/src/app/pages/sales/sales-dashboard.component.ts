@@ -1,10 +1,18 @@
-import { forkJoin } from 'rxjs';
-import { Component, OnInit, ChangeDetectionStrategy, signal, computed } from '@angular/core';
+import { forkJoin, Subscription } from 'rxjs';
+import {
+  Component,
+  OnInit,
+  OnDestroy,
+  ChangeDetectionStrategy,
+  signal,
+  computed,
+} from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { Router, RouterModule } from '@angular/router';
 import { Lead, SalesService } from '../../modules/sales/sales.service';
 import {
-  PageHeaderComponent,
+  DashboardHeroComponent,
+  HeroMetric,
   KpiTileComponent,
   DataTableComponent,
   TableCellDirective,
@@ -23,7 +31,7 @@ import {
   imports: [
     CommonModule,
     RouterModule,
-    PageHeaderComponent,
+    DashboardHeroComponent,
     KpiTileComponent,
     DataTableComponent,
     TableCellDirective,
@@ -34,22 +42,34 @@ import {
   ],
   template: `
     <div class="space-y-6">
-      <ui-page-header
+      <ui-dashboard-hero
+        eyebrow="SALES PIPELINE"
         title="My Pipeline"
-        subtitle="Open leads, pipeline value and overdue follow-ups">
-        <ui-button variant="secondary" size="sm" [disabled]="loading()" (clicked)="reload()" icon="refresh" [iconOnly]="true" label="Refresh">
-          <span class="flex items-center gap-1.5">
+        subtitle="Open opportunities, deal progression, and overdue follow-ups"
+        [liveDot]="true"
+        [dotTone]="followups().length > 0 ? 'amber' : 'emerald'"
+        [ringValue]="engagedPct()"
+        ringLabel="Engaged"
+        ringTone="auto"
+        [metrics]="heroMetrics()">
+        <div slot="actions" class="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-white bg-white/10 hover:bg-white/20 border border-white/20 transition disabled:opacity-50"
+            [disabled]="loading()"
+            (click)="reload()">
             <ui-icon name="refresh" [size]="14" />
-            Refresh
-          </span>
-        </ui-button>
-        <ui-button variant="primary" (clicked)="goTo('/sales/leads/new')" icon="plus" [iconOnly]="true" label="New Lead">
-          <span class="flex items-center gap-2">
-            <ui-icon name="plus" [size]="16" />
-            New Lead
-          </span>
-        </ui-button>
-      </ui-page-header>
+            <span>Refresh</span>
+          </button>
+          <button
+            type="button"
+            class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold text-slate-900 bg-white hover:bg-slate-100 shadow-sm transition"
+            (click)="goTo('/sales/leads/new')">
+            <ui-icon name="plus" [size]="15" />
+            <span>New Lead</span>
+          </button>
+        </div>
+      </ui-dashboard-hero>
 
       <!-- Loading skeleton -->
       @if (loading()) {
@@ -61,7 +81,7 @@ import {
         <div class="skeleton-table"></div>
       } @else if (error()) {
         <ui-empty-state title="Unable to Load Pipeline" [description]="error()!">
-          <ui-button slot="action" variant="secondary" (clicked)="reload()" icon="refresh" [iconOnly]="true" label="Retry">Retry</ui-button>
+          <ui-button slot="action" variant="secondary" (clicked)="reload()" icon="refresh">Retry</ui-button>
         </ui-empty-state>
       } @else {
         <!-- KPI tiles -->
@@ -70,27 +90,28 @@ import {
             label="Open Leads"
             [value]="openLeadCount()"
             color="emerald"
-            (tileClick)="goTo('/sales/leads')">
+            (tileClick)="goTo('/sales/leads', { bucket: 'open' })">
             <ui-icon slot="icon" name="funnel" class="text-emerald-600" />
           </ui-kpi-tile>
           <ui-kpi-tile
             label="Pipeline Value"
             [value]="pipelineValue()"
-            color="blue">
+            color="blue"
+            (tileClick)="goTo('/sales/leads', { bucket: 'open' })">
             <ui-icon slot="icon" name="currency-rupee" class="text-brand-600" />
           </ui-kpi-tile>
           <ui-kpi-tile
             label="In Negotiation"
             [value]="inNegotiation()"
             color="amber"
-            (tileClick)="goTo('/sales/leads')">
+            (tileClick)="goTo('/sales/leads', { bucket: 'open', stage: 'NEGOTIATION' })">
             <ui-icon slot="icon" name="briefcase" class="text-amber-600" />
           </ui-kpi-tile>
           <ui-kpi-tile
             label="New (Untouched)"
             [value]="newLeads()"
             color="violet"
-            (tileClick)="goTo('/sales/leads')">
+            (tileClick)="goTo('/sales/leads', { bucket: 'open', stage: 'NEW' })">
             <ui-icon slot="icon" name="user-plus" class="text-violet-600" />
           </ui-kpi-tile>
         </div>
@@ -119,7 +140,10 @@ import {
         <div>
           <div class="flex items-center justify-between mb-3">
             <h3 class="text-lg font-semibold text-gray-900">Overdue Follow-ups</h3>
-            <a routerLink="/sales/followups" class="compact-action text-sm text-emerald-600 hover:underline" title="View all →" aria-label="View all →" data-action-label="View all →" data-action-icon="eye"><ui-icon name="eye" [size]="20" /></a>
+            <a routerLink="/sales/followups" class="inline-flex items-center gap-1.5 text-sm font-medium text-emerald-700 hover:underline">
+              <span>View all</span>
+              <ui-icon name="chevron-right" [size]="14" />
+            </a>
           </div>
           <ui-data-table
             [columns]="followupColumns"
@@ -143,7 +167,9 @@ import {
               <span class="text-sm text-gray-700">₹ {{ row.estimatedValue | number: '1.0-0' }}</span>
             </ng-template>
             <ng-template uiTableCell="actions" let-row>
-              <ui-button size="sm" variant="secondary" (clicked)="openLead(row)" icon="eye" [iconOnly]="true" label="Open">Open</ui-button>
+              <div (click)="$event.stopPropagation()">
+                <ui-button size="sm" variant="secondary" (clicked)="openLead(row)" icon="eye">Open</ui-button>
+              </div>
             </ng-template>
           </ui-data-table>
         </div>
@@ -151,22 +177,67 @@ import {
     </div>
   `,
 })
-export class SalesDashboardComponent implements OnInit {
+export class SalesDashboardComponent implements OnInit, OnDestroy {
   loading = signal(true);
   error = signal<string | null>(null);
   followups = signal<Lead[]>([]);
   summaryStages = signal<{ stage: string; count: number; value: string }[]>([]);
+  private loadSub?: Subscription;
+  private loadSeq = 0;
 
-  openLeadCount = computed(() => this.summaryStages().reduce((n, s) => n + Number(s.count), 0));
+  openLeadCount = computed(() =>
+    this.summaryStages().reduce((n, s) => n + Number(s.count), 0),
+  );
   pipelineValue = computed(() => {
-    const sum = this.summaryStages().reduce((s, l) => s + Number(l.value || 0), 0);
+    const sum = this.summaryStages().reduce(
+      (s, l) => s + Number(l.value || 0),
+      0,
+    );
     return '₹ ' + sum.toLocaleString('en-IN');
   });
-  inNegotiation = computed(() => this.summaryStages().filter(l => ['PROPOSAL_SENT', 'AGREEMENT_SENT', 'NEGOTIATION'].includes(l.stage)).reduce((n, l) => n + Number(l.count), 0));
-  newLeads = computed(() => Number(this.summaryStages().find(l => l.stage === 'NEW')?.count || 0));
-  private stageBuckets = computed(() => this.summaryStages().map(l => [l.stage, { count: Number(l.count), value: Number(l.value) }] as [string, {count: number; value: number}]).sort((a, b) => b[1].count - a[1].count));
+  inNegotiation = computed(() =>
+    this.summaryStages()
+      .filter((l) =>
+        ['PROPOSAL_SENT', 'AGREEMENT_SENT', 'NEGOTIATION'].includes(l.stage),
+      )
+      .reduce((n, l) => n + Number(l.count), 0),
+  );
+  newLeads = computed(() =>
+    Number(this.summaryStages().find((l) => l.stage === 'NEW')?.count || 0),
+  );
+  engagedPct = computed<number | null>(() => {
+    const open = this.openLeadCount();
+    if (open <= 0) return null;
+    const engaged = Math.max(0, open - this.newLeads());
+    return Math.max(0, Math.min(100, Math.round((engaged / open) * 100)));
+  });
 
-  stageLabels = computed(() => this.stageBuckets().map(([stage]) => stage.replace(/_/g, ' ')));
+  heroMetrics = computed<HeroMetric[]>(() => [
+    { label: 'Open Leads', value: this.openLeadCount(), tone: 'sky' },
+    { label: 'Pipeline Value', value: this.pipelineValue(), tone: 'emerald' },
+    { label: 'Late Stage', value: this.inNegotiation(), tone: 'amber' },
+    {
+      label: 'Overdue Follow-ups',
+      value: this.followups().length,
+      tone: this.followups().length > 0 ? 'red' : 'emerald',
+    },
+  ]);
+
+  private stageBuckets = computed(() =>
+    this.summaryStages()
+      .map(
+        (l) =>
+          [l.stage, { count: Number(l.count), value: Number(l.value) }] as [
+            string,
+            { count: number; value: number },
+          ],
+      )
+      .sort((a, b) => b[1].count - a[1].count),
+  );
+
+  stageLabels = computed(() =>
+    this.stageBuckets().map(([stage]) => stage.replace(/_/g, ' ')),
+  );
   stageDatasets = computed<ChartCardDataset[]>(() => [
     { label: 'Leads', data: this.stageBuckets().map(([, v]) => v.count) },
   ]);
@@ -191,24 +262,35 @@ export class SalesDashboardComponent implements OnInit {
     this.reload();
   }
 
+  ngOnDestroy(): void {
+    this.loadSub?.unsubscribe();
+  }
+
   reload(): void {
+    this.loadSub?.unsubscribe();
+    const seq = ++this.loadSeq;
     this.loading.set(true);
     this.error.set(null);
-    forkJoin({ summary: this.svc.summary(), followups: this.svc.myFollowups() }).subscribe({
+    this.loadSub = forkJoin({
+      summary: this.svc.summary(),
+      followups: this.svc.myFollowups(),
+    }).subscribe({
       next: ({ summary, followups }) => {
+        if (seq !== this.loadSeq) return;
         this.summaryStages.set(summary.stages);
         this.followups.set(followups);
         this.loading.set(false);
       },
       error: () => {
+        if (seq !== this.loadSeq) return;
         this.error.set('Could not refresh sales data. Please try again.');
         this.loading.set(false);
       },
     });
   }
 
-  goTo(route: string): void {
-    this.router.navigate([route]);
+  goTo(route: string, queryParams?: Record<string, string>): void {
+    this.router.navigate([route], queryParams ? { queryParams } : undefined);
   }
 
   openLead(lead: Lead): void {

@@ -5,7 +5,8 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, ILike, In, IsNull, Not, Repository } from 'typeorm';
+import { DataSource, ILike, In, LessThanOrEqual, Repository } from 'typeorm';
+import { operationalDate } from '../common/operational-date';
 import { LeadEntity } from './entities/lead.entity';
 import { LeadActivityEntity } from './entities/lead-activity.entity';
 import {
@@ -229,28 +230,38 @@ export class SalesService {
       });
       const saved = await activityRepo.save(activity);
 
-      // Auto-progress stage on certain outcomes.
+      // Auto-progress stage on certain outcomes. Use a targeted update so we do
+      // not overwrite last_activity_at / next_followup_at populated by the DB
+      // trigger on lead_activities.
+      let nextStage = lead.stage;
+      let nextConvertedAt = lead.convertedAt;
       if (dto.outcome === LeadActivityOutcome.PROPOSAL_SENT) {
-        lead.stage = LeadStage.PROPOSAL_SENT;
+        nextStage = LeadStage.PROPOSAL_SENT;
       } else if (dto.outcome === LeadActivityOutcome.AGREEMENT_SIGNED) {
-        lead.stage = LeadStage.WON;
-        if (!lead.convertedAt) lead.convertedAt = new Date();
+        nextStage = LeadStage.WON;
+        if (!nextConvertedAt) nextConvertedAt = new Date();
       } else if (dto.outcome === LeadActivityOutcome.DECLINED) {
-        lead.stage = LeadStage.LOST;
+        nextStage = LeadStage.LOST;
       } else if (
         dto.outcome === LeadActivityOutcome.INTERESTED &&
-        lead.stage === LeadStage.NEW
+        nextStage === LeadStage.NEW
       ) {
-        lead.stage = LeadStage.QUALIFIED;
+        nextStage = LeadStage.QUALIFIED;
       }
       if (
-        lead.stage === LeadStage.NEW &&
+        nextStage === LeadStage.NEW &&
         dto.activityType !== LeadActivityType.NOTE
       ) {
-        lead.stage = LeadStage.CONTACTED;
+        nextStage = LeadStage.CONTACTED;
       }
-      lead.updatedBy = user.id;
-      await leadRepo.save(lead);
+      const patch: Partial<LeadEntity> = { updatedBy: user.id };
+      if (nextStage !== lead.stage) {
+        patch.stage = nextStage;
+      }
+      if (nextConvertedAt && nextConvertedAt !== lead.convertedAt) {
+        patch.convertedAt = nextConvertedAt;
+      }
+      await leadRepo.update(lead.id, patch);
       return saved;
     });
   }
@@ -273,19 +284,16 @@ export class SalesService {
   async myFollowups(user: AuthUser) {
     this.assertSalesAccess(user);
     const now = new Date();
-    const overdue = await this.leadRepo.find({
+    return this.leadRepo.find({
       where: {
         ownerUserId: user.id,
         isArchived: false,
         stage: In(OPEN_LEAD_STAGES),
-        nextFollowupAt: Not(IsNull()),
+        nextFollowupAt: LessThanOrEqual(now),
       },
       order: { nextFollowupAt: 'ASC' },
       take: 200,
     });
-    return overdue.filter(
-      (l) => l.nextFollowupAt && l.nextFollowupAt.getTime() <= now.getTime(),
-    );
   }
 
   // ---------------------------------------------------------------------
@@ -472,6 +480,7 @@ export class SalesService {
   // ---------------------------------------------------------------------
 
   async ceoReceivables() {
+    const todayIst = operationalDate();
     const rows = await this.ds.query<
       Array<{
         bucket: string;
@@ -483,14 +492,15 @@ export class SalesService {
          SELECT i.id, i.balance_outstanding, i.due_date,
                 CASE
                   WHEN i.due_date IS NULL THEN 'NO_DUE_DATE'
-                  WHEN now()::date <= i.due_date THEN 'CURRENT'
-                  WHEN now()::date - i.due_date BETWEEN 1 AND 30  THEN 'D_1_30'
-                  WHEN now()::date - i.due_date BETWEEN 31 AND 60 THEN 'D_31_60'
-                  WHEN now()::date - i.due_date BETWEEN 61 AND 90 THEN 'D_61_90'
+                  WHEN $1::date <= i.due_date THEN 'CURRENT'
+                  WHEN $1::date - i.due_date BETWEEN 1 AND 30  THEN 'D_1_30'
+                  WHEN $1::date - i.due_date BETWEEN 31 AND 60 THEN 'D_31_60'
+                  WHEN $1::date - i.due_date BETWEEN 61 AND 90 THEN 'D_61_90'
                   ELSE 'D_90_PLUS'
                 END AS bucket
            FROM invoices i
-          WHERE i.payment_status IN ('UNPAID','PARTIALLY_PAID')
+          WHERE i.invoice_type = 'TAX_INVOICE'
+            AND i.payment_status IN ('UNPAID','PARTIALLY_PAID')
             AND i.invoice_status NOT IN ('DRAFT','CANCELLED')
             AND COALESCE(i.balance_outstanding,0) > 0
        )
@@ -499,6 +509,7 @@ export class SalesService {
               COALESCE(SUM(balance_outstanding),0)::text AS balance
          FROM open
         GROUP BY bucket`,
+      [todayIst],
     );
 
     const totals = await this.ds.query<
@@ -510,11 +521,13 @@ export class SalesService {
     >(
       `SELECT COUNT(*)::text AS open_invoices,
               COALESCE(SUM(balance_outstanding),0)::text AS outstanding,
-              COALESCE(SUM(CASE WHEN due_date IS NOT NULL AND now()::date > due_date THEN balance_outstanding ELSE 0 END),0)::text AS overdue_amount
+              COALESCE(SUM(CASE WHEN due_date IS NOT NULL AND $1::date > due_date THEN balance_outstanding ELSE 0 END),0)::text AS overdue_amount
          FROM invoices
-        WHERE payment_status IN ('UNPAID','PARTIALLY_PAID')
+        WHERE invoice_type = 'TAX_INVOICE'
+          AND payment_status IN ('UNPAID','PARTIALLY_PAID')
           AND invoice_status NOT IN ('DRAFT','CANCELLED')
           AND COALESCE(balance_outstanding,0) > 0`,
+      [todayIst],
     );
 
     const topClients = await this.ds.query<
@@ -529,16 +542,18 @@ export class SalesService {
       `SELECT i.billing_client_id,
               COALESCE(bc.trade_name, bc.legal_name) AS client_name,
               COALESCE(SUM(i.balance_outstanding),0)::text AS outstanding,
-              COALESCE(SUM(CASE WHEN i.due_date IS NOT NULL AND now()::date > i.due_date THEN i.balance_outstanding ELSE 0 END),0)::text AS overdue,
+              COALESCE(SUM(CASE WHEN i.due_date IS NOT NULL AND $1::date > i.due_date THEN i.balance_outstanding ELSE 0 END),0)::text AS overdue,
               COUNT(*)::text AS invoice_count
          FROM invoices i
          LEFT JOIN billing_clients bc ON bc.id = i.billing_client_id
-        WHERE i.payment_status IN ('UNPAID','PARTIALLY_PAID')
+        WHERE i.invoice_type = 'TAX_INVOICE'
+          AND i.payment_status IN ('UNPAID','PARTIALLY_PAID')
           AND i.invoice_status NOT IN ('DRAFT','CANCELLED')
           AND COALESCE(i.balance_outstanding,0) > 0
         GROUP BY i.billing_client_id, bc.legal_name, bc.trade_name
         ORDER BY COALESCE(SUM(i.balance_outstanding),0) DESC
         LIMIT 25`,
+      [todayIst],
     );
 
     return {

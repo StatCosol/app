@@ -1,8 +1,8 @@
-import { ChangeDetectorRef, Component, OnInit, ChangeDetectionStrategy } from '@angular/core';
+import { ChangeDetectorRef, Component, OnInit, Optional, ChangeDetectionStrategy } from '@angular/core';
 import { IconComponent } from '../../shared/ui/icon/icon.component';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { RouterModule } from '@angular/router';
+import { ActivatedRoute, RouterModule } from '@angular/router';
 import {
   Lead,
   LeadPriority,
@@ -138,9 +138,34 @@ export class SalesLeadsListComponent implements OnInit {
   stages: LeadStage[] = ['NEW','CONTACTED','QUALIFIED','PROPOSAL_SENT','NEGOTIATION','AGREEMENT_SENT','WON','LOST','ON_HOLD'];
   priorities: LeadPriority[] = ['LOW','MEDIUM','HIGH','CRITICAL'];
 
-  constructor(private svc: SalesService, private cdr: ChangeDetectorRef) {}
+  constructor(
+    private svc: SalesService,
+    private cdr: ChangeDetectorRef,
+    @Optional() private route?: ActivatedRoute,
+  ) {}
 
-  ngOnInit(): void { this.reload(); }
+  ngOnInit(): void {
+    const qp = this.route?.snapshot?.queryParamMap;
+    if (qp) {
+      const bucket = qp.get('bucket');
+      const stage = qp.get('stage');
+      const priority = qp.get('priority');
+      const search = qp.get('search');
+      if (bucket && ['open', 'won', 'lost', 'archived', 'all'].includes(bucket)) {
+        this.bucket = bucket as 'open' | 'won' | 'lost' | 'archived' | 'all';
+      }
+      if (stage && this.stages.includes(stage as LeadStage)) {
+        this.stage = stage as LeadStage;
+      }
+      if (priority && this.priorities.includes(priority as LeadPriority)) {
+        this.priority = priority as LeadPriority;
+      }
+      if (search) {
+        this.search = search;
+      }
+    }
+    this.reload();
+  }
 
   reload(page = 1): void {
     const generation = ++this.loadGeneration;

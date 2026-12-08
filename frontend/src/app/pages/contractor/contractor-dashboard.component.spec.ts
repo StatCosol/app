@@ -86,4 +86,20 @@ describe('ContractorDashboardComponent', () => {
       });
     }
   });
+
+  it('labels a YYYY-MM-DD date-only string for today as Due today (no UTC/IST off-by-1)', () => {
+    const now = new Date();
+    const todayDateOnly = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    component.tasks = [
+      { id: 'today-1', title: 'PF Challan', branchName: 'Main', clientName: 'Acme', dueDate: todayDateOnly, status: 'PENDING' },
+    ];
+    component['buildUpcomingTasks']();
+    expect(component.upcomingTasks[0]?.daysUntilDue).toBe(0);
+    expect(component.upcomingTasks[0]?.dueLabel).toBe('Due today');
+  });
+
+  it('records partialWarning without blanking the dashboard on secondary failure', () => {
+    component['recordPartialFailure']('score trend', []);
+    expect(component.partialWarning).toContain('score trend');
+  });
 });

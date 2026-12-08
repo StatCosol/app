@@ -192,6 +192,7 @@ export class InvoicesService {
     limit?: number;
     status?: string;
     paymentStatus?: string;
+    overdue?: string;
     clientId?: string;
     search?: string;
     fromDate?: string;
@@ -250,14 +251,34 @@ export class InvoicesService {
       qb.andWhere('inv.invoice_status = :status', { status: query.status });
     }
     if (query.paymentStatus) {
-      qb.andWhere('inv.payment_status = :paymentStatus', {
-        paymentStatus: query.paymentStatus,
-      });
-      // Proformas retain the UNPAID storage default until converted, but they
-      // are preliminary documents and must not appear in receivable filters.
-      qb.andWhere('inv.invoice_type != :proforma', {
-        proforma: InvoiceType.PROFORMA,
-      });
+      if (query.paymentStatus === 'PENDING') {
+        qb.andWhere(
+          `inv.invoice_type = :pendingTaxInvoice AND inv.invoice_status IN (:...pendingIssuedStatuses) AND inv.payment_status IN ('UNPAID', 'PARTIALLY_PAID') AND inv.balance_outstanding > 0`,
+          {
+            pendingTaxInvoice: InvoiceType.TAX_INVOICE,
+            pendingIssuedStatuses: ISSUED_INVOICE_STATUSES,
+          },
+        );
+      } else {
+        qb.andWhere('inv.payment_status = :paymentStatus', {
+          paymentStatus: query.paymentStatus,
+        });
+        // Proformas retain the UNPAID storage default until converted, but they
+        // are preliminary documents and must not appear in receivable filters.
+        qb.andWhere('inv.invoice_type != :proforma', {
+          proforma: InvoiceType.PROFORMA,
+        });
+      }
+    }
+    if (query.overdue === 'true') {
+      qb.andWhere(
+        `inv.invoice_type = :overdueTaxInvoice AND inv.invoice_status IN (:...overdueIssuedStatuses) AND inv.payment_status IN ('UNPAID', 'PARTIALLY_PAID') AND inv.balance_outstanding > 0 AND inv.due_date IS NOT NULL AND inv.due_date < :todayIst::date`,
+        {
+          overdueTaxInvoice: InvoiceType.TAX_INVOICE,
+          overdueIssuedStatuses: ISSUED_INVOICE_STATUSES,
+          todayIst: operationalDate(),
+        },
+      );
     }
     if (query.clientId) {
       qb.andWhere('inv.billing_client_id = :clientId', {
@@ -771,6 +792,7 @@ export class InvoicesService {
   }
 
   async getDashboardStats() {
+    const todayIst = operationalDate();
     const issuedTaxInvoice =
       'inv.invoice_type = :taxInvoice AND inv.invoice_status IN (:...issuedStatuses)';
     const stats = await this.invoiceRepo
@@ -778,21 +800,32 @@ export class InvoicesService {
       .setParameters({
         taxInvoice: InvoiceType.TAX_INVOICE,
         issuedStatuses: ISSUED_INVOICE_STATUSES,
+        todayIst,
       })
       .select([
-        'COUNT(*) as "totalInvoices"',
-        'COUNT(*) FILTER (WHERE inv.invoice_status = \'DRAFT\') as "draftCount"',
-        'COUNT(*) FILTER (WHERE inv.invoice_status = \'APPROVED\') as "approvedCount"',
-        `COUNT(*) FILTER (WHERE ${issuedTaxInvoice} AND inv.payment_status IN ('UNPAID', 'PARTIALLY_PAID') AND inv.balance_outstanding > 0) as "pendingPaymentCount"`,
-        `COUNT(*) FILTER (WHERE ${issuedTaxInvoice} AND inv.payment_status = 'PAID') as "paidCount"`,
-        `COUNT(*) FILTER (WHERE ${issuedTaxInvoice} AND inv.invoice_status = 'OVERDUE') as "overdueCount"`,
+        'COUNT(*)::int as "totalInvoices"',
+        'COUNT(*) FILTER (WHERE inv.invoice_status = \'DRAFT\')::int as "draftCount"',
+        'COUNT(*) FILTER (WHERE inv.invoice_status = \'APPROVED\')::int as "approvedCount"',
+        `COUNT(*) FILTER (WHERE ${issuedTaxInvoice} AND inv.payment_status IN ('UNPAID', 'PARTIALLY_PAID') AND inv.balance_outstanding > 0)::int as "pendingPaymentCount"`,
+        `COUNT(*) FILTER (WHERE ${issuedTaxInvoice} AND inv.payment_status = 'PAID')::int as "paidCount"`,
+        `COUNT(*) FILTER (WHERE ${issuedTaxInvoice} AND inv.payment_status IN ('UNPAID', 'PARTIALLY_PAID') AND inv.balance_outstanding > 0 AND inv.due_date IS NOT NULL AND inv.due_date < :todayIst::date)::int as "overdueCount"`,
         `COALESCE(SUM(inv.grand_total) FILTER (WHERE ${issuedTaxInvoice}), 0) as "totalBilled"`,
         `COALESCE(SUM(inv.amount_received) FILTER (WHERE ${issuedTaxInvoice}), 0) as "totalReceived"`,
         `COALESCE(SUM(inv.balance_outstanding) FILTER (WHERE ${issuedTaxInvoice}), 0) as "totalOutstanding"`,
       ])
       .getRawOne();
 
-    return stats;
+    return {
+      totalInvoices: Number(stats?.totalInvoices ?? 0),
+      draftCount: Number(stats?.draftCount ?? 0),
+      approvedCount: Number(stats?.approvedCount ?? 0),
+      pendingPaymentCount: Number(stats?.pendingPaymentCount ?? 0),
+      paidCount: Number(stats?.paidCount ?? 0),
+      overdueCount: Number(stats?.overdueCount ?? 0),
+      totalBilled: Number(stats?.totalBilled ?? 0),
+      totalReceived: Number(stats?.totalReceived ?? 0),
+      totalOutstanding: Number(stats?.totalOutstanding ?? 0),
+    };
   }
 
   async getGstSummary(fromDate: string, toDate: string) {
