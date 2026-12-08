@@ -412,10 +412,50 @@ export class StatutoryAuditEntryService {
           'Review the existing workspace checklist and documents before submitting this audit',
         );
       const score = entryScore(items, answers);
-      for (const answer of answers.filter((a) => a.status === 'NON_COMPLIED')) {
+      const nonCompliedAnswers = answers.filter(
+        (a) => a.status === 'NON_COMPLIED',
+      );
+      let recipientUserId: string | null = audit.contractorUserId || null;
+      if (!recipientUserId && nonCompliedAnswers.length > 0) {
+        const branchRecipients: Array<{ id: string }> = audit.branchId
+          ? await em.query(
+              `SELECT u.id
+                 FROM users u
+                 JOIN user_branches ub ON ub.user_id = u.id
+                WHERE ub.branch_id = $1
+                  AND u.client_id = $2
+                  AND u.is_active = true
+                  AND u.deleted_at IS NULL
+                ORDER BY u.created_at ASC
+                LIMIT 1`,
+              [audit.branchId, audit.clientId],
+            )
+          : [];
+        if (branchRecipients[0]?.id) {
+          recipientUserId = branchRecipients[0].id;
+        } else {
+          const clientRecipients: Array<{ id: string }> = await em.query(
+            `SELECT u.id
+               FROM users u
+               JOIN roles r ON r.id = u.role_id
+              WHERE u.client_id = $1
+                AND r.code = 'CLIENT'
+                AND u.is_active = true
+                AND u.deleted_at IS NULL
+                AND NOT EXISTS (
+                  SELECT 1 FROM user_branches ub WHERE ub.user_id = u.id
+                )
+              ORDER BY u.created_at ASC
+              LIMIT 1`,
+            [audit.clientId],
+          );
+          recipientUserId = clientRecipients[0]?.id || null;
+        }
+      }
+      for (const answer of nonCompliedAnswers) {
         const item = items.find((i) => i.id === answer.item_id)!;
         await em.query(
-          `INSERT INTO audit_non_compliances(audit_id,entry_item_id,document_name,remark,requested_to_role,requested_to_user_id,status) VALUES($1,$2,$3,$4,$5,$6,'NC_RAISED') ON CONFLICT(audit_id,entry_item_id) WHERE entry_item_id IS NOT NULL DO NOTHING`,
+          `INSERT INTO audit_non_compliances(audit_id,entry_item_id,document_name,remark,requested_to_role,requested_to_user_id,status,published_at) VALUES($1,$2,$3,$4,$5,$6,'NC_RAISED',now()) ON CONFLICT(audit_id,entry_item_id) WHERE entry_item_id IS NOT NULL DO NOTHING`,
           [
             id,
             item.id,
@@ -424,7 +464,7 @@ export class StatutoryAuditEntryService {
               .filter(Boolean)
               .join('\n'),
             audit.contractorUserId ? 'CONTRACTOR' : 'BRANCH',
-            audit.contractorUserId,
+            recipientUserId,
           ],
         );
       }

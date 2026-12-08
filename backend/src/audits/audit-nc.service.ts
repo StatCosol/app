@@ -549,6 +549,7 @@ export class AuditNcService {
        LEFT JOIN client_branches cb ON cb.id = a.branch_id
        WHERE nc.requested_to_user_id = $1
          AND nc.status NOT IN ('CLOSED','ACCEPTED')
+         AND (nc.published_at IS NOT NULL OR a.preliminary_published_at IS NOT NULL)
          AND a.status <> 'CANCELLED'
        ORDER BY nc.raised_at DESC`,
       [user.userId],
@@ -567,7 +568,27 @@ export class AuditNcService {
   ) {
     const result = await this.dataSource.transaction(async (manager) => {
       const { nc, audit } = await this.lockNcForUpdate(manager, ncId);
-      if (nc.requestedToUserId !== (user.userId || user.id)) {
+      const actorId = user.userId || user.id;
+      let isBranchFallback =
+        !!actorId &&
+        !nc.requestedToUserId &&
+        nc.requestedToRole === 'BRANCH' &&
+        user.roleCode === 'CLIENT' &&
+        user.clientId === audit.clientId;
+      if (isBranchFallback) {
+        const mappedBranches: Array<{ branchId: string }> = await manager.query(
+          `SELECT branch_id AS "branchId" FROM user_branches WHERE user_id = $1`,
+          [actorId],
+        );
+        // Master users (0 rows in user_branches) have company-wide access;
+        // branch-restricted users must be mapped to this audit's branch.
+        if (mappedBranches.length > 0) {
+          isBranchFallback =
+            !!audit.branchId &&
+            mappedBranches.some((row) => row.branchId === audit.branchId);
+        }
+      }
+      if (nc.requestedToUserId !== actorId && !isBranchFallback) {
         throw new ForbiddenException('Not your NC');
       }
       this.assertCorrectionOpen(audit);
