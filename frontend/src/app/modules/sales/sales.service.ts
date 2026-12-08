@@ -167,6 +167,7 @@ export class SalesService {
   list(opts: {
     bucket?: 'open' | 'won' | 'lost' | 'archived' | 'all';
     stage?: LeadStage;
+    stages?: LeadStage[];
     priority?: LeadPriority;
     source?: LeadSource;
     ownerUserId?: string;
@@ -176,7 +177,11 @@ export class SalesService {
   } = {}): Observable<ListLeadsResponse> {
     let p = new HttpParams();
     Object.entries(opts).forEach(([k, v]) => {
-      if (v !== undefined && v !== null && v !== '') p = p.set(k, String(v));
+      if (Array.isArray(v)) {
+        if (v.length) p = p.set(k, v.join(','));
+      } else if (v !== undefined && v !== null && v !== '') {
+        p = p.set(k, String(v));
+      }
     });
     return this.http.get<ListLeadsResponse>(`${this.base}/sales/leads`, { params: p });
   }

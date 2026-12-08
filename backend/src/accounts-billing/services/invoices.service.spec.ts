@@ -41,12 +41,25 @@ describe('InvoicesService Proforma conversion', () => {
       { proforma: InvoiceType.PROFORMA },
     );
 
-    await service.getDashboardStats();
+    queryBuilder.getRawOne.mockResolvedValue({
+      totalInvoices: '5',
+      draftCount: '1',
+      approvedCount: '1',
+      pendingPaymentCount: '2',
+      paidCount: '1',
+      overdueCount: '1',
+      totalBilled: '12500.50',
+      totalReceived: '5000.00',
+      totalOutstanding: '7500.50',
+    });
+
+    const stats = await service.getDashboardStats();
 
     expect(queryBuilder.select).toHaveBeenCalledWith(
       expect.arrayContaining([
         expect.stringContaining('pendingPaymentCount'),
         expect.stringContaining('totalOutstanding'),
+        expect.stringContaining('inv.due_date < :todayIst::date'),
       ]),
     );
     const selectCalls = queryBuilder.select.mock.calls;
@@ -55,13 +68,35 @@ describe('InvoicesService Proforma conversion', () => {
     expect(dashboardColumns).toContain(
       'invoice_status IN (:...issuedStatuses)',
     );
+    expect(dashboardColumns).toContain('inv.due_date < :todayIst::date');
     expect(queryBuilder.setParameters).toHaveBeenCalledWith({
       taxInvoice: InvoiceType.TAX_INVOICE,
       issuedStatuses: expect.not.arrayContaining([
         InvoiceStatus.DRAFT,
         InvoiceStatus.CANCELLED,
       ]),
+      todayIst: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
     });
+    expect(stats).toEqual({
+      totalInvoices: 5,
+      draftCount: 1,
+      approvedCount: 1,
+      pendingPaymentCount: 2,
+      paidCount: 1,
+      overdueCount: 1,
+      totalBilled: 12500.5,
+      totalReceived: 5000,
+      totalOutstanding: 7500.5,
+    });
+
+    await service.findAll({ overdue: 'true' });
+    expect(queryBuilder.andWhere).toHaveBeenCalledWith(
+      expect.stringContaining('inv.due_date < :todayIst::date'),
+      expect.objectContaining({
+        overdueTaxInvoice: InvoiceType.TAX_INVOICE,
+        todayIst: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+      }),
+    );
   });
 
   it('creates one separately numbered Tax Invoice with Proforma and PO references', async () => {

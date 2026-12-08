@@ -1,8 +1,8 @@
-import { ChangeDetectorRef, Component, OnInit, ChangeDetectionStrategy } from '@angular/core';
+import { ChangeDetectorRef, Component, OnInit, Optional, ChangeDetectionStrategy } from '@angular/core';
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
 
 import { FormsModule } from '@angular/forms';
-import { RouterModule } from '@angular/router';
+import { ActivatedRoute, RouterModule } from '@angular/router';
 import { AccountsBillingService } from '../services/accounts-billing.service';
 import { Invoice, INVOICE_STATUSES, INVOICE_TYPES } from '../models/billing.models';
 
@@ -44,10 +44,18 @@ import { Invoice, INVOICE_STATUSES, INVOICE_TYPES } from '../models/billing.mode
         </select>
         <select aria-label="Payment status" [disabled]="typeFilter === 'PROFORMA'" [(ngModel)]="paymentFilter" (change)="filtersChanged()" class="px-3 py-2 border rounded-lg text-sm">
           <option value="">All Payments</option>
+          <option value="PENDING">Pending (Unpaid / Partial)</option>
           <option value="UNPAID">Unpaid</option>
           <option value="PARTIALLY_PAID">Partial</option>
           <option value="PAID">Paid</option>
         </select>
+        @if (overdueOnly) {
+          <button type="button" (click)="clearOverdueFilter()"
+                  class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-red-50 text-red-700 border border-red-200 hover:bg-red-100 transition">
+            <span>Overdue Only</span>
+            <span aria-hidden="true">×</span>
+          </button>
+        }
         <input [(ngModel)]="fromDate" (change)="filtersChanged()" type="date" class="px-3 py-2 border rounded-lg text-sm">
         <input [(ngModel)]="toDate" (change)="filtersChanged()" type="date" class="px-3 py-2 border rounded-lg text-sm">
       </div>
@@ -144,6 +152,7 @@ export class BillingInvoicesComponent implements OnInit {
   search = '';
   statusFilter = '';
   paymentFilter = '';
+  overdueOnly = false;
   fromDate = '';
   toDate = '';
   page = 1;
@@ -153,9 +162,32 @@ export class BillingInvoicesComponent implements OnInit {
   total = 0;
   totalPages = 0;
 
-  constructor(private svc: AccountsBillingService, private cdr: ChangeDetectorRef) {}
+  constructor(
+    private svc: AccountsBillingService,
+    private cdr: ChangeDetectorRef,
+    @Optional() private route?: ActivatedRoute,
+  ) {}
 
-  ngOnInit(): void { this.load(); }
+  ngOnInit(): void {
+    const qp = this.route?.snapshot?.queryParamMap;
+    if (qp) {
+      const status = qp.get('status');
+      const paymentStatus = qp.get('paymentStatus');
+      const invoiceType = qp.get('invoiceType');
+      const search = qp.get('search');
+      if (status) this.statusFilter = status;
+      if (paymentStatus) this.paymentFilter = paymentStatus;
+      if (invoiceType) this.typeFilter = invoiceType;
+      if (search) this.search = search;
+      if (qp.get('overdue') === 'true') this.overdueOnly = true;
+    }
+    this.load();
+  }
+
+  clearOverdueFilter(): void {
+    this.overdueOnly = false;
+    this.filtersChanged();
+  }
 
   hasActiveTaxInvoice(invoice: Invoice): boolean {
     return invoice.invoiceType === 'PROFORMA' && !!invoice.convertedInvoice && invoice.convertedInvoice.invoiceStatus !== 'CANCELLED';
@@ -185,6 +217,7 @@ export class BillingInvoicesComponent implements OnInit {
     if (this.search) p['search'] = this.search;
     if (this.statusFilter) p['status'] = this.statusFilter;
     if (this.paymentFilter) p['paymentStatus'] = this.paymentFilter;
+    if (this.overdueOnly) p['overdue'] = 'true';
     if (this.fromDate) p['fromDate'] = this.fromDate;
     if (this.toDate) p['toDate'] = this.toDate;
     this.svc.getInvoices(p).subscribe({

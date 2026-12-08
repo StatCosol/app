@@ -1,8 +1,8 @@
-import { ChangeDetectorRef, Component, OnInit, ChangeDetectionStrategy } from '@angular/core';
+import { ChangeDetectorRef, Component, OnInit, Optional, ChangeDetectionStrategy } from '@angular/core';
 import { IconComponent } from '../../shared/ui/icon/icon.component';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { RouterModule } from '@angular/router';
+import { ActivatedRoute, RouterModule } from '@angular/router';
 import {
   Lead,
   LeadPriority,
@@ -37,13 +37,22 @@ import { PageHeaderComponent } from '../../shared/ui';
         </div>
         <div>
           <label class="block text-xs font-medium text-gray-600 mb-1">Stage</label>
-          <select [(ngModel)]="stage" (change)="reload()" class="border border-gray-300 rounded-lg px-3 py-1.5 text-sm">
+          <select [(ngModel)]="stage" (change)="onStageChange()" class="border border-gray-300 rounded-lg px-3 py-1.5 text-sm">
             <option [ngValue]="null">All stages</option>
             @for (s of stages; track s) {
 <option [value]="s">{{ s }}</option>
 }
           </select>
         </div>
+        @if (stagesFilter.length) {
+          <button
+            type="button"
+            (click)="clearStagesFilter()"
+            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 transition">
+            <span>Stages: {{ stagesFilterLabel }}</span>
+            <span aria-hidden="true">×</span>
+          </button>
+        }
         <div>
           <label class="block text-xs font-medium text-gray-600 mb-1">Priority</label>
           <select [(ngModel)]="priority" (change)="reload()" class="border border-gray-300 rounded-lg px-3 py-1.5 text-sm">
@@ -125,6 +134,7 @@ import { PageHeaderComponent } from '../../shared/ui';
 export class SalesLeadsListComponent implements OnInit {
   bucket: 'open' | 'won' | 'lost' | 'archived' | 'all' = 'open';
   stage: LeadStage | null = null;
+  stagesFilter: LeadStage[] = [];
   priority: LeadPriority | null = null;
   search = '';
   items: Lead[] = [];
@@ -138,9 +148,59 @@ export class SalesLeadsListComponent implements OnInit {
   stages: LeadStage[] = ['NEW','CONTACTED','QUALIFIED','PROPOSAL_SENT','NEGOTIATION','AGREEMENT_SENT','WON','LOST','ON_HOLD'];
   priorities: LeadPriority[] = ['LOW','MEDIUM','HIGH','CRITICAL'];
 
-  constructor(private svc: SalesService, private cdr: ChangeDetectorRef) {}
+  constructor(
+    private svc: SalesService,
+    private cdr: ChangeDetectorRef,
+    @Optional() private route?: ActivatedRoute,
+  ) {}
 
-  ngOnInit(): void { this.reload(); }
+  ngOnInit(): void {
+    const qp = this.route?.snapshot?.queryParamMap;
+    if (qp) {
+      const bucket = qp.get('bucket');
+      const stage = qp.get('stage');
+      const stagesParam = qp.get('stages');
+      const priority = qp.get('priority');
+      const search = qp.get('search');
+      if (bucket && ['open', 'won', 'lost', 'archived', 'all'].includes(bucket)) {
+        this.bucket = bucket as 'open' | 'won' | 'lost' | 'archived' | 'all';
+      }
+      if (stage && this.stages.includes(stage as LeadStage)) {
+        this.stage = stage as LeadStage;
+      } else if (stagesParam) {
+        const parsed = stagesParam
+          .split(',')
+          .map((s) => s.trim())
+          .filter((s): s is LeadStage => this.stages.includes(s as LeadStage));
+        if (parsed.length === 1) {
+          this.stage = parsed[0];
+        } else if (parsed.length > 1) {
+          this.stagesFilter = parsed;
+        }
+      }
+      if (priority && this.priorities.includes(priority as LeadPriority)) {
+        this.priority = priority as LeadPriority;
+      }
+      if (search) {
+        this.search = search;
+      }
+    }
+    this.reload();
+  }
+
+  get stagesFilterLabel(): string {
+    return this.stagesFilter.map((s) => s.replace(/_/g, ' ')).join(', ');
+  }
+
+  onStageChange(): void {
+    this.stagesFilter = [];
+    this.reload();
+  }
+
+  clearStagesFilter(): void {
+    this.stagesFilter = [];
+    this.reload();
+  }
 
   reload(page = 1): void {
     const generation = ++this.loadGeneration;
@@ -150,6 +210,7 @@ export class SalesLeadsListComponent implements OnInit {
     this.svc.list({
       bucket: this.bucket,
       stage: this.stage ?? undefined,
+      stages: !this.stage && this.stagesFilter.length ? this.stagesFilter : undefined,
       priority: this.priority ?? undefined,
       search: this.search || undefined,
       limit: this.pageSize,

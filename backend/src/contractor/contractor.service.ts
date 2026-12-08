@@ -1,7 +1,9 @@
 import {
   actualContractorDocumentSql,
   actualAuditSql,
+  actualAuditObservationSql,
 } from '../common/actual-records';
+import { operationalDate } from '../common/operational-date';
 import { Injectable, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, In, FindOptionsWhere } from 'typeorm';
@@ -119,6 +121,10 @@ export class ContractorService {
 
     const clientId = user.clientId;
 
+    const clientEntity = await this.clientRepo.findOne({
+      where: { id: clientId },
+    });
+
     // All branches for this contractor within this client
     const links = await this.branchContractorRepo.find({
       where: { contractorUserId: userId, clientId },
@@ -127,7 +133,11 @@ export class ContractorService {
     if (links.length === 0) {
       return {
         clientId,
+        clientName: clientEntity?.clientName ?? null,
         branches: [],
+        rejectedDocs: 0,
+        pendingReviewDocs: 0,
+        monthSummary: null,
       };
     }
 
@@ -180,44 +190,75 @@ export class ContractorService {
       });
     }
 
-    // ── Document score & audit risk for the contractor ──
-    const now = new Date();
-    const monthStart = new Date(
-      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1),
-    );
+    // ── Document score & audit risk for the contractor (IST calendar month) ──
+    const currentMonth = operationalDate().slice(0, 7);
+    const [istYear, istMonth] = currentMonth.split('-').map(Number);
+    const nextYear = istMonth === 12 ? istYear + 1 : istYear;
+    const nextMonthNum = istMonth === 12 ? 1 : istMonth + 1;
+    const monthStart = new Date(`${currentMonth}-01T00:00:00+05:30`);
     const monthEnd = new Date(
-      Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1),
+      `${nextYear}-${String(nextMonthNum).padStart(2, '0')}-01T00:00:00+05:30`,
     );
 
-    // Required doc count
+    const activeBranchIds = branches.map((b) => b.id);
+    const scopeBranchIds = activeBranchIds.length ? activeBranchIds : branchIds;
+
+    // Required doc count & satisfied valid uploads (honors per-branch & contractor-wide requirements)
     const [reqRow] = await this.branchContractorRepo.manager.query(
-      `SELECT COUNT(*) AS cnt FROM contractor_required_documents
-       WHERE client_id = $1 AND contractor_user_id = $2 AND is_required = TRUE`,
-      [clientId, userId],
+      `SELECT
+         COUNT(*)::int AS "requiredCount",
+         COUNT(*) FILTER (
+           WHERE EXISTS (
+             SELECT 1
+             FROM contractor_documents d
+             WHERE ${actualContractorDocumentSql('d')}
+               AND d.client_id = r.client_id
+               AND d.contractor_user_id = r.contractor_user_id
+               AND d.doc_type = r.doc_type
+               AND (r.branch_id IS NULL OR d.branch_id = r.branch_id)
+               AND d.branch_id = ANY($3)
+               AND d.status NOT IN ('REJECTED', 'EXPIRED')
+               AND (
+                 d.doc_month = $4
+                 OR (d.doc_month IS NULL AND d.created_at >= $5 AND d.created_at < $6)
+               )
+           )
+         )::int AS "uploadedDistinct"
+       FROM contractor_required_documents r
+       WHERE r.client_id = $1
+         AND r.contractor_user_id = $2
+         AND r.is_required = TRUE
+         AND (r.branch_id IS NULL OR r.branch_id = ANY($3))`,
+      [clientId, userId, scopeBranchIds, currentMonth, monthStart, monthEnd],
     );
-    const requiredCount = Number(reqRow?.cnt || 0);
+    const requiredCount = Number(reqRow?.requiredCount || 0);
+    const uploadedDistinct = Number(reqRow?.uploadedDistinct || 0);
 
-    // Doc stats for this month
+    // Rejected & expired doc penalties for this month
     const [docRow] = await this.contractorDocsRepo.manager.query(
-      `SELECT COUNT(DISTINCT doc_type) AS "uploadedDistinct",
-              SUM(CASE WHEN status = 'REJECTED' THEN 1 ELSE 0 END) AS "rejectedCount",
-              SUM(CASE WHEN status = 'EXPIRED' THEN 1 ELSE 0 END) AS "expiredCount"
+      `SELECT
+              SUM(CASE WHEN status = 'REJECTED' THEN 1 ELSE 0 END)::int AS "rejectedCount",
+              SUM(CASE WHEN status = 'EXPIRED' THEN 1 ELSE 0 END)::int AS "expiredCount"
        FROM contractor_documents
        WHERE ${actualContractorDocumentSql()} AND client_id = $1 AND contractor_user_id = $2
          AND branch_id = ANY($3)
-         AND created_at >= $4 AND created_at < $5`,
-      [clientId, userId, branchIds, monthStart, monthEnd],
+         AND (
+           doc_month = $4
+           OR (doc_month IS NULL AND created_at >= $5 AND created_at < $6)
+         )`,
+      [clientId, userId, scopeBranchIds, currentMonth, monthStart, monthEnd],
     );
-    const uploadedDistinct = Number(docRow?.uploadedDistinct || 0);
     const rejectedCount = Number(docRow?.rejectedCount || 0);
     const expiredCount = Number(docRow?.expiredCount || 0);
     const missingCount = Math.max(requiredCount - uploadedDistinct, 0);
     const penalty = missingCount * 10 + rejectedCount * 15 + expiredCount * 8;
-    const documentScore = Math.max(0, 100 - penalty);
+    const hasScoringBasis =
+      requiredCount > 0 || rejectedCount > 0 || expiredCount > 0;
+    const documentScore = hasScoringBasis ? Math.max(0, 100 - penalty) : null;
     const uploadPercent =
       requiredCount > 0
-        ? Math.round((uploadedDistinct / requiredCount) * 100)
-        : 0;
+        ? Math.min(100, Math.round((uploadedDistinct / requiredCount) * 100))
+        : null;
 
     // Audit risk points
     const [riskRow] = await this.contractorDocsRepo.manager.query(
@@ -228,7 +269,8 @@ export class ContractorService {
                        ELSE 0 END) AS "riskPoints"
        FROM audit_observations ao
        JOIN audits a ON a.id = ao.audit_id
-       WHERE ${actualAuditSql()} AND a.client_id = $1
+       WHERE ${actualAuditSql('a')} AND ${actualAuditObservationSql('ao')}
+         AND a.client_id = $1
          AND a.contractor_user_id = $2
          AND ao.created_at >= $3
          AND ao.created_at < $4`,
@@ -236,21 +278,19 @@ export class ContractorService {
     );
     const auditRiskPoints = Number(riskRow?.riskPoints || 0);
 
-    // All-time rejected and pending-review docs (not month-scoped) — for dashboard widgets
+    // All-time rejected and pending-review docs (client-scoped) — for dashboard widgets
     const [allTimeDocRow] = await this.contractorDocsRepo.manager.query(
       `SELECT
-         SUM(CASE WHEN status = 'REJECTED' THEN 1 ELSE 0 END) AS "rejectedDocs",
-         SUM(CASE WHEN status IN ('UPLOADED','PENDING_REVIEW') THEN 1 ELSE 0 END) AS "pendingReviewDocs"
+         SUM(CASE WHEN status = 'REJECTED' THEN 1 ELSE 0 END)::int AS "rejectedDocs",
+         SUM(CASE WHEN status IN ('UPLOADED','PENDING_REVIEW') THEN 1 ELSE 0 END)::int AS "pendingReviewDocs"
        FROM contractor_documents
-       WHERE ${actualContractorDocumentSql()} AND contractor_user_id = $1`,
-      [userId],
+       WHERE ${actualContractorDocumentSql()}
+         AND client_id = $1
+         AND contractor_user_id = $2`,
+      [clientId, userId],
     );
     const rejectedDocs = Number(allTimeDocRow?.rejectedDocs ?? 0);
     const pendingReviewDocs = Number(allTimeDocRow?.pendingReviewDocs ?? 0);
-
-    const clientEntity = await this.clientRepo.findOne({
-      where: { id: clientId },
-    });
 
     return {
       clientId,
@@ -259,7 +299,7 @@ export class ContractorService {
       rejectedDocs,
       pendingReviewDocs,
       monthSummary: {
-        month: `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`,
+        month: currentMonth,
         documentScore,
         uploadPercent,
         requiredCount,
