@@ -83,8 +83,11 @@ interface ClientOpt {
             type="button"
             (click)="reload()"
             [disabled]="!clientId || loading"
-            class="compact-action px-4 py-2 bg-brand-600 text-white text-sm rounded-md disabled:opacity-50"
-           title="Refresh" aria-label="Refresh" data-action-label="Refresh" data-action-icon="refresh"><ui-icon name="refresh" [size]="20" /></button>
+            class="inline-flex items-center gap-1.5 px-4 py-2 bg-brand-600 text-white text-sm font-medium rounded-lg hover:bg-brand-700 disabled:opacity-50 transition-colors"
+            aria-label="Refresh">
+            <ui-icon name="refresh" [size]="16" />
+            <span>Refresh</span>
+          </button>
           </div>
         </div>
         <p class="text-xs text-slate-500 mt-2">

@@ -37,11 +37,13 @@ import {
   ],
   template: `
     <div class="max-w-7xl mx-auto px-4 sm:px-6 py-6">
-      <ui-page-header title="AI Audit Insights"
-                      subtitle="Draft an observation from a finding, then add it to the audit. Drafts are reviewed by CRM or CCO.">
+      <ui-page-header
+        eyebrow="AUDITXPERT AI"
+        title="AI Audit Insights"
+        subtitle="Draft an observation from a finding, then add it to the audit. Drafts are reviewed by CRM or CCO.">
         <div slot="actions" class="flex items-center gap-3">
-          <ui-button variant="secondary" [disabled]="loading" (clicked)="loadObservations()" icon="refresh" [iconOnly]="true" label="Refresh">Refresh</ui-button>
-          <ui-button variant="primary" (clicked)="showGenerate = !showGenerate">
+          <ui-button variant="secondary" size="sm" [disabled]="loading" (clicked)="loadObservations()" icon="refresh">Refresh</ui-button>
+          <ui-button variant="primary" size="sm" (clicked)="showGenerate = !showGenerate">
             {{ showGenerate ? 'Cancel' : '+ Generate Observation' }}
           </ui-button>
         </div>
