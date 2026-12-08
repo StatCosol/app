@@ -442,6 +442,9 @@ export class StatutoryAuditEntryService {
                 AND r.code = 'CLIENT'
                 AND u.is_active = true
                 AND u.deleted_at IS NULL
+                AND NOT EXISTS (
+                  SELECT 1 FROM user_branches ub WHERE ub.user_id = u.id
+                )
               ORDER BY u.created_at ASC
               LIMIT 1`,
             [audit.clientId],

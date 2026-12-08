@@ -569,11 +569,25 @@ export class AuditNcService {
     const result = await this.dataSource.transaction(async (manager) => {
       const { nc, audit } = await this.lockNcForUpdate(manager, ncId);
       const actorId = user.userId || user.id;
-      const isBranchFallback =
+      let isBranchFallback =
+        !!actorId &&
         !nc.requestedToUserId &&
         nc.requestedToRole === 'BRANCH' &&
         user.roleCode === 'CLIENT' &&
         user.clientId === audit.clientId;
+      if (isBranchFallback) {
+        const mappedBranches: Array<{ branchId: string }> = await manager.query(
+          `SELECT branch_id AS "branchId" FROM user_branches WHERE user_id = $1`,
+          [actorId],
+        );
+        // Master users (0 rows in user_branches) have company-wide access;
+        // branch-restricted users must be mapped to this audit's branch.
+        if (mappedBranches.length > 0) {
+          isBranchFallback =
+            !!audit.branchId &&
+            mappedBranches.some((row) => row.branchId === audit.branchId);
+        }
+      }
       if (nc.requestedToUserId !== actorId && !isBranchFallback) {
         throw new ForbiddenException('Not your NC');
       }
