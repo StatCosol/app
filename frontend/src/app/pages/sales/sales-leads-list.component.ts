@@ -1,5 +1,4 @@
 import { ChangeDetectorRef, Component, OnInit, Optional, ChangeDetectionStrategy } from '@angular/core';
-import { IconComponent } from '../../shared/ui/icon/icon.component';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterModule } from '@angular/router';
@@ -9,25 +8,59 @@ import {
   LeadStage,
   SalesService,
 } from '../../modules/sales/sales.service';
-import { PageHeaderComponent } from '../../shared/ui';
+import {
+  IconComponent,
+  PageHeaderComponent,
+  FilterBarComponent,
+  EmptyStateComponent,
+} from '../../shared/ui';
 
 @Component({
   selector: 'app-sales-leads-list',
   standalone: true,
-  imports: [IconComponent, CommonModule, FormsModule, RouterModule, PageHeaderComponent],
+  imports: [
+    IconComponent,
+    CommonModule,
+    FormsModule,
+    RouterModule,
+    PageHeaderComponent,
+    FilterBarComponent,
+    EmptyStateComponent,
+  ],
   changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <div class="space-y-5">
-      <ui-page-header title="Leads" subtitle="Pipeline of open, won, and archived opportunities">
+      <ui-page-header
+        eyebrow="SALES PIPELINE"
+        title="Leads"
+        subtitle="Pipeline of open, won, lost, and archived opportunities"
+        [badge]="total ? total + ' leads' : ''"
+        badgeTone="emerald"
+        [breadcrumbs]="[{ label: 'My Pipeline', route: '/sales/dashboard' }, { label: 'Leads' }]">
+        <button
+          type="button"
+          (click)="reload(page)"
+          [disabled]="loading"
+          class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 shadow-xs transition disabled:opacity-50">
+          <ui-icon name="refresh" [size]="14" />
+          <span>Refresh</span>
+        </button>
         <a routerLink="/sales/leads/new"
-           class="compact-action inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg" title="New Lead" aria-label="New Lead" data-action-label="New Lead" data-action-icon="plus"><ui-icon name="plus" [size]="20" /></a>
+           class="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-xl shadow-sm transition"
+           aria-label="New Lead">
+          <ui-icon name="plus" [size]="15" />
+          <span>New Lead</span>
+        </a>
       </ui-page-header>
 
       <!-- Filters -->
-      <div class="bg-white rounded-xl border border-gray-200 p-4 flex flex-wrap gap-3 items-end">
+      <ui-filter-bar
+        ariaLabel="Lead filters"
+        [activeCount]="activeFilterCount"
+        (cleared)="clearAllFilters()">
         <div>
-          <label class="block text-xs font-medium text-gray-600 mb-1">Bucket</label>
-          <select [(ngModel)]="bucket" (change)="reload()" class="border border-gray-300 rounded-lg px-3 py-1.5 text-sm">
+          <label class="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">Bucket</label>
+          <select [(ngModel)]="bucket" (change)="reload()" class="border border-slate-200 rounded-xl px-3 py-2 text-sm bg-white focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-600 outline-none">
             <option value="open">Open</option>
             <option value="won">Won</option>
             <option value="lost">Lost</option>
@@ -36,97 +69,128 @@ import { PageHeaderComponent } from '../../shared/ui';
           </select>
         </div>
         <div>
-          <label class="block text-xs font-medium text-gray-600 mb-1">Stage</label>
-          <select [(ngModel)]="stage" (change)="onStageChange()" class="border border-gray-300 rounded-lg px-3 py-1.5 text-sm">
+          <label class="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">Stage</label>
+          <select [(ngModel)]="stage" (change)="onStageChange()" class="border border-slate-200 rounded-xl px-3 py-2 text-sm bg-white focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-600 outline-none">
             <option [ngValue]="null">All stages</option>
             @for (s of stages; track s) {
-<option [value]="s">{{ s }}</option>
-}
+              <option [value]="s">{{ s.replace('_', ' ') }}</option>
+            }
           </select>
         </div>
+        <div>
+          <label class="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">Priority</label>
+          <select [(ngModel)]="priority" (change)="reload()" class="border border-slate-200 rounded-xl px-3 py-2 text-sm bg-white focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-600 outline-none">
+            <option [ngValue]="null">All priorities</option>
+            @for (p of priorities; track p) {
+              <option [value]="p">{{ p }}</option>
+            }
+          </select>
+        </div>
+        <div class="flex-1 min-w-[13rem]">
+          <label class="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">Search company</label>
+          <input [(ngModel)]="search" (keyup.enter)="reload()" placeholder="Search by company name…"
+                 class="workspace-search w-full border border-slate-200 rounded-xl px-3 py-2 text-sm bg-slate-50/50 focus:bg-white focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-600 outline-none transition" />
+        </div>
+        <button type="button" (click)="reload()"
+                class="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-xl shadow-xs transition"
+                aria-label="Apply">
+          <ui-icon name="search" [size]="14" />
+          <span>Search</span>
+        </button>
+
         @if (stagesFilter.length) {
           <button
+            slot="chips"
             type="button"
             (click)="clearStagesFilter()"
-            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 transition">
+            class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 transition">
             <span>Stages: {{ stagesFilterLabel }}</span>
             <span aria-hidden="true">×</span>
           </button>
         }
-        <div>
-          <label class="block text-xs font-medium text-gray-600 mb-1">Priority</label>
-          <select [(ngModel)]="priority" (change)="reload()" class="border border-gray-300 rounded-lg px-3 py-1.5 text-sm">
-            <option [ngValue]="null">All</option>
-            @for (p of priorities; track p) {
-<option [value]="p">{{ p }}</option>
-}
-          </select>
-        </div>
-        <div class="flex-1 min-w-[12rem]">
-          <label class="block text-xs font-medium text-gray-600 mb-1">Search company</label>
-          <input [(ngModel)]="search" (keyup.enter)="reload()" placeholder="Search…"
-                 class="workspace-search w-full border border-gray-300 rounded-lg px-3 py-1.5 text-sm" />
-        </div>
-        <button (click)="reload()" class="compact-action px-3 py-1.5 text-sm font-medium text-white bg-gray-700 hover:bg-gray-800 rounded-lg" title="Apply" aria-label="Apply" data-action-label="Apply" data-action-icon="search"><ui-icon name="search" [size]="20" /></button>
-      </div>
+      </ui-filter-bar>
 
-      <div class="bg-white rounded-xl border border-gray-200 overflow-hidden">
-        @if (error) { <div role="alert" class="p-4 text-red-700">{{ error }} <button (click)="reload(page)">Retry</button></div> }
-        @if (loading) {
-<div class="p-6 text-center text-gray-500">Loading…</div>
-}
-        @if (!loading && !error && items.length === 0) {
-<div class="p-10 text-center text-gray-500">No leads found.</div>
-}
-        @if (!loading && items.length > 0) {
-<div class="table-wrap"><table class="w-full text-sm">
-          <thead class="bg-gray-50 text-xs uppercase text-gray-500">
-            <tr>
-              <th class="text-left px-4 py-2.5">Lead #</th>
-              <th class="text-left px-4 py-2.5">Company</th>
-              <th class="text-left px-4 py-2.5">Contact</th>
-              <th class="text-left px-4 py-2.5">Stage</th>
-              <th class="text-left px-4 py-2.5">Priority</th>
-              <th class="text-right px-4 py-2.5">Value</th>
-              <th class="text-left px-4 py-2.5">Next F/U</th>
-              <th class="text-left px-4 py-2.5">Last Activity</th>
-            </tr>
-          </thead>
-          <tbody>
-            @for (l of items; track l) {
-<tr
-                [routerLink]="['/sales/leads', l.id]"
-                class="border-t border-gray-100 hover:bg-emerald-50/40 cursor-pointer">
-              <td class="px-4 py-2.5 text-gray-700">{{ l.leadNo }}</td>
-              <td class="px-4 py-2.5 font-medium text-gray-900">{{ l.companyName }}</td>
-              <td class="px-4 py-2.5 text-gray-700">
-                <div>{{ l.contactName || '—' }}</div>
-                <div class="text-xs text-gray-500">{{ l.contactPhone || l.contactEmail }}</div>
-              </td>
-              <td class="px-4 py-2.5">
-                <span class="text-xs px-2 py-0.5 rounded" [ngClass]="stageClass(l.stage)">{{ l.stage }}</span>
-              </td>
-              <td class="px-4 py-2.5">
-                <span class="text-xs px-2 py-0.5 rounded" [ngClass]="priorityClass(l.priority)">{{ l.priority }}</span>
-              </td>
-              <td class="px-4 py-2.5 text-right text-gray-700">₹ {{ +l.estimatedValue | number:'1.0-0' }}</td>
-              <td class="px-4 py-2.5 text-xs"
-                  [class.text-red-600]="isOverdue(l.nextFollowupAt)">
-                {{ l.nextFollowupAt ? (l.nextFollowupAt | date:'short') : '—' }}
-              </td>
-              <td class="px-4 py-2.5 text-xs text-gray-600">{{ l.lastActivityAt ? (l.lastActivityAt | date:'short') : '—' }}</td>
-            </tr>
-}
-          </tbody>
-        </table></div>
-}
-        @if (total > items.length) {
-<div class="px-4 py-2 text-xs text-gray-500 border-t">
-          Showing {{ (page - 1) * pageSize + 1 }}–{{ (page - 1) * pageSize + items.length }} of {{ total }}.
-          <button (click)="reload(page - 1)" [disabled]="loading || page <= 1" class="px-3 py-2">Previous</button>
-          <button (click)="reload(page + 1)" [disabled]="loading || page * pageSize >= total" class="px-3 py-2">Next</button>
+      @if (error) {
+        <div role="alert" class="flex items-center justify-between gap-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          <span>{{ error }}</span>
+          <button type="button" (click)="reload(page)" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-white border border-red-200 text-red-700 hover:bg-red-100 transition">
+            Retry
+          </button>
         </div>
-}
+      }
+
+      <div class="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
+        @if (loading) {
+          <div class="p-6 space-y-3">
+            @for (i of [1, 2, 3, 4, 5]; track i) {
+              <div class="h-10 rounded-xl bg-slate-100 animate-pulse"></div>
+            }
+          </div>
+        }
+        @if (!loading && !error && items.length === 0) {
+          <ui-empty-state
+            title="No leads match your filters"
+            description="Adjust your pipeline filters or create a new opportunity.">
+            @if (activeFilterCount > 0) {
+              <button slot="action" type="button" (click)="clearAllFilters()"
+                      class="px-4 py-2 rounded-xl text-xs font-semibold bg-slate-900 text-white hover:bg-slate-800 transition">
+                Clear filters
+              </button>
+            }
+          </ui-empty-state>
+        }
+        @if (!loading && items.length > 0) {
+          <div class="table-wrap overflow-x-auto"><table class="w-full text-sm">
+            <thead class="bg-slate-50/90 text-[11px] uppercase tracking-wider text-slate-500 border-b border-slate-200/80">
+              <tr>
+                <th class="text-left px-4 py-3 font-semibold">Lead #</th>
+                <th class="text-left px-4 py-3 font-semibold">Company</th>
+                <th class="text-left px-4 py-3 font-semibold">Contact</th>
+                <th class="text-left px-4 py-3 font-semibold">Stage</th>
+                <th class="text-left px-4 py-3 font-semibold">Priority</th>
+                <th class="text-right px-4 py-3 font-semibold">Value</th>
+                <th class="text-left px-4 py-3 font-semibold">Next F/U</th>
+                <th class="text-left px-4 py-3 font-semibold">Last Activity</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100">
+              @for (l of items; track l.id) {
+                <tr
+                  [routerLink]="['/sales/leads', l.id]"
+                  class="hover:bg-emerald-50/40 cursor-pointer transition-colors">
+                  <td class="px-4 py-3 font-mono text-xs font-semibold text-slate-600 whitespace-nowrap">{{ l.leadNo }}</td>
+                  <td class="px-4 py-3 font-semibold text-slate-900">{{ l.companyName }}</td>
+                  <td class="px-4 py-3 text-slate-700">
+                    <div class="font-medium">{{ l.contactName || '—' }}</div>
+                    <div class="text-xs text-slate-500">{{ l.contactPhone || l.contactEmail }}</div>
+                  </td>
+                  <td class="px-4 py-3">
+                    <span class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full" [ngClass]="stageClass(l.stage)">{{ l.stage }}</span>
+                  </td>
+                  <td class="px-4 py-3">
+                    <span class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full" [ngClass]="priorityClass(l.priority)">{{ l.priority }}</span>
+                  </td>
+                  <td class="px-4 py-3 text-right font-semibold text-slate-800 whitespace-nowrap">₹ {{ +l.estimatedValue | number:'1.0-0' }}</td>
+                  <td class="px-4 py-3 text-xs whitespace-nowrap"
+                      [class.text-red-600]="isOverdue(l.nextFollowupAt)"
+                      [class.font-semibold]="isOverdue(l.nextFollowupAt)">
+                    {{ l.nextFollowupAt ? (l.nextFollowupAt | date:'short') : '—' }}
+                  </td>
+                  <td class="px-4 py-3 text-xs text-slate-500 whitespace-nowrap">{{ l.lastActivityAt ? (l.lastActivityAt | date:'short') : '—' }}</td>
+                </tr>
+              }
+            </tbody>
+          </table></div>
+        }
+        @if (total > items.length) {
+          <div class="px-4 py-3 text-xs text-slate-600 border-t border-slate-200/80 flex items-center justify-between bg-slate-50/50">
+            <span>Showing <strong>{{ (page - 1) * pageSize + 1 }}–{{ (page - 1) * pageSize + items.length }}</strong> of <strong>{{ total }}</strong></span>
+            <div class="flex gap-2">
+              <button type="button" (click)="reload(page - 1)" [disabled]="loading || page <= 1" class="px-3 py-1.5 bg-white border border-slate-200 rounded-lg font-semibold hover:bg-slate-50 disabled:opacity-40 transition">Previous</button>
+              <button type="button" (click)="reload(page + 1)" [disabled]="loading || page * pageSize >= total" class="px-3 py-1.5 bg-white border border-slate-200 rounded-lg font-semibold hover:bg-slate-50 disabled:opacity-40 transition">Next</button>
+            </div>
+          </div>
+        }
       </div>
     </div>
   `,
@@ -153,6 +217,16 @@ export class SalesLeadsListComponent implements OnInit {
     private cdr: ChangeDetectorRef,
     @Optional() private route?: ActivatedRoute,
   ) {}
+
+  get activeFilterCount(): number {
+    return [
+      this.bucket !== 'open' ? this.bucket : '',
+      this.stage || '',
+      this.stagesFilter.length ? 'stages' : '',
+      this.priority || '',
+      this.search.trim(),
+    ].filter(Boolean).length;
+  }
 
   ngOnInit(): void {
     const qp = this.route?.snapshot?.queryParamMap;
@@ -202,6 +276,15 @@ export class SalesLeadsListComponent implements OnInit {
     this.reload();
   }
 
+  clearAllFilters(): void {
+    this.bucket = 'open';
+    this.stage = null;
+    this.stagesFilter = [];
+    this.priority = null;
+    this.search = '';
+    this.reload();
+  }
+
   reload(page = 1): void {
     const generation = ++this.loadGeneration;
     this.page = page;
@@ -235,14 +318,14 @@ export class SalesLeadsListComponent implements OnInit {
       AGREEMENT_SENT: 'bg-yellow-50 text-yellow-700',
       WON: 'bg-emerald-100 text-emerald-800',
       LOST: 'bg-rose-50 text-rose-700',
-      ON_HOLD: 'bg-gray-100 text-gray-700',
+      ON_HOLD: 'bg-slate-100 text-slate-700',
     };
     return map[stage];
   }
 
   priorityClass(p: LeadPriority): string {
     const map: Record<LeadPriority, string> = {
-      LOW: 'bg-gray-100 text-gray-700',
+      LOW: 'bg-slate-100 text-slate-700',
       MEDIUM: 'bg-brand-50 text-brand-700',
       HIGH: 'bg-orange-50 text-orange-700',
       CRITICAL: 'bg-rose-100 text-rose-800',
