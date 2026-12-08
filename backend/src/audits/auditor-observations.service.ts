@@ -236,6 +236,16 @@ export class AuditorObservationsService {
     );
   }
 
+  private async nextSequenceNumber(auditId: string): Promise<number> {
+    const rows: Array<{ max_seq: number | null }> = await this.auditRepo.query(
+      `SELECT COALESCE(MAX(sequence_number), 0)::int AS max_seq
+         FROM audit_observations
+        WHERE audit_id = $1`,
+      [auditId],
+    );
+    return Number(rows?.[0]?.max_seq || 0);
+  }
+
   private async createDraft(
     user: ReqUser,
     dto: {
@@ -270,12 +280,8 @@ export class AuditorObservationsService {
         );
     }
 
-    // Get next sequence number
-    const lastObs = await this.observationRepo.findOne({
-      where: { auditId: dto.auditId },
-      order: { sequenceNumber: 'DESC' },
-    });
-    const sequenceNumber = (lastObs?.sequenceNumber || 0) + 1;
+    // Get next sequence number (MAX ignores NULLs; ORDER BY DESC in Postgres puts NULLS FIRST)
+    const sequenceNumber = (await this.nextSequenceNumber(dto.auditId)) + 1;
 
     const observation = this.observationRepo.create({
       auditId: dto.auditId,
@@ -343,11 +349,7 @@ export class AuditorObservationsService {
         ORDER BY i.sort_order, i.created_at`,
       [auditId, checklistItemIds],
     );
-    const last = await this.observationRepo.findOne({
-      where: { auditId },
-      order: { sequenceNumber: 'DESC' },
-    });
-    let sequenceNumber = last?.sequenceNumber || 0;
+    let sequenceNumber = await this.nextSequenceNumber(auditId);
     const observations: AuditObservationEntity[] = [];
     for (const point of points) {
       observations.push(

@@ -334,7 +334,7 @@
         @if (documentSelectionReady && !visibleDocuments.length && !loadingDocs && !loadingEvidence) { <p>No documents match these filters. Change a filter to see other documents in this audit.</p> }
       </section>
       @if (documentsError) { <div role="alert" class="card">{{ documentsError }} <button type="button" class="standard-action btn btn-secondary" (click)="loadAuditDocuments()" title="Retry documents" aria-label="Retry documents" data-action-label="Retry documents" data-action-icon="refresh"><ui-icon name="refresh" [size]="20" /> <span>Retry documents</span></button></div> }
-      @if (!canReviewDocuments) { <p class="card">This audit is {{ formatLabel($safeNavigationMigration(audit?.status)) }}. Document decisions are read-only.</p> }
+      @if (!canReviewDocuments) { <p class="card">This audit is {{ formatLabel(audit?.status) }}. Document decisions are read-only.</p> }
 
       @if (documentGroup === 'BRANCH' && filteredBranchDocuments.length > 0) {
 <section class="card mb-5">

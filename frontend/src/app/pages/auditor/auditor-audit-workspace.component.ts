@@ -1396,7 +1396,7 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
 
   get pendingReviewCount(): number {
     return this.auditDocuments.filter(
-      (d) => !['APPROVED', 'REJECTED'].includes(d.status),
+      (d) => !['APPROVED', 'REJECTED', 'NOT_APPLICABLE'].includes(d.status),
     ).length;
   }
 
