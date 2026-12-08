@@ -413,7 +413,11 @@ export class AuditNcService {
           { auditId: nc.auditId, status: 'CLOSED' },
         ],
       });
-      if (openNcs > 0 && openNcs === closedNcs) {
+      if (
+        openNcs > 0 &&
+        openNcs === closedNcs &&
+        ['CORRECTION_PENDING', 'REVERIFICATION_PENDING'].includes(audit.status)
+      ) {
         audit.status = 'IN_PROGRESS';
         await auditRepo.save(audit);
       }

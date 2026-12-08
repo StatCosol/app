@@ -100,7 +100,7 @@ export class AuditDocumentReviewService {
          LEFT JOIN users u ON u.id = bd.uploaded_by
          LEFT JOIN client_branches cb ON cb.id = bd.branch_id
          ${bWhere}
-         ORDER BY bd.created_at DESC`,
+         ORDER BY bd.created_at DESC, bd.id DESC`,
         bp,
       );
     }
@@ -155,7 +155,7 @@ export class AuditDocumentReviewService {
          LEFT JOIN users u ON u.id = cd.contractor_user_id
          LEFT JOIN client_branches cb ON cb.id = cd.branch_id
          ${cWhere}
-         ORDER BY cb.branchname NULLS LAST, cd.created_at DESC`,
+         ORDER BY cb.branchname NULLS LAST, cd.created_at DESC, cd.id DESC`,
         cp,
       );
     }
@@ -164,7 +164,7 @@ export class AuditDocumentReviewService {
     // decision. Restore only the latest review belonging to this audit/file.
     const reviews = await this.docReviewRepo.find({
       where: { auditId },
-      order: { version: 'DESC' },
+      order: { version: 'DESC', reviewedAt: 'DESC', id: 'DESC' },
     });
     // The accepted/rejected correction is the reviewed evidence. Preserve the
     // original upload, but do not display it under the corrected file's decision.
@@ -776,9 +776,14 @@ export class AuditDocumentReviewService {
     if (!docRows.length) return;
     const { docType, fileName } = docRows[0];
 
-    // Find checklist items not yet reviewed (PENDING = no doc uploaded yet, UPLOADED = doc uploaded but not reviewed)
+    // Find checklist items eligible for linking (include NON_COMPLIED when re-reviewing as COMPLIED)
+    const eligibleStatuses =
+      decision === 'COMPLIED'
+        ? ['PENDING', 'UPLOADED', 'NON_COMPLIED']
+        : ['PENDING', 'UPLOADED'];
     const pendingItems = await this.checklistRepo.find({
-      where: { auditId, status: In(['PENDING', 'UPLOADED']) },
+      where: { auditId, status: In(eligibleStatuses) },
+      order: { sortOrder: 'ASC', createdAt: 'ASC', id: 'ASC' },
     });
     if (!pendingItems.length) return;
 

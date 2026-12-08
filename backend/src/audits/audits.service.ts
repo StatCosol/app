@@ -1402,12 +1402,22 @@ export class AuditsService implements OnModuleInit {
       );
     }
 
+    let sortOrder = body.sortOrder;
+    if (sortOrder === undefined || sortOrder === null) {
+      const rows: Array<{ max_sort: number | null }> =
+        await this.checklistRepo.query(
+          `SELECT COALESCE(MAX(sort_order), 0)::int AS max_sort FROM audit_checklist_items WHERE audit_id = $1`,
+          [auditId],
+        );
+      sortOrder = Number(rows?.[0]?.max_sort || 0) + 1;
+    }
+
     const item = this.checklistRepo.create({
       auditId,
       itemLabel: body.itemLabel,
       docType: body.docType || null,
       isRequired: body.isRequired !== false,
-      sortOrder: body.sortOrder || 0,
+      sortOrder,
       status: 'PENDING',
     });
     await this.checklistRepo.save(item);

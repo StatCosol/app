@@ -232,7 +232,7 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
   }
 
   get documentFileOptions(): Array<{ id: string; name: string }> {
-    return this.matchingDocuments.map(row => ({ id: String(row.id), name: row.fileName || row.title || this.documentType(row) }));
+    return this.orderDocuments(this.matchingDocuments).map(row => ({ id: String(row.id), name: row.fileName || row.title || this.documentType(row) }));
   }
 
   get documentSelectionReady(): boolean {
@@ -242,7 +242,7 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
   get visibleDocuments(): any[] {
     if (!this.documentSelectionReady) return [];
     const rows = this.matchingDocuments.filter(row => !this.documentFileFilter || String(row.id) === this.documentFileFilter);
-    return this.documentGroup === 'SUPPORTING' ? rows : this.orderDocuments(rows);
+    return this.orderDocuments(rows);
   }
 
   private documentNeedsReview(row: any): boolean {
@@ -416,7 +416,9 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
         const paramAuditId = params.get('auditId');
         const queryAuditId = query.get('auditId');
         const nextAuditId = paramAuditId || queryAuditId || null;
-        this.initializeForAudit(nextAuditId);
+        if (nextAuditId !== this.auditId || (!this.audit && !this.loadingAudit)) {
+          this.initializeForAudit(nextAuditId);
+        }
         // Corrections only becomes a tab once the audit's non-compliances
         // have loaded, so the request is kept and applied again then.
         this.requestedTab = query.get('tab');
@@ -763,6 +765,11 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
       risk: 'MEDIUM',
     };
     this.toast.info('Point placed in the form below. Add the risk and recommendation, then add the observation.');
+  }
+
+  openObservationFromFieldwork(point: { id: string; itemLabel: string; remarks?: string }): void {
+    this.switchTab('findings');
+    this.startFindingFromPoint(point);
   }
 
   onCopilotApplied(): void {
@@ -1817,6 +1824,11 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
             if (this.docRemarks[doc.id] === undefined || ['APPROVED', 'REJECTED'].includes(doc.status)) {
               this.docRemarks[doc.id] = doc.reviewNotes || '';
             }
+          }
+          // Complete default scope selection once contractor documents arrive
+          // (avoids blank list on multi-contractor audits before manual click).
+          if (this.documentGroup === 'CONTRACTOR' && !this.documentContractorFilter && this.audit?.branchId) {
+            this.changeDocumentFilters('branch');
           }
         },
         error: () => {

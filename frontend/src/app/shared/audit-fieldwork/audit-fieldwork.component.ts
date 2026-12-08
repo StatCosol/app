@@ -69,7 +69,9 @@ interface Draft {
 export class AuditFieldworkComponent implements OnChanges, OnDestroy {
   @Input({ required: true }) auditId = '';
   @Input() auditor = false;
+  @Input() refreshToken = 0;
   @Output() changed = new EventEmitter<void>();
+  @Output() logObservation = new EventEmitter<AuditPoint>();
   audit: any = null;
   items: AuditPoint[] = [];
   canEdit = false;
@@ -100,7 +102,11 @@ export class AuditFieldworkComponent implements OnChanges, OnDestroy {
     private cdr: ChangeDetectorRef,
     @Optional() private host?: ElementRef<HTMLElement>,
   ) {}
-  ngOnChanges() {
+  ngOnChanges(changes?: Record<string, any>) {
+    if (changes && changes['refreshToken'] && !changes['auditId'] && !changes['auditor']) {
+      this.load();
+      return;
+    }
     this.generation++;
     this.requests.unsubscribe();
     this.requests = new Subscription();
@@ -127,7 +133,13 @@ export class AuditFieldworkComponent implements OnChanges, OnDestroy {
     return this.visible.find((i) => i.id === this.selectedId);
   }
   get visibleEvidence() {
-    return (this.selected?.evidence || []).filter(file => !this.evidenceFilter || file.id === this.evidenceFilter);
+    return [...(this.selected?.evidence || [])]
+      .filter(file => !this.evidenceFilter || file.id === this.evidenceFilter)
+      .sort((a: any, b: any) =>
+        (Number(b.revision || 0) - Number(a.revision || 0)) ||
+        String(b.createdAt || '').localeCompare(String(a.createdAt || '')) ||
+        String(b.id || '').localeCompare(String(a.id || '')),
+      );
   }
   changeFilters() {
     this.closePreview();
