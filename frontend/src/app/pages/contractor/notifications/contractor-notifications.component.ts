@@ -12,9 +12,10 @@ import { PageHeaderComponent } from '../../../shared/ui';
   template: `
     <main class="max-w-7xl mx-auto px-4 sm:px-6 py-6">
       <ui-page-header
-        title="Contractor · Notifications"
+        eyebrow="CONTRACTOR WORKSPACE"
+        title="Notifications"
         description="System alerts about submissions, approvals, rejections, escalations, and queries"
-        icon="bell">
+        [breadcrumbs]="[{ label: 'Dashboard', route: '/contractor/dashboard' }, { label: 'Notifications' }]">
       </ui-page-header>
       <app-thread-layout
         [api]="api"

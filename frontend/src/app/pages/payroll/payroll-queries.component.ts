@@ -16,8 +16,10 @@ import { ClientContextStripComponent } from '../../shared/ui/client-context-stri
   template: `
     <div class="max-w-7xl mx-auto px-4 sm:px-6 py-6">
       <ui-page-header
+        eyebrow="PAYROLL HELPDESK"
         title="Queries & Tickets"
         subtitle="Manage payroll queries, clarifications, and support tickets"
+        [breadcrumbs]="[{ label: 'Payroll Dashboard', route: '/payroll/dashboard' }, { label: 'Queries & Tickets' }]"
       >
         <ui-client-context-strip [inline]="true" paramKey="clientId"></ui-client-context-strip>
       </ui-page-header>
