@@ -466,6 +466,24 @@ describe('AdminApprovalsService', () => {
     expect(branches.performDelete).not.toHaveBeenCalled();
   });
 
+  it('refuses to approve or reject branch-owned contractor employee deletion requests', async () => {
+    const { service, repo } = setup([
+      {
+        id: 'r-ce',
+        status: 'PENDING',
+        requestType: 'DELETE_CONTRACTOR_EMPLOYEE',
+        targetEntityId: 'ce-1',
+      },
+    ]);
+    await expect(service.approve('r-ce', 'admin-1')).rejects.toThrow(
+      BadRequestException,
+    );
+    await expect(service.reject('r-ce', 'admin-1')).rejects.toThrow(
+      BadRequestException,
+    );
+    expect(repo.save).not.toHaveBeenCalled();
+  });
+
   it('counts by status and creates PENDING requests', async () => {
     const { service } = setup([
       { id: '1', status: 'PENDING' },

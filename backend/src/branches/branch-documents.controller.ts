@@ -328,14 +328,8 @@ export class CrmBranchDocumentsController {
     if (!branchId || !clientId) {
       throw new BadRequestException('branchId and clientId are required');
     }
-    // CRM must be assigned to the client
-    if (user.roleCode === 'CRM') {
-      const assigned = await this.assignmentsService.isClientAssignedToCrm(
-        clientId,
-        user.userId,
-      );
-      if (!assigned) throw new ForbiddenException('Client not assigned');
-    }
+    // Enforce client assignment scope for CRM, AUDITOR, and CCO users
+    await this.access.assertClientAllowed(user, clientId);
     return this.svc.listByBranch(branchId, clientId, {
       category,
       status,

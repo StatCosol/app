@@ -2484,11 +2484,21 @@ export class EssService {
     clientId: string,
     action: 'ACKNOWLEDGED' | 'RESOLVED' | 'DISMISSED',
     hrResponse?: string,
+    allowedBranchIds?: string[] | 'ALL',
   ): Promise<EssDiscrepancyNoteEntity> {
     const note = await this.discrepancyRepo.findOne({
       where: { id: noteId, clientId },
     });
     if (!note) throw new NotFoundException('Discrepancy note not found');
+    if (allowedBranchIds && allowedBranchIds !== 'ALL') {
+      const emp = await this.empRepo.findOne({
+        where: { id: note.employeeId, clientId },
+        select: ['id', 'branchId'],
+      });
+      if (!emp?.branchId || !allowedBranchIds.includes(emp.branchId)) {
+        throw new ForbiddenException('Not in branch scope');
+      }
+    }
     note.status = action;
     note.hrResponse = hrResponse?.trim() ?? null;
     note.hrUserId = hrUserId;
@@ -2498,13 +2508,21 @@ export class EssService {
 
   async listDiscrepancyNotes(
     clientId: string,
-    branchId?: string,
+    allowedBranchIds?: string[] | 'ALL',
     status?: string,
   ): Promise<EssDiscrepancyNoteEntity[]> {
     const qb = this.discrepancyRepo
       .createQueryBuilder('d')
       .where('d.client_id = :clientId', { clientId })
       .orderBy('d.created_at', 'DESC');
+
+    if (allowedBranchIds && allowedBranchIds !== 'ALL') {
+      if (!allowedBranchIds.length) return [];
+      qb.innerJoin('employees', 'e', 'e.id = d.employee_id').andWhere(
+        'e.branch_id IN (:...branchIds)',
+        { branchIds: allowedBranchIds },
+      );
+    }
 
     if (status) {
       qb.andWhere('d.status = :status', { status });

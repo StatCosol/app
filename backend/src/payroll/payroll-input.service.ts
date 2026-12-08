@@ -91,6 +91,21 @@ export class PayrollInputService {
     }
   }
 
+  private assertClientInputBranchScope(
+    user: ReqUser,
+    input: { clientId: string; branchId?: string | null },
+  ): void {
+    if (input.clientId !== user.clientId) {
+      throw new ForbiddenException('Access denied');
+    }
+    if (user.userType === 'BRANCH') {
+      const allowed = user.branchIds ?? [];
+      if (!input.branchId || !allowed.includes(input.branchId)) {
+        throw new ForbiddenException('Access denied');
+      }
+    }
+  }
+
   async clientUpdatePayrollInputStatus(
     user: ReqUser,
     payrollInputId: string,
@@ -101,8 +116,7 @@ export class PayrollInputService {
       where: { id: payrollInputId },
     });
     if (!input) throw new BadRequestException('Payroll input not found');
-    if (input.clientId !== user.clientId)
-      throw new ForbiddenException('Access denied');
+    this.assertClientInputBranchScope(user, input);
     const fromStatus =
       (input.status as PayrollInputStatus) || PayrollInputStatus.DRAFT;
     const toStatus = dto.status as PayrollInputStatus; // SUBMITTED | CANCELLED
@@ -192,8 +206,7 @@ export class PayrollInputService {
       where: { id: payrollInputId },
     });
     if (!input) throw new BadRequestException('Payroll input not found');
-    if (input.clientId !== user.clientId)
-      throw new ForbiddenException('Access denied');
+    this.assertClientInputBranchScope(user, input);
     return this.statusHistoryRepo.find({
       where: { payrollInputId: input.id },
       order: { changedAt: 'DESC' },
@@ -344,8 +357,7 @@ export class PayrollInputService {
       where: { id: payrollInputId },
     });
     if (!input) throw new BadRequestException('Payroll input not found');
-    if (input.clientId !== user.clientId)
-      throw new ForbiddenException('Access denied');
+    this.assertClientInputBranchScope(user, input);
     const row = this.fileRepo.create({
       payrollInputId: input.id,
       docType: dto?.docType ?? null,
@@ -364,8 +376,7 @@ export class PayrollInputService {
       where: { id: payrollInputId },
     });
     if (!input) throw new BadRequestException('Payroll input not found');
-    if (input.clientId !== user.clientId)
-      throw new ForbiddenException('Access denied');
+    this.assertClientInputBranchScope(user, input);
     const files = await this.fileRepo.find({
       where: { payrollInputId: input.id },
       order: { createdAt: 'DESC' },
@@ -702,8 +713,7 @@ export class PayrollInputService {
       where: { id: file.payrollInputId },
     });
     if (!input) throw new BadRequestException('Payroll input not found');
-    if (input.clientId !== user.clientId)
-      throw new ForbiddenException('Access denied');
+    this.assertClientInputBranchScope(user, input);
     const buffer = fs.readFileSync(file.filePath);
     return { fileName: file.fileName, fileType: file.fileType, buffer };
   }

@@ -190,7 +190,7 @@ export class CcoService {
     const ccoId = user.userId ?? user.id;
 
     const [request] = await this.dataSource.query(
-      `SELECT id, status FROM deletion_requests
+      `SELECT id, status, entity_type FROM deletion_requests
        WHERE id = $1
          AND status = 'PENDING'
          AND ${this.ccoApprovalVisibilitySql('deletion_requests').replaceAll('$1', '$2')}`,
@@ -200,6 +200,14 @@ export class CcoService {
       throw new NotFoundException(
         'Approval request not found or already processed',
       );
+
+    if (request.entity_type !== 'USER') {
+      throw new BadRequestException(
+        `Deletion requests of type '${String(
+          request.entity_type ?? 'UNKNOWN',
+        )}' must be rejected through their dedicated workflow, not the legacy CCO endpoint.`,
+      );
+    }
 
     if (!remarks || !remarks.trim())
       throw new BadRequestException('Remarks are required when rejecting');

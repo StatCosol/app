@@ -4,9 +4,15 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { Not, Repository } from 'typeorm';
 import { ApprovalRequestEntity } from './entities/approval-request.entity';
 import { BranchesService } from '../branches/branches.service';
+
+export const BRANCH_OWNED_APPROVAL_REQUEST_TYPES = [
+  'DELETE_CONTRACTOR_EMPLOYEE',
+] as const;
+
+export const ADMIN_OWNED_APPROVAL_REQUEST_TYPES = ['DELETE_BRANCH'] as const;
 
 @Injectable()
 export class AdminApprovalsService {
@@ -48,6 +54,13 @@ export class AdminApprovalsService {
 
     if (status) {
       query.where('req.status = :status', { status });
+      query.andWhere('req.request_type NOT IN (:...excludedTypes)', {
+        excludedTypes: [...BRANCH_OWNED_APPROVAL_REQUEST_TYPES],
+      });
+    } else {
+      query.where('req.request_type NOT IN (:...excludedTypes)', {
+        excludedTypes: [...BRANCH_OWNED_APPROVAL_REQUEST_TYPES],
+      });
     }
 
     query.orderBy('req.created_at', 'DESC');
@@ -61,10 +74,17 @@ export class AdminApprovalsService {
   }
 
   async getCounts() {
+    const excludedType = Not('DELETE_CONTRACTOR_EMPLOYEE');
     const [pending, approved, rejected] = await Promise.all([
-      this.approvalRepo.count({ where: { status: 'PENDING' } }),
-      this.approvalRepo.count({ where: { status: 'APPROVED' } }),
-      this.approvalRepo.count({ where: { status: 'REJECTED' } }),
+      this.approvalRepo.count({
+        where: { status: 'PENDING', requestType: excludedType },
+      }),
+      this.approvalRepo.count({
+        where: { status: 'APPROVED', requestType: excludedType },
+      }),
+      this.approvalRepo.count({
+        where: { status: 'REJECTED', requestType: excludedType },
+      }),
     ]);
 
     return { pending, approved, rejected };
@@ -152,7 +172,9 @@ export class AdminApprovalsService {
           req.reason ?? null,
         );
       default:
-        return { message: 'No action executed for this request type' };
+        throw new BadRequestException(
+          `Request type '${req.requestType}' cannot be approved in Admin Approvals. Use its dedicated workflow.`,
+        );
     }
   }
 
@@ -168,7 +190,9 @@ export class AdminApprovalsService {
           'ADMIN',
         );
       default:
-        return { message: 'No action executed for this request type' };
+        throw new BadRequestException(
+          `Request type '${req.requestType}' cannot be rejected in Admin Approvals. Use its dedicated workflow.`,
+        );
     }
   }
 }

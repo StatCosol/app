@@ -402,7 +402,7 @@ export class AdminDashboardController {
     try {
       const [pendingApprovalsRow] = await this.dataSource
         .query(
-          `SELECT COUNT(*)::int AS n FROM approval_requests WHERE status = 'PENDING'`,
+          `SELECT COUNT(*)::int AS n FROM approval_requests WHERE status = 'PENDING' AND request_type <> 'DELETE_CONTRACTOR_EMPLOYEE'`,
         )
         .catch((e) => {
           this.logger.warn('approval_requests count failed', e?.message);
