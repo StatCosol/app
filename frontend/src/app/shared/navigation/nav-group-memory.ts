@@ -16,7 +16,8 @@ export function loadOpenGroups(portal: string): Set<string> {
   try {
     const raw = storage()?.getItem(PREFIX + portal);
     const parsed = raw ? JSON.parse(raw) : [];
-    return new Set(Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === 'string') : []);
+    const valid = Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === 'string') : [];
+    return new Set(valid.slice(-1));
   } catch { return new Set(); }
 }
 

@@ -1,5 +1,5 @@
 import { MenuRegistry } from '../../../shared/navigation/menu-registry';
-import { loadOpenGroups, toggleRememberedGroup } from '../../../shared/navigation/nav-group-memory';
+import { applyRememberedGroups, toggleRememberedGroup } from '../../../shared/navigation/nav-group-memory';
 import { Component, Input, Output, EventEmitter, OnDestroy, ChangeDetectionStrategy, inject } from '@angular/core';
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 
@@ -479,16 +479,7 @@ export class AccountsSidebarComponent implements OnDestroy {
   }
 
   private syncExpandedWithRoute(url: string): void {
-    const openGroups = loadOpenGroups('accounts');
-    let matched = false;
-    this.navGroups.forEach(g => {
-      const match = g.items.some(item => url.startsWith(item.route));
-      g.expanded = match || openGroups.has(g.label);
-      if (match) matched = true;
-    });
-    if (!matched) {
-      this.navGroups.forEach(g => g.expanded = openGroups.has(g.label));
-    }
+    applyRememberedGroups('accounts', this.navGroups, g => g.items.some(item => url.startsWith(item.route)));
     this.menuRegistry?.publish(this.navGroups);
   }
 
