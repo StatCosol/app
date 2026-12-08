@@ -54,6 +54,9 @@ interface Draft {
   remarks: string;
   decision: string;
   verified: boolean;
+  baseRemarks: string;
+  baseDecision: string;
+  baseVerified: boolean;
   description: string;
   location: string;
   file: File | null;
@@ -69,7 +72,9 @@ interface Draft {
 export class AuditFieldworkComponent implements OnChanges, OnDestroy {
   @Input({ required: true }) auditId = '';
   @Input() auditor = false;
+  @Input() refreshToken = 0;
   @Output() changed = new EventEmitter<void>();
+  @Output() logObservation = new EventEmitter<AuditPoint>();
   audit: any = null;
   items: AuditPoint[] = [];
   canEdit = false;
@@ -100,7 +105,11 @@ export class AuditFieldworkComponent implements OnChanges, OnDestroy {
     private cdr: ChangeDetectorRef,
     @Optional() private host?: ElementRef<HTMLElement>,
   ) {}
-  ngOnChanges() {
+  ngOnChanges(changes?: Record<string, any>) {
+    if (changes && changes['refreshToken'] && !changes['auditId'] && !changes['auditor']) {
+      this.load();
+      return;
+    }
     this.generation++;
     this.requests.unsubscribe();
     this.requests = new Subscription();
@@ -127,7 +136,13 @@ export class AuditFieldworkComponent implements OnChanges, OnDestroy {
     return this.visible.find((i) => i.id === this.selectedId);
   }
   get visibleEvidence() {
-    return (this.selected?.evidence || []).filter(file => !this.evidenceFilter || file.id === this.evidenceFilter);
+    return [...(this.selected?.evidence || [])]
+      .filter(file => !this.evidenceFilter || file.id === this.evidenceFilter)
+      .sort((a: any, b: any) =>
+        (Number(b.revision || 0) - Number(a.revision || 0)) ||
+        String(b.createdAt || '').localeCompare(String(a.createdAt || '')) ||
+        String(b.id || '').localeCompare(String(a.id || '')),
+      );
   }
   changeFilters() {
     this.closePreview();
@@ -204,21 +219,43 @@ export class AuditFieldworkComponent implements OnChanges, OnDestroy {
         this.canEdit = r.canEdit;
         this.availablePoints = r.availablePoints || 0;
         for (const i of this.items) {
+          const serverRemarks = i.remarks || '';
+          const serverDecision = ['PENDING', 'UPLOADED'].includes(i.status) ? 'PENDING' : i.status;
+          const serverVerified = Boolean(i.automationReviewed);
           const draft = this.drafts[i.id];
-          if (draft && draft.revision !== i.revision) {
-            draft.revision = i.revision;
-            draft.decision = 'PENDING';
-            draft.verified = false;
+          if (draft) {
+            if (draft.revision !== i.revision) {
+              draft.revision = i.revision;
+              draft.decision = 'PENDING';
+              draft.verified = false;
+              draft.baseDecision = 'PENDING';
+              draft.baseVerified = false;
+            } else if (
+              draft.remarks === draft.baseRemarks &&
+              draft.decision === draft.baseDecision &&
+              draft.verified === draft.baseVerified
+            ) {
+              draft.remarks = serverRemarks;
+              draft.decision = serverDecision;
+              draft.verified = serverVerified;
+              draft.baseRemarks = serverRemarks;
+              draft.baseDecision = serverDecision;
+              draft.baseVerified = serverVerified;
+            }
+          } else {
+            this.drafts[i.id] = {
+              revision: i.revision,
+              remarks: serverRemarks,
+              decision: serverDecision,
+              verified: serverVerified,
+              baseRemarks: serverRemarks,
+              baseDecision: serverDecision,
+              baseVerified: serverVerified,
+              description: '',
+              location: '',
+              file: null,
+            };
           }
-          this.drafts[i.id] ??= {
-            revision: i.revision,
-            remarks: i.remarks || '',
-            decision: ['PENDING', 'UPLOADED'].includes(i.status) ? 'PENDING' : i.status,
-            verified: i.automationReviewed,
-            description: '',
-            location: '',
-            file: null,
-          };
         }
         if (!this.selected) {
           this.closePreview();

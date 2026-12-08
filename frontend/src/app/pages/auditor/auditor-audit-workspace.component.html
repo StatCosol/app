@@ -455,7 +455,7 @@
 <p class="comparison-help">Payroll comparison is optional and requires your verification. Scanned English PDFs: up to 5 pages and 10 MB. Review larger or unclear documents manually.</p>
 @let contractorRows = filteredContractorDocuments;
 <div class="document-list">
- @for (doc of contractorRows; track doc; let docIndex = $index) {
+ @for (doc of contractorRows; track doc.id; let docIndex = $index) {
   @if (startsContractorBlock(contractorRows, docIndex)) {
    <h3 class="document-contractor-heading">{{ doc.contractorName || 'No contractor specified' }} <span>{{ contractorBlockSummary(contractorRows, doc) }}</span></h3>
   }
@@ -552,7 +552,7 @@
       </section>
 
       }
-      <section class="card"><h2>Audit-specific evidence & site inspections</h2><p>Evidence for individual checklist points is in the evidence workspace, not repeated in these document queues.</p><button type="button" class="standard-action btn btn-primary" (click)="activeTab = 'checklist'">Open evidence & site inspection</button></section>
+      <section class="card"><h2>Audit-specific evidence & site inspections</h2><p>Evidence for individual checklist points is in the evidence workspace, not repeated in these document queues.</p><button type="button" class="standard-action btn btn-primary" (click)="switchTab('checklist')">Open evidence & site inspection</button></section>
 
       @if (documentGroup === 'SUPPORTING' && filteredEvidenceRows.length > 0) {
 <section class="card mb-5">
@@ -1141,7 +1141,7 @@
 
 <ng-template #auditChecklist>
  @if(auditId){<app-audit-copilot-panel [auditId]="auditId" [mode]="auditMode" [canEdit]="copilotAvailable" (applied)="onCopilotApplied()" />
- @for (v of [fieldworkVersion]; track v) {<app-audit-fieldwork [auditId]="auditId" [auditor]="true" (changed)="loadChecklist()" />}}
+ <app-audit-fieldwork [auditId]="auditId" [auditor]="true" [refreshToken]="fieldworkVersion" (changed)="loadChecklist()" (logObservation)="openObservationFromFieldwork($event)" />}
 </ng-template>
 
 @if (preview; as file) { <app-audit-file-preview [request]="file" (closed)="preview = null" /> }

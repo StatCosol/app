@@ -361,7 +361,14 @@
                     [disabled]="!canEdit || busy || loading || !!reviewBlocker || draft.decision === 'PENDING'"
                   >
                     Save and next point
-                  </button></span
+                  </button>@if (auditor && point.status === 'NON_COMPLIED') {<button
+                    type="button"
+                    class="fw-button"
+                    (click)="logObservation.emit(point)"
+                    [disabled]="busy || loading"
+                  >
+                    Log observation
+                  </button>}</span
                 >
               </div>
               @if (noEvidenceWarning) {
