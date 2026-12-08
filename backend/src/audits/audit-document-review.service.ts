@@ -798,34 +798,45 @@ export class AuditDocumentReviewService {
     const docTypeNorm = normalize(docType);
     const fileNameNorm = normalize(fileName);
 
-    // Match: exact docType, word-by-word overlap (handles "PF_CHALLAN" → "pf monthly challan"), or filename
-    const matched = pendingItems.find((item) => {
-      if (item.evidenceRevision > 0) return false;
-      const labelNorm = normalize(item.itemLabel);
-      const itemDocTypeNorm = normalize(item.docType ?? '');
-      // 1. Exact docType match (works when checklist item has docType set)
-      if (itemDocTypeNorm && docTypeNorm && itemDocTypeNorm === docTypeNorm)
-        return true;
-      // 2. All words of docType found individually in label words (e.g. "pf challan" ⊆ words of "pf monthly challan")
-      const dtWords = wordsOf(docTypeNorm).map(stem);
-      const lblWordSet = new Set(wordsOf(labelNorm).map(stem));
-      if (dtWords.length > 0 && dtWords.every((w) => lblWordSet.has(w)))
-        return true;
-      // 3. All words of label found in docType words (handles short labels that are subsets of docType)
-      const lblWords = wordsOf(labelNorm).map(stem);
-      const dtWordSet = new Set(wordsOf(docTypeNorm).map(stem));
-      if (lblWords.length > 0 && lblWords.every((w) => dtWordSet.has(w)))
-        return true;
-      // 4. All significant label words appear in the uploaded filename
-      if (
-        fileNameNorm &&
-        wordsOf(labelNorm)
-          .filter((w) => w.length > 3)
-          .every((w) => fileNameNorm.includes(w))
-      )
-        return true;
-      return false;
-    });
+    // Match: for NON_COMPLIED items, only recover the item explicitly linked to THIS document;
+    // otherwise match by exact docType, word-by-word overlap, or filename.
+    const linkedRecovery = pendingItems.find(
+      (item) =>
+        item.evidenceRevision <= 0 &&
+        item.status === 'NON_COMPLIED' &&
+        item.linkedDocId === docId &&
+        item.linkedDocTable === sourceTable,
+    );
+    const matched =
+      linkedRecovery ||
+      pendingItems.find((item) => {
+        if (item.evidenceRevision > 0) return false;
+        if (item.status === 'NON_COMPLIED') return false;
+        const labelNorm = normalize(item.itemLabel);
+        const itemDocTypeNorm = normalize(item.docType ?? '');
+        // 1. Exact docType match (works when checklist item has docType set)
+        if (itemDocTypeNorm && docTypeNorm && itemDocTypeNorm === docTypeNorm)
+          return true;
+        // 2. All words of docType found individually in label words (e.g. "pf challan" ⊆ words of "pf monthly challan")
+        const dtWords = wordsOf(docTypeNorm).map(stem);
+        const lblWordSet = new Set(wordsOf(labelNorm).map(stem));
+        if (dtWords.length > 0 && dtWords.every((w) => lblWordSet.has(w)))
+          return true;
+        // 3. All words of label found in docType words (handles short labels that are subsets of docType)
+        const lblWords = wordsOf(labelNorm).map(stem);
+        const dtWordSet = new Set(wordsOf(docTypeNorm).map(stem));
+        if (lblWords.length > 0 && lblWords.every((w) => dtWordSet.has(w)))
+          return true;
+        // 4. All significant label words appear in the uploaded filename
+        if (
+          fileNameNorm &&
+          wordsOf(labelNorm)
+            .filter((w) => w.length > 3)
+            .every((w) => fileNameNorm.includes(w))
+        )
+          return true;
+        return false;
+      });
 
     if (!matched) return;
 

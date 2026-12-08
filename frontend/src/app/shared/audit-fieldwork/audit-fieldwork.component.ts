@@ -54,6 +54,9 @@ interface Draft {
   remarks: string;
   decision: string;
   verified: boolean;
+  baseRemarks: string;
+  baseDecision: string;
+  baseVerified: boolean;
   description: string;
   location: string;
   file: File | null;
@@ -216,21 +219,43 @@ export class AuditFieldworkComponent implements OnChanges, OnDestroy {
         this.canEdit = r.canEdit;
         this.availablePoints = r.availablePoints || 0;
         for (const i of this.items) {
+          const serverRemarks = i.remarks || '';
+          const serverDecision = ['PENDING', 'UPLOADED'].includes(i.status) ? 'PENDING' : i.status;
+          const serverVerified = Boolean(i.automationReviewed);
           const draft = this.drafts[i.id];
-          if (draft && draft.revision !== i.revision) {
-            draft.revision = i.revision;
-            draft.decision = 'PENDING';
-            draft.verified = false;
+          if (draft) {
+            if (draft.revision !== i.revision) {
+              draft.revision = i.revision;
+              draft.decision = 'PENDING';
+              draft.verified = false;
+              draft.baseDecision = 'PENDING';
+              draft.baseVerified = false;
+            } else if (
+              draft.remarks === draft.baseRemarks &&
+              draft.decision === draft.baseDecision &&
+              draft.verified === draft.baseVerified
+            ) {
+              draft.remarks = serverRemarks;
+              draft.decision = serverDecision;
+              draft.verified = serverVerified;
+              draft.baseRemarks = serverRemarks;
+              draft.baseDecision = serverDecision;
+              draft.baseVerified = serverVerified;
+            }
+          } else {
+            this.drafts[i.id] = {
+              revision: i.revision,
+              remarks: serverRemarks,
+              decision: serverDecision,
+              verified: serverVerified,
+              baseRemarks: serverRemarks,
+              baseDecision: serverDecision,
+              baseVerified: serverVerified,
+              description: '',
+              location: '',
+              file: null,
+            };
           }
-          this.drafts[i.id] ??= {
-            revision: i.revision,
-            remarks: i.remarks || '',
-            decision: ['PENDING', 'UPLOADED'].includes(i.status) ? 'PENDING' : i.status,
-            verified: i.automationReviewed,
-            description: '',
-            location: '',
-            file: null,
-          };
         }
         if (!this.selected) {
           this.closePreview();
