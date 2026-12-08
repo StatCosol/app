@@ -507,7 +507,10 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
       },
     ];
 
-    return tabs.filter((tab) => tab.show !== false).sort((a, b) => Number(b.key === 'checklist') - Number(a.key === 'checklist'));
+    const visible = tabs.filter((tab) => tab.show !== false);
+    return this.auditMode === 'OFFLINE'
+      ? visible.sort((a, b) => Number(b.key === 'checklist') - Number(a.key === 'checklist'))
+      : visible;
   }
 
   get reviewedDocumentCount(): number {

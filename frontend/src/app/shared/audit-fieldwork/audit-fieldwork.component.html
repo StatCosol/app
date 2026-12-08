@@ -167,7 +167,7 @@
             >
               <span class="point-title">{{ item.itemLabel }}</span
               ><span class="point-meta"
-                ><span class="status" [attr.data-status]="item.status">{{
+                ><span class="status" [attr.data-status]="readyForReview(item) ? 'UPLOADED' : item.status">{{
                   pointLabel(item)
                 }}</span
                 ><span
@@ -180,14 +180,14 @@
           }
         </div>
       </aside>
-      <main class="point-detail">
+      <section class="point-detail" aria-label="Selected audit point">
         @if (selected; as point) {
           <header class="detail-heading">
             <div>
               <span class="eyebrow">{{ label(point.kind) }}</span>
               <h3>{{ point.itemLabel }}</h3>
             </div>
-            <span class="status" [attr.data-status]="point.status">{{ pointLabel(point) }}</span>
+            <span class="status" [attr.data-status]="readyForReview(point) ? 'UPLOADED' : point.status">{{ pointLabel(point) }}</span>
           </header>
           @if (point.status === 'NON_COMPLIED') {
             <div class="notice warning">
@@ -413,7 +413,7 @@
             {{ items.length ? 'No audit point matches these filters. Change the search or filter to select a point.' : 'No audit points are available. The assigned auditor can add the review criteria.' }}
           </p>
         }
-      </main>
+      </section>
     </div>
   }
 </section>

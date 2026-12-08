@@ -101,7 +101,7 @@ import { HeaderSearchComponent } from '../../../shared/components/header-search/
     .auditor-content {
       min-height: calc(100vh - 56px);
       width: 100%;
-      max-width: 80rem;
+      max-width: 96rem;
       margin: 0 auto;
       padding: 1.25rem 0.75rem;
     }
