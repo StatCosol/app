@@ -1,35 +1,39 @@
-@if (!loading && task) {
-<div class="max-w-7xl mx-auto px-4 sm:px-6 py-6">
-  <!-- Page Header Card -->
-  <div class="contractor-card mb-6">
-    <div class="flex items-start justify-between">
-      <div class="flex-grow">
-        <h1 class="text-xl font-bold text-gray-900 mb-2">{{ task.compliance?.title || 'Compliance Task' }}</h1>
-        <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-gray-600">
-          <span class="flex items-center gap-1">
-            <svg class="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"/>
-            </svg>
-            {{ task.branch?.branchName || '-' }}
-          </span>
-          <span class="text-gray-300">|</span>
-          <span class="flex items-center gap-1">
-            <svg class="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/>
-            </svg>
-            Due: {{ task.dueDate }}
-          </span>
-          @if (task.client?.clientName) {
-<span class="text-gray-300">|</span>
-}
-          @if (task.client?.clientName) {
-<span>{{ task.client.clientName }}</span>
-}
-        </div>
-      </div>
-      <ui-status-badge [status]="task.status"></ui-status-badge>
+@if (!loading && loadError) {
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-5">
+    <ui-page-header
+      eyebrow="CONTRACTOR WORKSPACE"
+      title="Compliance Task"
+      [breadcrumbs]="[{ label: 'Dashboard', route: '/contractor/dashboard' }, { label: 'My Workboard', route: '/contractor/tasks' }, { label: 'Task Detail' }]">
+    </ui-page-header>
+    <div role="alert" class="bg-white rounded-2xl border border-red-200 p-8 text-center space-y-3">
+      <p class="text-sm font-medium text-red-700">{{ loadError }}</p>
+      <button type="button" (click)="load()"
+              class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold bg-slate-900 text-white hover:bg-slate-800 transition">
+        <ui-icon name="refresh" [size]="14"></ui-icon>
+        <span>Retry</span>
+      </button>
     </div>
   </div>
+} @else if (!loading && task) {
+<div class="max-w-7xl mx-auto px-4 sm:px-6 py-6">
+  <ui-page-header
+    eyebrow="CONTRACTOR WORKSPACE"
+    [title]="task.compliance?.title || 'Compliance Task'"
+    [subtitle]="(task.branch?.branchName || '-') + ' · Due: ' + (task.dueDate || '—') + (task.client?.clientName ? ' · ' + task.client.clientName : '')"
+    [breadcrumbs]="[{ label: 'Dashboard', route: '/contractor/dashboard' }, { label: 'My Workboard', route: '/contractor/tasks' }, { label: task.compliance?.title || 'Task Detail' }]">
+    <ui-status-badge [status]="task.status"></ui-status-badge>
+    <button type="button" (click)="load()"
+            class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 shadow-xs transition">
+      <ui-icon name="refresh" [size]="14"></ui-icon>
+      <span>Refresh</span>
+    </button>
+  </ui-page-header>
+
+  @if (actionError) {
+    <div role="alert" class="mb-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+      {{ actionError }}
+    </div>
+  }
 
   <!-- Progress Stepper -->
   <div class="contractor-stepper mb-6">

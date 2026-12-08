@@ -1,8 +1,17 @@
 <div class="max-w-7xl mx-auto px-4 sm:px-6 py-6">
   <ui-page-header
+    eyebrow="CONTRACTOR WORKSPACE"
     [title]="typeFilter === 'AUDIT' ? 'Audit Documents' : 'My Workboard'"
     [description]="typeFilter === 'AUDIT' ? 'Select an assigned audit, confirm its branch and period, then upload evidence or correct a rejected file. Monthly statutory uploads are under Tasks.' : 'Upload monthly statutory documents by branch and month. Use Audit Documents for evidence requested for an assigned audit.'"
-    icon="clipboard-list">
+    [breadcrumbs]="[{ label: 'Dashboard', route: '/contractor/dashboard' }, { label: typeFilter === 'AUDIT' ? 'Audit Documents' : 'My Workboard' }]">
+    <button
+      type="button"
+      (click)="load()"
+      [disabled]="loading || actionBusy || auditDocUploading"
+      class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 shadow-xs transition disabled:opacity-50">
+      <ui-icon name="refresh" [size]="14"></ui-icon>
+      <span>Refresh</span>
+    </button>
   </ui-page-header>
   @if (typeFilter === 'AUDIT') {
     <div class="task-center-card filter-panel">
@@ -14,9 +23,12 @@
   }
 
   @if (loadErrors.length) {
-    <div role="alert" class="mb-4 rounded border border-amber-300 bg-amber-50 p-3">
-      Could not refresh: {{ loadErrors.join(', ') }}. Previously loaded items may be out of date.
-      <button type="button" (click)="load()" [disabled]="loading || actionBusy || auditDocUploading" class="compact-action" title="Retry" aria-label="Retry" data-action-label="Retry" data-action-icon="refresh"><ui-icon name="refresh" [size]="20" /></button>
+    <div role="alert" class="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 flex items-center justify-between gap-4">
+      <span>Could not refresh: {{ loadErrors.join(', ') }}. Previously loaded items may be out of date.</span>
+      <button type="button" (click)="load()" [disabled]="loading || actionBusy || auditDocUploading" class="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white border border-amber-300 text-amber-900 hover:bg-amber-100 transition disabled:opacity-50" aria-label="Retry">
+        <ui-icon name="refresh" [size]="14" />
+        <span>Retry</span>
+      </button>
     </div>
   }
 
@@ -152,7 +164,13 @@
 }
 
     @if (checklistError) {
-      <div role="alert">Could not load this checklist. <button type="button" (click)="reloadChecklist()" class="compact-action" title="Retry" aria-label="Retry" data-action-label="Retry" data-action-icon="refresh"><ui-icon name="refresh" [size]="20" /></button></div>
+      <div role="alert" class="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 flex items-center justify-between gap-4">
+        <span>Could not load this checklist.</span>
+        <button type="button" (click)="reloadChecklist()" class="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white border border-red-200 text-red-700 hover:bg-red-100 transition" aria-label="Retry">
+          <ui-icon name="refresh" [size]="14" />
+          <span>Retry</span>
+        </button>
+      </div>
     }
     @if (!checklistLoading && !checklistError) {
 <div class="checklist-items">

@@ -4,8 +4,9 @@
   </div>
   <header class="page-heading runs-heading mb-6">
     <div class="runs-heading-copy">
-      <h1 class="text-2xl font-semibold text-gray-900 tracking-tight">Payroll Runs Console</h1>
-      <p class="mt-1 text-sm text-gray-500">Step-based payroll execution console with import status, validation exceptions, preview totals, approval, publish, and rerun controls</p>
+      <p class="text-[11px] font-bold uppercase tracking-[0.09em] text-brand-700 mb-1">PAYROLL EXECUTION</p>
+      <h1 class="text-2xl font-bold text-slate-900 tracking-tight">Payroll Runs Console</h1>
+      <p class="mt-1 text-sm text-slate-500">Step-based payroll execution console with import status, validation exceptions, preview totals, approval, publish, and rerun controls</p>
     </div>
     <div class="runs-heading-actions">
       <div
@@ -42,8 +43,8 @@
             <option [ngValue]="year">{{ year }}</option>
           }
         </select>
-      <ui-button variant="primary" size="sm" (clicked)="createRun()" [disabled]="creatingRun" icon="plus" [iconOnly]="true" label="+ New Run">
-        {{ creatingRun ? 'Creating...' : '+ New Run' }}
+      <ui-button variant="primary" size="sm" (clicked)="createRun()" [disabled]="creatingRun" icon="plus">
+        {{ creatingRun ? 'Creating...' : 'New Run' }}
       </ui-button>
         </div>
         </div>
@@ -97,8 +98,8 @@
         />
       </div>
     <div class="filter-actions attached-actions">
-      <ui-button variant="primary" size="sm" (clicked)="applyFilters()" icon="search" [iconOnly]="true" label="Apply">Apply</ui-button>
-      <ui-button variant="ghost" size="sm" (clicked)="clearFilters()" icon="undo" [iconOnly]="true" label="Reset">Reset</ui-button>
+      <ui-button variant="primary" size="sm" (clicked)="applyFilters()" icon="search">Apply</ui-button>
+      <ui-button variant="ghost" size="sm" (clicked)="clearFilters()" icon="undo">Reset</ui-button>
     </div>
       </div>
     </div>
