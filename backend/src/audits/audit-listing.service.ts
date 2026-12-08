@@ -719,10 +719,14 @@ export class AuditListingService {
     const clauses: string[] = [
       'a.assigned_auditor_id = $1',
       "a.status != 'CANCELLED'",
+      actualAuditSql('a'),
     ];
     const params: any[] = [user.userId];
 
-    const p = () => `$${params.length + 1}`;
+    const pushParam = (val: unknown) => {
+      params.push(val);
+      return `$${params.length}`;
+    };
 
     const today = operationalDate();
 
@@ -743,20 +747,16 @@ export class AuditListingService {
     }
 
     if (filters.clientId) {
-      params.push(filters.clientId);
-      clauses.push(`a.client_id = ${p()}`);
+      clauses.push(`a.client_id = ${pushParam(filters.clientId)}`);
     }
     if (filters.auditType) {
-      params.push(filters.auditType);
-      clauses.push(`a.audit_type = ${p()}`);
+      clauses.push(`a.audit_type = ${pushParam(filters.auditType)}`);
     }
     if (filters.fromDate) {
-      params.push(filters.fromDate);
-      clauses.push(`a.due_date >= ${p()}`);
+      clauses.push(`a.due_date >= ${pushParam(filters.fromDate)}`);
     }
     if (filters.toDate) {
-      params.push(filters.toDate);
-      clauses.push(`a.due_date <= ${p()}`);
+      clauses.push(`a.due_date <= ${pushParam(filters.toDate)}`);
     }
 
     const where = clauses.map((c) => `(${c})`).join(' AND ');
@@ -773,7 +773,7 @@ export class AuditListingService {
               CASE
                 WHEN (SELECT COUNT(*) FROM audit_checklist_items ci WHERE ci.audit_id = a.id) = 0 THEN 0
                 ELSE ROUND(
-                  100.0 * (SELECT COUNT(*) FROM audit_checklist_items ci WHERE ci.audit_id = a.id AND ci.status IN ('REVIEWED','APPROVED'))
+                  100.0 * (SELECT COUNT(*) FROM audit_checklist_items ci WHERE ci.audit_id = a.id AND ci.status IN ('COMPLIED','NON_COMPLIED','NOT_APPLICABLE'))
                   / (SELECT COUNT(*) FROM audit_checklist_items ci WHERE ci.audit_id = a.id)
                 )
               END::int AS "progressPct"
@@ -783,7 +783,8 @@ export class AuditListingService {
        WHERE ${where}
        ORDER BY
          CASE WHEN a.status = 'IN_PROGRESS' THEN 0 ELSE 1 END,
-         a.due_date ASC NULLS LAST
+         a.due_date ASC NULLS LAST,
+         a.id DESC
        LIMIT 50`,
       params,
     );

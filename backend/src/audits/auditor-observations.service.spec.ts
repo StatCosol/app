@@ -132,14 +132,18 @@ describe('AuditXpert assignment and verification boundaries', () => {
     const x = setup();
     (x.observations as any).create = jest.fn((o) => o);
     x.observations.findOne.mockResolvedValue({ sequenceNumber: 4 });
-    x.audits.query.mockImplementation(async (sql: string) =>
-      sql.includes('FROM audit_checklist_items i')
-        ? [
-            { id: 'point-a', item_label: 'Fire NOC', remarks: ' Expired ' },
-            { id: 'point-b', item_label: 'Form XII', remarks: null },
-          ]
-        : [],
-    );
+    x.audits.query.mockImplementation(async (sql: string) => {
+      if (sql.includes('FROM audit_checklist_items i')) {
+        return [
+          { id: 'point-a', item_label: 'Fire NOC', remarks: ' Expired ' },
+          { id: 'point-b', item_label: 'Form XII', remarks: null },
+        ];
+      }
+      if (sql.includes('MAX(sequence_number)')) {
+        return [{ max_seq: 4 }];
+      }
+      return [];
+    });
     const result: any = await x.service.createFromChecklistPoints(
       user,
       'audit-a',

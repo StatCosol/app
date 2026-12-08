@@ -901,9 +901,19 @@ export class AuditDocumentReviewService {
     };
     const actRef = actMap[audit.auditType] || 'Applicable Labour Laws';
 
+    const seqRows: Array<{ max_seq: number | null }> =
+      await this.dataSource.query(
+        `SELECT COALESCE(MAX(sequence_number), 0)::int AS max_seq
+           FROM audit_observations
+          WHERE audit_id = $1`,
+        [auditId],
+      );
+    const sequenceNumber = Number(seqRows?.[0]?.max_seq || 0) + 1;
+
     const obs = this.observationRepo.create({
       auditId,
       checklistItemId,
+      sequenceNumber,
       observation: observationText,
       complianceRequirements: actRef,
       recommendation: `Ensure ${docLabel} is obtained, renewed, and maintained as required.`,

@@ -301,12 +301,12 @@ describe('Audit document review scope and remarks', () => {
     point = [];
     existing = [];
     await run();
-    expect(query).toHaveBeenLastCalledWith(
+    expect(query).toHaveBeenCalledWith(
       expect.stringContaining('left(observation, length($2)) = $2'),
       ['audit-a', 'PF found Non-Compliant.'],
     );
     expect(observationRepo.save).toHaveBeenLastCalledWith(
-      expect.objectContaining({ checklistItemId: null }),
+      expect.objectContaining({ checklistItemId: null, sequenceNumber: 1 }),
     );
   });
 });

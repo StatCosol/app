@@ -277,6 +277,7 @@ describe('Audit fieldwork', () => {
     c.load();
     c.select(c.items[1]);
     c.draft.remarks = 'Last point checked';
+    c.draft.decision = 'COMPLIED';
     c.saveReview(true);
     expect(c.selectedId).toBe('z');
     expect(c.message).toContain('No other points');
@@ -364,6 +365,29 @@ describe('Mapped evidence review readiness', () => {
       expect(c.pointLabel(item)).toBe(label);
       expect(c.readyForReview(item)).toBe(false);
     }
+    c.ngOnDestroy();
+  });
+  it('blocks saving unverified automated suggestions and advancing while decision is PENDING', () => {
+    const { c, http } = setup();
+    http.get.mockReturnValue(
+      of(response([{ ...point('p1'), automatedRemarks: 'Check register signature' } as any, point('p2')])),
+    );
+    c.load();
+    c.draft.remarks = 'Checked register on site';
+    c.draft.decision = 'COMPLIED';
+    expect(c.reviewBlocker).toContain('generated suggestions');
+    c.saveReview();
+    expect(http.post).not.toHaveBeenCalled();
+
+    c.draft.verified = true;
+    c.draft.decision = 'PENDING';
+    c.saveReview(true);
+    expect(http.post).not.toHaveBeenCalled();
+    expect(c.error).toContain('Select a decision');
+
+    c.draft.decision = 'COMPLIED';
+    c.saveReview(true);
+    expect(http.post).toHaveBeenCalledTimes(1);
     c.ngOnDestroy();
   });
 });

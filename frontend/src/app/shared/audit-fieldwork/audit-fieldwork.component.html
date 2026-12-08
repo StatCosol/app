@@ -317,7 +317,7 @@
                 <small>Review all attached evidence before saving</small>
               </div>
               @if (point.automatedRemarks) {
-                <details>
+                <details [open]="!draft.verified">
                   <summary>Generated suggestions</summary>
                   <p>{{ point.automatedRemarks }}</p>
                   <label class="checkbox"
@@ -351,14 +351,14 @@
                     type="button"
                     class="fw-button"
                     (click)="saveReview()"
-                    [disabled]="!canEdit || busy || loading || draft.remarks.trim().length < 5"
+                    [disabled]="!canEdit || busy || loading || !!reviewBlocker"
                   >
                     Save</button
                   ><button
                     type="button"
                     class="fw-button primary"
                     (click)="saveReview(true)"
-                    [disabled]="!canEdit || busy || loading || draft.remarks.trim().length < 5"
+                    [disabled]="!canEdit || busy || loading || !!reviewBlocker || draft.decision === 'PENDING'"
                   >
                     Save and next point
                   </button></span

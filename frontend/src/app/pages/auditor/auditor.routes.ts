@@ -54,7 +54,7 @@ export const AUDITOR_ROUTES: Routes = [
       { path: 'entry', loadComponent: () => import('./auditor-statutory-entry.component').then(m => m.AuditorStatutoryEntryComponent), canDeactivate: [(component: {canLeave:()=>boolean}) => component.canLeave()] },
       { path: 'my-work', loadComponent: () => import('../../shared/my-work/my-work.component').then(m => m.MyWorkComponent) },
       { path: 'dashboard', loadComponent: AuditorDashboardComponent },
-      { path: 'conduct-audit', loadComponent: () => import('../../shared/audit-schedules/audit-schedules.component').then(m => m.AuditSchedulesComponent) },
+      { path: 'conduct-audit', loadComponent: () => import('./auditor-entry.component').then(m => m.AuditorEntryComponent) },
       { path: 'new-audit', loadComponent: () => import('./auditor-entry.component').then(m => m.AuditorEntryComponent) },
       { path: 'audits/:auditId/workspace', loadComponent: AuditorAuditCockpitPageComponent },
       { path: 'audits/list', loadComponent: AuditorAuditsComponent },
