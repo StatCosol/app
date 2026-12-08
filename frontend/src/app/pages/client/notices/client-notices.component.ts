@@ -5,18 +5,31 @@ import { Subject, Subscription, finalize, takeUntil, timeout } from 'rxjs';
 import { PageHeaderComponent } from '../../../shared/ui/page-header/page-header.component';
 import { LoadingSpinnerComponent } from '../../../shared/ui/loading-spinner/loading-spinner.component';
 import { EmptyStateComponent } from '../../../shared/ui/empty-state/empty-state.component';
+import { FilterBarComponent } from '../../../shared/ui/filter-bar/filter-bar.component';
 import { NoticesService, Notice, NoticeKpis } from '../../../core/notices.service';
 
 @Component({
   standalone: true,
   selector: 'app-client-notices',
-  imports: [CommonModule, FormsModule, PageHeaderComponent, LoadingSpinnerComponent, EmptyStateComponent],
+  imports: [CommonModule, FormsModule, PageHeaderComponent, LoadingSpinnerComponent, EmptyStateComponent, FilterBarComponent],
   changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <div class="max-w-[1400px] mx-auto p-4">
-      <ui-page-header title="Notices & Inspections" subtitle="View department notices, show-cause orders, and response status"></ui-page-header>
+      <ui-page-header
+        eyebrow="CLIENT COMPLIANCE"
+        title="Notices & Inspections"
+        subtitle="View department notices, show-cause orders, and response status"
+        icon="bell"
+        [badge]="kpis ? kpis.total + ' Total' : ''"
+        [badgeTone]="(kpis?.overdue ?? 0) > 0 ? 'red' : 'default'">
+      </ui-page-header>
 
-      @if (kpiError) { <p role="alert">{{ kpiError }} <button type="button" (click)="loadKpis()">Retry totals</button></p> }
+      @if (kpiError) {
+        <div role="alert" class="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 flex items-center justify-between gap-4">
+          <span>{{ kpiError }}</span>
+          <button type="button" (click)="loadKpis()" class="px-3 py-1.5 rounded-lg bg-white border border-red-200 text-red-700 text-xs font-semibold hover:bg-red-50 shrink-0">Retry totals</button>
+        </div>
+      }
       @if (kpis) {
 <section class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3 mb-4">
         <div class="border rounded-lg p-3 bg-white"><span class="block text-xl font-bold">{{ kpis.total }}</span><span class="text-xs text-gray-500">Total</span></div>
@@ -29,7 +42,7 @@ import { NoticesService, Notice, NoticeKpis } from '../../../core/notices.servic
       </section>
 }
 
-      <div class="flex flex-wrap gap-2 mb-4">
+      <ui-filter-bar ariaLabel="Notice filters" [activeCount]="(search ? 1 : 0) + (statusFilter ? 1 : 0) + (severityFilter ? 1 : 0)" (cleared)="search = ''; statusFilter = ''; severityFilter = ''; load()">
         <input type="text" class="workspace-search border rounded-lg px-3 py-2 text-sm flex-1 min-w-[200px]" placeholder="Search..." [(ngModel)]="search" (input)="load()" />
         <select class="border rounded-lg px-3 py-2 text-sm" [(ngModel)]="statusFilter" (change)="load()">
           <option value="">All Statuses</option>
@@ -43,12 +56,16 @@ import { NoticesService, Notice, NoticeKpis } from '../../../core/notices.servic
 <option [value]="s">{{ s }}</option>
 }
         </select>
-      </div>
-
+      </ui-filter-bar>
       @if (loading) {
 <ui-loading-spinner text="Loading notices..."></ui-loading-spinner>
 }
-      @if (listError) { <p role="alert">{{ listError }} <button type="button" (click)="load()">Retry notices</button></p> }
+      @if (listError) {
+        <div role="alert" class="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 flex items-center justify-between gap-4">
+          <span>{{ listError }}</span>
+          <button type="button" (click)="load()" class="px-3 py-1.5 rounded-lg bg-white border border-red-200 text-red-700 text-xs font-semibold hover:bg-red-50 shrink-0">Retry notices</button>
+        </div>
+      }
       @if (!loading && !listError && !notices.length) {
 <ui-empty-state title="No notices" description="No notices found for your account."></ui-empty-state>
 }

@@ -1,25 +1,33 @@
 <div class="max-w-7xl mx-auto px-4 sm:px-6 py-6">
   <!-- Header + Filters -->
   <ui-page-header
+    eyebrow="CLIENT COMPLIANCE"
     title="Contractors"
     description="Monitor contractor compliance, document uploads, and risk across all branches"
-    icon="user-group">
-    <div class="flex flex-wrap items-center gap-3">
-      <label class="flex items-center gap-2 text-sm text-gray-600">
-        <span class="text-gray-700 font-semibold">Month</span>
-        <input autocomplete="off" id="cc-month" name="month" type="month" [(ngModel)]="month" (change)="onMonthChange()" class="form-input" />
-      </label>
-      <label class="flex items-center gap-2 text-sm text-gray-600">
-        <span class="text-gray-700 font-semibold">Branch</span>
-        <select id="cc-branch-id" name="branchId" class="form-select" [(ngModel)]="branchId" (change)="onBranchChange()" [disabled]="loadingBranches">
-          <option value="">All Branches</option>
-          @for (b of branches; track b) {
-<option [value]="b.id">{{ b.branchName || b.name }}</option>
-}
-        </select>
-      </label>
-    </div>
+    icon="user-group"
+    [badge]="contractors.length ? contractors.length + (contractors.length === 1 ? ' Contractor' : ' Contractors') : ''"
+    badgeTone="default">
+    <ui-button variant="secondary" size="sm" icon="refresh" [loading]="loadingContractors" (clicked)="refreshAll()">Refresh</ui-button>
   </ui-page-header>
+
+  <ui-filter-bar ariaLabel="Contractor filters" [activeCount]="branchId ? 1 : 0" (cleared)="branchId = ''; onBranchChange()">
+    <label class="flex flex-col gap-1 text-xs text-gray-600">
+      <span class="text-[11px] font-semibold uppercase tracking-wider text-gray-500">Month</span>
+      <input autocomplete="off" id="cc-month" name="month" type="month" [(ngModel)]="month" (change)="onMonthChange()" class="form-input" />
+    </label>
+    <label class="flex flex-col gap-1 text-xs text-gray-600 min-w-[200px]">
+      <span class="text-[11px] font-semibold uppercase tracking-wider text-gray-500">Branch</span>
+      <select id="cc-branch-id" name="branchId" class="form-select" [(ngModel)]="branchId" (change)="onBranchChange()" [disabled]="loadingBranches">
+        <option value="">All Branches</option>
+        @for (b of branches; track b) {
+          <option [value]="b.id">{{ b.branchName || b.name }}</option>
+        }
+      </select>
+    </label>
+    <span slot="meta" class="text-xs font-medium text-gray-500">
+      {{ branches.length }} branch{{ branches.length === 1 ? '' : 'es' }}
+    </span>
+  </ui-filter-bar>
 
   <!-- Loading skeleton -->
   @if (hasContractorAuditModule && !overview) {

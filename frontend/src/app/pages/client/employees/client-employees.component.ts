@@ -21,6 +21,7 @@ import {
   ActionButtonComponent,
   FormInputComponent,
   FormSelectComponent,
+  FilterBarComponent,
 } from '../../../shared/ui';
 
 @Component({
@@ -38,18 +39,22 @@ import {
     ActionButtonComponent,
     FormInputComponent,
     FormSelectComponent,
+    FilterBarComponent,
   ],
   template: `
     <div class="page">
       <ui-page-header
+        eyebrow="CLIENT WORKSPACE"
         title="Employee Master"
-        description="Register and manage employees"
-        icon="users">
-        <div class="flex gap-2">
-          <ui-button variant="secondary" (clicked)="downloadEmployees()" icon="download" [iconOnly]="true" label="Download List">Download List</ui-button>
-          <ui-button variant="secondary" (clicked)="downloadAppointmentLetters()" [disabled]="downloadingLetters" icon="document" [iconOnly]="true" label="Appointment Letters">{{ downloadingLetters ? 'Generating...' : 'Appointment Letters' }}</ui-button>
-          <ui-button variant="secondary" (clicked)="showImportDialog = true" icon="upload" [iconOnly]="true" label="Import Employees">Import Employees</ui-button>
-          <ui-button variant="primary" (clicked)="addEmployee()" icon="user-plus" [iconOnly]="true" label="Register Employee">+ Register Employee</ui-button>
+        description="Register and manage employees across your organisation"
+        icon="users"
+        [badge]="total ? total + ' ' + currentListLabel : ''"
+        badgeTone="default">
+        <div class="flex flex-wrap gap-2">
+          <ui-button variant="secondary" size="sm" (clicked)="downloadEmployees()" icon="download">Download List</ui-button>
+          <ui-button variant="secondary" size="sm" (clicked)="downloadAppointmentLetters()" [disabled]="downloadingLetters" icon="document">{{ downloadingLetters ? 'Generating...' : 'Appointment Letters' }}</ui-button>
+          <ui-button variant="secondary" size="sm" (clicked)="showImportDialog = true" icon="upload">Import Employees</ui-button>
+          <ui-button variant="primary" size="sm" (clicked)="addEmployee()" icon="user-plus">Register Employee</ui-button>
         </div>
       </ui-page-header>
 
@@ -59,16 +64,16 @@ import {
         <h3 class="text-base font-semibold text-gray-900 mb-3">Bulk Import Employees</h3>
         <p class="text-sm text-gray-600 mb-3">Upload an Excel/CSV file with employee data. Download the template first to see the required format.</p>
         <div class="flex items-end gap-3 flex-wrap aligned-filter-controls">
-          <ui-button variant="secondary" (clicked)="downloadTemplate()" icon="download" [iconOnly]="true" label="Download Template">Download Template</ui-button>
+          <ui-button variant="secondary" size="sm" (clicked)="downloadTemplate()" icon="download">Download Template</ui-button>
           <div class="form-field">
             <label class="form-label" for="ce-file">File</label>
             <input id="ce-file" type="file" (change)="onImportFileSelected($event)" accept=".xlsx,.xls,.csv"
               class="text-sm border border-gray-300 rounded-lg p-2 bg-white" />
           </div>
-          <ui-button variant="primary" [disabled]="!importFile || importing" (clicked)="bulkImport()" icon="upload" [iconOnly]="true" label="Upload & Import">
+          <ui-button variant="primary" size="sm" [disabled]="!importFile || importing" (clicked)="bulkImport()" icon="upload">
             {{ importing ? 'Importing...' : 'Upload & Import' }}
           </ui-button>
-          <ui-button variant="secondary" (clicked)="showImportDialog = false">Cancel</ui-button>
+          <ui-button variant="secondary" size="sm" (clicked)="showImportDialog = false">Cancel</ui-button>
         </div>
         @if (importMsg) {
 <div class="text-sm mt-2" [class.text-green-600]="!importError" [class.text-red-600]="importError">{{ importMsg }}</div>
@@ -79,7 +84,7 @@ import {
             Wrong upload? You can revert and delete the {{ lastImportNewCount }} newly added
             employee(s) from this import. (Updated existing employees are not reverted.)
           </div>
-          <ui-button variant="danger" [disabled]="reverting" (clicked)="revertLastImport()" icon="undo" [iconOnly]="true" label="Revert this Import">
+          <ui-button variant="danger" size="sm" [disabled]="reverting" (clicked)="revertLastImport()" icon="undo">
             {{ reverting ? 'Reverting...' : 'Revert this Import' }}
           </ui-button>
         </div>
@@ -88,26 +93,40 @@ import {
 }
 
       <!-- Filters -->
-      <div class="filter-bar">
-        <ui-form-input
-          label="Search"
-          placeholder="Name or code..."
-          [(ngModel)]="searchTerm"
-          (ngModelChange)="onSearch()">
-        </ui-form-input>
-        <ui-form-select
-          label="Employment"
-          [options]="employmentOptions"
-          [(ngModel)]="employmentFilter"
-          (ngModelChange)="load()">
-        </ui-form-select>
-        <ui-form-select
-          label="Approval"
-          [options]="approvalOptions"
-          [(ngModel)]="approvalFilter"
-          (ngModelChange)="load()">
-        </ui-form-select>
-      </div>
+      <ui-filter-bar
+        ariaLabel="Employee filters"
+        [activeCount]="activeFilterCount"
+        (cleared)="resetFilters()">
+        <div class="min-w-[220px] flex-1 max-w-xs">
+          <ui-form-input
+            label="Search"
+            placeholder="Name or code..."
+            [(ngModel)]="searchTerm"
+            (ngModelChange)="onSearch()">
+          </ui-form-input>
+        </div>
+        <div class="min-w-[160px]">
+          <ui-form-select
+            label="Employment"
+            [options]="employmentOptions"
+            [(ngModel)]="employmentFilter"
+            (ngModelChange)="load()">
+          </ui-form-select>
+        </div>
+        <div class="min-w-[160px]">
+          <ui-form-select
+            label="Approval"
+            [options]="approvalOptions"
+            [(ngModel)]="approvalFilter"
+            (ngModelChange)="load()">
+          </ui-form-select>
+        </div>
+        @if (!loading && !error && employees.length > 0) {
+          <span slot="meta" class="text-xs font-medium text-gray-500">
+            {{ total }} {{ currentListLabel.toLowerCase() }}{{ total !== 1 ? 's' : '' }}
+          </span>
+        }
+      </ui-filter-bar>
 
       <!-- Loading -->
       @if (loading) {
@@ -116,16 +135,19 @@ import {
 
       <!-- Error -->
       @if (error && !loading) {
-<div
-           class="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-xl mb-6 flex items-center justify-between">
-        <div class="flex items-center gap-2">
+<div role="alert"
+           class="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-xl mb-6 flex items-center justify-between gap-4">
+        <div class="flex items-center gap-2.5 text-sm">
           <svg class="w-5 h-5 text-red-500 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                   d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
           </svg>
           <span>{{ error }}</span>
         </div>
-        <button (click)="load()" class="compact-action text-red-800 font-semibold hover:underline ml-4" title="Retry" aria-label="Retry" data-action-label="Retry" data-action-icon="refresh"><ui-icon name="refresh" [size]="20" /></button>
+        <button type="button" (click)="load()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-red-200 text-red-700 text-xs font-semibold hover:bg-red-50 transition-colors shrink-0">
+          <ui-icon name="refresh" [size]="14" />
+          <span>Retry</span>
+        </button>
       </div>
 }
 
@@ -134,15 +156,9 @@ import {
 <ui-empty-state
        
         title="No Employees"
-        description="No employees registered yet. Click '+ Register Employee' to start.">
+        description="No employees registered yet. Click 'Register Employee' to start.">
+        <ui-button slot="action" variant="primary" size="sm" icon="user-plus" (clicked)="addEmployee()">Register Employee</ui-button>
       </ui-empty-state>
-}
-
-      <!-- Total Badge -->
-      @if (!loading && !error && employees.length > 0) {
-<div class="total-badge">
-        {{ total }} {{ currentListLabel.toLowerCase() }}{{ total !== 1 ? 's' : '' }}
-      </div>
 }
 
       <!-- Employee Table -->
@@ -336,6 +352,17 @@ export class ClientEmployeesComponent implements OnInit, OnDestroy {
   ];
 
   approvalFilter = '';
+
+  get activeFilterCount(): number {
+    return (this.searchTerm.trim() ? 1 : 0) + (this.employmentFilter !== 'ACTIVE' ? 1 : 0) + (this.approvalFilter ? 1 : 0);
+  }
+
+  resetFilters(): void {
+    this.searchTerm = '';
+    this.employmentFilter = 'ACTIVE';
+    this.approvalFilter = '';
+    this.load();
+  }
 
   private searchTimeout: any;
 
