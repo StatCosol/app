@@ -29,7 +29,6 @@
   :is(button,a).btn-primary:not(.compact-action):not(.ui-icon-action),
   :is(button,a).btn-primary-sm,
   :is(button,a).btn-accent,
-  button:not([class]),
   header button[aria-label="Logout"],
   :is(button,a)[class*="role-btn-"]:not(.compact-action):not(.ui-icon-action),
   :is(button,a)[class*="role-fab-"]:not(.compact-action):not(.ui-icon-action),
