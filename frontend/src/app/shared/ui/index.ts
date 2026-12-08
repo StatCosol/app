@@ -68,3 +68,10 @@ export type { ChartCardDataset } from './chart-card/chart-card.component';
 // Dashboard Hero
 export { DashboardHeroComponent } from './dashboard-hero/dashboard-hero.component';
 export type { HeroMetric } from './dashboard-hero/dashboard-hero.component';
+
+// Filter Bar
+export { FilterBarComponent } from './filter-bar/filter-bar.component';
+
+// Slide-Over Drawer
+export { DrawerComponent } from './drawer/drawer.component';
+export type { DrawerSize } from './drawer/drawer.component';
