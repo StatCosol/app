@@ -15,7 +15,8 @@ import { AtRiskNextMonthComponent } from '../../shared/ui/at-risk-next-month/at-
 import { CcoDashboardService } from '../../core/cco-dashboard.service';
 import { ReportsService } from '../../core/reports.service';
 import {
-  PageHeaderComponent,
+  DashboardHeroComponent,
+  HeroMetric,
   ActionButtonComponent,
   StatusBadgeComponent,
   DataTableComponent,
@@ -63,7 +64,7 @@ interface OversightItem {
     AtRiskNextMonthComponent,
     CommonModule,
     FormsModule,
-    PageHeaderComponent,
+    DashboardHeroComponent,
     ActionButtonComponent,
     StatusBadgeComponent,
     DataTableComponent,
@@ -98,6 +99,12 @@ export class CcoDashboardComponent implements OnInit, OnDestroy {
   dataUnavailable = false;
   fatalError = '';
   searchTerm = '';
+  crmFilterMode: 'ALL' | 'OVERDUE' | 'ON_TRACK' = 'ALL';
+  readonly crmFilterModes: Array<{ value: 'ALL' | 'OVERDUE' | 'ON_TRACK'; label: string }> = [
+    { value: 'ALL', label: 'All CRMs' },
+    { value: 'OVERDUE', label: 'With Overdue' },
+    { value: 'ON_TRACK', label: 'On Track' },
+  ];
 
   crmOverdueChartLabels: string[] = [];
   crmOverdueChartDatasets: ChartCardDataset[] = [];
@@ -174,23 +181,58 @@ export class CcoDashboardComponent implements OnInit, OnDestroy {
     this.router.navigate(['/cco/crms-under-me']);
   }
 
+  get onTrackCrmPct(): number | null {
+    if (this.loading || this.dataUnavailable || this.fatalError) return null;
+    if (!this.crms.length) return this.data.overdueTasks === 0 ? 100 : 0;
+    const clean = this.crms.filter((c) => (Number(c.overdueCount) || 0) === 0).length;
+    return Math.round((clean / this.crms.length) * 100);
+  }
+
+  get heroMetrics(): HeroMetric[] {
+    if (this.loading || this.dataUnavailable || this.fatalError) return [];
+    return [
+      { label: 'Active CRMs', value: this.data.totalCrms, tone: 'sky' },
+      {
+        label: 'Pending Approvals',
+        value: this.data.pendingApprovals,
+        tone: this.data.pendingApprovals > 0 ? 'amber' : 'emerald',
+      },
+      {
+        label: 'Overdue Tasks',
+        value: this.data.overdueTasks,
+        tone: this.data.overdueTasks > 0 ? 'red' : 'emerald',
+      },
+      {
+        label: 'Open Escalations',
+        value: this.data.escalations,
+        tone: this.data.escalations > 0 ? 'amber' : 'emerald',
+      },
+    ];
+  }
+
+  setCrmFilterMode(mode: 'ALL' | 'OVERDUE' | 'ON_TRACK'): void {
+    this.crmFilterMode = mode;
+    this.applySearch();
+  }
+
   applySearch(): void {
     const term = (this.searchTerm || '').trim().toLowerCase();
-    if (!term) {
-      this.filteredCrms = [...this.crms];
-      this.filteredOversight = [...this.oversight];
-    } else {
-      this.filteredCrms = this.crms.filter(
-        (c) =>
-          (c.name || '').toLowerCase().includes(term) ||
-          (c.email || '').toLowerCase().includes(term),
+    this.filteredCrms = this.crms.filter((c) => {
+      if (this.crmFilterMode === 'OVERDUE' && (Number(c.overdueCount) || 0) === 0) return false;
+      if (this.crmFilterMode === 'ON_TRACK' && (Number(c.overdueCount) || 0) > 0) return false;
+      if (!term) return true;
+      return (
+        (c.name || '').toLowerCase().includes(term) ||
+        (c.email || '').toLowerCase().includes(term)
       );
-      this.filteredOversight = this.oversight.filter(
-        (o) =>
-          (o.client || '').toLowerCase().includes(term) ||
-          (o.branch || '').toLowerCase().includes(term),
-      );
-    }
+    });
+    this.filteredOversight = !term
+      ? [...this.oversight]
+      : this.oversight.filter(
+          (o) =>
+            (o.client || '').toLowerCase().includes(term) ||
+            (o.branch || '').toLowerCase().includes(term),
+        );
     this.cdr.markForCheck();
   }
 

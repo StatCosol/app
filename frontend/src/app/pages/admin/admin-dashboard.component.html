@@ -1,41 +1,41 @@
 <div class="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
-  <!-- Executive Header -->
-  <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-    <div>
-      <h1 class="text-2xl font-bold text-slate-900 tracking-tight">Admin Dashboard</h1>
-      <p class="text-sm text-slate-500 mt-0.5">
-        Platform governance, audit SLA control, assignment coverage, and system health.
-      </p>
-    </div>
-
-    <div class="flex flex-wrap items-center gap-2">
-      <div class="inline-flex rounded-lg border border-slate-200 p-1 bg-white shadow-sm" role="group" aria-label="Due soon window">
+  <!-- Modern Enterprise SaaS Hero -->
+  <ui-dashboard-hero
+    eyebrow="Platform Governance · Live"
+    title="Admin Dashboard"
+    subtitle="Platform governance, audit SLA control, assignment coverage, and system health."
+    [dotTone]="summary?.slaHealth?.status === 'RED' ? 'amber' : 'emerald'"
+    [ringValue]="summary ? summary.slaHealth.scorePct : null"
+    ringLabel="SLA Health"
+    [metrics]="heroMetrics">
+    <div slot="actions" class="flex flex-wrap items-center gap-2">
+      <div class="inline-flex rounded-xl border border-white/20 p-1 bg-white/10 backdrop-blur-sm" role="group" aria-label="Due soon window">
         <button
           type="button"
-          class="px-3 py-1.5 text-xs font-semibold rounded-md transition-colors"
-          [class.bg-brand-800]="dateRange === '7d'"
-          [class.text-white]="dateRange === '7d'"
-          [class.text-slate-600]="dateRange !== '7d'"
+          class="px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors"
+          [class.bg-white]="dateRange === '7d'"
+          [class.text-brand-900]="dateRange === '7d'"
+          [class.text-white/80]="dateRange !== '7d'"
           (click)="setRange('7d')">
-          7 Days
+          7d
         </button>
         <button
           type="button"
-          class="px-3 py-1.5 text-xs font-semibold rounded-md transition-colors"
-          [class.bg-brand-800]="dateRange === '30d'"
-          [class.text-white]="dateRange === '30d'"
-          [class.text-slate-600]="dateRange !== '30d'"
+          class="px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors"
+          [class.bg-white]="dateRange === '30d'"
+          [class.text-brand-900]="dateRange === '30d'"
+          [class.text-white/80]="dateRange !== '30d'"
           (click)="setRange('30d')">
-          30 Days
+          30d
         </button>
         <button
           type="button"
-          class="px-3 py-1.5 text-xs font-semibold rounded-md transition-colors"
-          [class.bg-brand-800]="dateRange === '90d'"
-          [class.text-white]="dateRange === '90d'"
-          [class.text-slate-600]="dateRange !== '90d'"
+          class="px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors"
+          [class.bg-white]="dateRange === '90d'"
+          [class.text-brand-900]="dateRange === '90d'"
+          [class.text-white/80]="dateRange !== '90d'"
           (click)="setRange('90d')">
-          90 Days
+          90d
         </button>
       </div>
 
@@ -49,10 +49,25 @@
         Notifications
       </ui-button>
     </div>
-  </div>
+  </ui-dashboard-hero>
 
   <!-- Filter Bar -->
-  <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm">
+  <div class="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-5 shadow-sm">
+    <div class="flex items-center justify-between gap-2 mb-3">
+      <div class="flex items-center gap-2">
+        <span class="text-xs font-bold uppercase tracking-wider text-slate-500">Portfolio Filters</span>
+        @if (activeFilterCount > 0) {
+          <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-brand-50 text-brand-700 border border-brand-200">
+            {{ activeFilterCount }} active
+          </span>
+        }
+      </div>
+      @if (activeFilterCount > 0) {
+        <button type="button" class="text-xs font-semibold text-brand-700 hover:underline" (click)="resetFilters()">
+          Clear all
+        </button>
+      }
+    </div>
     <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-4 items-end">
       <ui-form-select
         label="Client"
@@ -307,21 +322,28 @@
     }
 
     <!-- Escalations Queue -->
-    <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-      <div class="flex items-center justify-between px-6 py-4 border-b border-slate-100">
+    <div class="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
+      <div class="flex flex-wrap items-center justify-between gap-3 px-6 py-4 border-b border-slate-100">
         <div>
-          <h3 class="text-base font-semibold text-slate-900">Escalations Queue</h3>
+          <h3 class="text-base font-bold text-slate-900">Escalations Queue</h3>
           <p class="text-xs text-slate-500">Overdue audits and expired rotations requiring intervention</p>
         </div>
-        @if (summary.escalations && summary.escalations.length > 0) {
-          <span class="inline-flex items-center rounded-full px-3 py-1 text-xs font-semibold bg-red-50 text-red-700 border border-red-200">
-            {{ summary.escalations.length }} items need intervention
-          </span>
-        }
+        <div class="flex flex-wrap items-center gap-2.5">
+          @if (summary.escalations && summary.escalations.length > 0) {
+            <input
+              type="search"
+              [(ngModel)]="escalationSearch"
+              placeholder="Filter escalations..."
+              class="w-48 sm:w-56 px-3 py-1.5 text-xs border border-slate-300 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500" />
+            <span class="inline-flex items-center rounded-full px-3 py-1 text-xs font-semibold bg-red-50 text-red-700 border border-red-200">
+              {{ filteredEscalations.length }} of {{ summary.escalations.length }} items
+            </span>
+          }
+        </div>
       </div>
       <ui-data-table
         [columns]="escalationColumns"
-        [data]="summary.escalations || []"
+        [data]="filteredEscalations"
         emptyMessage="No escalations requiring intervention">
 
         <ng-template uiTableCell="clientName" let-row>

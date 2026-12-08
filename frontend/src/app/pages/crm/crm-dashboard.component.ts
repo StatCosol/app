@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, ChangeDetectorRef, Component, OnDestroy, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { Observable, Subject, forkJoin, of } from 'rxjs';
 import { catchError, finalize, switchMap, takeUntil } from 'rxjs/operators';
@@ -12,11 +13,12 @@ import {
   ActionButtonComponent,
   ChartCardComponent,
   ChartCardDataset,
+  DashboardHeroComponent,
   EmptyStateComponent,
+  HeroMetric,
   IconComponent,
   KpiTileComponent,
   LoadingSpinnerComponent,
-  PageHeaderComponent,
   StatusBadgeComponent,
 } from '../../shared/ui';
 import { AtRiskNextMonthComponent } from '../../shared/ui/at-risk-next-month/at-risk-next-month.component';
@@ -72,9 +74,10 @@ function coerceDateValue(value: unknown): string {
   standalone: true,
   imports: [
     CommonModule,
+    FormsModule,
     AtRiskNextMonthComponent,
     IconComponent,
-    PageHeaderComponent,
+    DashboardHeroComponent,
     KpiTileComponent,
     ChartCardComponent,
     ActionButtonComponent,
@@ -101,6 +104,7 @@ export class CrmDashboardComponent implements OnInit, OnDestroy {
   loading = false;
   detailLoading = false;
   errorMsg = '';
+  searchTerm = '';
 
   dueTab: DueTab = 'OVERDUE';
 
@@ -185,6 +189,63 @@ export class CrmDashboardComponent implements OnInit, OnDestroy {
     if (this.kpis.compliancePct >= 80) return 'emerald';
     if (this.kpis.compliancePct >= 50) return 'amber';
     return 'red';
+  }
+
+  get heroMetrics(): HeroMetric[] {
+    return [
+      { label: 'Assigned Clients', value: this.kpis.assignedClientsCount, tone: 'sky' },
+      {
+        label: 'Overdue Items',
+        value: this.kpis.overdueCount,
+        tone: this.kpis.overdueCount > 0 ? 'red' : 'emerald',
+      },
+      {
+        label: 'Pending Reviews',
+        value:
+          (this.kpis.pendingReviewCount || 0) +
+          (this.kpis.contractorPendingReviewCount || 0),
+        tone: 'amber',
+      },
+      {
+        label: 'Open Observations',
+        value: this.kpis.openObservationsCount,
+        tone: this.kpis.openObservationsCount > 0 ? 'red' : 'emerald',
+      },
+    ];
+  }
+
+  get filteredDueItems(): ComplianceDueItem[] {
+    const q = this.searchTerm.trim().toLowerCase();
+    if (!q) return this.dueItems;
+    return this.dueItems.filter((r) =>
+      `${r.clientName || ''} ${r.branchName || ''} ${r.complianceItem || ''}`
+        .toLowerCase()
+        .includes(q),
+    );
+  }
+
+  get filteredLowCoverage(): CrmLowCoverageResponse['items'] {
+    const q = this.searchTerm.trim().toLowerCase();
+    if (!q) return this.lowCoverage;
+    return this.lowCoverage.filter((r) =>
+      `${r.clientName || ''} ${r.branchName || ''}`.toLowerCase().includes(q),
+    );
+  }
+
+  get filteredRiskClients(): RiskClient[] {
+    const q = this.searchTerm.trim().toLowerCase();
+    if (!q) return this.riskClients;
+    return this.riskClients.filter((r) => (r.clientName || '').toLowerCase().includes(q));
+  }
+
+  get filteredUpcomingAudits(): UpcomingAudit[] {
+    const q = this.searchTerm.trim().toLowerCase();
+    if (!q) return this.upcomingAudits;
+    return this.upcomingAudits.filter((r) =>
+      `${r.auditCode || ''} ${r.auditType || ''} ${r.clientName || ''} ${r.branchName || ''}`
+        .toLowerCase()
+        .includes(q),
+    );
   }
 
   loadAll(): void {
