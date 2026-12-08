@@ -76,6 +76,7 @@ export class AuditKpiController {
       await this.accessScope.assertBranchAllowed(user, branchId);
     }
     if (user.roleCode === 'CLIENT' || user.roleCode === 'BRANCH') {
+      await this.accessScope.assertBranchAllowed(user, branchId);
       await this.branchAccess.assertBranchAccess(user.userId, branchId);
     }
     if (user.roleCode === 'CCO') {
@@ -95,6 +96,7 @@ export class AuditKpiController {
       await this.accessScope.assertBranchAllowed(user, branchId);
     }
     if (user.roleCode === 'CLIENT' || user.roleCode === 'BRANCH') {
+      await this.accessScope.assertBranchAllowed(user, branchId);
       await this.branchAccess.assertBranchAccess(user.userId, branchId);
     }
     if (user.roleCode === 'CCO') {

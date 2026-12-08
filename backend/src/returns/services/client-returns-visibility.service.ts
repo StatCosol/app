@@ -44,6 +44,13 @@ export class ClientReturnsVisibilityService {
       }
       return { clientId: requestedClientId, branchIds: assigned };
     }
+    // Fail closed for an unmapped branch user rather than exposing whole-company records.
+    if (user?.roleCode === 'CLIENT' && user?.userType === 'BRANCH') {
+      if (requestedBranchId) {
+        throw new ForbiddenException('Not permitted for this branch');
+      }
+      return { clientId: requestedClientId, branchIds: [] };
+    }
     return {
       clientId: requestedClientId,
       branchIds: requestedBranchId ? [requestedBranchId] : null,
@@ -181,10 +188,20 @@ export class ClientReturnsVisibilityService {
   }
 
   /** Compliance calendar feed: returns + expiry items sorted by date */
-  async getCalendar(clientId: string, branchId?: string) {
-    const branchFilter = branchId ? 'AND cr.branch_id = $2' : '';
-    const branchFilterExp = branchId ? 'AND ret.branch_id = $2' : '';
-    const params: unknown[] = branchId ? [clientId, branchId] : [clientId];
+  async getCalendar(
+    requestedClientId: string,
+    requestedBranchId?: string,
+    user?: ReqUser,
+  ) {
+    const { clientId, branchIds } = this.resolveScope(
+      user,
+      requestedClientId,
+      requestedBranchId,
+    );
+    if (branchIds && branchIds.length === 0) return [];
+    const branchFilter = branchIds ? 'AND cr.branch_id = ANY($2)' : '';
+    const branchFilterExp = branchIds ? 'AND ret.branch_id = ANY($2)' : '';
+    const params: unknown[] = branchIds ? [clientId, branchIds] : [clientId];
 
     const returns = await this.dataSource.query(
       `SELECT cr.id, cr.return_type AS title, cr.due_date,
@@ -240,8 +257,16 @@ export class ClientReturnsVisibilityService {
   }
 
   /** Compliance reminders: overdue + proof-pending + due in 7 days */
-  async getReminders(clientId: string, branchId?: string) {
-    const calendar = await this.getCalendar(clientId, branchId);
+  async getReminders(
+    requestedClientId: string,
+    requestedBranchId?: string,
+    user?: ReqUser,
+  ) {
+    const calendar = await this.getCalendar(
+      requestedClientId,
+      requestedBranchId,
+      user,
+    );
     const today = new Date();
 
     return calendar

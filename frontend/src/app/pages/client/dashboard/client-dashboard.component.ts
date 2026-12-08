@@ -27,7 +27,7 @@ import {
   LegitxToggle,
 } from './legitx-dashboard.dto';
 import { BranchAuditKpiComponent } from '../../../shared/ui/branch-audit-kpi/branch-audit-kpi.component';
-import { KpiTileComponent } from '../../../shared/ui';
+import { DashboardHeroComponent, HeroMetric, KpiTileComponent } from '../../../shared/ui';
 import {
   BranchComplianceDocService,
   LowestBranch,
@@ -54,7 +54,7 @@ type ChartKey =
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   selector: 'app-client-dashboard',
-  imports: [AtRiskNextMonthComponent, LicenceAlertsComponent,IconComponent, CommonModule, FormsModule, RouterModule, BranchAuditKpiComponent, ComplianceCalendarWidgetComponent, ComplianceNotificationCenterComponent, KpiTileComponent],
+  imports: [AtRiskNextMonthComponent, LicenceAlertsComponent, IconComponent, CommonModule, FormsModule, RouterModule, BranchAuditKpiComponent, ComplianceCalendarWidgetComponent, ComplianceNotificationCenterComponent, DashboardHeroComponent, KpiTileComponent],
   templateUrl: './client-dashboard.component.html',
   styleUrls: ['../shared/client-theme.scss', './client-dashboard.component.scss'],
 })
@@ -78,6 +78,7 @@ export class ClientDashboardComponent implements OnInit, AfterViewInit, OnDestro
 
   loading = false;
   errorMsg = '';
+  partialWarning = '';
   data: LegitxDashboardResponse | null = null;
   pfEsiSummary: PfEsiSummaryResponse | null = null;
   contractorSummary: ContractorUploadSummaryResponse | null = null;
@@ -144,6 +145,8 @@ export class ClientDashboardComponent implements OnInit, AfterViewInit, OnDestro
   private charts: Partial<Record<ChartKey, Chart>> = {};
   private viewReady = false;
   private loadSub?: Subscription;
+  private calendarSub?: Subscription;
+  private loadSeq = 0;
   private readonly destroy$ = new Subject<void>();
 
   // Safe fallbacks so template accessors stay non-null/defined
@@ -198,6 +201,46 @@ export class ClientDashboardComponent implements OnInit, AfterViewInit, OnDestro
     return this.auth.hasModule('CONTRACTOR_AUDIT') || this.auth.hasModule('CONTRACTOR_DOCUMENTS');
   }
 
+  get hasContractorDocumentsModule(): boolean {
+    return this.auth.hasModule('CONTRACTOR_DOCUMENTS');
+  }
+
+  get hasContractorAuditModule(): boolean {
+    return this.auth.hasModule('CONTRACTOR_AUDIT');
+  }
+
+  get complianceDotTone(): 'emerald' | 'amber' | 'sky' {
+    if (this.compliancePct >= 80) return 'emerald';
+    if (this.compliancePct >= 60) return 'amber';
+    return 'amber';
+  }
+
+  get complianceTone(): 'emerald' | 'amber' | 'red' {
+    if (this.compliancePct >= 80) return 'emerald';
+    if (this.compliancePct >= 60) return 'amber';
+    return 'red';
+  }
+
+  get heroMetrics(): HeroMetric[] {
+    if (!this.data) return [];
+    const items: HeroMetric[] = [];
+    if (this.hasEmployeeComplianceModule) {
+      items.push({ label: 'Active Employees', value: this.data.kpis?.employees?.active || 0 });
+      items.push({
+        label: 'Branches Live',
+        value: `${this.data.kpis?.branches?.live || 0}/${this.data.kpis?.branches?.total || 0}`,
+      });
+    }
+    if (this.hasContractorModule || this.hasEmployeeComplianceModule) {
+      items.push({ label: 'Audit Score', value: `${this.data.kpis?.audits?.overallAuditScore || 0}%` });
+    }
+    if (this.hasEmployeeComplianceModule) {
+      const critical = this.data.queues?.critical?.length || 0;
+      items.push({ label: 'Critical Queue', value: critical, tone: critical > 0 ? 'red' : 'emerald' });
+    }
+    return items;
+  }
+
   // ─── Hero banner ───────────────────────────────────────────
   readonly ringCircumference = 2 * Math.PI * 52;
 
@@ -215,6 +258,10 @@ export class ClientDashboardComponent implements OnInit, AfterViewInit, OnDestro
 
   get compliancePct(): number {
     return Number(this.data?.kpis?.compliance?.overallPercent || 0);
+  }
+
+  get roundedCompliancePct(): number {
+    return Math.round(this.compliancePct);
   }
 
   get complianceRingOffset(): number {
@@ -261,26 +308,29 @@ export class ClientDashboardComponent implements OnInit, AfterViewInit, OnDestro
 
   ngOnDestroy(): void {
     this.loadSub?.unsubscribe();
+    this.calendarSub?.unsubscribe();
     this.destroy$.next();
     this.destroy$.complete();
     this.destroyCharts();
   }
 
   private widgetFailure<T>(fallback: T) {
-    this.errorMsg = 'Some dashboard data could not be loaded. Retry to refresh the complete view.';
+    this.partialWarning = 'Some optional dashboard widgets could not be refreshed. Core compliance metrics remain live.';
     this.cdr.markForCheck();
     return of(fallback);
   }
 
   load(): void {
     this.loadSub?.unsubscribe();
+    const seq = ++this.loadSeq;
     this.loading = true;
     this.errorMsg = '';
+    this.partialWarning = '';
     const monthStr = `${this.filters.year}-${this.two(this.filters.month)}`;
     const branchIdParam = this.filters.branchId === 'ALL' ? undefined : String(this.filters.branchId);
     const hasPayroll = this.hasPayrollModule;
     const hasEmployeeCompliance = this.hasEmployeeComplianceModule;
-    const hasContractor = this.hasContractorModule;
+    const hasContractorDocs = this.hasContractorDocumentsModule;
 
     this.loadSub = forkJoin({
       legitx: this.legitx.getSummary({
@@ -295,7 +345,7 @@ export class ClientDashboardComponent implements OnInit, AfterViewInit, OnDestro
           catchError(() => this.widgetFailure(null as PfEsiSummaryResponse | null)),
         )
         : of(null as PfEsiSummaryResponse | null),
-      contractor: hasContractor
+      contractor: hasContractorDocs
         ? this.dashboard.getClientContractorUploadSummary({ month: monthStr, branchId: branchIdParam }).pipe(
           catchError(() => this.widgetFailure(null as ContractorUploadSummaryResponse | null)),
         )
@@ -329,16 +379,20 @@ export class ClientDashboardComponent implements OnInit, AfterViewInit, OnDestro
       .pipe(
         takeUntil(this.destroy$),
         finalize(() => {
+          if (seq !== this.loadSeq) return;
           this.loading = false;
           this.cdr.markForCheck();
           // Defer chart render one tick so Angular can add canvases to the DOM
           if (this.data && this.viewReady) {
-            setTimeout(() => this.renderAllCharts(), 0);
+            setTimeout(() => {
+              if (seq === this.loadSeq) this.renderAllCharts();
+            }, 0);
           }
         }),
       )
       .subscribe({
         next: (res) => {
+          if (seq !== this.loadSeq) return;
           this.data = res.legitx;
           this.pfEsiSummary = res.pfEsi;
           this.contractorSummary = res.contractor;
@@ -347,8 +401,8 @@ export class ClientDashboardComponent implements OnInit, AfterViewInit, OnDestro
           this.regSummary = res.regSummary;
           this.regAlerts = res.regAlerts || [];
           this.companySummary = res.companySummary;
-          if ((hasPayroll && !res.pfEsi) || (hasContractor && !res.contractor)) {
-            this.errorMsg = 'Some dashboard widgets could not be loaded. Partial data shown.';
+          if ((hasPayroll && !res.pfEsi) || (hasContractorDocs && !res.contractor)) {
+            this.partialWarning = 'Some dashboard widgets could not be loaded. Partial data shown.';
           }
           this.branches = res.legitx.meta?.branches ?? [];
           this.contractors = res.legitx.meta?.contractors ?? [];
@@ -371,6 +425,7 @@ export class ClientDashboardComponent implements OnInit, AfterViewInit, OnDestro
           this.cdr.markForCheck();
         },
         error: () => {
+          if (seq !== this.loadSeq) return;
           this.errorMsg = 'Failed to load LegitX dashboard.';
           this.data = null;
           this.pfEsiSummary = null;
@@ -386,6 +441,7 @@ export class ClientDashboardComponent implements OnInit, AfterViewInit, OnDestro
     this.updateFilteredContractors();
     this.activeDetail = null;
     this.load();
+    this.loadCalendar();
   }
 
   onContractorChange(): void {
@@ -501,6 +557,7 @@ export class ClientDashboardComponent implements OnInit, AfterViewInit, OnDestro
   }
 
   private loadCalendar(): void {
+    this.calendarSub?.unsubscribe();
     if (!this.hasEmployeeComplianceModule) {
       this.calendarItems = [];
       return;
@@ -508,7 +565,7 @@ export class ClientDashboardComponent implements OnInit, AfterViewInit, OnDestro
 
     // clientId is resolved by backend from JWT; pass branchId filter if selected
     const branchId = this.filters.branchId === 'ALL' ? undefined : String(this.filters.branchId);
-    this.returnsService.getComplianceCalendar('me', branchId)
+    this.calendarSub = this.returnsService.getComplianceCalendar('me', branchId)
       .pipe(
         takeUntil(this.destroy$),
         catchError(() => of([] as ComplianceCalendarItem[])),

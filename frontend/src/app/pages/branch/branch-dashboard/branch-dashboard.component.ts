@@ -1,7 +1,7 @@
 import { LicenceAlertsComponent } from '../../../shared/licence-alerts/licence-alerts.component';
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
 import {
-  Component, OnInit, ChangeDetectionStrategy, ChangeDetectorRef, OnDestroy
+  Component, OnInit, ChangeDetectionStrategy, ChangeDetectorRef, OnDestroy, Optional
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -13,6 +13,7 @@ import { DashboardService } from '../../../core/dashboard.service';
 import { AuthService } from '../../../core/auth.service';
 import { ClientBranchesService } from '../../../core/client-branches.service';
 import { TaskCenterService, TaskSummary, SystemTask } from '../../../core/task-center.service';
+import { ClientPayrollSettingsService } from '../../../core/client-payroll-settings.service';
 import { FaceFailuresWidgetComponent } from '../../../shared/face-failures-widget/face-failures-widget.component';
 
 @Component({
@@ -36,8 +37,11 @@ export class BranchDashboardComponent implements OnInit, OnDestroy {
   assignedBranches: string[] = [];
   branchLabels: Record<string,string> = {};
   private dashboardRequest?: import('rxjs').Subscription;
+  private loadSeq = 0;
   currentMonth = '';
   branchName = 'Branch';
+  branchPayrollAllowed = true;
+  private regAlerts: any[] = [];
 
   // KPI Row 1
   employeeTotal = 0;
@@ -105,7 +109,7 @@ export class BranchDashboardComponent implements OnInit, OnDestroy {
   }
 
   get hasPayrollModule(): boolean {
-    return this.authService.hasModule('PAYROLL');
+    return this.authService.hasModule('PAYROLL') && this.branchPayrollAllowed;
   }
 
   get hasEmployeeComplianceModule(): boolean {
@@ -114,6 +118,14 @@ export class BranchDashboardComponent implements OnInit, OnDestroy {
 
   get hasContractorModule(): boolean {
     return this.authService.hasModule('CONTRACTOR_AUDIT') || this.authService.hasModule('CONTRACTOR_DOCUMENTS');
+  }
+
+  get hasContractorDocumentsModule(): boolean {
+    return this.authService.hasModule('CONTRACTOR_DOCUMENTS');
+  }
+
+  get hasContractorAuditModule(): boolean {
+    return this.authService.hasModule('CONTRACTOR_AUDIT');
   }
 
   get hasContractorFaceAttendanceModule(): boolean {
@@ -127,6 +139,7 @@ export class BranchDashboardComponent implements OnInit, OnDestroy {
     private authService: AuthService,
     private branchesService: ClientBranchesService,
     private taskCenterService: TaskCenterService,
+    @Optional() private payrollSettingsService?: ClientPayrollSettingsService,
   ) {}
 
   ngOnInit(): void {
@@ -144,16 +157,32 @@ export class BranchDashboardComponent implements OnInit, OnDestroy {
     const now = new Date();
     this.currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
 
-    this.loadDashboard();
+    if (this.authService.hasModule('PAYROLL') && this.payrollSettingsService) {
+      this.branchPayrollAllowed = false;
+      this.payrollSettingsService
+        .get()
+        .pipe(
+          takeUntil(this.destroy$),
+          catchError(() => of({ allowBranchPayrollAccess: false })),
+        )
+        .subscribe((settings) => {
+          this.branchPayrollAllowed = settings?.allowBranchPayrollAccess === true;
+          this.loadDashboard();
+        });
+    } else {
+      this.loadDashboard();
+    }
   }
 
   ngOnDestroy(): void {
+    this.dashboardRequest?.unsubscribe();
     this.destroy$.next();
     this.destroy$.complete();
   }
 
   loadDashboard(): void {
     this.dashboardRequest?.unsubscribe();
+    const seq = ++this.loadSeq;
     this.dataUnavailable = false;
     this.loading = true;
     this.cdr.markForCheck();
@@ -162,11 +191,19 @@ export class BranchDashboardComponent implements OnInit, OnDestroy {
     const hasPayroll = this.hasPayrollModule;
     const hasEmployeeCompliance = this.hasEmployeeComplianceModule;
     const hasContractor = this.hasContractorModule;
-    const canLoadComplianceDashboard = hasEmployeeCompliance;
+    const hasContractorDocs = this.hasContractorDocumentsModule;
+    const hasContractorAudit = this.hasContractorAuditModule;
+    const canLoadComplianceDashboard = hasEmployeeCompliance || hasContractorAudit;
 
     const user = this.authService.getUser();
     const taskScope = { role: 'BRANCH', userId: user?.userId || user?.id, branchId: this.branchId || undefined };
     this.pendingTasks = [];
+    const regAlerts$ =
+      hasEmployeeCompliance && typeof this.branchesService?.getRegistrationAlerts === 'function'
+        ? this.branchesService
+            .getRegistrationAlerts(this.branchId || undefined)
+            .pipe(catchError(() => of([])))
+        : of([]);
     this.dashboardRequest = forkJoin({
       taskSummary: this.taskCenterService.getMySummary(taskScope).pipe(catchError(() => this.unavailable({ open: 0, overdue: 0, dueSoon: 0, total: 0 }))),
       tasks: this.taskCenterService.getMyItems({ ...taskScope, status: 'OPEN' }).pipe(catchError(() => this.unavailable([]))),
@@ -183,20 +220,26 @@ export class BranchDashboardComponent implements OnInit, OnDestroy {
           branchId: this.branchId || undefined,
         }).pipe(catchError(() => this.unavailable(null as any)))
         : of(null as any),
-      contractor: hasContractor
+      contractor: hasContractorDocs
         ? this.dashboardService.getClientContractorUploadSummary({
           month: this.currentMonth,
           branchId: this.branchId || undefined,
         }).pipe(catchError(() => this.unavailable(null as any)))
         : of(null as any),
-      branchDash: this.branchId && (hasContractor || hasEmployeeCompliance)
+      branchDash: this.branchId && (hasContractorDocs || hasEmployeeCompliance)
         ? this.branchesService.getDashboard(this.branchId, this.currentMonth).pipe(catchError(() => this.unavailable(null)))
         : of(null),
+      regAlerts: regAlerts$,
     })
     .pipe(takeUntil(this.destroy$))
     .subscribe({
-      next: ({ legitx, pfEsi, contractor, branchDash, taskSummary, tasks }) => {
-          if (this.dataUnavailable) return;
+      next: ({ legitx, pfEsi, contractor, branchDash, taskSummary, tasks, regAlerts }) => {
+        if (seq !== this.loadSeq) return;
+        if (this.dataUnavailable) {
+          this.loading = false;
+          this.cdr.markForCheck();
+          return;
+        }
         this.taskSummary = taskSummary;
         this.pendingTasks = tasks.slice(0, 10);
         const kpis = legitx?.kpis;
@@ -226,18 +269,24 @@ export class BranchDashboardComponent implements OnInit, OnDestroy {
 
         // Compliance
         this.compliancePercent = hasEmployeeCompliance ? (kpis?.compliance?.overallPercent || 0) : 0;
-        this.documentUploadPercent = hasContractor ? (contractor?.overallPercent || 0) : 0;
-        this.auditScore = hasContractor ? (kpis?.audits?.overallAuditScore || 0) : 0;
-        this.openObservations = hasContractor ? ((kpis?.audits?.pending || 0) + (kpis?.audits?.overdue || 0)) : 0;
+        this.documentUploadPercent = hasContractorDocs ? (contractor?.overallPercent || 0) : 0;
+        this.auditScore = hasContractorAudit ? (kpis?.audits?.overallAuditScore || 0) : 0;
+        this.openObservations = hasContractorAudit ? (kpis?.audits?.pending || 0) : 0;
 
-        // Vendor scores from branch dashboard API
+        // Vendor scores from branch dashboard API (reset when switching to "All assigned branches")
         if (branchDash) {
           this.vendorScorePercent = branchDash.vendorScorePercent || 0;
           this.topVendors = branchDash.contractors?.top10HighScoreVendors || [];
           this.bottomVendors = branchDash.contractors?.top10LowScoreVendors || [];
+        } else {
+          this.vendorScorePercent = 0;
+          this.topVendors = [];
+          this.bottomVendors = [];
         }
 
-        // Build expiry tracker from registration data
+        this.regAlerts = Array.isArray(regAlerts) ? regAlerts : [];
+
+        // Build expiry tracker from registration/licence alerts + PF/ESI pending
         this.buildExpiryTracker();
 
         // Build pending actions
@@ -247,6 +296,7 @@ export class BranchDashboardComponent implements OnInit, OnDestroy {
         this.cdr.markForCheck();
       },
       error: () => {
+        if (seq !== this.loadSeq) return;
         this.loading = false;
         this.cdr.markForCheck();
       },
@@ -291,8 +341,25 @@ export class BranchDashboardComponent implements OnInit, OnDestroy {
   }
 
   private buildExpiryTracker(): void {
-    // Build from PF/ESI pending + any available registration data
+    // Build from branch registration/licence alerts + PF/ESI pending
     const items: ExpiryItem[] = [];
+
+    for (const alert of this.regAlerts) {
+      const priority = String(alert?.priority || '').toUpperCase();
+      const status: ExpiryItem['status'] =
+        priority === 'CRITICAL'
+          ? 'Expired'
+          : priority === 'HIGH' || priority === 'MEDIUM'
+            ? 'Expiring Soon'
+            : 'Active';
+      items.push({
+        type: alert?.title || alert?.type || 'Registration / Licence',
+        detail: alert?.message || alert?.registrationNumber || 'Renewal attention required',
+        dueDate: alert?.expiryDate ? String(alert.expiryDate).slice(0, 10) : 'Check schedule',
+        status,
+        count: 1,
+      });
+    }
 
     if (this.pfPendingEmployees.length > 0) {
       items.push({
@@ -327,7 +394,7 @@ export class BranchDashboardComponent implements OnInit, OnDestroy {
     if (this.hasPayrollModule && this.esicPending > 0) {
       actions.push({ label: 'Complete ESIC registrations', count: this.esicPending, severity: 'high', route: '/branch/employees' });
     }
-    if (this.hasContractorModule && this.openObservations > 0) {
+    if (this.hasContractorAuditModule && this.openObservations > 0) {
       actions.push({ label: 'Resolve audit observations', count: this.openObservations, severity: 'medium', route: '/branch/audits/observations' });
     }
     if (this.hasEmployeeComplianceModule && queues?.critical?.length > 0) {

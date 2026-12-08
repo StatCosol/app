@@ -66,24 +66,30 @@ export class ClientReturnsVisibilityController {
     @Query('branchId') branchId?: string,
   ) {
     if (!user.clientId) throw new BadRequestException('User has no client');
-    return this.clientVisibilityService.getCalendar(user.clientId, branchId);
+    return this.clientVisibilityService.getCalendar(
+      user.clientId,
+      branchId,
+      user,
+    );
   }
 
   @Get('compliance-calendar/:clientId')
   @ApiOperation({ summary: 'Get client compliance calendar feed' })
   async getCalendar(
+    @CurrentUser() user: ReqUser,
     @Param('clientId', ParseUUIDPipe) clientId: string,
     @Query('branchId') branchId?: string,
   ) {
-    return this.clientVisibilityService.getCalendar(clientId, branchId);
+    return this.clientVisibilityService.getCalendar(clientId, branchId, user);
   }
 
   @Get('compliance-reminders/:clientId')
   @ApiOperation({ summary: 'Get client compliance reminders' })
   async getReminders(
+    @CurrentUser() user: ReqUser,
     @Param('clientId', ParseUUIDPipe) clientId: string,
     @Query('branchId') branchId?: string,
   ) {
-    return this.clientVisibilityService.getReminders(clientId, branchId);
+    return this.clientVisibilityService.getReminders(clientId, branchId, user);
   }
 }

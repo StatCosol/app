@@ -1,4 +1,5 @@
 import { actualContractorDocumentSql } from '../common/actual-records';
+import { operationalDate } from '../common/operational-date';
 import {
   BadRequestException,
   ForbiddenException,
@@ -72,27 +73,68 @@ export class ClientDashboardService {
     if (!me.clientId) throw new ForbiddenException('Client missing clientId');
 
     const allowedBranchIds = me.branchIds || [];
+    const isMasterUser = !!me.isMasterUser;
     let branchIds: string[] = [];
 
+    if (!isMasterUser && allowedBranchIds.length === 0) {
+      if (branchId) {
+        throw new ForbiddenException('Branch not allowed');
+      }
+      return {
+        clientId: me.clientId,
+        branchIds: [],
+        isMasterUser: false,
+        emptyScope: true,
+      };
+    }
+
     if (branchId) {
-      if (me.isMasterUser || allowedBranchIds.length === 0) {
+      if (isMasterUser) {
         branchIds = [branchId];
       } else if (allowedBranchIds.includes(branchId)) {
         branchIds = [branchId];
       } else {
         throw new ForbiddenException('Branch not allowed');
       }
-    } else if (!me.isMasterUser && allowedBranchIds.length) {
+    } else if (!isMasterUser && allowedBranchIds.length) {
       branchIds = allowedBranchIds;
     }
 
-    return { clientId: me.clientId, branchIds };
+    return {
+      clientId: me.clientId,
+      branchIds,
+      isMasterUser,
+      emptyScope: false,
+    };
+  }
+
+  private async assertBranchPayrollAllowed(
+    clientId: string,
+    isMasterUser: boolean,
+  ): Promise<void> {
+    if (isMasterUser) return;
+    const manager = this.employees?.manager;
+    if (!manager?.query) return;
+    const rows = await manager.query(
+      `SELECT settings FROM payroll_client_settings WHERE client_id = $1 LIMIT 1`,
+      [clientId],
+    );
+    const settings = rows?.[0]?.settings || {};
+    if (settings.allowBranchPayrollAccess !== true) {
+      throw new ForbiddenException(
+        'Payroll access has not been enabled for branch users',
+      );
+    }
   }
 
   private computePendingDays(date?: string | Date | null) {
     if (!date) return 0;
-    const d = date instanceof Date ? date : new Date(date + 'T00:00:00Z');
-    const diff = Math.floor((Date.now() - d.getTime()) / DAY_MS);
+    const dateStr =
+      date instanceof Date ? operationalDate(date) : String(date).slice(0, 10);
+    const todayMs = new Date(`${operationalDate()}T00:00:00Z`).getTime();
+    const targetMs = new Date(`${dateStr}T00:00:00Z`).getTime();
+    if (!Number.isFinite(targetMs)) return 0;
+    const diff = Math.floor((todayMs - targetMs) / DAY_MS);
     return diff > 0 ? diff : 0;
   }
 
@@ -136,6 +178,25 @@ export class ClientDashboardService {
 
   async getPfEsiSummary(user: ReqUser, dto: ClientDashboardQueryDto) {
     const scope = await this.resolveScope(user, dto.branchId);
+    await this.assertBranchPayrollAllowed(scope.clientId, scope.isMasterUser);
+    if (scope.emptyScope) {
+      return {
+        pf: {
+          registered: 0,
+          notRegisteredApplicable: 0,
+          pendingEmployees: [],
+          registeredWithoutNumber: 0,
+          missingNumberEmployees: [],
+        },
+        esi: {
+          registered: 0,
+          notRegisteredApplicable: 0,
+          pendingEmployees: [],
+          registeredWithoutNumber: 0,
+          missingNumberEmployees: [],
+        },
+      };
+    }
     const cacheKey = `pfesi:${scope.clientId}:${scope.branchIds.join(',')}`;
     const cached = this.getCached(cacheKey);
     if (cached) return cached;
@@ -281,6 +342,15 @@ export class ClientDashboardService {
     dto: ClientDashboardQueryDto,
   ) {
     const scope = await this.resolveScope(user, dto.branchId);
+    if (scope.emptyScope) {
+      return {
+        month: dto.month,
+        overallPercent: 0,
+        contractors: [],
+        top10: [],
+        bottom10: [],
+      };
+    }
     const cacheKey = `contractor:${scope.clientId}:${scope.branchIds.join(',')}:${dto.month}`;
     const cached = this.getCached(cacheKey);
     if (cached) return cached;

@@ -101,4 +101,36 @@ describe('ClientReturnsVisibilityService — scope enforcement', () => {
     expect(query.mock.calls[0][0]).toContain('branch_id = ANY($2)');
     expect(query.mock.calls[0][1][1]).toEqual([BRANCH_A]);
   });
+
+  it('enforces tenant and branch scope on getCalendar and getReminders', async () => {
+    const { service, query } = build();
+    await expect(
+      service.getCalendar(OTHER_CLIENT, undefined, user()),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      service.getReminders(OTHER_CLIENT, undefined, user()),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      service.getCalendar(CLIENT, BRANCH_B, user({ branchIds: [BRANCH_A] })),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(query).not.toHaveBeenCalled();
+
+    await service.getCalendar(
+      CLIENT,
+      undefined,
+      user({ branchIds: [BRANCH_A] }),
+    );
+    expect(query.mock.calls[0][0]).toContain('branch_id = ANY($2)');
+    expect(query.mock.calls[0][1][1]).toEqual([BRANCH_A]);
+  });
+
+  it('fails closed for an unmapped branch user on calendar and reminders', async () => {
+    const { service, query } = build();
+    const unmapped = user({ userType: 'BRANCH', branchIds: [] });
+    expect(await service.getCalendar(CLIENT, undefined, unmapped)).toEqual([]);
+    expect(query).not.toHaveBeenCalled();
+    await expect(
+      service.getCalendar(CLIENT, BRANCH_A, unmapped),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
 });

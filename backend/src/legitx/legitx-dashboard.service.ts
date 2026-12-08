@@ -51,8 +51,13 @@ export class LegitxDashboardService {
     },
     clientId?: string | null,
     allowedBranchIds: string[] | 'ALL' = 'ALL',
+    payrollAccessAllowed = true,
   ): Promise<LegitxDashboardResponse> {
-    const scope = { ...this.parseScope(query, clientId), allowedBranchIds };
+    const scope = {
+      ...this.parseScope(query, clientId),
+      allowedBranchIds,
+      payrollAccessAllowed,
+    };
     const meta = await this.getMeta(scope);
 
     const [
@@ -460,6 +465,9 @@ export class LegitxDashboardService {
       completedFF: 0,
       pendingFF: 0,
     };
+    if (scope.payrollAccessAllowed === false) {
+      return fallback;
+    }
 
     const params: unknown[] = [scope.year, scope.month];
     const whereRuns: string[] = [
@@ -542,43 +550,94 @@ export class LegitxDashboardService {
   }
 
   private async getComplianceKpis(scope: LegitxDashboardScope) {
-    const compParams: unknown[] = [];
-    const compConditions: string[] = [];
+    const compParams: unknown[] = [scope.year, scope.month];
+    const compConditions: string[] = [
+      'ct.period_year = $1',
+      'ct.period_month = $2',
+      "ct.status <> 'NOT_APPLICABLE'",
+    ];
 
     if (scope.clientId) {
       compParams.push(scope.clientId);
-      compConditions.push(`bc.client_id = $${compParams.length}`);
+      compConditions.push(`ct.client_id = $${compParams.length}`);
     }
     if (scope.branchId) {
       compParams.push(scope.branchId);
-      compConditions.push(`bc.branch_id = $${compParams.length}`);
+      compConditions.push(`ct.branch_id = $${compParams.length}`);
     } else if (scope.allowedBranchIds && scope.allowedBranchIds !== 'ALL') {
       compParams.push(scope.allowedBranchIds);
-      compConditions.push(`bc.branch_id = ANY($${compParams.length}::uuid[])`);
+      compConditions.push(`ct.branch_id = ANY($${compParams.length}::uuid[])`);
     }
 
-    const compWhere = compConditions.length
-      ? `WHERE ${compConditions.join(' AND ')}`
-      : '';
-
     const row = await this.safeOne(
-      `SELECT
-         COUNT(*)::int AS total,
-         COUNT(CASE WHEN status = 'COMPLIANT' THEN 1 END)::int AS compliant
-       FROM branch_compliances bc
-       ${compWhere}`,
+      `WITH per_branch AS (
+         SELECT
+           ct.branch_id,
+           COUNT(*)::int AS total,
+           COUNT(CASE WHEN ct.status IN ('APPROVED', 'COMPLETED', 'SUBMITTED') THEN 1 END)::int AS compliant
+         FROM compliance_tasks ct
+         WHERE ${compConditions.join(' AND ')}
+         GROUP BY ct.branch_id
+       )
+       SELECT
+         COALESCE(SUM(total), 0)::int AS total,
+         COALESCE(SUM(compliant), 0)::int AS compliant,
+         COALESCE(ROUND(AVG(CASE WHEN total > 0 THEN (compliant::numeric * 100.0) / total END)), 0)::int AS branch_avg
+       FROM per_branch`,
       compParams,
-      { total: 0, compliant: 0 },
+      { total: 0, compliant: 0, branch_avg: 0 },
     );
 
     const overallPercent = row.total
       ? Math.round((row.compliant / row.total) * 100)
       : 0;
+    const branchAvgPercent = row.total ? Number(row.branch_avg ?? 0) : 0;
+
+    // Contractor document approval/submission percentage for the selected month
+    const monthStart = new Date(Date.UTC(scope.year, scope.month - 1, 1));
+    const monthEnd = new Date(Date.UTC(scope.year, scope.month, 1));
+    const docParams: unknown[] = [
+      monthStart.toISOString(),
+      monthEnd.toISOString(),
+    ];
+    const docConditions: string[] = [
+      actualContractorDocumentSql('cd'),
+      'cd.created_at >= $1',
+      'cd.created_at < $2',
+    ];
+    if (scope.clientId) {
+      docParams.push(scope.clientId);
+      docConditions.push(`cd.client_id = $${docParams.length}`);
+    }
+    if (scope.branchId) {
+      docParams.push(scope.branchId);
+      docConditions.push(`cd.branch_id = $${docParams.length}`);
+    } else if (scope.allowedBranchIds && scope.allowedBranchIds !== 'ALL') {
+      docParams.push(scope.allowedBranchIds);
+      docConditions.push(`cd.branch_id = ANY($${docParams.length}::uuid[])`);
+    }
+    if (scope.contractorId) {
+      docParams.push(scope.contractorId);
+      docConditions.push(`cd.contractor_user_id = $${docParams.length}`);
+    }
+
+    const contractorRow = await this.safeOne(
+      `SELECT
+         COUNT(*)::int AS total,
+         COUNT(CASE WHEN cd.status IN ('APPROVED', 'SUBMITTED', 'UPLOADED', 'VERIFIED') THEN 1 END)::int AS compliant
+       FROM contractor_documents cd
+       WHERE ${docConditions.join(' AND ')}`,
+      docParams,
+      { total: 0, compliant: 0 },
+    );
+    const contractorAvgPercent = contractorRow.total
+      ? Math.round((contractorRow.compliant / contractorRow.total) * 100)
+      : 0;
 
     return {
       overallPercent,
-      branchAvgPercent: overallPercent,
-      contractorAvgPercent: overallPercent,
+      branchAvgPercent,
+      contractorAvgPercent,
     };
   }
 
@@ -594,20 +653,21 @@ export class LegitxDashboardService {
 
     const trendParams: unknown[] = [minKey, maxKey];
     const trendConditions = [
-      '(EXTRACT(YEAR FROM created_at)::int * 12 + EXTRACT(MONTH FROM created_at)::int) BETWEEN $1 AND $2',
+      '(ct.period_year * 12 + ct.period_month) BETWEEN $1 AND $2',
+      "ct.status <> 'NOT_APPLICABLE'",
     ];
 
     if (scope.clientId) {
       trendParams.push(scope.clientId);
-      trendConditions.push(`bc.client_id = $${trendParams.length}`);
+      trendConditions.push(`ct.client_id = $${trendParams.length}`);
     }
     if (scope.branchId) {
       trendParams.push(scope.branchId);
-      trendConditions.push(`bc.branch_id = $${trendParams.length}`);
+      trendConditions.push(`ct.branch_id = $${trendParams.length}`);
     } else if (scope.allowedBranchIds && scope.allowedBranchIds !== 'ALL') {
       trendParams.push(scope.allowedBranchIds);
       trendConditions.push(
-        `bc.branch_id = ANY($${trendParams.length}::uuid[])`,
+        `ct.branch_id = ANY($${trendParams.length}::uuid[])`,
       );
     }
 
@@ -616,17 +676,69 @@ export class LegitxDashboardService {
       year: number;
       total: number;
       compliant: number;
+      branch_avg: number;
     }>(
-      `SELECT
-         EXTRACT(MONTH FROM created_at)::int AS month,
-         EXTRACT(YEAR FROM created_at)::int AS year,
-         COUNT(*)::int AS total,
-         COUNT(CASE WHEN status = 'COMPLIANT' THEN 1 END)::int AS compliant
-       FROM branch_compliances bc
-       WHERE ${trendConditions.join(' AND ')}
+      `WITH per_branch AS (
+         SELECT
+           ct.period_month AS month,
+           ct.period_year AS year,
+           ct.branch_id,
+           COUNT(*)::int AS total,
+           COUNT(CASE WHEN ct.status IN ('APPROVED', 'COMPLETED', 'SUBMITTED') THEN 1 END)::int AS compliant
+         FROM compliance_tasks ct
+         WHERE ${trendConditions.join(' AND ')}
+         GROUP BY ct.period_year, ct.period_month, ct.branch_id
+       )
+       SELECT
+         month,
+         year,
+         COALESCE(SUM(total), 0)::int AS total,
+         COALESCE(SUM(compliant), 0)::int AS compliant,
+         COALESCE(ROUND(AVG(CASE WHEN total > 0 THEN (compliant::numeric * 100.0) / total END)), 0)::int AS branch_avg
+       FROM per_branch
        GROUP BY year, month
        ORDER BY year, month`,
       trendParams,
+      [],
+    );
+
+    const docParams: unknown[] = [minKey, maxKey];
+    const docConditions: string[] = [
+      actualContractorDocumentSql('cd'),
+      '(EXTRACT(YEAR FROM cd.created_at)::int * 12 + EXTRACT(MONTH FROM cd.created_at)::int) BETWEEN $1 AND $2',
+    ];
+    if (scope.clientId) {
+      docParams.push(scope.clientId);
+      docConditions.push(`cd.client_id = $${docParams.length}`);
+    }
+    if (scope.branchId) {
+      docParams.push(scope.branchId);
+      docConditions.push(`cd.branch_id = $${docParams.length}`);
+    } else if (scope.allowedBranchIds && scope.allowedBranchIds !== 'ALL') {
+      docParams.push(scope.allowedBranchIds);
+      docConditions.push(`cd.branch_id = ANY($${docParams.length}::uuid[])`);
+    }
+    if (scope.contractorId) {
+      docParams.push(scope.contractorId);
+      docConditions.push(`cd.contractor_user_id = $${docParams.length}`);
+    }
+
+    const contractorRows = await this.safeMany<{
+      month: number;
+      year: number;
+      total: number;
+      compliant: number;
+    }>(
+      `SELECT
+         EXTRACT(MONTH FROM cd.created_at)::int AS month,
+         EXTRACT(YEAR FROM cd.created_at)::int AS year,
+         COUNT(*)::int AS total,
+         COUNT(CASE WHEN cd.status IN ('APPROVED', 'SUBMITTED', 'UPLOADED', 'VERIFIED') THEN 1 END)::int AS compliant
+       FROM contractor_documents cd
+       WHERE ${docConditions.join(' AND ')}
+       GROUP BY year, month
+       ORDER BY year, month`,
+      docParams,
       [],
     );
 
@@ -635,12 +747,20 @@ export class LegitxDashboardService {
       .reverse()
       .forEach((m) => {
         const row = rows.find((r) => r.month === m.month && r.year === m.year);
+        const cRow = contractorRows.find(
+          (r) => r.month === m.month && r.year === m.year,
+        );
         const pct =
           row && row.total ? Math.round((row.compliant / row.total) * 100) : 0;
+        const bPct = row && row.total ? Number(row.branch_avg ?? 0) : 0;
+        const cPct =
+          cRow && cRow.total
+            ? Math.round((cRow.compliant / cRow.total) * 100)
+            : 0;
         labels.push(m.label);
         overall.push(pct);
-        branchAvg.push(pct);
-        contractorAvg.push(pct);
+        branchAvg.push(bPct);
+        contractorAvg.push(cPct);
       });
 
     return { labels, overall, branchAvg, contractorAvg };
