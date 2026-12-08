@@ -3,6 +3,8 @@ import { DialogFocusDirective } from '../../directives/dialog-focus.directive';
 
 export type DrawerSize = 'sm' | 'md' | 'lg' | 'xl';
 
+let nextDrawerId = 0;
+
 @Component({
   selector: 'ui-drawer',
   standalone: true,
@@ -80,7 +82,7 @@ export class DrawerComponent {
   @Input() closeOnBackdrop = true;
   @Input() closeOnEscape = true;
 
-  readonly drawerUid = Math.random().toString(36).substring(2, 9);
+  readonly drawerUid = `drawer-${++nextDrawerId}`;
 
   @Output() closed = new EventEmitter<void>();
 
