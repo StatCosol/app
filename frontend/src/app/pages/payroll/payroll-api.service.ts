@@ -12,6 +12,8 @@ export type PayrollSummary = {
   pendingRuns: number;
   completedThisMonth: number;
   totalRuns: number;
+  pfRegistered?: number;
+  esiRegistered?: number;
   pfPending: number;
   esiPending: number;
   joinersThisMonth: number;
@@ -237,6 +239,8 @@ export class PayrollApiService {
         pendingRuns: Number(r?.pendingRuns ?? 0),
         completedThisMonth: Number(r?.completedThisMonth ?? 0),
         totalRuns: Number(r?.totalRuns ?? 0),
+        pfRegistered: Number(r?.pfRegistered ?? 0),
+        esiRegistered: Number(r?.esiRegistered ?? 0),
         pfPending: Number(r?.pfPending ?? 0),
         esiPending: Number(r?.esiPending ?? 0),
         joinersThisMonth: Number(r?.joinersThisMonth ?? 0),

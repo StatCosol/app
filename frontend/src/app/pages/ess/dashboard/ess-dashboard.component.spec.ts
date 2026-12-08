@@ -48,4 +48,23 @@ describe('EssDashboardComponent', () => {
     expect(label.length).toBeGreaterThan(0);
     expect(label).toContain(new Date().getFullYear().toString());
   });
+
+  it('picks the latest contribution month rather than index 0', () => {
+    component.contributions = [
+      { periodYear: 2025, periodMonth: 10 } as any,
+      { periodYear: 2026, periodMonth: 3 } as any,
+      { periodYear: 2026, periodMonth: 1 } as any,
+    ];
+    expect(component.lastPfContrib).toContain('Mar 2026');
+    expect(component.lastEsiContrib).toContain('Mar 2026');
+  });
+
+  it('uses amber pending icon instead of red X for SUBMITTED leave requests', () => {
+    component.leaveApps = [
+      { status: 'SUBMITTED', leaveType: 'CL', totalDays: 2, fromDate: '2026-09-01' } as any,
+    ];
+    (component as any).buildTimeline();
+    expect(component.timeline[0].icon).toBe('⏳');
+    expect(component.timeline[0].color).toBe('#d97706');
+  });
 });

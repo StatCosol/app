@@ -9,6 +9,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { WhatsAppNotifierService } from '../whatsapp/whatsapp-notifier.service';
+import { operationalDate } from '../common/operational-date';
 import { Response } from 'express';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -756,7 +757,9 @@ export class PayrollService {
       activeEmployees = 0,
       exitedEmployees = 0;
     let pfPending = 0,
-      esiPending = 0;
+      esiPending = 0,
+      pfRegistered = 0,
+      esiRegistered = 0;
     if (clientIds.length) {
       const empStats = await this.employeeRepo
         .createQueryBuilder('e')
@@ -764,6 +767,8 @@ export class PayrollService {
           'COUNT(*) as total',
           'COUNT(*) FILTER (WHERE e.is_active = TRUE) as active',
           'COUNT(*) FILTER (WHERE e.is_active = FALSE) as exited',
+          'COUNT(*) FILTER (WHERE e.pf_applicable = TRUE AND e.pf_registered = TRUE AND e.is_active = TRUE) as pf_registered',
+          'COUNT(*) FILTER (WHERE e.esi_applicable = TRUE AND e.esi_registered = TRUE AND e.is_active = TRUE) as esi_registered',
           'COUNT(*) FILTER (WHERE e.pf_applicable = TRUE AND (e.pf_registered = FALSE OR e.pf_registered IS NULL) AND e.is_active = TRUE) as pf_pending',
           'COUNT(*) FILTER (WHERE e.esi_applicable = TRUE AND (e.esi_registered = FALSE OR e.esi_registered IS NULL) AND e.is_active = TRUE) as esi_pending',
         ])
@@ -772,9 +777,13 @@ export class PayrollService {
       totalEmployees = Number(empStats?.total ?? 0);
       activeEmployees = Number(empStats?.active ?? 0);
       exitedEmployees = Number(empStats?.exited ?? 0);
+      pfRegistered = Number(empStats?.pf_registered ?? 0);
+      esiRegistered = Number(empStats?.esi_registered ?? 0);
       pfPending = Number(empStats?.pf_pending ?? 0);
       esiPending = Number(empStats?.esi_pending ?? 0);
     }
+
+    const istMonthStart = `${operationalDate().slice(0, 7)}-01`;
 
     // Runs stats
     let pendingRuns = 0,
@@ -786,16 +795,19 @@ export class PayrollService {
           .createQueryBuilder('r')
           .select([
             'COUNT(*) as total',
-            "COUNT(*) FILTER (WHERE r.status IN ('DRAFT','PROCESSING')) as pending",
-            "COUNT(*) FILTER (WHERE r.status = 'COMPLETED' AND r.created_at >= date_trunc('month', CURRENT_DATE)) as completed_month",
+            "COUNT(*) FILTER (WHERE r.status IN ('DRAFT','PROCESSING','PROCESSED','SUBMITTED','REJECTED')) as pending",
+            "COUNT(*) FILTER (WHERE r.status IN ('APPROVED','COMPLETED') AND COALESCE(r.updated_at, r.created_at) >= :monthStart::date) as completed_month",
           ])
           .where('r.client_id IN (:...ids)', { ids: clientIds })
+          .setParameter('monthStart', istMonthStart)
           .getRawOne();
         totalRuns = Number(runStats?.total ?? 0);
         pendingRuns = Number(runStats?.pending ?? 0);
         completedThisMonth = Number(runStats?.completed_month ?? 0);
-      } catch {
-        /* runs table might not exist yet */
+      } catch (err) {
+        this.logger.warn(
+          `Unable to aggregate payroll runs summary: ${err instanceof Error ? err.message : String(err)}`,
+        );
       }
     }
 
@@ -807,15 +819,18 @@ export class PayrollService {
         const jlStats = await this.employeeRepo
           .createQueryBuilder('e')
           .select([
-            "COUNT(*) FILTER (WHERE e.date_of_joining >= date_trunc('month', CURRENT_DATE)) as joiners",
-            "COUNT(*) FILTER (WHERE e.date_of_exit >= date_trunc('month', CURRENT_DATE)) as leavers",
+            'COUNT(*) FILTER (WHERE e.date_of_joining >= :monthStart::date) as joiners',
+            'COUNT(*) FILTER (WHERE e.date_of_exit >= :monthStart::date) as leavers',
           ])
           .where('e.client_id IN (:...ids)', { ids: clientIds })
+          .setParameter('monthStart', istMonthStart)
           .getRawOne();
         joinersThisMonth = Number(jlStats?.joiners ?? 0);
         leaversThisMonth = Number(jlStats?.leavers ?? 0);
-      } catch {
-        /* OK */
+      } catch (err) {
+        this.logger.warn(
+          `Unable to aggregate payroll joiners/leavers: ${err instanceof Error ? err.message : String(err)}`,
+        );
       }
     }
 
@@ -827,6 +842,8 @@ export class PayrollService {
       pendingRuns,
       completedThisMonth,
       totalRuns,
+      pfRegistered,
+      esiRegistered,
       pfPending,
       esiPending,
       joinersThisMonth,
@@ -996,25 +1013,114 @@ export class PayrollService {
     }
 
     const DAY_MS = 86400000;
+    const todayIstMs = new Date(`${operationalDate()}T00:00:00Z`).getTime();
     const pendingDays = (d: Date | string | null) => {
       if (!d) return 0;
-      const dt = d instanceof Date ? d : new Date(d + 'T00:00:00Z');
-      const diff = Math.floor((Date.now() - dt.getTime()) / DAY_MS);
+      const dateStr =
+        d instanceof Date ? operationalDate(d) : String(d).slice(0, 10);
+      const targetMs = new Date(`${dateStr}T00:00:00Z`).getTime();
+      if (!Number.isFinite(targetMs)) return 0;
+      const diff = Math.floor((todayIstMs - targetMs) / DAY_MS);
       return diff > 0 ? diff : 0;
     };
 
-    // Fetch client names
-    const clientRows = await this.clientRepo
-      .createQueryBuilder('c')
-      .select(['c.id', 'c.client_name'])
-      .where('c.id IN (:...ids)', { ids: clientIds })
-      .getRawMany();
+    // Fetch client names, bulk registered counts, and bulk pending rows (3 queries total instead of 4N+1)
+    const [clientRows, countRows, pendingRows] = await Promise.all([
+      this.clientRepo
+        .createQueryBuilder('c')
+        .select(['c.id', 'c.client_name'])
+        .where('c.id IN (:...ids)', { ids: clientIds })
+        .getRawMany(),
+      this.employeeRepo
+        .createQueryBuilder('e')
+        .select([
+          'e.client_id AS "clientId"',
+          'COUNT(*) FILTER (WHERE e.pf_applicable = TRUE AND e.pf_registered = TRUE)::int AS "pfRegistered"',
+          'COUNT(*) FILTER (WHERE e.esi_applicable = TRUE AND e.esi_registered = TRUE)::int AS "esiRegistered"',
+        ])
+        .where('e.client_id IN (:...ids)', { ids: clientIds })
+        .andWhere('e.is_active = TRUE')
+        .groupBy('e.client_id')
+        .getRawMany<{
+          clientId: string;
+          pfRegistered: number | string;
+          esiRegistered: number | string;
+        }>(),
+      this.employeeRepo
+        .createQueryBuilder('e')
+        .select([
+          'e.client_id AS "clientId"',
+          'e.id AS id',
+          'e.employee_code AS "employeeCode"',
+          'e.name AS "name"',
+          'e.date_of_joining AS "dateOfJoining"',
+          'e.pf_applicable AS "pfApplicable"',
+          'e.pf_registered AS "pfRegistered"',
+          'e.pf_applicable_from AS "pfApplicableFrom"',
+          'e.uan AS uan',
+          'e.esi_applicable AS "esiApplicable"',
+          'e.esi_registered AS "esiRegistered"',
+          'e.esi_applicable_from AS "esiApplicableFrom"',
+          'e.esic AS "ipNumber"',
+        ])
+        .where('e.client_id IN (:...ids)', { ids: clientIds })
+        .andWhere('e.is_active = TRUE')
+        .andWhere(
+          '((e.pf_applicable = TRUE AND (e.pf_registered = FALSE OR e.pf_registered IS NULL)) OR (e.esi_applicable = TRUE AND (e.esi_registered = FALSE OR e.esi_registered IS NULL)))',
+        )
+        .getRawMany<Record<string, unknown>>(),
+    ]);
+
     const clientNameMap = new Map(
       clientRows.map((r: { c_id: string; c_client_name: string }) => [
         r.c_id,
         r.c_client_name,
       ]),
     );
+    const countsByClient = new Map(
+      countRows.map((r) => [
+        r.clientId,
+        {
+          pfRegistered: Number(r.pfRegistered ?? 0),
+          esiRegistered: Number(r.esiRegistered ?? 0),
+        },
+      ]),
+    );
+    const pfPendingByClient = new Map<string, Record<string, unknown>[]>();
+    const esiPendingByClient = new Map<string, Record<string, unknown>[]>();
+    for (const r of pendingRows) {
+      const cid = typeof r.clientId === 'string' ? r.clientId : '';
+      if (r.pfApplicable && !r.pfRegistered) {
+        const list = pfPendingByClient.get(cid) ?? [];
+        list.push({
+          employeeId: r.id,
+          empCode: r.employeeCode,
+          name: r.name || '',
+          dateOfJoining: r.dateOfJoining || null,
+          uanAvailable: !!r.uan,
+          uan: r.uan || null,
+          pendingDays: pendingDays(
+            (r.pfApplicableFrom || r.dateOfJoining) as Date | string | null,
+          ),
+        });
+        pfPendingByClient.set(cid, list);
+      }
+      if (r.esiApplicable && !r.esiRegistered) {
+        const list = esiPendingByClient.get(cid) ?? [];
+        list.push({
+          employeeId: r.id,
+          empCode: r.employeeCode,
+          name: r.name || '',
+          dateOfJoining: r.dateOfJoining || null,
+          ipNumberAvailable: !!r.ipNumber,
+          ipNumber: r.ipNumber || null,
+          pendingDays: pendingDays(
+            (r.esiApplicableFrom || r.dateOfJoining) as Date | string | null,
+          ),
+        });
+        esiPendingByClient.set(cid, list);
+      }
+    }
 
     const results: Record<string, unknown>[] = [];
     let totalPfReg = 0,
@@ -1023,90 +1129,28 @@ export class PayrollService {
       totalEsiPend = 0;
 
     for (const clientId of clientIds) {
-      const baseQb = this.employeeRepo
-        .createQueryBuilder('e')
-        .where('e.client_id = :clientId', { clientId })
-        .andWhere('e.is_active = TRUE');
+      const counts = countsByClient.get(clientId) ?? {
+        pfRegistered: 0,
+        esiRegistered: 0,
+      };
+      const pfPending = pfPendingByClient.get(clientId) ?? [];
+      const esiPending = esiPendingByClient.get(clientId) ?? [];
 
-      const pfRegistered = await baseQb
-        .clone()
-        .andWhere('e.pf_applicable = TRUE AND e.pf_registered = TRUE')
-        .getCount();
-
-      const pfPendingRows = await baseQb
-        .clone()
-        .select([
-          'e.id as id',
-          'e.employee_code as "employeeCode"',
-          'e.name as "name"',
-          'e.date_of_joining as "dateOfJoining"',
-          'e.pf_applicable_from as "pfApplicableFrom"',
-          'e.uan as uan',
-        ])
-        .andWhere(
-          'e.pf_applicable = TRUE AND (e.pf_registered = FALSE OR e.pf_registered IS NULL)',
-        )
-        .getRawMany();
-
-      const pfPending = pfPendingRows.map((r: Record<string, unknown>) => ({
-        employeeId: r.id,
-        empCode: r.employeeCode,
-        name: r.name || '',
-        dateOfJoining: r.dateOfJoining || null,
-        uanAvailable: !!r.uan,
-        uan: r.uan || null,
-        pendingDays: pendingDays(
-          (r.pfApplicableFrom || r.dateOfJoining) as Date | string | null,
-        ),
-      }));
-
-      const esiRegistered = await baseQb
-        .clone()
-        .andWhere('e.esi_applicable = TRUE AND e.esi_registered = TRUE')
-        .getCount();
-
-      const esiPendingRows = await baseQb
-        .clone()
-        .select([
-          'e.id as id',
-          'e.employee_code as "employeeCode"',
-          'e.name as "name"',
-          'e.date_of_joining as "dateOfJoining"',
-          'e.esi_applicable_from as "esiApplicableFrom"',
-          'e.esic as "ipNumber"',
-        ])
-        .andWhere(
-          'e.esi_applicable = TRUE AND (e.esi_registered = FALSE OR e.esi_registered IS NULL)',
-        )
-        .getRawMany();
-
-      const esiPending = esiPendingRows.map((r: Record<string, unknown>) => ({
-        employeeId: r.id,
-        empCode: r.employeeCode,
-        name: r.name || '',
-        dateOfJoining: r.dateOfJoining || null,
-        ipNumberAvailable: !!r.ipNumber,
-        ipNumber: r.ipNumber || null,
-        pendingDays: pendingDays(
-          (r.esiApplicableFrom || r.dateOfJoining) as Date | string | null,
-        ),
-      }));
-
-      totalPfReg += pfRegistered;
+      totalPfReg += counts.pfRegistered;
       totalPfPend += pfPending.length;
-      totalEsiReg += esiRegistered;
+      totalEsiReg += counts.esiRegistered;
       totalEsiPend += esiPending.length;
 
       results.push({
         clientId,
         clientName: clientNameMap.get(clientId) || 'Unknown',
         pf: {
-          registered: pfRegistered,
+          registered: counts.pfRegistered,
           pending: pfPending.length,
           pendingEmployees: pfPending,
         },
         esi: {
-          registered: esiRegistered,
+          registered: counts.esiRegistered,
           pending: esiPending.length,
           pendingEmployees: esiPending,
         },

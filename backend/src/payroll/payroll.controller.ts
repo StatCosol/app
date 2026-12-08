@@ -95,6 +95,7 @@ const allowedMimes = [
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   'application/vnd.ms-excel',
   'text/csv',
+  'text/plain',
 ];
 
 const commonUploadOptions = (folder: string) => ({
@@ -123,7 +124,7 @@ export class PayrollController {
   constructor(private readonly svc: PayrollService) {}
 
   // Frontend expects: GET /api/payroll/summary
-  @Roles('PAYROLL', 'ADMIN', 'CRM')
+  @Roles('PAYROLL', 'ADMIN', 'CRM', 'CCO')
   @ApiOperation({ summary: 'Get Payroll Summary' })
   @Get('summary')
   getPayrollSummary(
@@ -134,7 +135,7 @@ export class PayrollController {
   }
 
   // Alias for dashboards: GET /api/payroll/dashboard
-  @Roles('PAYROLL', 'ADMIN', 'CRM')
+  @Roles('PAYROLL', 'ADMIN', 'CRM', 'CCO')
   @ApiOperation({ summary: 'Get Payroll Dashboard' })
   @Get('dashboard')
   getPayrollDashboard(
@@ -145,7 +146,7 @@ export class PayrollController {
   }
 
   // PF/ESI drill-down: GET /api/payroll/pf-esi-summary
-  @Roles('PAYROLL', 'ADMIN', 'CRM')
+  @Roles('PAYROLL', 'ADMIN', 'CRM', 'CCO')
   @ApiOperation({ summary: 'Get Pf Esi Summary' })
   @Get('pf-esi-summary')
   getPfEsiSummary(@CurrentUser() user: ReqUser) {
@@ -153,7 +154,7 @@ export class PayrollController {
   }
 
   // Employee list for PAYROLL users: GET /api/payroll/employees
-  @Roles('PAYROLL', 'ADMIN', 'CRM')
+  @Roles('PAYROLL', 'ADMIN', 'CRM', 'CCO')
   @ApiOperation({ summary: 'Get Payroll Employees' })
   @Get('employees')
   getPayrollEmployees(
@@ -164,7 +165,7 @@ export class PayrollController {
   }
 
   // Employee detail for PAYROLL users: GET /api/payroll/employees/:employeeId
-  @Roles('PAYROLL', 'ADMIN', 'CRM')
+  @Roles('PAYROLL', 'ADMIN', 'CRM', 'CCO')
   @ApiOperation({ summary: 'Get Payroll Employee Detail' })
   @Get('employees/:employeeId')
   getPayrollEmployeeDetail(

@@ -1,14 +1,25 @@
-<div class="max-w-7xl mx-auto px-4 sm:px-6 py-6">
-  <ui-page-header
+<div class="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+  <ui-dashboard-hero
+    eyebrow="PayDek Operations · Payroll Processing"
     title="PayDek Dashboard"
-    subtitle="Payroll processing overview and workforce analytics">
-    <ui-button variant="secondary" size="sm" [disabled]="loading" (clicked)="reload()" icon="refresh" [iconOnly]="true" label="Refresh">
-      <span class="flex items-center gap-1.5">
-        <ui-icon name="refresh" [size]="14" />
-        Refresh
-      </span>
-    </ui-button>
-  </ui-page-header>
+    subtitle="Payroll processing runs, statutory PF/ESI readiness and assigned client workforce analytics"
+    [liveDot]="true"
+    [dotTone]="(summary?.pfPending ?? 0) + (summary?.esiPending ?? 0) > 0 ? 'amber' : 'emerald'"
+    [ringValue]="!loading && !error ? statutoryReadinessPct : null"
+    ringLabel="PF/ESI Ready"
+    [ringTone]="(statutoryReadinessPct ?? 100) >= 85 ? 'emerald' : (statutoryReadinessPct ?? 100) >= 65 ? 'amber' : 'red'"
+    [metrics]="heroMetrics">
+    <div slot="actions" class="flex flex-wrap items-center gap-2">
+      <button type="button" class="hero-btn hero-btn--primary" (click)="goTo('/payroll/runs')">
+        <ui-icon name="bolt" [size]="16" />
+        <span>Payroll Runs</span>
+      </button>
+      <button type="button" class="hero-btn" [disabled]="loading" (click)="reload()" aria-label="Refresh">
+        <ui-icon name="refresh" [size]="16" />
+        <span>Refresh</span>
+      </button>
+    </div>
+  </ui-dashboard-hero>
 
   <!-- Loading State -->
   @if (loading) {
@@ -37,7 +48,7 @@
 
     <!-- 12-KPI Grid -->
     <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-4 mb-6">
-      @for (kpi of kpiTiles; track kpi) {
+      @for (kpi of kpiTiles; track kpi.label) {
 <div
 
         class="kpi-tile"
@@ -177,10 +188,10 @@
 <div>
       <h3 class="text-lg font-semibold text-gray-900 mb-3">Assigned Clients</h3>
       <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        @for (client of clients; track client) {
+        @for (client of clients; track client.id) {
 <div
              class="bg-white rounded-2xl border border-gray-200 p-4 shadow-sm hover:shadow-md transition-shadow cursor-pointer"
-             (click)="goTo('/payroll/runs')">
+             (click)="openClient(client)">
           <div class="flex items-center gap-3">
             <div class="w-10 h-10 rounded-lg bg-brand-800 flex items-center justify-center text-white font-bold text-sm">
               {{ (client.name || client.clientName || '?').charAt(0).toUpperCase() }}

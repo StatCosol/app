@@ -408,12 +408,15 @@ export class EssService {
     const [fromY, fromM] = rangeFrom.split('-').map(Number);
     const [toY, toM] = rangeTo.split('-').map(Number);
 
-    // Find payroll run employees for this employee within the period
+    // Find approved/completed payroll run employees for this employee within the period
     const runEmps = await this.runEmpRepo
       .createQueryBuilder('re')
       .innerJoin(PayrollRunEntity, 'r', 'r.id = re.run_id')
       .where('re.employee_code = :code', { code: emp.employeeCode })
       .andWhere('re.client_id = :clientId', { clientId: emp.clientId })
+      .andWhere('r.status IN (:...statuses)', {
+        statuses: ['APPROVED', 'COMPLETED'],
+      })
       .andWhere(
         '(r.period_year * 100 + r.period_month) >= :fromPeriod AND (r.period_year * 100 + r.period_month) <= :toPeriod',
         { fromPeriod: fromY * 100 + fromM, toPeriod: toY * 100 + toM },
@@ -424,25 +427,30 @@ export class EssService {
         'r.period_month AS "periodMonth"',
         're.gross_earnings AS "grossEarnings"',
       ])
-      .orderBy('r.period_year', 'ASC')
-      .addOrderBy('r.period_month', 'ASC')
+      .orderBy('r.period_year', 'DESC')
+      .addOrderBy('r.period_month', 'DESC')
       .getRawMany();
 
     if (!runEmps.length) return [];
 
-    // Get component values for all these run employees
+    // Get component values for all these run employees (canonical + legacy aliases)
     const reIds = runEmps.map((re) => re.runEmployeeId);
     const compValues = await this.compValRepo
       .createQueryBuilder('cv')
       .where('cv.run_employee_id IN (:...ids)', { ids: reIds })
       .andWhere('cv.component_code IN (:...codes)', {
         codes: [
+          'PF_EMP',
           'PF_EE',
           'PF_ER',
+          'PF_DIFF',
+          'PF_EPS',
           'EPS_ER',
+          'ESI_EMP',
           'ESI_EE',
           'ESI_ER',
           'PT',
+          'LWF_EMP',
           'LWF_EE',
           'LWF_ER',
         ],
@@ -457,17 +465,31 @@ export class EssService {
 
     return runEmps.map((re) => {
       const cv = cvMap[re.runEmployeeId] ?? {};
+      // In canonical runs, PF_ER is total employer PF (EPF + EPS) while PF_DIFF is
+      // the non-EPS employer EPF share. Return the non-EPS share as pfEmployer so
+      // ESS PF totals (pfEmployee + pfEmployer + epsEmployer) do not double-count EPS.
+      const pfEmployer =
+        cv['PF_DIFF'] ??
+        (cv['PF_EPS'] !== undefined && cv['PF_ER'] !== undefined
+          ? String(
+              Math.max(
+                0,
+                Math.round((Number(cv['PF_ER']) - Number(cv['PF_EPS'])) * 100) /
+                  100,
+              ),
+            )
+          : (cv['PF_ER'] ?? '0'));
       return {
         periodYear: Number(re.periodYear),
         periodMonth: Number(re.periodMonth),
         grossEarnings: re.grossEarnings,
-        pfEmployee: cv['PF_EE'] ?? '0',
-        pfEmployer: cv['PF_ER'] ?? '0',
-        epsEmployer: cv['EPS_ER'] ?? '0',
-        esiEmployee: cv['ESI_EE'] ?? '0',
+        pfEmployee: cv['PF_EMP'] ?? cv['PF_EE'] ?? '0',
+        pfEmployer,
+        epsEmployer: cv['PF_EPS'] ?? cv['EPS_ER'] ?? '0',
+        esiEmployee: cv['ESI_EMP'] ?? cv['ESI_EE'] ?? '0',
         esiEmployer: cv['ESI_ER'] ?? '0',
         pt: cv['PT'] ?? '0',
-        lwfEmployee: cv['LWF_EE'] ?? '0',
+        lwfEmployee: cv['LWF_EMP'] ?? cv['LWF_EE'] ?? '0',
         lwfEmployer: cv['LWF_ER'] ?? '0',
       };
     });
@@ -479,13 +501,14 @@ export class EssService {
     const emp = await this.empRepo.findOne({ where: { id: empId } });
     if (!emp) throw new NotFoundException('Employee not found');
 
-    const payslip = await this.payslipRepo.findOne({
-      where: {
-        id: payslipId,
-        clientId: emp.clientId,
-        employeeCode: emp.employeeCode,
-      },
-    });
+    const payslip = await this.payslipRepo
+      .createQueryBuilder('p')
+      .leftJoin(PayrollRunEntity, 'r', 'r.id = p.run_id')
+      .where('p.id = :id', { id: payslipId })
+      .andWhere('p.client_id = :clientId', { clientId: emp.clientId })
+      .andWhere('p.employee_code = :code', { code: emp.employeeCode })
+      .andWhere("(r.id IS NULL OR r.status IN ('APPROVED', 'COMPLETED'))")
+      .getOne();
     if (!payslip) throw new NotFoundException('Payslip not found');
 
     // Resolve file path
@@ -1722,10 +1745,15 @@ export class EssService {
     const empId = this.ensureEmployee(user);
     const emp = await this.empRepo.findOne({ where: { id: empId } });
     if (!emp) return [];
-    return this.payslipRepo.find({
-      where: { clientId: emp.clientId, employeeCode: emp.employeeCode },
-      order: { periodYear: 'DESC', periodMonth: 'DESC' },
-    });
+    return this.payslipRepo
+      .createQueryBuilder('p')
+      .leftJoin(PayrollRunEntity, 'r', 'r.id = p.run_id')
+      .where('p.client_id = :clientId', { clientId: emp.clientId })
+      .andWhere('p.employee_code = :code', { code: emp.employeeCode })
+      .andWhere("(r.id IS NULL OR r.status IN ('APPROVED', 'COMPLETED'))")
+      .orderBy('p.period_year', 'DESC')
+      .addOrderBy('p.period_month', 'DESC')
+      .getMany();
   }
 
   // ── Branch Approval: Nominations ─────────────────────────
