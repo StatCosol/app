@@ -25,27 +25,41 @@ async function main() {
     await db.query(`CREATE SCHEMA ${schema}`);
     await db.query(`SET search_path TO ${schema},public`);
     // Parent fixtures isolate this feature from unrelated application migrations.
-    await db.query(`CREATE TABLE users(id uuid PRIMARY KEY);
+    await db.query(`CREATE TABLE roles(id uuid PRIMARY KEY, code text NOT NULL);
+      CREATE TABLE users(id uuid PRIMARY KEY, role_id uuid REFERENCES roles(id), client_id uuid, is_active boolean DEFAULT true, deleted_at timestamptz, created_at timestamptz DEFAULT now());
+      CREATE TABLE user_branches(user_id uuid REFERENCES users(id), branch_id uuid);
       CREATE TABLE audits(id uuid PRIMARY KEY, client_id uuid, branch_id uuid, assigned_auditor_id uuid, contractor_user_id uuid, audit_type text DEFAULT 'FACTORY', status text DEFAULT 'PLANNED', score numeric, score_calculated_at timestamptz, submitted_at timestamptz, final_remark text);
       CREATE TABLE audit_reports(id uuid PRIMARY KEY, audit_id uuid REFERENCES audits(id), status text, held_at timestamptz, updated_at timestamptz DEFAULT now());
       CREATE TABLE audit_checklist_items(audit_id uuid REFERENCES audits(id),status text, automated_remarks text,automation_reviewed boolean DEFAULT false);
-      CREATE TABLE audit_non_compliances(id uuid DEFAULT gen_random_uuid() PRIMARY KEY, audit_id uuid REFERENCES audits(id), document_name varchar(512), remark text, requested_to_role text, requested_to_user_id uuid, status text);`);
+      CREATE TABLE audit_non_compliances(id uuid DEFAULT gen_random_uuid() PRIMARY KEY, audit_id uuid REFERENCES audits(id), document_name varchar(512), remark text, requested_to_role text, requested_to_user_id uuid, status text, published_at timestamptz);`);
     const migration = fs.readFileSync(
       path.join(__dirname, '../migrations/20261104_statutory_audit_entry.sql'),
       'utf8',
     );
     await db.query(migration);
     await db.query(migration); // Idempotent schema application.
+    const auditorRoleId = randomUUID();
+    const clientRoleId = randomUUID();
+    await db.query(
+      "INSERT INTO roles(id, code) VALUES($1, 'AUDITOR'),($2, 'CLIENT')",
+      [auditorRoleId, clientRoleId],
+    );
     const auditor = { userId: randomUUID(), roleCode: 'AUDITOR' };
     const auditee = {
       userId: randomUUID(),
       roleCode: 'CLIENT',
       clientId: randomUUID(),
     };
-    await db.query('INSERT INTO users VALUES($1),($2)', [
-      auditor.userId,
-      auditee.userId,
-    ]);
+    await db.query(
+      'INSERT INTO users(id, role_id, client_id) VALUES($1, $2, NULL),($3, $4, $5)',
+      [
+        auditor.userId,
+        auditorRoleId,
+        auditee.userId,
+        clientRoleId,
+        auditee.clientId,
+      ],
+    );
     const em = {
       query: async (sql, values) => (await db.query(sql, values)).rows,
       findOne: async (_entity, options) =>
