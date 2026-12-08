@@ -443,6 +443,7 @@ export class EssService {
           'PF_EMP',
           'PF_EE',
           'PF_ER',
+          'PF_DIFF',
           'PF_EPS',
           'EPS_ER',
           'ESI_EMP',
@@ -464,12 +465,26 @@ export class EssService {
 
     return runEmps.map((re) => {
       const cv = cvMap[re.runEmployeeId] ?? {};
+      // In canonical runs, PF_ER is total employer PF (EPF + EPS) while PF_DIFF is
+      // the non-EPS employer EPF share. Return the non-EPS share as pfEmployer so
+      // ESS PF totals (pfEmployee + pfEmployer + epsEmployer) do not double-count EPS.
+      const pfEmployer =
+        cv['PF_DIFF'] ??
+        (cv['PF_EPS'] !== undefined && cv['PF_ER'] !== undefined
+          ? String(
+              Math.max(
+                0,
+                Math.round((Number(cv['PF_ER']) - Number(cv['PF_EPS'])) * 100) /
+                  100,
+              ),
+            )
+          : (cv['PF_ER'] ?? '0'));
       return {
         periodYear: Number(re.periodYear),
         periodMonth: Number(re.periodMonth),
         grossEarnings: re.grossEarnings,
         pfEmployee: cv['PF_EMP'] ?? cv['PF_EE'] ?? '0',
-        pfEmployer: cv['PF_ER'] ?? '0',
+        pfEmployer,
         epsEmployer: cv['PF_EPS'] ?? cv['EPS_ER'] ?? '0',
         esiEmployee: cv['ESI_EMP'] ?? cv['ESI_EE'] ?? '0',
         esiEmployer: cv['ESI_ER'] ?? '0',

@@ -97,10 +97,12 @@ export class PayrollDashboardComponent implements OnInit, OnDestroy {
     ];
 
     const activeEmp = s?.activeEmployees ?? 0;
-    const totalPendingStat = (s?.pfPending ?? 0) + (s?.esiPending ?? 0);
+    const registeredStat = (s?.pfRegistered ?? 0) + (s?.esiRegistered ?? 0);
+    const pendingStat = (s?.pfPending ?? 0) + (s?.esiPending ?? 0);
+    const applicableStat = registeredStat + pendingStat;
     this.statutoryReadinessPct =
-      activeEmp > 0
-        ? Math.max(0, Math.min(100, Math.round(((activeEmp * 2 - totalPendingStat) / (activeEmp * 2)) * 100)))
+      applicableStat > 0
+        ? Math.max(0, Math.min(100, Math.round((registeredStat / applicableStat) * 100)))
         : null;
 
     this.heroMetrics = [

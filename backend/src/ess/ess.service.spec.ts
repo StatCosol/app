@@ -212,6 +212,7 @@ describe('EssService', () => {
       getMany: jest.fn().mockResolvedValue([
         { runEmployeeId: 're-1', componentCode: 'PF_EMP', amount: '1800' },
         { runEmployeeId: 're-1', componentCode: 'PF_ER', amount: '1800' },
+        { runEmployeeId: 're-1', componentCode: 'PF_DIFF', amount: '550' },
         { runEmployeeId: 're-1', componentCode: 'PF_EPS', amount: '1250' },
         { runEmployeeId: 're-1', componentCode: 'ESI_EMP', amount: '150' },
         { runEmployeeId: 're-1', componentCode: 'ESI_ER', amount: '650' },
@@ -236,7 +237,7 @@ describe('EssService', () => {
         periodMonth: 9,
         grossEarnings: '20000',
         pfEmployee: '1800',
-        pfEmployer: '1800',
+        pfEmployer: '550',
         epsEmployer: '1250',
         esiEmployee: '150',
         esiEmployer: '650',

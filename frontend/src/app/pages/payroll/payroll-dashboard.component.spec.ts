@@ -43,4 +43,28 @@ describe('PayrollDashboardComponent', () => {
     component.openClient({ id: 'c-42', name: 'Acme' } as any);
     expect(navSpy).toHaveBeenCalledWith(['/payroll/clients', 'c-42', 'overview']);
   });
+
+  it('computes statutory readiness from applicable scheme memberships only', () => {
+    component.summary = {
+      assignedClients: 1,
+      totalEmployees: 100,
+      activeEmployees: 100,
+      exitedEmployees: 0,
+      pendingRuns: 0,
+      completedThisMonth: 0,
+      totalRuns: 0,
+      pfRegistered: 0,
+      esiRegistered: 0,
+      pfPending: 10,
+      esiPending: 0,
+      joinersThisMonth: 0,
+      leaversThisMonth: 0,
+    };
+    (component as any).recomputeViewModels();
+    expect(component.statutoryReadinessPct).toBe(0);
+
+    component.summary = { ...component.summary, pfPending: 0 };
+    (component as any).recomputeViewModels();
+    expect(component.statutoryReadinessPct).toBeNull();
+  });
 });

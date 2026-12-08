@@ -757,7 +757,9 @@ export class PayrollService {
       activeEmployees = 0,
       exitedEmployees = 0;
     let pfPending = 0,
-      esiPending = 0;
+      esiPending = 0,
+      pfRegistered = 0,
+      esiRegistered = 0;
     if (clientIds.length) {
       const empStats = await this.employeeRepo
         .createQueryBuilder('e')
@@ -765,6 +767,8 @@ export class PayrollService {
           'COUNT(*) as total',
           'COUNT(*) FILTER (WHERE e.is_active = TRUE) as active',
           'COUNT(*) FILTER (WHERE e.is_active = FALSE) as exited',
+          'COUNT(*) FILTER (WHERE e.pf_applicable = TRUE AND e.pf_registered = TRUE AND e.is_active = TRUE) as pf_registered',
+          'COUNT(*) FILTER (WHERE e.esi_applicable = TRUE AND e.esi_registered = TRUE AND e.is_active = TRUE) as esi_registered',
           'COUNT(*) FILTER (WHERE e.pf_applicable = TRUE AND (e.pf_registered = FALSE OR e.pf_registered IS NULL) AND e.is_active = TRUE) as pf_pending',
           'COUNT(*) FILTER (WHERE e.esi_applicable = TRUE AND (e.esi_registered = FALSE OR e.esi_registered IS NULL) AND e.is_active = TRUE) as esi_pending',
         ])
@@ -773,6 +777,8 @@ export class PayrollService {
       totalEmployees = Number(empStats?.total ?? 0);
       activeEmployees = Number(empStats?.active ?? 0);
       exitedEmployees = Number(empStats?.exited ?? 0);
+      pfRegistered = Number(empStats?.pf_registered ?? 0);
+      esiRegistered = Number(empStats?.esi_registered ?? 0);
       pfPending = Number(empStats?.pf_pending ?? 0);
       esiPending = Number(empStats?.esi_pending ?? 0);
     }
@@ -836,6 +842,8 @@ export class PayrollService {
       pendingRuns,
       completedThisMonth,
       totalRuns,
+      pfRegistered,
+      esiRegistered,
       pfPending,
       esiPending,
       joinersThisMonth,
@@ -1027,8 +1035,8 @@ export class PayrollService {
         .createQueryBuilder('e')
         .select([
           'e.client_id AS "clientId"',
-          'COUNT(*) FILTER (WHERE e.pf_registered = TRUE)::int AS "pfRegistered"',
-          'COUNT(*) FILTER (WHERE e.esi_registered = TRUE)::int AS "esiRegistered"',
+          'COUNT(*) FILTER (WHERE e.pf_applicable = TRUE AND e.pf_registered = TRUE)::int AS "pfRegistered"',
+          'COUNT(*) FILTER (WHERE e.esi_applicable = TRUE AND e.esi_registered = TRUE)::int AS "esiRegistered"',
         ])
         .where('e.client_id IN (:...ids)', { ids: clientIds })
         .andWhere('e.is_active = TRUE')
