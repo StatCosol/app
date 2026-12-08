@@ -463,9 +463,8 @@ export class CcoSidebarComponent implements OnChanges, OnDestroy {
   }
 
   toggleGroup(group: SidebarGroup): void {
-    // Groups stay open independently; the choice is remembered per portal.
     const willExpand = toggleRememberedGroup('cco', group.label, !!group.expanded);
-    group.expanded = willExpand;
+    this.navGroups.forEach(g => { g.expanded = g === group ? willExpand : false; });
   }
 
   openGroupOnHover(group: SidebarGroup): void {

@@ -17,14 +17,17 @@ describe('Remembered sidebar groups', () => {
   beforeEach(() => vi.stubGlobal('localStorage', memoryStorage()));
   afterEach(() => vi.unstubAllGlobals());
 
-  it('keeps pinned groups open alongside the active one, per portal', () => {
+  it('collapses previously open groups when another group is opened (accordion), per portal', () => {
     expect(toggleRememberedGroup('crm', 'Audits', false)).toBe(true);
+    expect(loadOpenGroups('crm').has('Audits')).toBe(true);
+    expect(toggleRememberedGroup('crm', 'Monitoring', false)).toBe(true);
+    expect([...loadOpenGroups('crm')]).toEqual(['Monitoring']);
     const groups = [{ label: 'Home' }, { label: 'Audits' }, { label: 'Monitoring' }] as { label: string; expanded?: boolean }[];
     applyRememberedGroups('crm', groups, g => g.label === 'Home');
-    expect(groups.map(g => g.expanded)).toEqual([true, true, false]);
+    expect(groups.map(g => g.expanded)).toEqual([true, false, false]);
     expect(loadOpenGroups('client').size).toBe(0);
-    expect(toggleRememberedGroup('crm', 'Audits', true)).toBe(false);
-    expect(loadOpenGroups('crm').has('Audits')).toBe(false);
+    expect(toggleRememberedGroup('crm', 'Monitoring', true)).toBe(false);
+    expect(loadOpenGroups('crm').size).toBe(0);
   });
 
   it('ignores corrupt stored values', () => {
