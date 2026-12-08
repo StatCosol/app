@@ -1,5 +1,4 @@
 import { ChangeDetectionStrategy, Component, Input } from '@angular/core';
-import { CommonModule } from '@angular/common';
 
 export interface HeroMetric {
   label: string;
@@ -11,7 +10,7 @@ export interface HeroMetric {
   selector: 'ui-dashboard-hero',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CommonModule],
+  imports: [],
   template: `
     <section class="hero-shell">
       <div class="hero-glow hero-glow--left" aria-hidden="true"></div>
@@ -22,7 +21,7 @@ export interface HeroMetric {
           @if (eyebrow) {
             <div class="hero-eyebrow">
               @if (liveDot) {
-                <span class="hero-dot" [ngClass]="dotClass" aria-hidden="true"></span>
+                <span [class]="'hero-dot ' + dotClass" aria-hidden="true"></span>
               }
               <span>{{ eyebrow }}</span>
             </div>
@@ -67,7 +66,7 @@ export interface HeroMetric {
       @if (metrics.length) {
         <div class="hero-metrics">
           @for (m of metrics; track m.label) {
-            <div class="hero-metric" [ngClass]="'tone-' + (m.tone || 'default')">
+            <div [class]="'hero-metric tone-' + (m.tone || 'default')">
               <span class="hero-metric-label">{{ m.label }}</span>
               <strong class="hero-metric-value">{{ m.value }}</strong>
             </div>
