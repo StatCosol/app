@@ -478,7 +478,7 @@ export class AuditorSidebarComponent implements OnChanges, OnDestroy {
   toggleGroup(group: SidebarGroup): void {
     this.manualGroupUrl = this.navigationUrl();
     const willExpand = toggleRememberedGroup('auditor', group.label, !!group.expanded);
-    this.navGroups.forEach(g => { g.expanded = g === group ? willExpand : false; });
+    this.navGroups.forEach(g => { g.expanded = g.label === group.label ? willExpand : false; });
     // Publish the changed group state; do not wait for another browser event.
     this.navGroups = [...this.navGroups];
   }

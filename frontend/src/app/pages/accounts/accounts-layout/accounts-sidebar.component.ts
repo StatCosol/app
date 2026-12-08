@@ -449,7 +449,7 @@ export class AccountsSidebarComponent implements OnDestroy {
   toggleGroup(group: SidebarGroup): void {
     // Groups stay open independently; the choice is remembered per portal.
     const willExpand = toggleRememberedGroup('accounts', group.label, !!group.expanded);
-    this.navGroups.forEach(g => { g.expanded = g === group ? willExpand : false; });
+    this.navGroups.forEach(g => { g.expanded = g.label === group.label ? willExpand : false; });
   }
 
   openGroupOnHover(group: SidebarGroup): void {

@@ -684,7 +684,7 @@ export class BranchSidebarComponent implements OnInit, OnDestroy {
   toggleGroup(item: SidebarItem): void {
     const willExpand = toggleRememberedGroup('branch', item.label, !!item.expanded);
     for (const nav of this.navItems) {
-      if (nav.children) nav.expanded = nav === item ? willExpand : false;
+      if (nav.children) nav.expanded = nav.label === item.label ? willExpand : false;
     }
   }
 

@@ -459,7 +459,7 @@ export class CeoSidebarComponent implements OnChanges, OnDestroy {
 
   toggleGroup(group: SidebarGroup): void {
     const willExpand = toggleRememberedGroup('ceo', group.label, !!group.expanded);
-    this.navGroups.forEach(g => { g.expanded = g === group ? willExpand : false; });
+    this.navGroups.forEach(g => { g.expanded = g.label === group.label ? willExpand : false; });
     // If expanding and current route isn't already in this group, jump to the first item
     // so users don't need a second click to land on a page.
     if (willExpand && group.items.length) {

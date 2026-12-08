@@ -42,7 +42,7 @@ export function toggleAccordionGroup<G extends { label: string; expanded?: boole
 ): boolean {
   const next = toggleRememberedGroup(portal, target.label, !!target.expanded);
   for (const g of groups) {
-    g.expanded = g === target ? next : false;
+    g.expanded = g.label === target.label ? next : false;
   }
   return next;
 }
