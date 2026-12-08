@@ -37,7 +37,7 @@ interface TimelineEntry {
     <div class="dash">
       <!-- ===== MODERN ENTERPRISE SAAS HERO ===== -->
       <ui-dashboard-hero
-        [eyebrow]="'Employee Self-Service' | t"
+        [eyebrow]="'Employee Self Service' | t"
         [title]="'Welcome back, {name}' | t: { name: profile?.name || ('Employee' | t) }"
         [subtitle]="'Here’s your snapshot for {date}' | t: { date: todayLabel }"
         [liveDot]="true"
