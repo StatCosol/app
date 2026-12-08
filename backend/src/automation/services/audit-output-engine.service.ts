@@ -90,7 +90,7 @@ export class AuditOutputEngineService {
               ar.status, ar.held_at, ar.approved_date, ar.published_date
        FROM audit_reports ar
        WHERE ar.audit_id = $1${publishedOnly ? " AND ar.status = 'PUBLISHED' AND ar.held_at IS NULL AND ar.report_type = 'CLIENT'" : ''}
-       ORDER BY ar.updated_at DESC, ar.created_at DESC
+       ORDER BY COALESCE(ar.version_no, 1) DESC, ar.updated_at DESC, ar.created_at DESC, ar.id DESC
        LIMIT 1${manager ? ' FOR UPDATE OF ar' : ''}`,
       [auditId],
     );
