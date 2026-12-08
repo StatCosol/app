@@ -171,7 +171,7 @@ export class AuditorActionDashboardComponent implements OnInit, OnDestroy {
   dueLabel(a: DashboardAudit) {
     const n = this.days(a);
     if (n === null) return 'Due date not set';
-    if (!this.actionable(a)) return 'Audit due ' + a.dueDate;
+    if (!this.actionable(a)) return 'Awaiting review';
     if (n < 0) return `${Math.abs(n)} day(s) overdue`;
     if (n === 0) return 'Due today';
     return `Due in ${n} day(s)`;

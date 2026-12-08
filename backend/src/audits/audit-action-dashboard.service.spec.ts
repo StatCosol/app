@@ -254,9 +254,18 @@ describe('audit action dashboard', () => {
             { auditId: 'early', clientId: 'c', branchId: 'b' },
             { auditId: 'resubmitted', clientId: 'c', branchId: 'b' },
           ];
-        if (sql.includes('FROM audit_checklist_items i')) return [item];
-        if (sql.includes('AS resubmitted'))
-          return [{ resubmitted: params[0] === 'resubmitted' ? 1 : 0 }];
+        if (sql.includes('FROM audit_checklist_items i'))
+          return [
+            { ...item, auditId: 'early' },
+            { ...item, auditId: 'resubmitted' },
+          ];
+        if (sql.includes('AS resubmitted')) {
+          expect(params[0]).toEqual(['early', 'resubmitted']);
+          return [
+            { auditId: 'early', resubmitted: 0 },
+            { auditId: 'resubmitted', resubmitted: 1 },
+          ];
+        }
         return [];
       }),
     };
@@ -273,6 +282,8 @@ describe('audit action dashboard', () => {
       'resubmitted',
       'early',
     ]);
+    // Batched: 1 audits query + 1 checklist query + 1 facts query = 3 total DB queries for 2 audits
+    expect(db.query).toHaveBeenCalledTimes(3);
   });
   it('requires an auditor before any query', async () => {
     const db = { query: jest.fn() };
@@ -295,8 +306,8 @@ describe('audit action dashboard', () => {
             branchId: 'branch',
           },
         ])
-        .mockResolvedValueOnce([item])
-        .mockResolvedValueOnce([{ reportStatus: 'DRAFT' }]),
+        .mockResolvedValueOnce([{ ...item, auditId: 'audit' }])
+        .mockResolvedValueOnce([{ auditId: 'audit', reportStatus: 'DRAFT' }]),
     };
     const documents = {
       listDocumentsForAudit: jest

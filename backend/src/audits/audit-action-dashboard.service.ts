@@ -325,64 +325,180 @@ export class AuditActionDashboardService {
       [user.userId || user.id],
     );
 
+    if (!rows.length) {
+      return { today: operationalDate(), items: [] };
+    }
+
+    const auditIds = rows.map((a: any) => a.auditId);
+    const factoryAuditIds = rows
+      .filter((a: any) => a.auditType === 'FACTORY' && !a.contractorUserId)
+      .map((a: any) => a.auditId);
+
+    // Batch set-based reads across all assigned audits instead of N×8 per-audit queries.
+    const [allItems, allFacts, allStatutory] = await Promise.all([
+      this.db.query(
+        `SELECT
+           i.audit_id AS "auditId",
+           i.id,
+           i.item_label AS "itemLabel",
+           i.doc_type AS "docType",
+           i.status,
+           i.evidence_kind AS kind,
+           i.automated_remarks AS "automatedRemarks",
+           i.automation_reviewed AS "automationReviewed",
+           i.is_required AS "isRequired",
+           i.linked_doc_id AS "linkedDocId",
+           i.linked_doc_table AS "linkedDocTable",
+           COALESCE(ev.files, 0) AS files
+         FROM audit_checklist_items i
+         LEFT JOIN (
+           SELECT audit_id, item_id, COUNT(*)::int AS files
+           FROM audit_item_evidence
+           WHERE audit_id = ANY($1::uuid[])
+           GROUP BY audit_id, item_id
+         ) ev ON ev.audit_id = i.audit_id AND ev.item_id = i.id
+         WHERE i.audit_id = ANY($1::uuid[])`,
+        [auditIds],
+      ),
+      this.db.query(
+        `SELECT
+           ids.audit_id AS "auditId",
+           COALESCE(lr.returned, FALSE) AS returned,
+           lr.status AS "reportStatus",
+           (es.audit_id IS NOT NULL) AS "entryConfigured",
+           COALESCE(lr.held, FALSE) AS held,
+           COALESCE(nc.resubmitted, 0) AS resubmitted,
+           COALESCE(nc.waiting, 0) AS waiting,
+           COALESCE(ai.ai_ready, 0) AS "aiReady",
+           COALESCE(ai.ai_failed, 0) AS "aiFailed"
+         FROM unnest($1::uuid[]) AS ids(audit_id)
+         LEFT JOIN (
+           SELECT DISTINCT ON (r.audit_id)
+             r.audit_id,
+             r.status,
+             (r.held_at IS NOT NULL) AS held,
+             EXISTS(
+               SELECT 1 FROM audit_logs l
+               WHERE l.entity_type = 'AUDIT'
+                 AND l.entity_id = r.audit_id
+                 AND l.action = 'RETURNED_FOR_CORRECTION'
+                 AND l.snapshot->>'reportId' = r.id::text
+             ) AS returned
+           FROM audit_reports r
+           WHERE r.audit_id = ANY($1::uuid[])
+           ORDER BY r.audit_id, r.updated_at DESC, r.created_at DESC
+         ) lr ON lr.audit_id = ids.audit_id
+         LEFT JOIN (
+           SELECT DISTINCT audit_id
+           FROM audit_entry_sessions
+           WHERE audit_id = ANY($1::uuid[])
+         ) es ON es.audit_id = ids.audit_id
+         LEFT JOIN (
+           SELECT
+             nc.audit_id,
+             COUNT(*) FILTER (WHERE nc.status IN ('REUPLOADED','REVERIFICATION_PENDING')) AS resubmitted,
+             COUNT(*) FILTER (WHERE nc.status IN ('NC_RAISED','AWAITING_REUPLOAD')) AS waiting
+           FROM audit_non_compliances nc
+           WHERE nc.audit_id = ANY($1::uuid[])
+             AND ${actualAuditNcDocumentSql('nc')}
+           GROUP BY nc.audit_id
+         ) nc ON nc.audit_id = ids.audit_id
+         LEFT JOIN (
+           SELECT
+             s.audit_id,
+             COUNT(*) FILTER (WHERE s.source = 'AI') AS ai_ready,
+             COUNT(*) FILTER (WHERE s.suggestion->>'aiFailed' = 'true') AS ai_failed
+           FROM audit_copilot_suggestions s
+           JOIN audit_checklist_items ci
+             ON ci.id = s.item_id
+            AND ci.audit_id = s.audit_id
+            AND ci.evidence_revision = s.evidence_revision
+           WHERE s.audit_id = ANY($1::uuid[])
+             AND s.kind = 'CHECKLIST'
+             AND s.outcome = 'PENDING'
+           GROUP BY s.audit_id
+         ) ai ON ai.audit_id = ids.audit_id`,
+        [auditIds],
+      ),
+      factoryAuditIds.length
+        ? this.db.query(
+            `SELECT
+               s.audit_id AS "auditId",
+               s.categories,
+               COALESCE((
+                 SELECT array_agg(w.item_id::text)
+                 FROM audit_entry_answers w
+                 WHERE w.audit_id = s.audit_id
+                   AND (
+                     s.audit_mode IS DISTINCT FROM 'ONLINE'
+                     OR w.document_token = COALESCE((
+                       SELECT d.id::text || ':' || d.review_version::text
+                       FROM audit_entry_documents d
+                       WHERE d.audit_id = w.audit_id AND d.item_id = w.item_id
+                       ORDER BY d.revision DESC
+                       LIMIT 1
+                     ), '')
+                   )
+               ), ARRAY[]::text[]) AS answered
+             FROM audit_entry_sessions s
+             WHERE s.audit_id = ANY($1::uuid[])`,
+            [factoryAuditIds],
+          )
+        : Promise.resolve([]),
+    ]);
+
+    const itemsByAudit = new Map<string, any[]>();
+    for (const row of allItems || []) {
+      const list = itemsByAudit.get(row.auditId) || [];
+      list.push(row);
+      itemsByAudit.set(row.auditId, list);
+    }
+    const factsByAudit = new Map<string, any>();
+    for (const row of allFacts || []) {
+      factsByAudit.set(row.auditId, row);
+    }
+    const statutoryByAudit = new Map<string, any>();
+    for (const row of allStatutory || []) {
+      statutoryByAudit.set(row.auditId, row);
+    }
+
+    const templateCache = new Map<
+      string,
+      ReturnType<typeof auditChecklistEntries>
+    >();
+    const getEntries = (a: any) => {
+      const key = `${a.auditType || ''}:${a.clientId || ''}:${a.contractorUserId || ''}`;
+      let cached = templateCache.get(key);
+      if (!cached) {
+        cached = auditChecklistEntries(
+          {
+            auditType: a.auditType,
+            clientId: a.clientId,
+            contractorUserId: a.contractorUserId,
+          },
+          this.db,
+        );
+        templateCache.set(key, cached);
+      }
+      return cached;
+    };
+
     const results: any[] = [];
 
-    // Bound database concurrency; use only read queries, never workspace initialization.
-
-    for (let offset = 0; offset < rows.length; offset += 4) {
+    // Bound document-listing concurrency; use only read queries, never workspace initialization.
+    for (let offset = 0; offset < rows.length; offset += 6) {
       results.push(
         ...(await Promise.all(
-          rows.slice(offset, offset + 4).map(async (a: any) => {
+          rows.slice(offset, offset + 6).map(async (a: any) => {
             const factoryCatalogue =
               a.auditType === 'FACTORY' && !a.contractorUserId;
-            const [listed, items, factsRows, entries, statutory] =
-              await Promise.all([
-                this.documents.listDocumentsForAudit(user, a.auditId),
-
-                this.db.query(
-                  `SELECT i.id,i.item_label AS "itemLabel",i.doc_type AS "docType",i.status,i.evidence_kind AS kind,i.automated_remarks AS "automatedRemarks",i.automation_reviewed AS "automationReviewed",i.is_required AS "isRequired",i.linked_doc_id AS "linkedDocId",i.linked_doc_table AS "linkedDocTable",(SELECT count(*) FROM audit_item_evidence e WHERE e.item_id=i.id AND e.audit_id=i.audit_id) AS files FROM audit_checklist_items i WHERE i.audit_id=$1`,
-                  [a.auditId],
-                ),
-
-                this.db.query(
-                  `SELECT
-
-            (SELECT EXISTS(SELECT 1 FROM audit_logs l WHERE l.entity_type='AUDIT' AND l.entity_id=$1 AND l.action='RETURNED_FOR_CORRECTION' AND l.snapshot->>'reportId'=(SELECT id::text FROM audit_reports WHERE audit_id=$1 ORDER BY updated_at DESC,created_at DESC LIMIT 1))) AS returned,
-            (SELECT status FROM audit_reports WHERE audit_id=$1 ORDER BY updated_at DESC,created_at DESC LIMIT 1) AS "reportStatus",
-            (SELECT EXISTS(SELECT 1 FROM audit_entry_sessions WHERE audit_id=$1)) AS "entryConfigured",
-
-            (SELECT held_at IS NOT NULL FROM audit_reports WHERE audit_id=$1 ORDER BY updated_at DESC,created_at DESC LIMIT 1) AS held,
-
-            (SELECT count(*) FROM audit_non_compliances nc WHERE audit_id=$1 AND ${actualAuditNcDocumentSql('nc')} AND status IN ('REUPLOADED','REVERIFICATION_PENDING')) AS resubmitted,
-
-            (SELECT count(*) FROM audit_non_compliances nc WHERE audit_id=$1 AND ${actualAuditNcDocumentSql('nc')} AND status IN ('NC_RAISED','AWAITING_REUPLOAD')) AS waiting,
-
-            (SELECT count(*) FROM audit_copilot_suggestions s JOIN audit_checklist_items ci ON ci.id=s.item_id AND ci.audit_id=s.audit_id AND ci.evidence_revision=s.evidence_revision WHERE s.audit_id=$1 AND kind='CHECKLIST' AND outcome='PENDING' AND source='AI') AS "aiReady",
-
-            (SELECT count(*) FROM audit_copilot_suggestions s JOIN audit_checklist_items ci ON ci.id=s.item_id AND ci.audit_id=s.audit_id AND ci.evidence_revision=s.evidence_revision WHERE s.audit_id=$1 AND kind='CHECKLIST' AND outcome='PENDING' AND suggestion->>'aiFailed'='true') AS "aiFailed"`,
-                  [a.auditId],
-                ),
-                auditChecklistEntries(
-                  {
-                    auditType: a.auditType,
-                    clientId: a.clientId,
-                    contractorUserId: a.contractorUserId,
-                  },
-                  this.db,
-                ),
-                // Only Factory audits use the statutory catalogue.
-                factoryCatalogue
-                  ? this.db.query(
-                      `SELECT s.categories, COALESCE((SELECT array_agg(w.item_id::text) FROM audit_entry_answers w WHERE w.audit_id=s.audit_id AND
-                        (s.audit_mode IS DISTINCT FROM 'ONLINE' OR w.document_token = COALESCE((
-                          SELECT d.id::text || ':' || d.review_version::text FROM audit_entry_documents d
-                          WHERE d.audit_id=w.audit_id AND d.item_id=w.item_id
-                          ORDER BY d.revision DESC LIMIT 1
-                        ), ''))), ARRAY[]::text[]) AS answered FROM audit_entry_sessions s WHERE s.audit_id=$1`,
-                      [a.auditId],
-                    )
-                  : Promise.resolve([]),
-              ]);
+            const [listed, entries] = await Promise.all([
+              this.documents.listDocumentsForAudit(user, a.auditId),
+              getEntries(a),
+            ]);
+            const items = itemsByAudit.get(a.auditId) || [];
+            const facts = factsByAudit.get(a.auditId) || {};
+            const statutory = statutoryByAudit.get(a.auditId);
 
             const docs = [
               ...listed.branchDocuments,
@@ -394,11 +510,10 @@ export class AuditActionDashboardService {
             return {
               ...a,
               deadlineActionable:
-                !factsRows[0]?.held &&
-                (!factsRows[0]?.reportStatus ||
-                  factsRows[0].reportStatus === 'DRAFT'),
+                !facts.held &&
+                (!facts.reportStatus || facts.reportStatus === 'DRAFT'),
               actions: auditActions(items, docs, {
-                ...(factsRows[0] || {}),
+                ...facts,
                 templateCount: entries.length,
                 templateItems: entries.map(([itemLabel, docType, kind], i) => ({
                   id: `template-${i}`,
@@ -410,12 +525,12 @@ export class AuditActionDashboardService {
                   files: 0,
                 })),
                 factoryCatalogue,
-                statutoryPending: statutory?.[0]
+                statutoryPending: statutory
                   ? statutoryPending(
-                      Array.isArray(statutory[0].categories)
-                        ? statutory[0].categories
+                      Array.isArray(statutory.categories)
+                        ? statutory.categories
                         : [],
-                      statutory[0].answered || [],
+                      statutory.answered || [],
                     )
                   : [],
               }),

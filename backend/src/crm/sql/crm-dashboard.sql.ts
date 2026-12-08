@@ -4,7 +4,12 @@ import { actualAuditSql } from '../../common/actual-records';
  * Raw SQL with USER SCOPING enforced via crm_clients CTE
  * CRM can only see clients assigned to them via client_assignments_current
  * Uses positional parameters ($1, $2, etc.) for PostgreSQL
+ * All operational dates use IST ((NOW() AT TIME ZONE 'Asia/Kolkata')::date).
  */
+
+const IST_TODAY_CTE = `ist AS (
+  SELECT (NOW() AT TIME ZONE 'Asia/Kolkata')::date AS today
+)`;
 
 /* ═══════════════════════════════════════════════════════════════
    V2 Dashboard Queries (redesigned)
@@ -12,12 +17,11 @@ import { actualAuditSql } from '../../common/actual-records';
 
 /**
  * Dashboard KPI cards (8 metrics) — V2 MCD-based
- * Sources from compliance_mcd_items (MCD workflow) instead of
- * contractor_documents / audit_observations (ConTrack / AuditXpert — not yet live).
  * $1 = crmUserId (JWT)
  */
 export const CRM_DASHBOARD_KPI_SQL = `
-WITH crm_clients AS (
+WITH ${IST_TODAY_CTE},
+crm_clients AS (
   SELECT ca.client_id
   FROM client_assignments_current ca
   WHERE ca.assignment_type = 'CRM'
@@ -29,42 +33,53 @@ crm_branches AS (
   JOIN crm_clients cc ON cc.client_id = b.clientid
   WHERE b.isactive = TRUE
 ),
--- MCD items for the current month across CRM-assigned branches
+-- MCD items for the current IST month across CRM-assigned branches
 mcd_agg AS (
   SELECT
-    COUNT(*) FILTER (WHERE mci.status = 'SUBMITTED')  AS pending_review_count,
-    COUNT(*) FILTER (WHERE mci.status = 'REJECTED')   AS reupload_required_count,
-    COUNT(*) FILTER (WHERE mci.status = 'PENDING')    AS mcd_pending_count,
-    COUNT(*) FILTER (WHERE mci.status = 'VERIFIED')   AS verified_count,
-    COUNT(*) FILTER (WHERE mci.required = TRUE)       AS total_required
+    COUNT(*) FILTER (WHERE mci.status = 'SUBMITTED')                        AS pending_review_count,
+    COUNT(*) FILTER (WHERE mci.status = 'REJECTED')                         AS reupload_required_count,
+    COUNT(*) FILTER (WHERE mci.status = 'PENDING')                          AS mcd_pending_count,
+    COUNT(*) FILTER (WHERE mci.required = TRUE AND mci.status = 'VERIFIED') AS verified_count,
+    COUNT(*) FILTER (WHERE mci.required = TRUE)                             AS total_required
   FROM compliance_mcd_items mci
+  CROSS JOIN ist
   JOIN compliance_tasks ct ON ct.id = mci.task_id
   JOIN crm_branches cb ON cb.branch_id = ct.branch_id
-  WHERE ct.period_year  = EXTRACT(YEAR  FROM CURRENT_DATE)::int
-    AND ct.period_month = EXTRACT(MONTH FROM CURRENT_DATE)::int
+  WHERE ct.period_year  = EXTRACT(YEAR  FROM ist.today)::int
+    AND ct.period_month = EXTRACT(MONTH FROM ist.today)::int
 ),
 -- Compliance tasks overdue / expiring in 30 days
 task_agg AS (
   SELECT
     COUNT(*) FILTER (
-      WHERE ct.status IN ('PENDING','IN_PROGRESS','SUBMITTED')
-        AND ct.due_date < CURRENT_DATE
+      WHERE ct.status NOT IN ('APPROVED', 'NOT_APPLICABLE')
+        AND ct.due_date < ist.today
     ) AS overdue_count,
     COUNT(*) FILTER (
-      WHERE ct.due_date >= CURRENT_DATE
-        AND ct.due_date <= CURRENT_DATE + interval '30 days'
-        AND ct.status NOT IN ('APPROVED')
+      WHERE ct.due_date >= ist.today
+        AND ct.due_date <= ist.today + interval '30 days'
+        AND ct.status NOT IN ('APPROVED', 'NOT_APPLICABLE')
     ) AS expiring_30_count
   FROM compliance_tasks ct
+  CROSS JOIN ist
   JOIN crm_branches cb ON cb.branch_id = ct.branch_id
+),
+-- Open audit observations across CRM-assigned clients
+obs_agg AS (
+  SELECT COUNT(*)::int AS open_observations_count
+  FROM audit_observations o
+  JOIN audits a ON a.id = o.audit_id
+  JOIN crm_clients cc ON cc.client_id = a.client_id
+  WHERE ${actualAuditSql('a')}
+    AND o.status <> 'CLOSED'
 ),
 -- Reupload request backlog (client vs branch breakdown)
 reupload_agg AS (
   SELECT
-    COUNT(*) FILTER (WHERE dr.status = 'OPEN')                            AS reupload_open,
-    COUNT(*) FILTER (WHERE dr.status = 'SUBMITTED')                       AS reupload_submitted,
-    COUNT(*) FILTER (WHERE dr.status = 'OPEN' AND dr.target_role = 'CLIENT')  AS reupload_open_client,
-    COUNT(*) FILTER (WHERE dr.status = 'OPEN' AND dr.target_role = 'BRANCH')  AS reupload_open_branch,
+    COUNT(*) FILTER (WHERE dr.status = 'OPEN')                                  AS reupload_open,
+    COUNT(*) FILTER (WHERE dr.status = 'SUBMITTED')                             AS reupload_submitted,
+    COUNT(*) FILTER (WHERE dr.status = 'OPEN' AND dr.target_role = 'CLIENT')    AS reupload_open_client,
+    COUNT(*) FILTER (WHERE dr.status = 'OPEN' AND dr.target_role = 'BRANCH')    AS reupload_open_branch,
     COUNT(*) FILTER (WHERE dr.status = 'SUBMITTED' AND dr.target_role = 'CLIENT') AS reupload_submitted_client,
     COUNT(*) FILTER (WHERE dr.status = 'SUBMITTED' AND dr.target_role = 'BRANCH') AS reupload_submitted_branch
   FROM document_reupload_requests dr
@@ -73,26 +88,29 @@ reupload_agg AS (
 -- On-behalf uploads by CRM
 on_behalf_agg AS (
   SELECT
-    COUNT(*) FILTER (WHERE d.acting_on_behalf = TRUE)                                          AS on_behalf_total,
-    COUNT(*) FILTER (WHERE d.acting_on_behalf = TRUE AND d.status = 'APPROVED')                AS on_behalf_approved,
+    COUNT(*) FILTER (WHERE d.acting_on_behalf = TRUE)                                            AS on_behalf_total,
+    COUNT(*) FILTER (WHERE d.acting_on_behalf = TRUE AND d.status = 'APPROVED')                  AS on_behalf_approved,
     COUNT(*) FILTER (WHERE d.acting_on_behalf = TRUE AND d.status IN ('SUBMITTED','RESUBMITTED')) AS on_behalf_pending
   FROM compliance_documents d
   JOIN crm_branches cb ON cb.branch_id = d.branch_id
   WHERE COALESCE(d.uploaded_file_name, '') !~* '^TEST([ _-]|$)'
 )
 SELECT
-  (SELECT COUNT(*) FROM crm_clients)                      AS assigned_clients_count,
+  (SELECT COUNT(*) FROM crm_clients)                        AS assigned_clients_count,
   CASE WHEN (SELECT total_required FROM mcd_agg) = 0 THEN 0
-       ELSE ROUND(100.0 * (SELECT verified_count FROM mcd_agg)
-                  / NULLIF((SELECT total_required FROM mcd_agg), 0))::int
-  END                                                     AS compliance_pct,
-  COALESCE((SELECT pending_review_count  FROM mcd_agg), 0) AS pending_review_count,
+       ELSE LEAST(
+         100,
+         ROUND(100.0 * (SELECT verified_count FROM mcd_agg)
+               / NULLIF((SELECT total_required FROM mcd_agg), 0))::int
+       )
+  END                                                       AS compliance_pct,
+  COALESCE((SELECT pending_review_count FROM mcd_agg), 0)   AS pending_review_count,
   COALESCE((SELECT reupload_required_count FROM mcd_agg), 0) AS reupload_required_count,
-  COALESCE((SELECT overdue_count   FROM task_agg), 0)      AS overdue_count,
-  COALESCE((SELECT expiring_30_count FROM task_agg), 0)    AS expiring_30_count,
-  0                                                        AS open_observations_count,
-  COALESCE((SELECT mcd_pending_count FROM mcd_agg), 0)     AS mcd_pending_count,
-  COALESCE((SELECT reupload_open FROM reupload_agg), 0)    AS reupload_open,
+  COALESCE((SELECT overdue_count FROM task_agg), 0)         AS overdue_count,
+  COALESCE((SELECT expiring_30_count FROM task_agg), 0)     AS expiring_30_count,
+  COALESCE((SELECT open_observations_count FROM obs_agg), 0) AS open_observations_count,
+  COALESCE((SELECT mcd_pending_count FROM mcd_agg), 0)      AS mcd_pending_count,
+  COALESCE((SELECT reupload_open FROM reupload_agg), 0)     AS reupload_open,
   COALESCE((SELECT reupload_submitted FROM reupload_agg), 0) AS reupload_submitted,
   COALESCE((SELECT reupload_open_client FROM reupload_agg), 0) AS reupload_open_client,
   COALESCE((SELECT reupload_open_branch FROM reupload_agg), 0) AS reupload_open_branch,
@@ -110,7 +128,8 @@ SELECT
  * $1 = crmUserId, $2 = limit
  */
 export const CRM_PRIORITY_TODAY_SQL = `
-WITH crm_clients AS (
+WITH ${IST_TODAY_CTE},
+crm_clients AS (
   SELECT ca.client_id
   FROM client_assignments_current ca
   WHERE ca.assignment_type = 'CRM'
@@ -126,59 +145,62 @@ overdue_tasks AS (
   SELECT
     'OVERDUE_TASK'::text AS item_type,
     c.client_name,
-    b.branchname,
+    b.branchname AS branch_name,
     NULL::text AS contractor_name,
     COALESCE(cm.compliance_name, ct.title) AS item_name,
     COALESCE(cm.law_family, 'General')     AS compliance_type,
-    (CURRENT_DATE - ct.due_date)           AS days_overdue,
+    GREATEST(0, (ist.today - ct.due_date))::int AS days_overdue,
     ct.id::text                            AS ref_id
   FROM compliance_tasks ct
+  CROSS JOIN ist
+  JOIN crm_branches cb ON cb.branch_id = ct.branch_id
   JOIN client_branches b ON b.id = ct.branch_id
-  JOIN clients  c ON c.id = ct.client_id
-  JOIN crm_clients cc ON cc.client_id = c.id
+  JOIN clients c ON c.id = ct.client_id
   LEFT JOIN compliance_master cm ON cm.id = ct.compliance_id
-  WHERE ct.status IN ('PENDING','IN_PROGRESS','SUBMITTED')
-    AND ct.due_date < CURRENT_DATE
+  WHERE ct.status NOT IN ('APPROVED', 'NOT_APPLICABLE')
+    AND ct.due_date < ist.today
 ),
 mcd_submitted AS (
   SELECT
     'MCD_PENDING_REVIEW'::text AS item_type,
     c.client_name,
-    b.branchname,
+    b.branchname AS branch_name,
     NULL::text AS contractor_name,
     mci.item_label AS item_name,
     COALESCE(cm.law_family, 'MCD')         AS compliance_type,
-    (CURRENT_DATE - mci.updated_at::date)  AS days_overdue,
+    GREATEST(0, (ist.today - (mci.updated_at AT TIME ZONE 'Asia/Kolkata')::date))::int AS days_overdue,
     mci.id::text                           AS ref_id
   FROM compliance_mcd_items mci
+  CROSS JOIN ist
   JOIN compliance_tasks ct ON ct.id = mci.task_id
   JOIN crm_branches cb ON cb.branch_id = ct.branch_id
   JOIN client_branches b ON b.id = ct.branch_id
-  JOIN clients  c ON c.id = ct.client_id
+  JOIN clients c ON c.id = ct.client_id
   LEFT JOIN compliance_master cm ON cm.id = ct.compliance_id
   WHERE mci.status = 'SUBMITTED'
-    AND ct.period_year  = EXTRACT(YEAR  FROM CURRENT_DATE)::int
-    AND ct.period_month = EXTRACT(MONTH FROM CURRENT_DATE)::int
+    AND ct.period_year  = EXTRACT(YEAR  FROM ist.today)::int
+    AND ct.period_month = EXTRACT(MONTH FROM ist.today)::int
 ),
 mcd_rejected AS (
   SELECT
     'MCD_REUPLOAD'::text AS item_type,
     c.client_name,
-    b.branchname,
+    b.branchname AS branch_name,
     NULL::text AS contractor_name,
     mci.item_label AS item_name,
     COALESCE(cm.law_family, 'MCD')         AS compliance_type,
-    (CURRENT_DATE - mci.updated_at::date)  AS days_overdue,
+    GREATEST(0, (ist.today - (mci.updated_at AT TIME ZONE 'Asia/Kolkata')::date))::int AS days_overdue,
     mci.id::text                           AS ref_id
   FROM compliance_mcd_items mci
+  CROSS JOIN ist
   JOIN compliance_tasks ct ON ct.id = mci.task_id
   JOIN crm_branches cb ON cb.branch_id = ct.branch_id
   JOIN client_branches b ON b.id = ct.branch_id
-  JOIN clients  c ON c.id = ct.client_id
+  JOIN clients c ON c.id = ct.client_id
   LEFT JOIN compliance_master cm ON cm.id = ct.compliance_id
   WHERE mci.status = 'REJECTED'
-    AND ct.period_year  = EXTRACT(YEAR  FROM CURRENT_DATE)::int
-    AND ct.period_month = EXTRACT(MONTH FROM CURRENT_DATE)::int
+    AND ct.period_year  = EXTRACT(YEAR  FROM ist.today)::int
+    AND ct.period_month = EXTRACT(MONTH FROM ist.today)::int
 )
 SELECT * FROM (
   SELECT * FROM overdue_tasks
@@ -190,12 +212,13 @@ LIMIT $2;
 `;
 
 /**
- * Top Risk Clients (top 10) — MCD-based
- * Ranks clients by MCD compliance % (lowest first), pending/rejected MCD items.
+ * Top Risk Clients (top 10) — MCD-based + real open observations & 30d expiring tasks
+ * Ranks clients by MCD compliance % (lowest first), overdue tasks, open observations.
  * $1 = crmUserId, $2 = limit
  */
 export const CRM_TOP_RISK_CLIENTS_SQL = `
-WITH crm_clients AS (
+WITH ${IST_TODAY_CTE},
+crm_clients AS (
   SELECT ca.client_id
   FROM client_assignments_current ca
   WHERE ca.assignment_type = 'CRM'
@@ -207,49 +230,74 @@ crm_branches AS (
   JOIN crm_clients cc ON cc.client_id = b.clientid
   WHERE b.isactive = TRUE
 ),
--- MCD stats per client for current month
+-- MCD stats per client for current IST month
 mcd_per_client AS (
   SELECT
     ct.client_id,
-    COUNT(*) FILTER (WHERE mci.required = TRUE)                AS total_required,
-    COUNT(*) FILTER (WHERE mci.status = 'VERIFIED')            AS verified_count,
-    COUNT(*) FILTER (WHERE mci.status = 'SUBMITTED')           AS pending_count,
-    COUNT(*) FILTER (WHERE mci.status = 'REJECTED')            AS reupload_count,
-    COUNT(*) FILTER (WHERE mci.status = 'PENDING' AND mci.required = TRUE) AS mcd_pending
+    COUNT(*) FILTER (WHERE mci.required = TRUE)                             AS total_required,
+    COUNT(*) FILTER (WHERE mci.required = TRUE AND mci.status = 'VERIFIED') AS verified_count,
+    COUNT(*) FILTER (WHERE mci.status = 'SUBMITTED')                        AS pending_count,
+    COUNT(*) FILTER (WHERE mci.status = 'REJECTED')                         AS reupload_count,
+    COUNT(*) FILTER (WHERE mci.status = 'PENDING' AND mci.required = TRUE)  AS mcd_pending
   FROM compliance_mcd_items mci
+  CROSS JOIN ist
   JOIN compliance_tasks ct ON ct.id = mci.task_id
   JOIN crm_branches cb ON cb.branch_id = ct.branch_id
-  WHERE ct.period_year  = EXTRACT(YEAR  FROM CURRENT_DATE)::int
-    AND ct.period_month = EXTRACT(MONTH FROM CURRENT_DATE)::int
+  WHERE ct.period_year  = EXTRACT(YEAR  FROM ist.today)::int
+    AND ct.period_month = EXTRACT(MONTH FROM ist.today)::int
   GROUP BY ct.client_id
 ),
--- Overdue compliance tasks per client
-overdue_per_client AS (
+-- Overdue and next-30d expiring compliance tasks per client
+tasks_per_client AS (
   SELECT
     ct.client_id,
-    COUNT(*) AS overdue_count
+    COUNT(*) FILTER (
+      WHERE ct.status NOT IN ('APPROVED', 'NOT_APPLICABLE')
+        AND ct.due_date < ist.today
+    ) AS overdue_count,
+    COUNT(*) FILTER (
+      WHERE ct.status NOT IN ('APPROVED', 'NOT_APPLICABLE')
+        AND ct.due_date >= ist.today
+        AND ct.due_date <= ist.today + interval '30 days'
+    ) AS expiring_count
   FROM compliance_tasks ct
+  CROSS JOIN ist
   JOIN crm_branches cb ON cb.branch_id = ct.branch_id
-  WHERE ct.status IN ('PENDING','IN_PROGRESS','SUBMITTED')
-    AND ct.due_date < CURRENT_DATE
   GROUP BY ct.client_id
+),
+-- Open audit observations per client
+obs_per_client AS (
+  SELECT
+    a.client_id,
+    COUNT(*)::int AS open_observations
+  FROM audit_observations o
+  JOIN audits a ON a.id = o.audit_id
+  JOIN crm_clients cc ON cc.client_id = a.client_id
+  WHERE ${actualAuditSql('a')}
+    AND o.status <> 'CLOSED'
+  GROUP BY a.client_id
 )
 SELECT
   c.id              AS client_id,
   c.client_name,
   CASE WHEN COALESCE(m.total_required, 0) = 0 THEN 0
-       ELSE ROUND(100.0 * COALESCE(m.verified_count, 0)
-                  / NULLIF(m.total_required, 0))::int
+       ELSE LEAST(
+         100,
+         ROUND(100.0 * COALESCE(m.verified_count, 0)
+               / NULLIF(m.total_required, 0))::int
+       )
   END                                          AS compliance_pct,
   COALESCE(m.pending_count, 0)                 AS pending_count,
   COALESCE(m.reupload_count, 0)                AS reupload_count,
-  0                                            AS open_observations,
-  COALESCE(o.overdue_count, 0)                 AS expiring_count
+  COALESCE(obs.open_observations, 0)           AS open_observations,
+  COALESCE(t.expiring_count, 0)                AS expiring_count,
+  COALESCE(t.overdue_count, 0)                 AS overdue_count
 FROM crm_clients cc
 JOIN clients c ON c.id = cc.client_id
 LEFT JOIN mcd_per_client m ON m.client_id = c.id
-LEFT JOIN overdue_per_client o ON o.client_id = c.id
-ORDER BY compliance_pct ASC, expiring_count DESC
+LEFT JOIN tasks_per_client t ON t.client_id = c.id
+LEFT JOIN obs_per_client obs ON obs.client_id = c.id
+ORDER BY compliance_pct ASC, overdue_count DESC, open_observations DESC, expiring_count DESC
 LIMIT $2;
 `;
 
@@ -258,7 +306,8 @@ LIMIT $2;
  * $1 = crmUserId, $2 = days (int)
  */
 export const CRM_UPCOMING_AUDITS_SQL = `
-WITH crm_clients AS (
+WITH ${IST_TODAY_CTE},
+crm_clients AS (
   SELECT ca.client_id
   FROM client_assignments_current ca
   WHERE ca.assignment_type = 'CRM'
@@ -269,20 +318,21 @@ SELECT
   a.audit_code,
   a.audit_type,
   c.client_name,
-  b.branchname,
+  b.branchname      AS branch_name,
   u.name            AS auditor_name,
   a.due_date,
   a.status,
-  (a.due_date - CURRENT_DATE) AS days_until
+  (a.due_date - ist.today)::int AS days_until
 FROM audits a
+CROSS JOIN ist
 JOIN clients c ON c.id = a.client_id
 JOIN crm_clients cc ON cc.client_id = c.id
 LEFT JOIN client_branches b ON b.id = a.branch_id
 LEFT JOIN users u ON u.id = a.assigned_auditor_id
-WHERE ${actualAuditSql()} AND a.status IN ('PLANNED','IN_PROGRESS')
+WHERE ${actualAuditSql('a')} AND a.status IN ('PLANNED','IN_PROGRESS')
   AND a.due_date IS NOT NULL
-  AND a.due_date >= CURRENT_DATE
-  AND a.due_date <= CURRENT_DATE + ($2 || ' days')::interval
+  AND a.due_date >= ist.today
+  AND a.due_date <= ist.today + ($2 || ' days')::interval
 ORDER BY a.due_date ASC;
 `;
 
@@ -292,7 +342,8 @@ ORDER BY a.due_date ASC;
 
 /** @deprecated Use CRM_DASHBOARD_KPI_SQL instead */
 export const CRM_SUMMARY_SQL = `
-WITH crm_clients AS (
+WITH ${IST_TODAY_CTE},
+crm_clients AS (
   SELECT ca.client_id
   FROM client_assignments_current ca
   WHERE ca.assignment_type = 'CRM'
@@ -306,29 +357,40 @@ crm_branches AS (
 ),
 due_in_period AS (
   SELECT
-    COUNT(*) FILTER (WHERE ct.status IN ('PENDING', 'IN_PROGRESS', 'SUBMITTED') AND ct.due_date IS NOT NULL) AS total_items,
+    COUNT(*) FILTER (WHERE ct.status <> 'NOT_APPLICABLE' AND ct.due_date IS NOT NULL) AS total_items,
     COUNT(*) FILTER (WHERE ct.status = 'APPROVED') AS completed_items,
-    COUNT(*) FILTER (WHERE ct.status IN ('PENDING', 'IN_PROGRESS', 'SUBMITTED') AND ct.due_date < CURRENT_DATE) AS overdue_cnt,
+    COUNT(*) FILTER (WHERE ct.status NOT IN ('APPROVED', 'NOT_APPLICABLE') AND ct.due_date < ist.today) AS overdue_cnt,
     COUNT(*) FILTER (
-      WHERE ct.status IN ('PENDING', 'IN_PROGRESS', 'SUBMITTED')
-        AND ct.due_date >= CURRENT_DATE
-        AND ct.due_date < (CURRENT_DATE + (COALESCE($5::int, 30) || ' days')::interval)
+      WHERE ct.status NOT IN ('APPROVED', 'NOT_APPLICABLE')
+        AND ct.due_date >= ist.today
+        AND ct.due_date < (ist.today + (COALESCE($5::int, 30) || ' days')::interval)
     ) AS due_soon_cnt
   FROM compliance_tasks ct
+  CROSS JOIN ist
   JOIN crm_branches b ON b.id = ct.branch_id
   WHERE ($2::uuid IS NULL OR b.client_id = $2)
     AND ($3::date IS NULL OR ct.due_date >= $3)
     AND ($4::date IS NULL OR ct.due_date <= $4)
 ),
 open_queries AS (
-  SELECT 0 AS cnt
+  SELECT COUNT(*)::int AS cnt
+  FROM notifications n
+  LEFT JOIN notification_reads nr
+    ON nr.notification_id = n.id
+   AND nr.user_id = $1::uuid
+  WHERE COALESCE(n.is_archived, FALSE) = FALSE
+    AND n.status <> 'CLOSED'
+    AND nr.id IS NULL
+    AND n.read_at IS NULL
+    AND (n.assigned_to_user_id = $1::uuid OR n.created_by_user_id = $1::uuid)
+    AND ($2::uuid IS NULL OR n.client_id = $2)
 )
 SELECT
   (SELECT COUNT(*) FROM crm_clients) AS assigned_clients_count,
   (SELECT COUNT(*) FROM crm_branches WHERE ($2::uuid IS NULL OR client_id = $2)) AS assigned_branches_count,
   CASE
     WHEN (SELECT total_items FROM due_in_period) = 0 THEN NULL
-    ELSE ROUND(100.0 * (SELECT completed_items FROM due_in_period) / NULLIF((SELECT total_items FROM due_in_period),0))::int
+    ELSE LEAST(100, ROUND(100.0 * (SELECT completed_items FROM due_in_period) / NULLIF((SELECT total_items FROM due_in_period),0))::int)
   END AS compliance_coverage_pct,
   (SELECT overdue_cnt FROM due_in_period) AS overdue_compliances_count,
   (SELECT due_soon_cnt FROM due_in_period) AS due_soon_compliances_count,
@@ -340,7 +402,8 @@ SELECT
  * Parameters: $1=crmUserId (JWT), $2=clientId, $3=branchId, $4=fromDate, $5=toDate, $6=tab, $7=windowDays, $8=limit, $9=offset
  */
 export const CRM_DUE_COMPLIANCES_SQL = `
-WITH crm_clients AS (
+WITH ${IST_TODAY_CTE},
+crm_clients AS (
   SELECT ca.client_id
   FROM client_assignments_current ca
   WHERE ca.assignment_type = 'CRM'
@@ -362,9 +425,11 @@ base AS (
     COALESCE(cm.compliance_name, ct.title) AS compliance_item,
     'MEDIUM' AS risk,
     ct.due_date,
-    (CURRENT_DATE - ct.due_date) AS days_overdue,
-    ct.status
+    (ist.today - ct.due_date)::int AS days_overdue,
+    ct.status,
+    ist.today AS ist_today
   FROM compliance_tasks ct
+  CROSS JOIN ist
   JOIN crm_branches b ON b.id = ct.branch_id
   LEFT JOIN compliance_master cm ON cm.id = ct.compliance_id
   WHERE ($2::uuid IS NULL OR b.client_id = $2)
@@ -387,11 +452,11 @@ SELECT
   base.status
 FROM base
 JOIN clients c ON c.id = base.client_id
-WHERE base.status IN ('PENDING', 'IN_PROGRESS', 'SUBMITTED')
+WHERE base.status NOT IN ('APPROVED', 'NOT_APPLICABLE')
   AND (
-    ($6::text = 'OVERDUE' AND base.due_date < CURRENT_DATE)
-    OR ($6::text = 'DUE_SOON' AND base.due_date >= CURRENT_DATE AND base.due_date < (CURRENT_DATE + (COALESCE($7::int, 30) || ' days')::interval))
-    OR ($6::text = 'THIS_MONTH' AND date_trunc('month', base.due_date) = date_trunc('month', CURRENT_DATE))
+    ($6::text = 'OVERDUE' AND base.due_date < base.ist_today)
+    OR ($6::text = 'DUE_SOON' AND base.due_date >= base.ist_today AND base.due_date < (base.ist_today + (COALESCE($7::int, 30) || ' days')::interval))
+    OR ($6::text = 'THIS_MONTH' AND date_trunc('month', base.due_date) = date_trunc('month', base.ist_today))
   )
 ORDER BY base.due_date ASC
 LIMIT $8 OFFSET $9;
@@ -402,7 +467,8 @@ LIMIT $8 OFFSET $9;
  * Parameters: $1=crmUserId (JWT), $2=clientId, $3=fromDate, $4=toDate, $5=limit, $6=offset
  */
 export const CRM_LOW_COVERAGE_BRANCHES_SQL = `
-WITH crm_clients AS (
+WITH ${IST_TODAY_CTE},
+crm_clients AS (
   SELECT ca.client_id
   FROM client_assignments_current ca
   WHERE ca.assignment_type = 'CRM'
@@ -419,11 +485,12 @@ agg AS (
     sb.client_id,
     sb.branch_id,
     sb.branch_name,
-    COUNT(*) FILTER (WHERE ct.status IN ('PENDING', 'IN_PROGRESS', 'SUBMITTED', 'APPROVED') AND ct.due_date IS NOT NULL) AS total_items,
-    COUNT(*) FILTER (WHERE ct.status='APPROVED') AS completed_items,
-    COUNT(*) FILTER (WHERE ct.status IN ('PENDING', 'IN_PROGRESS', 'SUBMITTED') AND ct.due_date < CURRENT_DATE) AS overdue_count,
-    COUNT(*) FILTER (WHERE ct.status IN ('PENDING', 'IN_PROGRESS', 'SUBMITTED')) AS high_risk_pending
+    COUNT(*) FILTER (WHERE ct.status <> 'NOT_APPLICABLE' AND ct.due_date IS NOT NULL) AS total_items,
+    COUNT(*) FILTER (WHERE ct.status = 'APPROVED') AS completed_items,
+    COUNT(*) FILTER (WHERE ct.status NOT IN ('APPROVED', 'NOT_APPLICABLE') AND ct.due_date < ist.today) AS overdue_count,
+    COUNT(*) FILTER (WHERE ct.status NOT IN ('APPROVED', 'NOT_APPLICABLE')) AS high_risk_pending
   FROM scope_branches sb
+  CROSS JOIN ist
   LEFT JOIN compliance_tasks ct ON ct.branch_id = sb.branch_id
     AND ($3::date IS NULL OR ct.due_date >= $3)
     AND ($4::date IS NULL OR ct.due_date <= $4)
@@ -436,7 +503,7 @@ SELECT
   a.branch_id,
   a.branch_name,
   CASE WHEN a.total_items = 0 THEN NULL
-       ELSE ROUND(100.0 * a.completed_items / NULLIF(a.total_items,0))::int
+       ELSE LEAST(100, ROUND(100.0 * a.completed_items / NULLIF(a.total_items,0))::int)
   END AS coverage_pct,
   a.overdue_count,
   a.high_risk_pending
@@ -453,23 +520,43 @@ LIMIT $5 OFFSET $6;
  * Parameters: $1=crmUserId (JWT), $2=status, $3=clientId, $4=fromDate, $5=toDate, $6=limit, $7=offset
  */
 export const CRM_QUERIES_SQL = `
+WITH ${IST_TODAY_CTE}
 SELECT
-  NULL::uuid AS query_id,
-  NULL::text AS from_role,
-  NULL::text AS from_name,
-  NULL::uuid AS client_id,
-  NULL::text AS client_name,
-  NULL::uuid AS branch_id,
-  NULL::text AS branch_name,
-  NULL::text AS subject,
-  NULL::int AS ageing_days,
-  NULL::text AS status,
-  NULL::timestamptz AS created_at
-WHERE $1::uuid IS NOT NULL
-  AND $2::text IS NOT NULL
-  AND $3::uuid IS NOT NULL
-  AND $4::date IS NOT NULL
-  AND $5::date IS NOT NULL
-  AND 1=0
+  n.id AS query_id,
+  n.created_by_role AS from_role,
+  COALESCE(u.name, n.created_by_role) AS from_name,
+  n.client_id,
+  COALESCE(c.client_name, '-') AS client_name,
+  n.branch_id,
+  COALESCE(b.branchname, '-') AS branch_name,
+  n.subject,
+  GREATEST(0, (ist.today - (n.created_at AT TIME ZONE 'Asia/Kolkata')::date))::int AS ageing_days,
+  CASE
+    WHEN n.status = 'CLOSED' THEN 'CLOSED'
+    WHEN nr.id IS NULL AND n.read_at IS NULL THEN 'UNREAD'
+    ELSE n.status
+  END AS status,
+  n.created_at
+FROM notifications n
+CROSS JOIN ist
+LEFT JOIN notification_reads nr
+  ON nr.notification_id = n.id
+ AND nr.user_id = $1::uuid
+LEFT JOIN users u ON u.id = n.created_by_user_id
+LEFT JOIN clients c ON c.id = n.client_id
+LEFT JOIN client_branches b ON b.id = n.branch_id
+WHERE COALESCE(n.is_archived, FALSE) = FALSE
+  AND (n.assigned_to_user_id = $1::uuid OR n.created_by_user_id = $1::uuid)
+  AND ($3::uuid IS NULL OR n.client_id = $3)
+  AND ($4::date IS NULL OR (n.created_at AT TIME ZONE 'Asia/Kolkata')::date >= $4)
+  AND ($5::date IS NULL OR (n.created_at AT TIME ZONE 'Asia/Kolkata')::date <= $5)
+  AND (
+    $2::text IS NULL
+    OR ($2::text = 'UNREAD' AND n.status <> 'CLOSED' AND nr.id IS NULL AND n.read_at IS NULL)
+    OR ($2::text = 'READ' AND n.status <> 'CLOSED' AND (nr.id IS NOT NULL OR n.read_at IS NOT NULL))
+    OR ($2::text = 'OPEN' AND n.status <> 'CLOSED')
+    OR ($2::text = 'CLOSED' AND n.status = 'CLOSED')
+  )
+ORDER BY n.created_at DESC
 LIMIT $6::int OFFSET $7::int;
 `;

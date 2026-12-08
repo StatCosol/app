@@ -1,5 +1,5 @@
 /**
- * CRM Dashboard Data Transfer Objects  (V2 — redesigned)
+ * CRM Dashboard Data Transfer Objects (V2 — redesigned)
  */
 
 /* ═══════ V2 KPIs ═══════ */
@@ -27,7 +27,12 @@ export interface CrmKpis {
 }
 
 export interface PriorityItem {
-  itemType: 'OVERDUE_TASK' | 'EXPIRED_DOC' | 'HIGH_RISK_OBS';
+  itemType:
+    | 'OVERDUE_TASK'
+    | 'MCD_PENDING_REVIEW'
+    | 'MCD_REUPLOAD'
+    | 'EXPIRED_DOC'
+    | 'HIGH_RISK_OBS';
   clientName: string;
   branchName: string;
   contractorName: string | null;
@@ -45,6 +50,7 @@ export interface RiskClient {
   reuploadCount: number;
   openObservations: number;
   expiringCount: number;
+  overdueCount?: number;
 }
 
 export interface UpcomingAudit {
@@ -78,7 +84,8 @@ export interface CrmSummary {
 }
 
 export interface ComplianceDueItem {
-  refId: string;
+  scheduleId?: string;
+  refId?: string;
   clientId: string;
   clientName: string;
   branchId: string;
@@ -102,6 +109,7 @@ export interface LowCoverageBranch {
 }
 
 export interface PendingDocument {
+  id?: string;
   clientId: string;
   clientName: string;
   branchId: string;
@@ -113,7 +121,8 @@ export interface PendingDocument {
 }
 
 export interface ComplianceQuery {
-  refId: string;
+  queryId?: string;
+  refId?: string;
   fromRole: string;
   fromName: string;
   clientId: string;

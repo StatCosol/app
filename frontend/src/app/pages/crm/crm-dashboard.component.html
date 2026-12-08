@@ -1,99 +1,134 @@
-@if (dataUnavailable) {
-  <div role="alert" class="m-4 rounded border border-amber-300 bg-amber-50 p-4">
-    Dashboard data could not be refreshed. Totals are unavailable until all required data loads.
-    <button type="button" class="compact-action underline" (click)="loadAll()" title="Retry" aria-label="Retry" data-action-label="Retry" data-action-icon="refresh"><ui-icon name="refresh" [size]="20" /></button>
-  </div>
-}
-@if (!dataUnavailable) {
 <div class="max-w-7xl mx-auto px-4 sm:px-6 py-6">
   <ui-page-header
     title="CRM Action Workbench"
     subtitle="Prioritize high-risk clients, low-coverage branches, pending reviews, and filing workflows from one board.">
-    <ui-button variant="secondary" [disabled]="loading" (clicked)="loadAll()" icon="refresh" [iconOnly]="true" label="Refresh">Refresh</ui-button>
+    <ui-button variant="secondary" [disabled]="loading" (clicked)="loadAll()" icon="refresh">Refresh</ui-button>
   </ui-page-header>
 
-  @if (loading) {
-<ui-loading-spinner text="Loading CRM dashboard..." size="lg"></ui-loading-spinner>
-}
+  @if (dataUnavailable) {
+    <div role="alert" class="error-card">
+      <span>{{ errorMsg || 'Dashboard data could not be refreshed. Totals are unavailable until required data loads.' }}</span>
+      <ui-button variant="secondary" size="sm" (clicked)="loadAll()" icon="refresh">Retry</ui-button>
+    </div>
+  }
 
-  @if (!loading) {
+  @if (!dataUnavailable && loading) {
+    <ui-loading-spinner text="Loading CRM dashboard..." size="lg"></ui-loading-spinner>
+  }
+
+  @if (!dataUnavailable && !loading) {
+    @if (partialWarning) {
+      <div role="status" class="warn-card">
+        <span>{{ partialWarning }}</span>
+        <ui-button variant="secondary" size="sm" (clicked)="loadAll()" icon="refresh">Retry</ui-button>
+      </div>
+    }
 
     @if (errorMsg) {
-<div class="error-card">
-      <span>{{ errorMsg }}</span>
-      <ui-button variant="secondary" size="sm" (clicked)="loadAll()" icon="refresh" [iconOnly]="true" label="Retry">Retry</ui-button>
-    </div>
-}
+      <div role="alert" class="error-card">
+        <span>{{ errorMsg }}</span>
+        <ui-button variant="secondary" size="sm" (clicked)="loadAll()" icon="refresh">Retry</ui-button>
+      </div>
+    }
 
+    <!-- Action-First Shortcuts -->
     <section class="shortcut-card mb-4">
       <div class="section-head">
-        <h3>Action-First Shortcuts</h3>
-        <span>Open the queue you need without navigation overhead</span>
+        <h3>Quick Workspaces</h3>
+        <span>Jump directly to operational queues</span>
       </div>
       <div class="shortcut-grid">
-        @for (item of shortcuts; track item) {
-<button type="button"
-          class="shortcut-btn"
-         
-          (click)="openShortcut(item)">
-          {{ item.label }}
-        </button>
-}
+        @for (item of shortcuts; track item.route) {
+          <button type="button" class="shortcut-btn" (click)="openShortcut(item)">
+            {{ item.label }}
+          </button>
+        }
       </div>
     </section>
 
-    <section class="kpi-grid mb-4">
-      <article class="kpi-card">
-        <h4>Assigned Clients</h4>
-        <div>{{ kpis.assignedClientsCount }}</div>
-        <p>Active CRM coverage</p>
-      </article>
+    <!-- Primary KPI Strip (2 clean rows of 4 tiles) -->
+    <section class="kpi-grid mb-4" aria-label="CRM key performance indicators">
+      <ui-kpi-tile
+        label="Assigned Clients"
+        [value]="kpis.assignedClientsCount"
+        detail="Active CRM portfolio"
+        color="blue"
+        (tileClick)="openClients()">
+        <ui-icon slot="icon" name="building" [size]="22" class="text-blue-700" />
+      </ui-kpi-tile>
 
-      <article [class]="complianceCardClass(kpis.compliancePct)" (click)="openComplianceTracker('DOCS')">
-        <h4>Compliance %</h4>
-        <div>{{ kpis.compliancePct }}%</div>
-        <p>Click to drilldown</p>
-      </article>
+      <ui-kpi-tile
+        label="MCD Compliance"
+        [value]="kpis.compliancePct + '%'"
+        detail="Current month verified / required"
+        [color]="complianceTileColor"
+        (tileClick)="openComplianceTracker('MCD')">
+        <ui-icon slot="icon" name="check-circle" [size]="22" class="text-emerald-700" />
+      </ui-kpi-tile>
 
-      <article class="kpi-card">
-        <h4>Contractor Reviews</h4>
-        <div>{{ kpis.contractorPendingReviewCount ?? 0 }}</div>
-        <p>All periods · pending contractor documents below</p>
-      </article>
+      <ui-kpi-tile
+        label="Overdue Items"
+        [value]="kpis.overdueCount"
+        detail="Click to filter overdue queue"
+        [color]="kpis.overdueCount > 0 ? 'red' : 'emerald'"
+        (tileClick)="setDueTab('OVERDUE')">
+        <ui-icon slot="icon" name="exclamation-triangle" [size]="22" class="text-red-600" />
+      </ui-kpi-tile>
 
-      <article class="kpi-card click" (click)="openComplianceTracker('MCD')">
-        <h4>MCD Reviews</h4>
-        <div>{{ kpis.pendingReviewCount }}</div>
-        <p>Current month · submitted MCD items</p>
-      </article>
+      <ui-kpi-tile
+        label="MCD Reviews"
+        [value]="kpis.pendingReviewCount"
+        detail="Current month submitted MCD"
+        color="amber"
+        (tileClick)="openComplianceTracker('MCD')">
+        <ui-icon slot="icon" name="clipboard-check" [size]="22" class="text-amber-700" />
+      </ui-kpi-tile>
 
-      <article class="kpi-card bad click" (click)="setDueTab('OVERDUE')">
-        <h4>Overdue Items</h4>
-        <div>{{ kpis.overdueCount }}</div>
-        <p>Switch due tab to overdue</p>
-      </article>
+      <ui-kpi-tile
+        label="Contractor Reviews"
+        [value]="kpis.contractorPendingReviewCount ?? 0"
+        detail="All periods awaiting review"
+        color="violet"
+        (tileClick)="openReviewQueue()">
+        <ui-icon slot="icon" name="document" [size]="22" class="text-violet-700" />
+      </ui-kpi-tile>
 
-      <article class="kpi-card warn">
-        <h4>Expiring 30d</h4>
-        <div>{{ kpis.expiring30Count ?? 'Unavailable' }}</div>
-        <p>Upcoming expiry pressure</p>
-      </article>
+      <ui-kpi-tile
+        label="Reupload Required"
+        [value]="kpis.reuploadRequiredCount"
+        detail="Rejected MCD / open corrections"
+        [color]="kpis.reuploadRequiredCount > 0 ? 'red' : 'gray'"
+        (tileClick)="openReuploadBacklog()">
+        <ui-icon slot="icon" name="upload" [size]="22" class="text-red-600" />
+      </ui-kpi-tile>
 
-      <article class="kpi-card bad">
-        <h4>Reupload Required</h4>
-        <div>{{ kpis.reuploadRequiredCount }}</div>
-        <p>Pending corrections</p>
-      </article>
+      <ui-kpi-tile
+        label="Due Next 30d"
+        [value]="kpis.expiring30Count"
+        detail="Upcoming filing pressure"
+        color="amber"
+        (tileClick)="setDueTab('DUE_SOON')">
+        <ui-icon slot="icon" name="calendar" [size]="22" class="text-amber-700" />
+      </ui-kpi-tile>
 
-      @if (kpis.onBehalfTotal) {
-<article class="kpi-card">
-        <h4>On-Behalf Uploads</h4>
-        <div>{{ kpis.onBehalfTotal }}</div>
-        <p>{{ kpis.onBehalfApproved || 0 }} approved · {{ kpis.onBehalfPending || 0 }} pending</p>
-      </article>
-}
+      <ui-kpi-tile
+        label="Open Observations"
+        [value]="kpis.openObservationsCount"
+        detail="Unclosed audit findings"
+        [color]="kpis.openObservationsCount > 0 ? 'red' : 'gray'"
+        (tileClick)="openAudits()">
+        <ui-icon slot="icon" name="shield-check" [size]="22" class="text-red-600" />
+      </ui-kpi-tile>
     </section>
 
+    @if (kpis.onBehalfTotal) {
+      <div class="on-behalf-strip mb-4">
+        <strong>On-Behalf Uploads:</strong>
+        <span>{{ kpis.onBehalfTotal }} total · {{ kpis.onBehalfApproved || 0 }} approved · {{ kpis.onBehalfPending || 0 }} pending review</span>
+      </div>
+    }
+
+    <!-- Due Compliances & Filing Workflow Board -->
     <section class="grid-2 mb-4">
       <article class="panel">
         <div class="section-head">
@@ -101,48 +136,47 @@
           <span>Tab-wise queue</span>
         </div>
         <div class="tabs">
-          <button type="button" [class.active]="dueTab==='OVERDUE'" (click)="setDueTab('OVERDUE')">Overdue</button>
-          <button type="button" [class.active]="dueTab==='DUE_SOON'" (click)="setDueTab('DUE_SOON')">Due Soon</button>
-          <button type="button" [class.active]="dueTab==='THIS_MONTH'" (click)="setDueTab('THIS_MONTH')">This Month</button>
+          <button type="button" [class.active]="dueTab === 'OVERDUE'" (click)="setDueTab('OVERDUE')">Overdue</button>
+          <button type="button" [class.active]="dueTab === 'DUE_SOON'" (click)="setDueTab('DUE_SOON')">Due Soon</button>
+          <button type="button" [class.active]="dueTab === 'THIS_MONTH'" (click)="setDueTab('THIS_MONTH')">This Month</button>
         </div>
         @if (detailLoading) {
-<ui-loading-spinner text="Loading due compliances..." size="md"></ui-loading-spinner>
-}
+          <ui-loading-spinner text="Loading due compliances..." size="md"></ui-loading-spinner>
+        }
         @if (!detailLoading && !dueItems.length) {
-<ui-empty-state
-         
-          title="No items in selected tab"
-          description="No due compliance records for this view.">
-        </ui-empty-state>
-}
+          <ui-empty-state
+            title="No items in selected tab"
+            description="No due compliance records for this view.">
+          </ui-empty-state>
+        }
         @if (!detailLoading && dueItems.length) {
-<div class="table-wrap max-h-[600px] overflow-y-auto">
-          <table>
-            <thead>
-              <tr>
-                <th>Client</th>
-                <th>Branch</th>
-                <th>Compliance Item</th>
-                <th>Due Date</th>
-                <th>Ageing</th>
-              </tr>
-            </thead>
-            <tbody>
-              @for (row of dueItems; track trackById($index, row)) {
-<tr>
-                <td>{{ row.clientName }}</td>
-                <td>{{ row.branchName }}</td>
-                <td>{{ row.complianceItem }}</td>
-                <td>{{ row.dueDate ? (row.dueDate | date:'dd MMM yyyy') : '-' }}</td>
-                <td>
-                  <span class="pill" [class.high]="row.daysOverdue > 7">{{ row.daysOverdue }}d</span>
-                </td>
-              </tr>
-}
-            </tbody>
-          </table>
-        </div>
-}
+          <div class="table-wrap max-h-[520px] overflow-y-auto">
+            <table>
+              <thead>
+                <tr>
+                  <th>Client</th>
+                  <th>Branch</th>
+                  <th>Compliance Item</th>
+                  <th>Due Date</th>
+                  <th>Ageing</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (row of dueItems; track row.scheduleId || row.refId || (row.clientId + '-' + row.branchId + '-' + $index)) {
+                  <tr>
+                    <td>{{ row.clientName }}</td>
+                    <td>{{ row.branchName }}</td>
+                    <td>{{ row.complianceItem }}</td>
+                    <td>{{ row.dueDate ? (row.dueDate | date:'dd MMM yyyy') : '-' }}</td>
+                    <td>
+                      <span class="pill" [class.high]="row.daysOverdue > 7">{{ row.daysOverdue }}d</span>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
       </article>
 
       <article class="panel">
@@ -151,30 +185,31 @@
           <span>Single workflow entry point</span>
         </div>
         <div class="workflow-cards">
-          <button type="button" class="workflow-card" (click)="openShortcut({ label:'Returns', route:'/crm/returns' })">
-            <h4>Returns</h4>
-            <span class="wf-count">{{ kpis.pendingReviewCount + kpis.reuploadRequiredCount }}</span>
-            <p>Prepared / reviewed / filed / acknowledged</p>
+          <button type="button" class="workflow-card" (click)="openShortcut({ label: 'Returns', route: '/crm/returns' })">
+            <h4>Open Returns</h4>
+            <span class="wf-count">{{ openReturnsCount }}</span>
+            <p>Returns pending filing or approval</p>
           </button>
           <button type="button" class="workflow-card" (click)="openWorkflowBoard('RENEWAL')">
-            <h4>Renewals</h4>
+            <h4>Overdue Renewals</h4>
             <span class="wf-count">{{ renewalsCount }}</span>
             <p>Due-date driven review queue</p>
           </button>
           <button type="button" class="workflow-card" (click)="openWorkflowBoard('AMENDMENT')">
-            <h4>Amendments</h4>
+            <h4>Overdue Amendments</h4>
             <span class="wf-count">{{ amendmentsCount }}</span>
             <p>Status movement controls</p>
           </button>
           <button type="button" class="workflow-card" (click)="openWorkflowBoard('REGISTRATION')">
-            <h4>Registrations</h4>
+            <h4>Registration Alerts</h4>
             <span class="wf-count">{{ registrationsHintCount }}</span>
-            <p>Registration-heavy overdue hints</p>
+            <p>Overdue registration compliance tasks</p>
           </button>
         </div>
       </article>
     </section>
 
+    <!-- Operational Exception Queues -->
     <section class="grid-3 mb-4">
       <article class="panel">
         <div class="section-head">
@@ -182,28 +217,27 @@
           <span>Branch-level exceptions</span>
         </div>
         @if (!lowCoverage.length) {
-<ui-empty-state
-         
-          title="No low-coverage branches"
-          description="Coverage exceptions will appear here.">
-        </ui-empty-state>
-}
+          <ui-empty-state
+            title="No low-coverage branches"
+            description="All assigned branches meet coverage thresholds.">
+          </ui-empty-state>
+        }
         @if (lowCoverage.length) {
-<div class="list">
-          @for (row of lowCoverage; track trackById($index, row)) {
-<button type="button" class="list-row" (click)="openClientWorkspace(row.clientId)">
-            <div>
-              <strong>{{ row.clientName }}</strong>
-              <span>{{ row.branchName }}</span>
-            </div>
-            <div class="right">
-              <span>{{ row.coveragePct || 0 }}%</span>
-              <small>{{ row.overdueCount }} overdue</small>
-            </div>
-          </button>
-}
-        </div>
-}
+          <div class="list">
+            @for (row of lowCoverage; track row.branchId || (row.clientId + '-' + $index)) {
+              <button type="button" class="list-row" (click)="openClientWorkspace(row.clientId)">
+                <div>
+                  <strong>{{ row.clientName }}</strong>
+                  <span>{{ row.branchName }}</span>
+                </div>
+                <div class="right">
+                  <span>{{ row.coveragePct ?? 0 }}%</span>
+                  <small>{{ row.overdueCount }} overdue</small>
+                </div>
+              </button>
+            }
+          </div>
+        }
       </article>
 
       <article class="panel">
@@ -212,230 +246,203 @@
           <span>All periods · showing {{ pendingDocs.length }} of {{ kpis.contractorPendingReviewCount ?? 0 }}</span>
         </div>
         @if (!pendingDocs.length) {
-<ui-empty-state
-         
-          title="No pending documents"
-          description="Pending contractor docs will appear here.">
-        </ui-empty-state>
-}
+          <ui-empty-state
+            title="No pending documents"
+            description="Pending contractor docs will appear here.">
+          </ui-empty-state>
+        }
         @if (pendingDocs.length) {
-<div class="list">
-          @for (row of pendingDocs; track trackById($index, row)) {
-<div class="list-row static">
-            <div>
-              <strong>{{ row.clientName }}</strong>
-              <span>{{ row.branchName || '-' }} · {{ row.documentType || '-' }}</span>
-            </div>
-            <div class="right">
-              <span>{{ row.status }}</span>
-              <small>{{ row.requestedOn ? (row.requestedOn | date:'dd MMM') : 'Date unavailable' }} · {{ (row.pendingDays === null || row.pendingDays === undefined) ? 'Age unavailable' : row.pendingDays + 'd' }}</small>
-            </div>
+          <div class="list">
+            @for (row of pendingDocs; track row.id || (row.clientId + '-' + row.branchId + '-' + $index)) {
+              <div class="list-row static">
+                <div>
+                  <strong>{{ row.clientName }}</strong>
+                  <span>{{ row.branchName || '-' }} · {{ row.documentType || '-' }}</span>
+                </div>
+                <div class="right">
+                  <span>{{ row.status }}</span>
+                  <small>{{ row.requestedOn ? (row.requestedOn | date:'dd MMM') : 'Date unavailable' }} · {{ (row.pendingDays === null || row.pendingDays === undefined) ? 'Age unavailable' : row.pendingDays + 'd' }}</small>
+                </div>
+              </div>
+            }
           </div>
-}
-        </div>
-}
+        }
       </article>
 
       <article class="panel">
         <div class="section-head">
           <h3>Open Queries</h3>
-          <span>Unread inbox items</span>
+          <span>Unread client &amp; branch inbox</span>
         </div>
         @if (!openQueries.length) {
-<ui-empty-state
-         
-          title="No unread queries"
-          description="Unread compliance queries will be shown here.">
-        </ui-empty-state>
-}
+          <ui-empty-state
+            title="No unread queries"
+            description="Unread compliance queries will be shown here.">
+          </ui-empty-state>
+        }
         @if (openQueries.length) {
-<div class="list">
-          @for (row of openQueries; track trackById($index, row)) {
-<div class="list-row static">
-            <div>
-              <strong>{{ row.clientName }}</strong>
-              <span>{{ row.subject }}</span>
-            </div>
-            <div class="right">
-              <span>{{ row.status }}</span>
-              <small>{{ row.ageingDays }}d</small>
-            </div>
+          <div class="list">
+            @for (row of openQueries; track row.queryId || row.refId || $index) {
+              <div class="list-row static">
+                <div>
+                  <strong>{{ row.clientName }}</strong>
+                  <span>{{ row.subject }}</span>
+                </div>
+                <div class="right">
+                  <span>{{ row.status }}</span>
+                  <small>{{ row.ageingDays }}d</small>
+                </div>
+              </div>
+            }
           </div>
-}
-        </div>
-}
+        }
       </article>
     </section>
 
+    <!-- Trend Chart & Priority Queue Ageing -->
     <section class="grid-2 mb-4">
-      <article class="panel">
-        <div class="section-head">
-          <h3>Month Trend Mini Charts</h3>
-          <span>Last 4 months</span>
-        </div>
-        @if (!trend.length) {
-<ui-empty-state
-         
-          title="No trend available"
-          description="Trend appears once due-item KPI data is available.">
-        </ui-empty-state>
-}
-        @if (trend.length) {
-<div class="trend">
-          @for (row of trend; track trackById($index, row)) {
-<div class="trend-row">
-            <div class="month">{{ row.month }}</div>
-            <div class="bars">
-              <div class="bar overdue" [style.width.%]="trendOverdueWidth(row)"></div>
-              <div class="bar completed" [style.width.%]="trendCompletedWidth(row)"></div>
-            </div>
-            <div class="meta">
-              <span>OD {{ row.overdue }}</span>
-              <span>Done {{ row.completed }}</span>
-            </div>
-          </div>
-}
-        </div>
-}
-      </article>
+      <ui-chart-card
+        title="4-Month Returns Trend"
+        subtitle="Overdue vs Completed filings"
+        type="bar"
+        [labels]="trendChartLabels"
+        [datasets]="trendChartDatasets"
+        [height]="220">
+      </ui-chart-card>
 
       <article class="panel">
         <div class="section-head">
-          <h3>Overdue Ageing</h3>
-          <span>From priority queue</span>
+          <h3>Priority Queue Ageing</h3>
+          <span>Top {{ priorityItems.length }} urgent items (overdue + MCD)</span>
         </div>
-        @if (!ageing.length) {
-<ui-empty-state
-         
-          title="No ageing data"
-          description="Ageing buckets populate from priority items.">
-        </ui-empty-state>
-}
-        @if (ageing.length) {
-<div class="ageing-list">
-          @for (row of ageing; track trackById($index, row)) {
-<div class="age-row">
-            <span>{{ row.label }}</span>
-            <div class="age-track">
-              <div class="age-fill" [style.width.%]="row.pct"></div>
-            </div>
-            <strong>{{ row.count }}</strong>
+        @if (!priorityItems.length) {
+          <ui-empty-state
+            title="No priority items"
+            description="Overdue tasks and pending MCD reviews appear here.">
+          </ui-empty-state>
+        }
+        @if (priorityItems.length) {
+          <div class="ageing-list">
+            @for (row of ageing; track row.label) {
+              <div class="age-row">
+                <span>{{ row.label }}</span>
+                <div class="age-track">
+                  <div class="age-fill" [style.width.%]="row.pct"></div>
+                </div>
+                <strong>{{ row.count }}</strong>
+              </div>
+            }
           </div>
-}
-        </div>
-}
+        }
       </article>
     </section>
 
     <app-at-risk-next-month />
 
     @if (returnTasksForDashboard.length) {
-<section class="mb-4">
-      <app-compliance-risk-tiles
-        [returnTasks]="returnTasksForDashboard"
-        [expiryTasks]="expiryTasksForDashboard">
-      </app-compliance-risk-tiles>
-    </section>
-}
+      <section class="mb-4">
+        <app-compliance-risk-tiles
+          [returnTasks]="returnTasksForDashboard"
+          [expiryTasks]="expiryTasksForDashboard">
+        </app-compliance-risk-tiles>
+      </section>
 
-    @if (returnTasksForDashboard.length) {
-<section class="mb-4">
-      <app-compliance-charts
-        [returnTasks]="returnTasksForDashboard"
-        [expiryTasks]="expiryTasksForDashboard">
-      </app-compliance-charts>
-    </section>
-}
+      <section class="mb-4">
+        <app-compliance-charts
+          [returnTasks]="returnTasksForDashboard"
+          [expiryTasks]="expiryTasksForDashboard">
+        </app-compliance-charts>
+      </section>
+    }
 
+    <!-- Top Risk Clients -->
     <section class="panel mb-4">
       <div class="section-head">
         <h3>Top Risk Clients</h3>
-        <span>High-priority client watchlist</span>
+        <span>Ranked by MCD compliance %, overdue tasks &amp; open observations</span>
       </div>
       @if (!riskClients.length) {
-<ui-empty-state
-       
-        title="No risk clients found"
-        description="Risk ranking data is unavailable right now.">
-      </ui-empty-state>
-}
+        <ui-empty-state
+          title="No risk clients found"
+          description="Assigned client risk rankings appear here once compliance activity exists.">
+        </ui-empty-state>
+      }
       @if (riskClients.length) {
-<div class="table-wrap max-h-[600px] overflow-y-auto">
-        <table>
-          <thead>
-            <tr>
-              <th>Client</th>
-              <th>Compliance %</th>
-              <th>Pending</th>
-              <th>Reupload</th>
-              <th>Open Obs</th>
-              <th>Expiring</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            @for (row of riskClients; track trackById($index, row)) {
-<tr>
-              <td>{{ row.clientName }}</td>
-              <td>{{ row.compliancePct }}%</td>
-              <td>{{ row.pendingCount }}</td>
-              <td>{{ row.reuploadCount }}</td>
-              <td>{{ row.openObservations }}</td>
-              <td>{{ row.expiringCount }}</td>
-              <td>
-                <ui-button size="sm" variant="secondary" (clicked)="openClientWorkspace(row.clientId)" icon="eye" [iconOnly]="true" label="Open">Open</ui-button>
-              </td>
-            </tr>
-}
-          </tbody>
-        </table>
-      </div>
-}
+        <div class="table-wrap max-h-[520px] overflow-y-auto">
+          <table>
+            <thead>
+              <tr>
+                <th>Client</th>
+                <th>MCD %</th>
+                <th>Pending</th>
+                <th>Reupload</th>
+                <th>Overdue</th>
+                <th>Open Obs</th>
+                <th>Due 30d</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (row of riskClients; track row.clientId) {
+                <tr>
+                  <td>{{ row.clientName }}</td>
+                  <td>{{ row.compliancePct }}%</td>
+                  <td>{{ row.pendingCount }}</td>
+                  <td>{{ row.reuploadCount }}</td>
+                  <td>{{ row.overdueCount ?? 0 }}</td>
+                  <td>{{ row.openObservations }}</td>
+                  <td>{{ row.expiringCount }}</td>
+                  <td>
+                    <ui-button size="sm" variant="secondary" (clicked)="openClientWorkspace(row.clientId)">Open</ui-button>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
     </section>
 
+    <!-- Upcoming Audits -->
     <section class="panel mb-4">
       <div class="section-head">
         <h3>Upcoming Audits</h3>
         <span>Next 15 days</span>
       </div>
       @if (!upcomingAudits.length) {
-<ui-empty-state
-       
-        title="No upcoming audits"
-        description="No audits scheduled in the next 15 days.">
-      </ui-empty-state>
-}
+        <ui-empty-state
+          title="No upcoming audits"
+          description="No audits scheduled in the next 15 days.">
+        </ui-empty-state>
+      }
       @if (upcomingAudits.length) {
-<div class="table-wrap max-h-[600px] overflow-y-auto">
-        <table>
-          <thead>
-            <tr>
-              <th>Audit</th>
-              <th>Client</th>
-              <th>Branch</th>
-              <th>Due Date</th>
-              <th>Days</th>
-              <th>Status</th>
-            </tr>
-          </thead>
-          <tbody>
-            @for (row of upcomingAudits; track trackById($index, row)) {
-<tr>
-              <td>{{ row.auditCode || row.auditType }}</td>
-              <td>{{ row.clientName }}</td>
-              <td>{{ row.branchName || '-' }}</td>
-              <td>{{ row.dueDate ? (row.dueDate | date:'dd MMM yyyy') : '-' }}</td>
-              <td>{{ row.daysUntil }}d</td>
-              <td><ui-status-badge [status]="row.status"></ui-status-badge></td>
-            </tr>
-}
-          </tbody>
-        </table>
-      </div>
-}
+        <div class="table-wrap max-h-[520px] overflow-y-auto">
+          <table>
+            <thead>
+              <tr>
+                <th>Audit</th>
+                <th>Client</th>
+                <th>Branch</th>
+                <th>Due Date</th>
+                <th>Days</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (row of upcomingAudits; track row.auditId) {
+                <tr>
+                  <td>{{ row.auditCode || row.auditType }}</td>
+                  <td>{{ row.clientName }}</td>
+                  <td>{{ row.branchName || '-' }}</td>
+                  <td>{{ row.dueDate ? (row.dueDate | date:'dd MMM yyyy') : '-' }}</td>
+                  <td>{{ row.daysUntil }}d</td>
+                  <td><ui-status-badge [status]="row.status"></ui-status-badge></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
     </section>
-  
-}
+  }
 </div>
-
-}

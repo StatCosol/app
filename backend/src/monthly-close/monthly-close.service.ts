@@ -33,20 +33,19 @@ export class MonthlyCloseService {
     const entitlement = await this.entitlements.getCurrentForClient(clientId);
     const enabled = (code: ServiceModuleCode) =>
       entitlement.enabledModules.includes(code);
-    const stages: CloseStage[] = [];
     const run = async (
       area: CloseArea,
       title: string,
       work: () => Promise<CloseStage>,
-    ) => {
+    ): Promise<CloseStage> => {
       try {
-        stages.push(await work());
+        return await work();
       } catch (error) {
         this.logger.error(
           `Monthly close ${area} unavailable`,
           error instanceof Error ? error.stack : undefined,
         );
-        stages.push({
+        return {
           area,
           title,
           state: 'UNAVAILABLE',
@@ -56,54 +55,65 @@ export class MonthlyCloseService {
             'This check could not be loaded. Retry before making a closing decision.',
           issues: [],
           truncated: false,
-        });
+        };
       }
     };
+    const stageTasks: Array<() => Promise<CloseStage>> = [];
     // Only query and return modules included in this client's service package.
     if (enabled('EMPLOYEE_ATTENDANCE')) {
-      await run('attendance', 'Attendance', () => this.attendance(query));
+      stageTasks.push(() =>
+        run('attendance', 'Attendance', () => this.attendance(query)),
+      );
     }
     if (enabled('PAYROLL')) {
-      await run('payroll', 'Payroll approval', async () => {
-        if (user.userType === 'BRANCH') {
-          const rows = await this.db.query(
-            'SELECT settings FROM payroll_client_settings WHERE client_id = $1',
-            [clientId],
-          );
-          const settings = rows[0]?.settings ?? {};
-          if (
-            settings.allowBranchPayrollAccess !== true ||
-            (settings.payrollBranchScope === 'SELECTED' &&
-              !(
-                Array.isArray(settings.payrollAllowedBranchIds) &&
-                settings.payrollAllowedBranchIds.includes(branchId)
-              ))
-          ) {
-            return {
-              area: 'payroll',
-              title: 'Payroll approval',
-              state: 'UNAVAILABLE',
-              total: 0,
-              outstanding: 0,
-              description:
-                'Payroll visibility is restricted by your company settings.',
-              issues: [],
-              truncated: false,
-            };
+      stageTasks.push(() =>
+        run('payroll', 'Payroll approval', async () => {
+          if (user.userType === 'BRANCH') {
+            const rows = await this.db.query(
+              'SELECT settings FROM payroll_client_settings WHERE client_id = $1',
+              [clientId],
+            );
+            const settings = rows[0]?.settings ?? {};
+            if (
+              settings.allowBranchPayrollAccess !== true ||
+              (settings.payrollBranchScope === 'SELECTED' &&
+                !(
+                  Array.isArray(settings.payrollAllowedBranchIds) &&
+                  settings.payrollAllowedBranchIds.includes(branchId)
+                ))
+            ) {
+              return {
+                area: 'payroll',
+                title: 'Payroll approval',
+                state: 'UNAVAILABLE',
+                total: 0,
+                outstanding: 0,
+                description:
+                  'Payroll visibility is restricted by your company settings.',
+                issues: [],
+                truncated: false,
+              };
+            }
           }
-        }
-        return this.payroll(query);
-      });
+          return this.payroll(query);
+        }),
+      );
     }
     if (enabled('CONTRACTOR_DOCUMENTS')) {
-      await run('documents', 'Contractor evidence', () =>
-        this.documents(query),
+      stageTasks.push(() =>
+        run('documents', 'Contractor evidence', () => this.documents(query)),
       );
     }
     if (enabled('EMPLOYEE_COMPLIANCE')) {
-      await run('returns', 'Returns and filing evidence', () =>
-        this.returns(query),
+      stageTasks.push(() =>
+        run('returns', 'Returns and filing evidence', () =>
+          this.returns(query),
+        ),
       );
+    }
+    const stages: CloseStage[] = [];
+    for (const task of stageTasks) {
+      stages.push(await task());
     }
     return {
       clientId,
@@ -174,21 +184,40 @@ export class MonthlyCloseService {
 
   private async payroll(q: MonthlyCloseQueryDto) {
     const rows = await this.db.query(
-      `SELECT id, status FROM payroll_runs
-      WHERE client_id = $1 AND branch_id = $2 AND period_year = EXTRACT(YEAR FROM $3::date)
-      AND period_month = EXTRACT(MONTH FROM $3::date) ORDER BY created_at DESC`,
+      `SELECT pr.id, pr.status,
+        to_jsonb(pr)->>'payroll_category' AS payroll_category,
+        to_jsonb(pr)->>'title' AS title
+      FROM payroll_runs pr
+      WHERE pr.client_id = $1 AND pr.branch_id = $2 AND pr.period_year = EXTRACT(YEAR FROM $3::date)
+      AND pr.period_month = EXTRACT(MONTH FROM $3::date) ORDER BY pr.created_at DESC`,
       this.values(q),
     );
     const issues = rows
       .filter((r: { status: string }) => r.status !== 'APPROVED')
-      .map((r: { id: string; status: string }) => ({
-        id: r.id,
-        sourceId: r.id,
-        title: 'Payroll run needs approval',
-        reason: `Current status: ${r.status}.`,
-        owner: 'Payroll team and approver',
-        dueDate: null,
-      }));
+      .map(
+        (r: {
+          id: string;
+          status: string;
+          payroll_category?: string | null;
+          title?: string | null;
+        }) => {
+          const categoryLabel =
+            r.payroll_category === 'INTERN'
+              ? 'Intern payroll run'
+              : 'Payroll run';
+          const trimmedTitle = r.title?.trim();
+          return {
+            id: r.id,
+            sourceId: r.id,
+            title: trimmedTitle
+              ? `${trimmedTitle} (${categoryLabel}) needs approval`
+              : `${categoryLabel} needs approval`,
+            reason: `Current status: ${r.status}.`,
+            owner: 'Payroll team and approver',
+            dueDate: null,
+          };
+        },
+      );
     return closeStage(
       'payroll',
       'Payroll approval',

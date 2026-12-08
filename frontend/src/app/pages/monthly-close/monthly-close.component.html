@@ -2,7 +2,7 @@
   <header class="hero">
     <div><p class="eyebrow">MONTHLY WORKSPACE</p><h1>Monthly Review</h1>
       <p>Check recorded attendance approvals, payroll approval and filing evidence for one branch and month.</p></div>
-    <a [routerLink]="['/', portal, 'dashboard']">Back to dashboard <span aria-hidden="true">↗</span></a>
+    <a [routerLink]="dashboardLink">Back to dashboard <span aria-hidden="true">↗</span></a>
   </header>
 
   <form class="filters" (ngSubmit)="load()">
@@ -23,7 +23,7 @@
   </form>
 
   <p class="scope-note">This review checks recorded data for your enabled services. It does not close the month, verify payments or certify compliance.</p>
-  @if (error()) { <div role="alert" class="message error">{{ error() }} @if (!clients().length) { <button type="button" (click)="loadClients()" class="compact-action" title="Retry" aria-label="Retry" data-action-label="Retry" data-action-icon="refresh"><ui-icon name="refresh" [size]="20" /></button> }</div> }
+  @if (error()) { <div role="alert" class="message error"><span>{{ error() }}</span> <button type="button" (click)="retry()" class="compact-action" title="Retry" aria-label="Retry" data-action-label="Retry" data-action-icon="refresh"><ui-icon name="refresh" [size]="18" /><span>Retry</span></button></div> }
   @if (optionsBusy()) { <p role="status" class="message">Loading your available companies and branches…</p> }
   @if (busy()) { <p role="status" class="message">Checking recorded data for this branch and month…</p> }
   @if (!optionsBusy() && !busy() && !error() && !data()) {

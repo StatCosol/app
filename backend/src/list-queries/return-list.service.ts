@@ -1,4 +1,4 @@
-import { operationalDate } from '../common/operational-date';
+import { addCalendarDays, operationalDate } from '../common/operational-date';
 import { Injectable } from '@nestjs/common';
 import { DataSource, SelectQueryBuilder } from 'typeorm';
 import { AccessScopeService, ReqUser } from '../access/access-scope.service';
@@ -95,27 +95,31 @@ export class ReturnListService {
 
   async kpis(user: ReqUser, q: ScopedListQueryDto): Promise<DueKpis> {
     const scopeResult = await this.scope.getScope(user);
+    const today = operationalDate();
+    const soon = addCalendarDays(today, 7);
+    const monthStart = `${today.slice(0, 7)}-01`;
     const qb = this.ds
       .getRepository(ComplianceReturnEntity)
       .createQueryBuilder('r')
       .select([
         `COUNT(*) FILTER (
-          WHERE r.dueDate < CURRENT_DATE
-            AND r.status NOT IN ('APPROVED','SUBMITTED')
+          WHERE r.dueDate < :today
+            AND r.status NOT IN ('APPROVED','SUBMITTED','NOT_APPLICABLE')
         )::int AS overdue`,
         `COUNT(*) FILTER (
-          WHERE r.dueDate >= CURRENT_DATE
-            AND r.dueDate <= CURRENT_DATE + interval '7 days'
-            AND r.status NOT IN ('APPROVED','SUBMITTED')
+          WHERE r.dueDate >= :today
+            AND r.dueDate <= :soon
+            AND r.status NOT IN ('APPROVED','SUBMITTED','NOT_APPLICABLE')
         )::int AS "dueSoon"`,
         `COUNT(*) FILTER (
-          WHERE r.dueDate >= date_trunc('month', CURRENT_DATE)::date
-            AND r.dueDate < (date_trunc('month', CURRENT_DATE) + interval '1 month')::date
-            AND r.status NOT IN ('APPROVED','SUBMITTED')
+          WHERE r.dueDate >= :monthStart::date
+            AND r.dueDate < (:monthStart::date + interval '1 month')::date
+            AND r.status NOT IN ('APPROVED','SUBMITTED','NOT_APPLICABLE')
         )::int AS "thisMonth"`,
         `COUNT(*) FILTER (WHERE r.status IN ('APPROVED','SUBMITTED'))::int AS completed`,
       ])
-      .where('r.isDeleted = :del', { del: false });
+      .where('r.isDeleted = :del', { del: false })
+      .setParameters({ today, soon, monthStart });
 
     this.scope.applyToQb(qb, scopeResult, {
       clientPath: 'r.clientId',
@@ -233,7 +237,8 @@ export class ReturnListService {
     if (
       status === 'APPROVED' ||
       status === 'SUBMITTED' ||
-      status === 'REJECTED'
+      status === 'REJECTED' ||
+      status === 'NOT_APPLICABLE'
     ) {
       return status;
     }
@@ -247,34 +252,36 @@ export class ReturnListService {
     tab: string,
   ) {
     const today = operationalDate();
+    const closedStatuses = ['APPROVED', 'SUBMITTED', 'NOT_APPLICABLE'];
     switch (tab.toUpperCase()) {
       case 'OVERDUE':
         qb.andWhere('r.dueDate < :today', { today });
         qb.andWhere('r.status NOT IN (:...done)', {
-          done: ['APPROVED', 'SUBMITTED'],
+          done: closedStatuses,
         });
         break;
       case 'DUE_SOON': {
-        const d = new Date();
-        d.setDate(d.getDate() + 7);
         qb.andWhere('r.dueDate >= :today', { today });
         qb.andWhere('r.dueDate <= :soon', {
-          soon: d.toISOString().slice(0, 10),
+          soon: addCalendarDays(today, 7),
         });
         qb.andWhere('r.status NOT IN (:...done)', {
-          done: ['APPROVED', 'SUBMITTED'],
+          done: closedStatuses,
         });
         break;
       }
-      case 'THIS_MONTH':
+      case 'THIS_MONTH': {
+        const monthStart = `${today.slice(0, 7)}-01`;
         qb.andWhere(
-          `r.dueDate >= date_trunc('month', CURRENT_DATE)::date
-           AND r.dueDate < (date_trunc('month', CURRENT_DATE) + interval '1 month')::date`,
+          `r.dueDate >= :monthStart::date
+           AND r.dueDate < (:monthStart::date + interval '1 month')::date`,
+          { monthStart },
         );
         qb.andWhere('r.status NOT IN (:...done)', {
-          done: ['APPROVED', 'SUBMITTED'],
+          done: closedStatuses,
         });
         break;
+      }
       case 'COMPLETED':
         qb.andWhere('r.status IN (:...done)', {
           done: ['APPROVED', 'SUBMITTED'],

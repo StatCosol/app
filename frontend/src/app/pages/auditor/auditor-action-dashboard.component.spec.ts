@@ -125,6 +125,7 @@ describe('Auditor action dashboard', () => {
   it('does not count a report awaiting CRM as overdue auditor work', () => {
     load([{ ...audit, dueDate: '2026-12-01', deadlineActionable: false }]);
     expect(fixture.componentInstance.count('OVERDUE')).toBe(0);
+    expect(fixture.componentInstance.dueLabel({ ...audit, dueDate: '2026-12-01', deadlineActionable: false })).toBe('Awaiting review');
   });
   it('filters by vendor and does not mix clients', () => {
     load();
