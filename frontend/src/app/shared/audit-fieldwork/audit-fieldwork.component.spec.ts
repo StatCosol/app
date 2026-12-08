@@ -367,12 +367,19 @@ describe('Mapped evidence review readiness', () => {
     }
     c.ngOnDestroy();
   });
-  it('blocks saving unverified automated suggestions and advancing while decision is PENDING', () => {
+  it('blocks finalized decisions with unverified suggestions while allowing PENDING draft remarks', () => {
     const { c, http } = setup();
     http.get.mockReturnValue(
       of(response([{ ...point('p1'), automatedRemarks: 'Check register signature' } as any, point('p2')])),
     );
     c.load();
+    c.draft.remarks = 'Checked register on site';
+    c.draft.decision = 'PENDING';
+    expect(c.reviewBlocker).toBe('');
+    c.saveReview();
+    expect(http.post).toHaveBeenCalledTimes(1);
+
+    http.post.mockClear();
     c.draft.remarks = 'Checked register on site';
     c.draft.decision = 'COMPLIED';
     expect(c.reviewBlocker).toContain('generated suggestions');

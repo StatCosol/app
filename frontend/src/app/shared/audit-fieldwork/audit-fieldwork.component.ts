@@ -282,7 +282,11 @@ export class AuditFieldworkComponent implements OnChanges, OnDestroy {
   get reviewBlocker(): string {
     if (!this.canEdit) return '';
     if (this.busy || this.loading) return '';
-    if (this.selected?.automatedRemarks && !this.draft?.verified)
+    if (
+      this.selected?.automatedRemarks &&
+      this.draft?.decision !== 'PENDING' &&
+      !this.draft?.verified
+    )
       return 'Confirm that you checked the generated suggestions against the evidence.';
     if ((this.draft?.remarks || '').trim().length < 5)
       return 'Add remarks (at least 5 characters) to save your decision.';
@@ -325,7 +329,7 @@ export class AuditFieldworkComponent implements OnChanges, OnDestroy {
       d = this.draft;
     if (!item || !this.auditor || !this.canEdit || this.busy || this.loading) return;
     const nextId = thenNext ? this.nextUnreviewedId(item.id) : '';
-    if (item.automatedRemarks && !d.verified) {
+    if (item.automatedRemarks && d.decision !== 'PENDING' && !d.verified) {
       this.error = 'Confirm that you checked the generated suggestions against the evidence.';
       return;
     }
