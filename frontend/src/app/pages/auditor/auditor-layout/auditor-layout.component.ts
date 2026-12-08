@@ -87,7 +87,7 @@ import { HeaderSearchComponent } from '../../../shared/components/header-search/
         <app-news-ticker></app-news-ticker>
 
         <!-- Page content -->
-        <main class="flex-1 bg-gradient-to-br from-slate-50 via-amber-50/30 to-slate-50">
+        <main class="flex-1 bg-slate-50">
           <div class="auditor-content">
             <app-workspace-tools></app-workspace-tools><app-portal-page-purpose></app-portal-page-purpose><router-outlet></router-outlet>
           </div>

@@ -1,8 +1,9 @@
-import { ChangeDetectionStrategy, ChangeDetectorRef, Component, Input, OnDestroy, OnInit } from '@angular/core';
+import { ChangeDetectionStrategy, ChangeDetectorRef, Component, Input, OnDestroy, OnInit, Optional } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { Subject, takeUntil } from 'rxjs';
+import { PageHeaderComponent } from '../ui/page-header/page-header.component';
 
 export interface ScheduledAudit {
   id: string; auditCode: string; clientId: string; clientName: string;
@@ -13,20 +14,32 @@ export interface ScheduledAudit {
 
 @Component({
   selector: 'app-audit-schedules', standalone: true,
-  imports: [FormsModule, RouterLink], changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [FormsModule, RouterLink, PageHeaderComponent], changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section class="card schedules">
-      <h1>{{ crm ? 'Audit programmes' : 'Your audit schedules' }}</h1>
-      <p>Client → Schedule → Branch → Audit type → Audit workspace</p>
-      <label>Records <select [(ngModel)]="scope" (ngModelChange)="load()" [disabled]="saving">
-        <option value="ACTUAL">Actual audits</option><option value="TEST">Test audits only</option>
-      </select></label>
-      <label>Work status <select [(ngModel)]="statusScope" (ngModelChange)="clientId='';changeClient()" [disabled]="saving">
-        <option value="ALL">All assigned work</option><option value="PENDING">Pending work</option><option value="COMPLETED">Completed / closed</option>
-      </select></label>
-      <button type="button" (click)="load()" [disabled]="saving || loading">Refresh schedules</button>
-      @if (error) { <p role="alert">{{ error }}</p> }
-      @if (loading) { <p role="status">Loading assigned schedules…</p> }
+    <section class="schedules-page">
+      <ui-page-header
+        [eyebrow]="crm ? 'CRM AUDIT PROGRAMMES' : 'AUDITXPERT'"
+        [title]="crm ? 'Audit programmes' : 'Your audit schedules'"
+        description="Client → Schedule → Branch → Audit type → Audit workspace"
+        icon="clipboard-check"
+        [badge]="statusRows.length ? statusRows.length + (statusRows.length === 1 ? ' Audit' : ' Audits') : ''"
+        badgeTone="default">
+        <button type="button" class="standard-action btn btn-secondary" (click)="load()" [disabled]="saving || loading">
+          {{ loading ? 'Refreshing…' : 'Refresh schedules' }}
+        </button>
+      </ui-page-header>
+
+      <div class="card schedules">
+        <div class="toolbar">
+          <label>Records <select [(ngModel)]="scope" (ngModelChange)="load()" [disabled]="saving">
+            <option value="ACTUAL">Actual audits</option><option value="TEST">Test audits only</option>
+          </select></label>
+          <label>Work status <select [(ngModel)]="statusScope" (ngModelChange)="clientId='';changeClient()" [disabled]="saving">
+            <option value="ALL">All assigned work</option><option value="PENDING">Pending work</option><option value="COMPLETED">Completed / closed</option>
+          </select></label>
+        </div>
+        @if (error) { <div class="alert-error" role="alert">{{ error }}</div> }
+        @if (loading) { <p class="status-note" role="status">Loading assigned schedules…</p> }
       @if (!loading && !error) {
         <div class="steps">
           <label>1. Client <select [(ngModel)]="clientId" (ngModelChange)="changeClient()" [disabled]="saving">
@@ -88,12 +101,20 @@ export interface ScheduledAudit {
           </details>
         }
       }
+      </div>
     </section>`,
   styles: [`
-    .schedules { padding:1.25rem; margin-bottom:1rem; } .steps { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:1rem; margin:1rem 0; }
-    label { display:grid; gap:.35rem; margin:.5rem 0; } select,input { width:100%; min-width:0; padding:.6rem; border:1px solid #cbd5e1; border-radius:.4rem; }
-    .components { list-style:none; padding:0; } li { display:flex; flex-wrap:wrap; gap:.75rem; align-items:center; border-bottom:1px solid #cbd5e1; padding:1rem 0; }
-    .allocation { display:flex; align-items:center; } input[type=checkbox] { width:auto; } button { padding:.5rem .8rem; } [role=alert] { color:#b91c1c; }
+    .schedules-page { max-width: 1280px; margin: 0 auto; }
+    .schedules { padding: 1.25rem; margin-bottom: 1rem; background: #fff; border: 1px solid #d6e2dc; border-radius: 14px; }
+    .toolbar { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 260px)); gap: 1rem; margin-bottom: 0.75rem; padding-bottom: 0.75rem; border-bottom: 1px solid #e6eee9; }
+    .steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 1rem; margin: 1rem 0; }
+    label { display: grid; gap: .35rem; margin: .25rem 0; font-size: 0.8125rem; font-weight: 600; color: #334155; }
+    select, input { width: 100%; min-width: 0; padding: .55rem .65rem; border: 1px solid #cbd5e1; border-radius: .5rem; font-weight: 500; background: #fff; color: #0f172a; }
+    .components { list-style: none; padding: 0; margin: 1rem 0 0; }
+    li { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; justify-content: space-between; border-bottom: 1px solid #e2e8f0; padding: .9rem 0; }
+    .allocation { display: flex; align-items: center; } input[type=checkbox] { width: auto; } button { padding: .5rem .8rem; }
+    .alert-error { margin: .75rem 0; padding: .75rem 1rem; border-radius: .65rem; border: 1px solid #fecaca; background: #fef2f2; color: #991b1b; font-size: .875rem; }
+    .status-note { color: #475569; font-size: .875rem; margin: .5rem 0; }
   `],
 })
 export class AuditSchedulesComponent implements OnInit, OnDestroy {
@@ -103,21 +124,38 @@ export class AuditSchedulesComponent implements OnInit, OnDestroy {
   clientId=''; scheduleId=''; branchId=''; auditType=''; mode='ONLINE'; title=''; period=''; targetSchedule='';
   loading=false; saving=false; error=''; selected = new Set<string>();
   private generation=0; private readonly destroy$=new Subject<void>();
-  constructor(private readonly http:HttpClient,private readonly cdr:ChangeDetectorRef) {}
-  ngOnInit() { this.load(); }
+  private pendingQueryParams: { clientId?: string; branchId?: string; auditType?: string } | null = null;
+  constructor(
+    private readonly http: HttpClient,
+    private readonly cdr: ChangeDetectorRef,
+    @Optional() private readonly route?: ActivatedRoute,
+  ) {}
+  ngOnInit() {
+    const qp = this.route?.snapshot?.queryParamMap;
+    if (qp) {
+      if (qp.get('recordScope') === 'TEST') this.scope = 'TEST';
+      const qClient = qp.get('clientId') || '';
+      const qBranch = qp.get('branchId') || '';
+      const qType = qp.get('auditType') || '';
+      if (qClient || qBranch || qType) {
+        this.pendingQueryParams = { clientId: qClient, branchId: qBranch, auditType: qType };
+      }
+    }
+    this.load();
+  }
   ngOnDestroy() { this.generation++; this.destroy$.next(); this.destroy$.complete(); }
   get statusRows() { return this.rows.filter(a=>this.statusScope==='ALL' || (this.statusScope==='COMPLETED' ? ['COMPLETED','CLOSED'].includes(a.status) : !['COMPLETED','CLOSED','CANCELLED'].includes(a.status))); }
-  get clients() { return [...new Map(this.statusRows.map(a=>[a.clientId,{id:a.clientId,name:a.clientName}])).values()]; }
+  get clients() { return [...new Map(this.statusRows.map(a=>[a.clientId,{id:a.clientId,name:a.clientName}])).values()].sort((a,b)=>a.name.localeCompare(b.name)); }
   get clientRows() { return this.statusRows.filter(a=>a.clientId===this.clientId); }
-  get schedules() { return [...new Map(this.clientRows.filter(a=>a.scheduleId).map(a=>[a.scheduleId!,{id:a.scheduleId!,title:a.scheduleTitle,period:a.periodCode}])).values()]; }
+  get schedules() { return [...new Map(this.clientRows.filter(a=>a.scheduleId).map(a=>[a.scheduleId!,{id:a.scheduleId!,title:a.scheduleTitle,period:a.periodCode}])).values()].sort((a,b)=>String(b.period||'').localeCompare(String(a.period||'')) || String(a.title||'').localeCompare(String(b.title||''))); }
   get unassigned() { return this.clientRows.filter(a=>!a.scheduleId); }
   get scheduleRows() { return this.scheduleId==='UNASSIGNED'?this.unassigned:this.clientRows.filter(a=>a.scheduleId===this.scheduleId); }
-  get branches() { return [...new Map(this.scheduleRows.filter(a=>a.branchId).map(a=>[a.branchId,{id:a.branchId,name:a.branchName}])).values()]; }
-  get types() { return [...new Set(this.scheduleRows.filter(a=>a.branchId===this.branchId).map(a=>a.auditType))]; }
+  get branches() { return [...new Map(this.scheduleRows.filter(a=>a.branchId).map(a=>[a.branchId,{id:a.branchId,name:a.branchName}])).values()].sort((a,b)=>a.name.localeCompare(b.name)); }
+  get types() { return [...new Set(this.scheduleRows.filter(a=>a.branchId===this.branchId).map(a=>a.auditType))].sort(); }
   get visible() { return this.scheduleRows.filter(a=>a.branchId===this.branchId && a.auditType===this.auditType); }
   get completeCount() { return this.scheduleRows.filter(a=>['COMPLETED','CLOSED'].includes(a.status)).length; }
   get pendingCount() { return this.scheduleRows.filter(a=>!['COMPLETED','CLOSED','CANCELLED'].includes(a.status)).length; }
-  get periods() { return [...new Set(this.unassigned.map(a=>a.periodCode))]; }
+  get periods() { return [...new Set(this.unassigned.map(a=>a.periodCode))].sort().reverse(); }
   get allocationRows() { return this.unassigned.filter(a=>a.periodCode===this.period); }
   changeClient() { this.scheduleId='';this.changeSchedule();this.selected.clear();this.title='';this.period='';this.targetSchedule=''; }
   changeSchedule() { this.branchId='';this.auditType='';this.cdr.markForCheck(); }
@@ -125,11 +163,35 @@ export class AuditSchedulesComponent implements OnInit, OnDestroy {
     if (this.selected.has(id)) this.selected.delete(id);
     else this.selected.add(id);
   }
+  private applyPendingQueryParams() {
+    const qp = this.pendingQueryParams;
+    if (!qp) return;
+    this.pendingQueryParams = null;
+    if (qp.clientId && this.clients.some((c) => c.id === qp.clientId)) {
+      this.clientId = qp.clientId;
+      if (qp.branchId) {
+        const match = this.clientRows.find(
+          (r) =>
+            r.branchId === qp.branchId &&
+            (!qp.auditType || r.auditType === qp.auditType),
+        );
+        if (match) {
+          this.scheduleId = match.scheduleId || 'UNASSIGNED';
+          if (this.branches.some((b) => b.id === qp.branchId)) {
+            this.branchId = qp.branchId;
+            if (qp.auditType && this.types.includes(qp.auditType)) {
+              this.auditType = qp.auditType;
+            }
+          }
+        }
+      }
+    }
+  }
   load() {
     if(this.saving)return;
     const generation=++this.generation; this.loading=true;this.error='';this.rows=[];this.clientId='';this.changeClient();
     this.http.get<ScheduledAudit[]>('/api/v1/audit-programmes',{params:{recordScope:this.scope}}).pipe(takeUntil(this.destroy$)).subscribe({
-      next: rows=>{if(generation!==this.generation)return;this.rows=rows;this.loading=false;this.cdr.markForCheck();},
+      next: rows=>{if(generation!==this.generation)return;this.rows=rows;this.loading=false;this.applyPendingQueryParams();this.cdr.markForCheck();},
       error:()=>{if(generation!==this.generation)return;this.error='Schedules could not be loaded. Retry Refresh schedules.';this.loading=false;this.cdr.markForCheck();}
     });
   }

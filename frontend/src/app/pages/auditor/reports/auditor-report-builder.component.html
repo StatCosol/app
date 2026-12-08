@@ -184,12 +184,12 @@
           </header>
 
           <div class="action-row">
-            <button type="button" class="standard-action btn btn-primary" [disabled]="!canEdit || saving" (click)="saveDraft()">
+            <button type="button" class="standard-action btn btn-secondary" [disabled]="!canEdit || saving" (click)="saveDraft()">
               {{ saving ? 'Saving...' : 'Save Draft' }}
             </button>
             <button
               type="button"
-              class="btn btn-secondary"
+              class="standard-action btn btn-primary"
               [disabled]="!canFinalize || saving"
               [title]="canFinalize ? '' : finalizeGuardReason"
               (click)="finalizeDraft()"
