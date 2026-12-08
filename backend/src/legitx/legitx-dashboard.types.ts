@@ -2,6 +2,7 @@ export type LegitxToggle = 'ALL' | 'CRITICAL' | 'PENDING';
 
 export interface LegitxDashboardScope {
   allowedBranchIds?: string[] | 'ALL';
+  payrollAccessAllowed?: boolean;
   month: number;
   year: number;
   branchId?: string | number | null;

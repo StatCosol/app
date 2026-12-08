@@ -48,4 +48,13 @@ describe('ClientDashboardComponent', () => {
    expect(component.contractorOptionLabel({name:'Vendor',branchId:'one'})).toBe('Vendor — Unit 1');
    expect(component.contractorOptionLabel({name:'Vendor',branchId:'two'})).toBe('Vendor — Unit 2');
   });
+  it('separates partial widget warnings from fatal dashboard errors',()=>{
+   const component=Object.create(ClientDashboardComponent.prototype) as any;
+   component.errorMsg='';
+   component.partialWarning='';
+   component.cdr={markForCheck:()=>{}};
+   component.widgetFailure(null);
+   expect(component.errorMsg).toBe('');
+   expect(component.partialWarning).toContain('optional dashboard widgets');
+  });
  });

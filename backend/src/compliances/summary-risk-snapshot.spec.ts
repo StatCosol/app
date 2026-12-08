@@ -72,4 +72,42 @@ describe('dashboard risk snapshot', () => {
       ).details,
     ).toBeNull();
   });
+
+  it('rejects a branchId outside the caller client scope in getCompletion', async () => {
+    const svc = Object.create(ComplianceMetricsService.prototype);
+    svc.branchRepo = {
+      findOne: jest.fn().mockResolvedValue(null),
+      find: jest.fn(),
+    };
+    await expect(
+      svc.getCompletion({
+        clientId: 'client-a',
+        user: { roleCode: 'CLIENT', clientId: 'client-a', branchIds: [] },
+        month: '2026-11',
+        branchId: 'foreign-branch',
+      }),
+    ).rejects.toThrow('Branch not in scope');
+  });
+
+  it('preserves user.branchIds in getRiskScore instead of stripping branch restrictions', async () => {
+    const svc = Object.create(ComplianceMetricsService.prototype);
+    const getCompletion = jest.fn().mockResolvedValue({ items: [] });
+    svc.getCompletion = getCompletion;
+    const branchUser = {
+      roleCode: 'CLIENT',
+      userType: 'BRANCH',
+      clientId: 'client-a',
+      branchIds: ['b1'],
+    };
+    await svc.getRiskScore({
+      clientId: 'client-a',
+      user: branchUser,
+      month: '2026-11',
+    });
+    expect(getCompletion).toHaveBeenCalledWith(
+      expect.objectContaining({
+        user: branchUser,
+      }),
+    );
+  });
 });

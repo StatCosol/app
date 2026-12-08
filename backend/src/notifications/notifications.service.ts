@@ -319,10 +319,22 @@ export class NotificationsService {
   }
 
   private canAccessThread(user: ReqUser, thread: NotificationEntity): boolean {
-    const role: RoleCode | undefined = user?.roleCode as RoleCode | undefined;
+    const roleCode = String(user?.roleCode || '');
     const userId: string | undefined = user?.id;
-    if (!role || !userId) return false;
-    if (role === 'ADMIN' || role === 'CEO' || role === 'CCO') return true;
+    if (!roleCode || !userId) return false;
+    if (roleCode === 'ADMIN' || roleCode === 'CEO' || roleCode === 'CCO') {
+      return true;
+    }
+    if (
+      (roleCode === 'TIME_OFFICE_EXECUTIVE' ||
+        roleCode === 'TIME_OFFICE_MANAGER') &&
+      user.clientId &&
+      thread.clientId === user.clientId &&
+      typeof thread.sourceKey === 'string' &&
+      thread.sourceKey.startsWith('time-office:')
+    ) {
+      return true;
+    }
     return (
       thread.createdByUserId === userId || thread.assignedToUserId === userId
     );
@@ -401,9 +413,20 @@ export class NotificationsService {
 
     // Scope:
     // - ADMIN/CEO/CCO: all
+    // - TIME_OFFICE_EXECUTIVE / TIME_OFFICE_MANAGER: own threads + shared company Time Office follow-up threads
     // - others: where assigned or created
     if (['ADMIN', 'CEO', 'CCO'].includes(String(user.roleCode))) {
       // no user filter known
+    } else if (
+      ['TIME_OFFICE_EXECUTIVE', 'TIME_OFFICE_MANAGER'].includes(
+        String(user.roleCode),
+      ) &&
+      user.clientId
+    ) {
+      params.push(user.id, user.clientId);
+      wheres.push(
+        `(t.assigned_to_user_id = $1 OR t.created_by_user_id = $1 OR (t.client_id = $2 AND t.source_key LIKE 'time-office:%'))`,
+      );
     } else {
       params.push(user.id);
       wheres.push(`(t.assigned_to_user_id = $1 OR t.created_by_user_id = $1)`);

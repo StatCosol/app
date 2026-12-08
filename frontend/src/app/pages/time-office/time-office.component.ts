@@ -47,7 +47,9 @@ export class TimeOfficeComponent implements OnInit, OnDestroy {
   private profileRequest?: Subscription;
   private readonly http = inject(HttpClient);
   private request?: Subscription;
-  readonly today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  get today(): string {
+    return new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  }
   date = this.today;
   branch = '';
   workforce = 'ALL';

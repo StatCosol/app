@@ -42,7 +42,7 @@ export class TimeOfficeService {
       AND (e.date_of_exit IS NULL OR e.date_of_exit >= ${f.view === 'leaves' ? "date_trunc('month',$2::date)::date" : '$2::date'})
       AND ($3::uuid IS NULL OR e.branch_id=$3::uuid)
       AND ($4='' OR strpos(lower(e.name || ' ' || e.employee_code),lower($4))>0)`;
-    const contractorRoster = `SELECT e.id, e.employee_code, e.name, e.branch_id,
+    const contractorRosterBase = `SELECT e.id, e.employee_code, e.name, e.branch_id,
       COALESCE(b.branchname,'Unassigned branch') AS branch, b.statecode, e.contractor_user_id,
       COALESCE(u.name,'Contractor') AS contractor_name
       FROM contractor_employees e JOIN client_branches b ON b.id=e.branch_id AND b.clientid=e.client_id AND b.isdeleted=false
@@ -50,8 +50,9 @@ export class TimeOfficeService {
       WHERE e.client_id=$1 AND (e.is_active=true OR e.date_of_exit >= $2::date)
       AND (e.date_of_joining IS NULL OR e.date_of_joining <= $2::date)
       AND (e.date_of_exit IS NULL OR e.date_of_exit >= $2::date)
-      AND ($3::uuid IS NULL OR e.branch_id=$3::uuid)
-      AND ($4='' OR strpos(lower(e.name || ' ' || COALESCE(e.employee_code,'')),lower($4))>0)`;
+      AND ($3::uuid IS NULL OR e.branch_id=$3::uuid)`;
+    const contractorRoster = `SELECT * FROM contractor_roster_all
+      WHERE ($4='' OR strpos(lower(name || ' ' || COALESCE(employee_code,'')),lower($4))>0)`;
     const attendance = `SELECT r.*, a.check_in::text, a.check_out::text, a.worked_hours, a.approval_status::text,
       CASE WHEN a.id IS NOT NULL THEN a.status
         WHEN EXISTS (SELECT 1 FROM leave_applications l WHERE l.client_id=$1 AND l.employee_id=r.id
@@ -99,12 +100,12 @@ export class TimeOfficeService {
           : `json_build_object('employees',count(*),'availableDays',COALESCE(sum(available),0),'usedDays',COALESCE(sum(used),0))`;
     // Cast $5 even in non-attendance views so PostgreSQL can infer every parameter type.
     const [result] = await this.db.query(
-      `WITH roster AS (${roster})${f.view === 'attendance' ? `, contractor_roster AS (${contractorRoster})` : ''}, data AS (${body}),
+      `WITH roster AS (${roster})${f.view === 'attendance' ? `, contractor_roster_all AS (${contractorRosterBase}), contractor_roster AS (${contractorRoster})` : ''}, data AS (${body}),
       filtered AS (SELECT * FROM data WHERE ${condition} AND $5::numeric > 0),
       page AS (SELECT * FROM filtered ORDER BY branch,name,employee_code,worker_type,id${f.view === 'leaves' ? ',from_date,leave_id' : ''} LIMIT 50 OFFSET $7)
       SELECT (SELECT COALESCE(json_agg(page),'[]'::json) FROM page) AS rows,
         (SELECT count(*)::int FROM filtered) AS total, (SELECT ${summary} FROM data) AS summary
-        ${f.view === 'attendance' ? ", (SELECT COALESCE(json_agg(c ORDER BY c.name),'[]'::json) FROM (SELECT DISTINCT contractor_user_id AS id, contractor_name AS name FROM contractor_roster) c) AS contractors" : ''}`,
+        ${f.view === 'attendance' ? ", (SELECT COALESCE(json_agg(c ORDER BY c.name),'[]'::json) FROM (SELECT DISTINCT contractor_user_id AS id, contractor_name AS name FROM contractor_roster_all) c) AS contractors" : ''}`,
       [
         user.clientId,
         f.date,

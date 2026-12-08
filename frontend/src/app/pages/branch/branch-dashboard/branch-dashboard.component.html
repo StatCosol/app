@@ -206,7 +206,7 @@
 }
 
       <!-- Document Upload % -->
-      @if (hasContractorModule) {
+      @if (hasContractorDocumentsModule) {
 <div class="status-card">
         <div class="status-header">
           <h3 class="status-title">Document Uploads</h3>
@@ -222,10 +222,10 @@
 }
 
       <!-- Open Audit Observations -->
-      @if (hasContractorModule) {
+      @if (hasContractorAuditModule) {
 <div class="status-card">
         <div class="status-header">
-          <h3 class="status-title">Open Observations</h3>
+          <h3 class="status-title">Open Audits</h3>
           <span class="status-badge"
             [class.bg-red-100]="openObservations > 0" [class.text-red-700]="openObservations > 0"
             [class.bg-emerald-100]="openObservations === 0" [class.text-emerald-700]="openObservations === 0">
@@ -238,7 +238,7 @@
             <span class="text-slate-600">Audit Score: {{ auditScore | number:'1.0-0' }}%</span>
           </div>
         </div>
-        <p class="status-note">Pending audit observations to resolve</p>
+        <p class="status-note">Pending audits &amp; observations to resolve</p>
       </div>
 }
     </div>
@@ -458,16 +458,16 @@
             <thead>
               <tr>
                 <th>Name</th>
+                <th>Code</th>
                 <th>UAN</th>
-                <th>Contractor</th>
               </tr>
             </thead>
             <tbody>
               @for (emp of pfPendingEmployees | slice:0:10; track emp) {
 <tr>
                 <td class="font-medium text-slate-800">{{ emp.name || emp.employeeName || '—' }}</td>
+                <td class="text-slate-600 font-mono text-xs">{{ emp.empCode || emp.employeeCode || '—' }}</td>
                 <td class="text-slate-600">{{ emp.uan || '—' }}</td>
-                <td class="text-slate-600">{{ emp.contractorName || emp.contractor || '—' }}</td>
               </tr>
 }
             </tbody>
@@ -498,16 +498,16 @@
             <thead>
               <tr>
                 <th>Name</th>
-                <th>ESIC No</th>
-                <th>Contractor</th>
+                <th>Code</th>
+                <th>IP / ESIC No</th>
               </tr>
             </thead>
             <tbody>
               @for (emp of esiPendingEmployees | slice:0:10; track emp) {
 <tr>
                 <td class="font-medium text-slate-800">{{ emp.name || emp.employeeName || '—' }}</td>
-                <td class="text-slate-600">{{ emp.esicNumber || '—' }}</td>
-                <td class="text-slate-600">{{ emp.contractorName || emp.contractor || '—' }}</td>
+                <td class="text-slate-600 font-mono text-xs">{{ emp.empCode || emp.employeeCode || '—' }}</td>
+                <td class="text-slate-600">{{ emp.ipNumber || emp.esicNumber || '—' }}</td>
               </tr>
 }
             </tbody>

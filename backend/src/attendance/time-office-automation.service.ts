@@ -62,7 +62,7 @@ export class TimeOfficeAutomationService {
       throw new ForbiddenException('Company assignment required');
     await this.ensureSettings(user.clientId);
     const [settings] = await this.db.query(
-      'SELECT * FROM time_office_automation_settings WHERE client_id=$1',
+      'SELECT *, starts_on::text AS starts_on_text FROM time_office_automation_settings WHERE client_id=$1',
       [user.clientId],
     );
     const issues = await this.db.query(
@@ -79,9 +79,18 @@ export class TimeOfficeAutomationService {
       FROM time_office_followup_cases WHERE client_id=$1`,
       [user.clientId],
     );
+    const startsOn =
+      typeof settings.starts_on_text === 'string' &&
+      /^\d{4}-\d{2}-\d{2}/.test(settings.starts_on_text)
+        ? settings.starts_on_text.slice(0, 10)
+        : typeof settings.starts_on === 'string' &&
+            /^\d{4}-\d{2}-\d{2}/.test(settings.starts_on)
+          ? settings.starts_on.slice(0, 10)
+          : operationalDate(new Date(settings.starts_on));
+    const { starts_on_text: _startsOnText, ...restSettings } = settings;
     return {
-      ...settings,
-      starts_on: operationalDate(new Date(settings.starts_on)),
+      ...restSettings,
+      starts_on: startsOn,
       ...counts,
       issues,
     };

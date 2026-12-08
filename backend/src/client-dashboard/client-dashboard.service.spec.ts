@@ -182,4 +182,66 @@ describe('ClientDashboardService', () => {
     expect(requiredRepo.createQueryBuilder).toHaveBeenCalled();
     expect(docsRepo.createQueryBuilder).toHaveBeenCalled();
   });
+
+  it('fails closed for unmapped branch users instead of returning company-wide data', async () => {
+    const employeesRepo: any = {
+      createQueryBuilder: jest.fn(),
+    };
+    const unmappedUsersService = {
+      getMe: jest.fn().mockResolvedValue({
+        userId: 'u-unmapped',
+        clientId: 'c1',
+        branchIds: [],
+        isMasterUser: false,
+      }),
+    };
+    const svc = new ClientDashboardService(
+      employeesRepo,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      unmappedUsersService as any,
+    );
+
+    const res: any = await svc.getPfEsiSummary(clientUser, {
+      month: '2026-02',
+    } as any);
+    expect(res.pf.registered).toBe(0);
+    expect(res.esi.registered).toBe(0);
+    expect(employeesRepo.createQueryBuilder).not.toHaveBeenCalled();
+
+    await expect(
+      svc.getPfEsiSummary(clientUser, {
+        month: '2026-02',
+        branchId: 'b1',
+      } as any),
+    ).rejects.toThrow('Branch not allowed');
+  });
+
+  it('blocks branch PF/ESI summary when allowBranchPayrollAccess is disabled', async () => {
+    const employeesRepo: any = {
+      manager: {
+        query: jest
+          .fn()
+          .mockResolvedValue([
+            { settings: { allowBranchPayrollAccess: false } },
+          ]),
+      },
+      createQueryBuilder: jest.fn(),
+    };
+    const svc = new ClientDashboardService(
+      employeesRepo,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      mockUsersService as any,
+    );
+
+    await expect(
+      svc.getPfEsiSummary(clientUser, { month: '2026-02' } as any),
+    ).rejects.toThrow('Payroll access has not been enabled for branch users');
+    expect(employeesRepo.createQueryBuilder).not.toHaveBeenCalled();
+  });
 });

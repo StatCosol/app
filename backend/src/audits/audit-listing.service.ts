@@ -1,6 +1,9 @@
 import { addCalendarDays, operationalDate } from '../common/operational-date';
 import { applyClientBranchScope } from '../common/portal-client-scope';
-import { actualAuditSql } from '../common/actual-records';
+import {
+  actualAuditObservationSql,
+  actualAuditSql,
+} from '../common/actual-records';
 import { contractorScopeReadiness } from './contractor-audit-scope';
 import {
   BadRequestException,
@@ -616,6 +619,8 @@ export class AuditListingService {
       FROM audit_observations ao
       JOIN audits a ON a.id = ao.audit_id
       WHERE a.branch_id = $1
+        AND ${actualAuditSql('a')}
+        AND ${actualAuditObservationSql('ao')}
         AND a.period_code >= $2
         AND a.period_code <= $3
       GROUP BY a.period_code
@@ -641,6 +646,8 @@ export class AuditListingService {
       FROM audit_observations ao
       JOIN audits a ON a.id = ao.audit_id
       WHERE a.branch_id = $1
+        AND ${actualAuditSql('a')}
+        AND ${actualAuditObservationSql('ao')}
         AND a.period_code = $2
       GROUP BY a.period_code
       ORDER BY a.period_code`,

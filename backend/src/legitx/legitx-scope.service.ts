@@ -69,4 +69,24 @@ export class LegitxScopeService {
       allowedBranchIds,
     };
   }
+
+  async isBranchPayrollAllowed(
+    user: ReqUser,
+    clientId: string | null,
+  ): Promise<boolean> {
+    const isBranchUser =
+      user.roleCode === 'BRANCH_DESK' ||
+      (user.roleCode === 'CLIENT' && user.userType === 'BRANCH');
+    if (!isBranchUser) return true;
+    if (!clientId) return false;
+    try {
+      const rows = await this.db.query(
+        `SELECT settings FROM payroll_client_settings WHERE client_id = $1 LIMIT 1`,
+        [clientId],
+      );
+      return rows?.[0]?.settings?.allowBranchPayrollAccess === true;
+    } catch {
+      return false;
+    }
+  }
 }

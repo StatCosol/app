@@ -574,46 +574,65 @@ export class ClientMobileAttendanceService {
   listFaceFailureAlerts(limit = 20): Observable<FaceFailureAlertRow[]> {
     const to = new Date();
     const from = new Date(to.getTime() - 7 * 24 * 60 * 60 * 1000);
-    const SPIKE_THRESHOLD = 8;
     return this.fetchFaceDeskFailures({
       from: from.toISOString(),
       to: to.toISOString(),
-    }).pipe(
-      map((rows) => {
-        const buckets = new Map<
-          string,
-          { count: number; branchId: string | null; reason: string; hour: string }
-        >();
-        for (const row of rows) {
-          const hour = (row.attemptedAt ?? '').slice(0, 13);
-          const key = `${row.branchId ?? 'all'}:${row.reason}:${hour}`;
-          const bucket = buckets.get(key) ?? {
-            count: 0,
-            branchId: row.branchId,
-            reason: row.reason,
-            hour,
-          };
-          bucket.count += 1;
-          buckets.set(key, bucket);
-        }
-        const alerts: FaceFailureAlertRow[] = [];
-        for (const [, bucket] of buckets) {
-          if (bucket.count < SPIKE_THRESHOLD) continue;
-          const reasonLabel = bucket.reason.replace(/_/g, ' ').toLowerCase();
-          alerts.push({
-            id: `${bucket.branchId ?? 'all'}:${bucket.reason}:${bucket.hour}`,
-            branchId: bucket.branchId,
-            title: `${bucket.count} ${reasonLabel} failures in one hour`,
-            message: `Spike at ${bucket.hour}:00 UTC — review the failures dashboard.`,
-            priority: 'HIGH',
-            createdAt: `${bucket.hour}:00:00.000Z`,
-          });
-        }
-        return alerts
-          .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-          .slice(0, Math.max(1, Math.min(limit, 50)));
-      }),
+    }).pipe(map((rows) => this.buildSpikeAlerts(rows, limit)));
+  }
+
+  /**
+   * Single-fetch snapshot for the dashboard face-failures widget so it does not
+   * pull the full 7-day failed-scan log twice on every page load.
+   */
+  loadFailureWidgetSummary(
+    opts: { from?: string; to?: string; branchId?: string } = {},
+    alertLimit = 20,
+  ): Observable<{ stats: FailedScanStats; alertsCount: number }> {
+    return this.fetchFaceDeskFailures(opts).pipe(
+      map((rows) => ({
+        stats: this.buildFailureStats(rows),
+        alertsCount: this.buildSpikeAlerts(rows, alertLimit).length,
+      })),
     );
+  }
+
+  private buildSpikeAlerts(
+    rows: FaceDeskFailedScanRow[],
+    limit = 20,
+  ): FaceFailureAlertRow[] {
+    const SPIKE_THRESHOLD = 8;
+    const buckets = new Map<
+      string,
+      { count: number; branchId: string | null; reason: string; hour: string }
+    >();
+    for (const row of rows) {
+      const hour = (row.attemptedAt ?? '').slice(0, 13);
+      const key = `${row.branchId ?? 'all'}:${row.reason}:${hour}`;
+      const bucket = buckets.get(key) ?? {
+        count: 0,
+        branchId: row.branchId,
+        reason: row.reason,
+        hour,
+      };
+      bucket.count += 1;
+      buckets.set(key, bucket);
+    }
+    const alerts: FaceFailureAlertRow[] = [];
+    for (const [, bucket] of buckets) {
+      if (bucket.count < SPIKE_THRESHOLD) continue;
+      const reasonLabel = bucket.reason.replace(/_/g, ' ').toLowerCase();
+      alerts.push({
+        id: `${bucket.branchId ?? 'all'}:${bucket.reason}:${bucket.hour}`,
+        branchId: bucket.branchId,
+        title: `${bucket.count} ${reasonLabel} failures in one hour`,
+        message: `Spike at ${bucket.hour}:00 UTC — review the failures dashboard.`,
+        priority: 'HIGH',
+        createdAt: `${bucket.hour}:00:00.000Z`,
+      });
+    }
+    return alerts
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .slice(0, Math.max(1, Math.min(limit, 50)));
   }
 
   private fetchFaceDeskFailures(opts: {
