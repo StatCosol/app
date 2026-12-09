@@ -297,6 +297,11 @@ export class AuditsService {
   }
 
   // ── AuditXpert: Audit Detail / Workspace ───────────────────────
+  /** Statutory checklist of one audit: scope, points and saved answers. */
+  auditorGetStatutoryEntry(auditId: string): Observable<any> {
+    return this.http.get(`${this.baseUrl}/api/v1/auditor/statutory-audit-entry/${auditId}`);
+  }
+
   auditorGetAuditInfo(auditId: string): Observable<any> {
     return this.http.get(`${this.auditorBase}/${auditId}/info`);
   }

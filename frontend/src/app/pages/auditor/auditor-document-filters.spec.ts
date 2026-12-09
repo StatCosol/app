@@ -226,7 +226,7 @@ describe('Assigned audit navigation context',()=>{
   });
   it('preselects only the exact assigned branch and contractor when opening an audit',()=>{
     const c=setup({auditorGetAudit:()=>of({id:'audit',clientId:'client',branchId:'branch-a',contractorUserId:'vendor-a',auditType:'CONTRACTOR'})});
-    for(const name of ['loadReportStatus','loadEvidence','loadObservations','loadAuditDocuments','loadNonCompliances','loadChecklist','loadAuditInfo','loadSubmissionHistory'])(c as any)[name]=vi.fn();
+    for(const name of ['loadReportStatus','loadStatutoryEntry','loadEvidence','loadObservations','loadAuditDocuments','loadNonCompliances','loadChecklist','loadAuditInfo','loadSubmissionHistory'])(c as any)[name]=vi.fn();
     (c as any).loadCockpit('audit');
     expect(c.documentGroup).toBe('CONTRACTOR');expect(c.contractorDocBranchFilter).toBe('branch-a');expect(c.documentContractorFilter).toBe('vendor-a');
     expect(c.filteredContractorDocuments.map(d=>d.id)).toEqual(['one','two']);

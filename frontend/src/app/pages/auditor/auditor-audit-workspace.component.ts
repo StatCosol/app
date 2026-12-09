@@ -86,7 +86,8 @@ type WorkspaceTabKey =
   | 'checklist'
   | 'history'
   | 'submit'
-  | 'corrected';
+  | 'corrected'
+  | 'statutory';
 
 interface WorkspaceTabItem {
   key: WorkspaceTabKey;
@@ -94,6 +95,8 @@ interface WorkspaceTabItem {
   meta: string;
   show?: boolean;
   attention?: boolean;
+  /** Position in the working order; reference tabs (Overview, History) have none. */
+  step?: number;
 }
 
 @Component({
@@ -359,6 +362,10 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
 
   // ─── Workspace Tabs ───────────────────────────
   activeTab: WorkspaceTabKey = 'checklist';
+  /** Statutory checklist of this audit as the server returns it; null until loaded or when it could not be read. */
+  statutoryEntry: { session: any; items: any[]; answers: any[] } | null = null;
+  /** True until the first full load has opened the recommended step, or the auditor picked a tab. */
+  private openRecommended = false;
   auditMode: 'ONLINE'|'OFFLINE' = 'ONLINE';
   auditInfo: any = null;
   loadingInfo = false;
@@ -422,6 +429,7 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
         // Corrections only becomes a tab once the audit's non-compliances
         // have loaded, so the request is kept and applied again then.
         this.requestedTab = query.get('tab');
+        if (this.requestedTab) this.openRecommended = false;
         this.applyRequestedTab();
       });
   }
@@ -468,6 +476,22 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
         attention: this.pendingReviewCount > 0,
       },
       {
+        key: 'checklist',
+        label: 'Evidence & site inspection',
+        meta: `${this.checklistSummary.pending || 0} pending`,
+      },
+      {
+        key: 'statutory',
+        label: 'Statutory checklist',
+        meta: this.statutoryMeta,
+        attention: this.canReviewDocuments && this.statutoryPendingCount > 0,
+      },
+      {
+        key: 'findings',
+        label: 'Observations',
+        meta: `${this.observations.length} findings`,
+      },
+      {
         key: 'corrected',
         label: 'Corrections',
         meta: this.correctedPendingReviewCount > 0
@@ -478,16 +502,6 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
           this.statusKey(this.audit?.status) === 'REVERIFICATION_PENDING' ||
           this.nonCompliances.length > 0,
         attention: this.correctedPendingReviewCount > 0,
-      },
-      {
-        key: 'checklist',
-        label: 'Evidence & site inspection',
-        meta: `${this.checklistSummary.pending || 0} pending`,
-      },
-      {
-        key: 'findings',
-        label: 'Observations',
-        meta: `${this.observations.length} findings`,
       },
       {
         key: 'submit',
@@ -508,9 +522,29 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
     ];
 
     const visible = tabs.filter((tab) => tab.show !== false);
-    return this.auditMode === 'OFFLINE'
+    // A physical audit starts on site, so its checklist comes first.
+    const ordered = this.auditMode === 'OFFLINE'
       ? visible.sort((a, b) => Number(b.key === 'checklist') - Number(a.key === 'checklist'))
       : visible;
+    let step = 0;
+    for (const tab of ordered) if (tab.key !== 'info' && tab.key !== 'history') tab.step = ++step;
+    return ordered;
+  }
+
+  /** Points in the selected statutory scope with no saved decision, or one made on a since-replaced document. */
+  get statutoryPendingCount(): number {
+    const entry = this.statutoryEntry;
+    if (!entry?.session) return 0;
+    const current = new Set((entry.answers || []).filter((a: any) => !a.stale).map((a: any) => String(a.item_id)));
+    return (entry.items || []).filter((item: any) => !current.has(String(item.id))).length;
+  }
+
+  get statutoryMeta(): string {
+    const entry = this.statutoryEntry;
+    if (!entry) return 'Open';
+    if (!entry.session) return 'Not started';
+    const pending = this.statutoryPendingCount;
+    return pending > 0 ? `${pending} pending` : `${(entry.items || []).length} answered`;
   }
 
   get reviewedDocumentCount(): number {
@@ -554,6 +588,9 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
 
     if (!this.checklistItems.length || this.checklistSummary.pending || this.checklistError || this.checklistItems.some(item => item.automatedRemarks && !item.automationReviewed)) {
       return { title: 'Complete the audit checklist', detail: 'Record decisions and remarks, and verify generated suggestions for each checkpoint.', tab: 'checklist', button: 'Open checklist' };
+    }
+    if (this.statutoryPendingCount > 0) {
+      return { title: 'Finish the statutory checklist', detail: `${this.statutoryPendingCount} statutory point(s) still need a saved decision. The audit cannot be submitted until they have one.`, tab: 'statutory', button: 'Open statutory checklist' };
     }
     return {
       title: 'Audit is ready for final review',
@@ -1003,8 +1040,24 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
     this.activeTab = wanted as WorkspaceTabKey;
   }
 
+  /**
+   * Opens the workspace on the step the banner recommends, once, after the
+   * first load. A tab named in the link, or one the auditor already chose, wins.
+   */
+  private applyRecommendedTab(): void {
+    if (!this.openRecommended || !this.audit || this.loadingDocs || this.loadingChecklist || this.loadingNc || !this.reportStatusLoaded) return;
+    this.openRecommended = false;
+    const tab = this.currentFocus.tab;
+    // The statutory checklist is its own page; Finish Audit lists it with a link.
+    const target: WorkspaceTabKey = tab === 'statutory' ? 'submit' : tab;
+    if (this.workspaceTabs.some(item => item.key === target)) this.activeTab = target;
+  }
+  private reportStatusLoaded = false;
+
   switchTab(tab: typeof this.activeTab): void {
     this.requestedTab = null;
+    this.openRecommended = false;
+    if (tab === 'statutory') { this.openStatutoryEntry(); return; }
     this.activeTab = tab;
     if (tab === 'info') this.loadAuditInfo();
     if (tab === 'history') this.loadSubmissionHistory();
@@ -1047,7 +1100,7 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
     this.loadingNc = true;
     this.auditsApi.auditorGetNonCompliances(this.auditId).pipe(
       takeUntil(this.scopeChanged$), takeUntil(this.destroy$),
-      finalize(() => { this.loadingNc = false; this.cdr.markForCheck(); }),
+      finalize(() => { this.loadingNc = false; this.applyRecommendedTab(); this.cdr.markForCheck(); }),
     ).subscribe({
       next: (res: any) => { this.nonCompliances = res?.items || []; this.ncSummary = res?.summary || {}; this.applyRequestedTab(); this.requestedTab = null; },
       error: () => this.toast.error('Failed to load non-compliances'),
@@ -1423,7 +1476,7 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
   }
 
   get canSubmitReviewRound(): boolean {
-    return !this.loadingDocs && !this.documentsError && !this.loadingChecklist && !this.checklistError && this.checklistItems.length > 0 && !this.checklistTemplate.length && !(this.checklistSummary.pending || 0) && !this.checklistItems.some(item => item.automatedRemarks && !item.automationReviewed) && this.pendingReviewCount === 0 && this.unresolvedCorrectionCount === 0;
+    return !this.loadingDocs && !this.documentsError && !this.loadingChecklist && !this.checklistError && this.checklistItems.length > 0 && !this.checklistTemplate.length && !(this.checklistSummary.pending || 0) && !this.checklistItems.some(item => item.automatedRemarks && !item.automationReviewed) && this.pendingReviewCount === 0 && this.unresolvedCorrectionCount === 0 && this.statutoryPendingCount === 0;
   }
 
   /**
@@ -1451,6 +1504,8 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
     } else if (!this.loadingDocs && this.pendingReviewCount > 0) {
       out.push({ text: `${n(this.pendingReviewCount, 'uploaded document still needs', 'uploaded documents still need')} your decision.`, tab: 'documents', button: 'Open uploaded records' });
     }
+    if (this.statutoryPendingCount > 0)
+      out.push({ text: `${n(this.statutoryPendingCount, 'statutory checklist point still needs', 'statutory checklist points still need')} a saved decision.`, tab: 'statutory', button: 'Open statutory checklist' });
     const corrected = this.correctedPendingReviewCount;
     const waiting = this.unresolvedCorrectionCount - corrected;
     if (corrected > 0)
@@ -1474,6 +1529,7 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
     if (this.unresolvedCorrectionCount > 0) {
       return `${this.unresolvedCorrectionCount} rejection item(s) are still awaiting stakeholder correction.`;
     }
+    if (this.statutoryPendingCount > 0) return `${this.statutoryPendingCount} statutory checklist point(s) still need a saved decision.`;
     return null;
   }
 
@@ -1711,7 +1767,7 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
     this.auditsApi.auditorGetChecklist(this.auditId)
       .pipe(
         takeUntil(this.scopeChanged$), takeUntil(this.destroy$),
-        finalize(() => { this.loadingChecklist = false; this.cdr.markForCheck(); }),
+        finalize(() => { this.loadingChecklist = false; this.applyRecommendedTab(); this.cdr.markForCheck(); }),
       )
       .subscribe({
         next: (res: any) => {
@@ -1814,6 +1870,7 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
         takeUntil(this.scopeChanged$), takeUntil(this.destroy$),
         finalize(() => {
           this.loadingDocs = false;
+          this.applyRecommendedTab();
           this.cdr.markForCheck();
         }),
       )
@@ -1879,6 +1936,9 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
     this.contractorDocuments = [];
     this.documentsError = '';
     this.activeTab = 'checklist';
+    this.statutoryEntry = null;
+    this.reportStatusLoaded = false;
+    this.openRecommended = !!auditId && !this.requestedTab;
     this.uploadLockFrom = '';
     this.uploadLockUntil = '';
     this.loading = true;
@@ -1936,6 +1996,7 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
             this.changeDocumentFilters('group');
           }
           this.loadReportStatus();
+          this.loadStatutoryEntry();
           this.loadEvidence();
           this.loadObservations();
           this.loadAuditDocuments();
@@ -2068,6 +2129,18 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
     return this.riskOptions.includes(key) ? key : this.observationForm.risk;
   }
 
+  /** The statutory checklist lives on its own page; its progress is read here so this page can count it. */
+  private loadStatutoryEntry(): void {
+    if (!this.auditId) return;
+    this.auditsApi
+      .auditorGetStatutoryEntry(this.auditId)
+      .pipe(takeUntil(this.scopeChanged$), takeUntil(this.destroy$), catchError(() => of(null)))
+      .subscribe((entry) => {
+        this.statutoryEntry = entry ? { session: entry.session || null, items: entry.items || [], answers: entry.answers || [] } : null;
+        this.cdr.markForCheck();
+      });
+  }
+
   private loadReportStatus(): void {
     if (!this.auditId) {
       this.reportStatus = null;
@@ -2082,6 +2155,7 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
       .pipe(
         takeUntil(this.scopeChanged$), takeUntil(this.destroy$),
         catchError(() => of(null)),
+        finalize(() => { this.reportStatusLoaded = true; this.applyRecommendedTab(); this.cdr.markForCheck(); }),
       )
       .subscribe((report) => {
         if (!report) {
