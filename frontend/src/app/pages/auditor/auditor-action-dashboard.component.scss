@@ -24,9 +24,9 @@
   margin-bottom: 22px;
   padding: 26px 28px;
   border-radius: 20px;
-  background: linear-gradient(135deg, #071734 0%, #0a1f44 52%, #15386e 100%);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow: 0 16px 36px -14px rgba(10, 31, 68, 0.42);
+  background: linear-gradient(135deg, #103429 0%, #163f32 52%, #1d5744 100%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 16px 36px -14px rgba(16, 52, 41, 0.36);
   color: #ffffff;
 }
 .heading .eyebrow {
@@ -38,7 +38,7 @@
   font-size: 11px;
   letter-spacing: 0.1em;
   font-weight: 700;
-  color: #7dd3fc;
+  color: #a7f3d0;
 }
 .heading h1 {
   color: #ffffff !important;
@@ -78,7 +78,7 @@ a {
   padding: 10px 14px;
   border: 1px solid #cbd5e1;
   background: #ffffff;
-  color: #0a1f44;
+  color: #163f32;
   text-decoration: none;
   font-weight: 600;
   white-space: nowrap;
@@ -86,8 +86,8 @@ a {
 }
 button:hover,
 a:hover {
-  background: #eff6ff;
-  border-color: #93c5fd;
+  background: #edf5ef;
+  border-color: #86ad97;
 }
 button:focus-visible,
 a:focus-visible,

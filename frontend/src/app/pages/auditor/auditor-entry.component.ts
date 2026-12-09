@@ -26,7 +26,7 @@ export class AuditorEntryComponent implements OnInit, OnDestroy {
   clientId = '';
   branchId = '';
   auditType = '';
-  periodCode = '';
+  periodCode = `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}`;
   contractorUserId = '';
 
   constructor(private api: AuditsService, private router: Router, private cdr: ChangeDetectorRef) {}
