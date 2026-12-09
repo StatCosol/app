@@ -176,6 +176,7 @@ async function main() {
   );
   await ds.query(migration);
   await ds.query(migration);
+  await ds.query(`CREATE TABLE audit_entry_sessions(audit_id uuid PRIMARY KEY)`);
   await ds.query(`CREATE TABLE audit_checklist_items(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),audit_id uuid,linked_doc_id uuid,linked_doc_table text,status text,remarks text,automated_remarks text,automation_reviewed boolean DEFAULT false,evidence_revision int DEFAULT 0,reviewed_by uuid,reviewed_at timestamptz,updated_at timestamptz);
     CREATE TABLE audit_item_reviews(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),item_id uuid);
     CREATE TABLE users(id uuid PRIMARY KEY,name text);
