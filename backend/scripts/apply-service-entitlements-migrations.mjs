@@ -140,6 +140,9 @@ const serviceMigrationFiles = new Set([
   '20261024_cancelled_audit_guard.sql',
   '20261024b_audit_action_approvals.sql',
   '20261104_statutory_audit_entry.sql',
+  // Auditor's brief of the onsite artifact. A separate file on purpose: the
+  // one above is already applied, and editing it fails the deploy on checksum drift.
+  '20261209_statutory_entry_artifact_brief.sql',
   // Indexes for the /uploads download check's stored-path lookups.
   '20261127_uploads_path_indexes.sql',
 ]);

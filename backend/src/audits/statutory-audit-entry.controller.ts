@@ -23,9 +23,11 @@ import { ReqUser } from '../access/access-scope.service';
 import { assertSafeFile, makeSafeUploadOptions } from '../common/safe-upload';
 import { StatutoryAuditEntryService } from './statutory-audit-entry.service';
 import {
+  AiScrutinyAuditEntryDto,
   ChangeAuditEntryScopeDto,
   ConfigureAuditEntryDto,
   ReviewAuditEntryDocumentDto,
+  SaveArtifactBriefDto,
   SaveAuditEntryDto,
 } from './dto/statutory-audit-entry.dto';
 
@@ -100,9 +102,28 @@ export class StatutoryAuditEntryController {
     @Param('id', ParseUUIDPipe) id: string,
     @Param('itemId') itemId: string,
     @UploadedFile() file: Express.Multer.File,
+    @Body('artifactBrief') artifactBrief?: string,
   ) {
     assertSafeFile(file, true);
-    return this.entry.upload(user, id, itemId, file);
+    return this.entry.upload(user, id, itemId, file, artifactBrief || '');
+  }
+  @Put(':id/points/:itemId/evidence/brief')
+  saveArtifactBrief(
+    @CurrentUser() user: ReqUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('itemId') itemId: string,
+    @Body() dto: SaveArtifactBriefDto,
+  ) {
+    return this.entry.saveArtifactBrief(user, id, itemId, dto.artifactBrief);
+  }
+  @Post(':id/points/:itemId/ai-scrutiny')
+  scrutinizePoint(
+    @CurrentUser() user: ReqUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('itemId') itemId: string,
+    @Body() dto: AiScrutinyAuditEntryDto,
+  ) {
+    return this.entry.scrutinizePoint(user, id, itemId, dto);
   }
   @Get(':id/points/:itemId/evidence')
   async evidence(

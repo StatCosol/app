@@ -5,6 +5,7 @@ import {
   IsArray,
   IsIn,
   IsInt,
+  IsOptional,
   IsString,
   MaxLength,
   Min,
@@ -39,4 +40,12 @@ export class SaveAuditEntryDto {
   @IsIn(['COMPLIED', 'NON_COMPLIED', 'NOT_APPLICABLE']) status: string;
   @IsString() @MaxLength(10000) remarks: string;
   @IsInt() @Min(0) version: number;
+}
+export class SaveArtifactBriefDto {
+  @IsString() @MaxLength(4000) artifactBrief: string;
+}
+export class AiScrutinyAuditEntryDto {
+  @IsOptional() @IsString() @MaxLength(4000) answer?: string;
+  @IsOptional() @IsString() @MaxLength(10000) remarks?: string;
+  @IsOptional() @IsString() @MaxLength(4000) artifactBrief?: string;
 }

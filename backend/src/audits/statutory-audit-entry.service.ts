@@ -6,12 +6,16 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import { AccessScopeService, ReqUser } from '../access/access-scope.service';
+import { AiCoreService } from '../ai/ai-core.service';
+import { readDocumentContent } from '../ai/document-reading/document-content';
 import { AuditEntity } from './entities/audit.entity';
 import { actualAuditSql } from '../common/actual-records';
 import {
+  AiScrutinyAuditEntryDto,
   ConfigureAuditEntryDto,
   ReviewAuditEntryDocumentDto,
   SaveAuditEntryDto,
@@ -30,6 +34,7 @@ export class StatutoryAuditEntryService {
   constructor(
     private readonly ds: DataSource,
     private readonly access: AccessScopeService,
+    @Optional() private readonly aiCore?: AiCoreService,
   ) {}
 
   async assignments(user: ReqUser) {
@@ -257,7 +262,7 @@ export class StatutoryAuditEntryService {
       [id],
     );
     const evidence = await this.ds.query(
-      'SELECT item_id,filename,mime_type,uploaded_at FROM audit_entry_evidence WHERE audit_id=$1',
+      'SELECT item_id,filename,mime_type,artifact_brief,uploaded_at FROM audit_entry_evidence WHERE audit_id=$1',
       [id],
     );
     const items = this.items(session).map((item) => ({
@@ -348,18 +353,263 @@ export class StatutoryAuditEntryService {
     id: string,
     itemId: string,
     file: Express.Multer.File,
+    artifactBrief = '',
   ) {
     return this.ds.transaction(async (em) => {
       await this.editable(user, id, em, itemId);
       const filename = file.originalname
         .replace(/[^a-zA-Z0-9._ -]/g, '_')
         .slice(0, 200);
+      const brief = String(artifactBrief || '')
+        .trim()
+        .slice(0, 4000);
       await em.query(
-        `INSERT INTO audit_entry_evidence(audit_id,item_id,filename,mime_type,content,uploaded_by) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(audit_id,item_id) DO UPDATE SET filename=EXCLUDED.filename,mime_type=EXCLUDED.mime_type,content=EXCLUDED.content,uploaded_by=EXCLUDED.uploaded_by,uploaded_at=now()`,
-        [id, itemId, filename, file.mimetype, file.buffer, user.userId],
+        `INSERT INTO audit_entry_evidence(audit_id,item_id,filename,mime_type,content,uploaded_by,artifact_brief) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(audit_id,item_id) DO UPDATE SET filename=EXCLUDED.filename,mime_type=EXCLUDED.mime_type,content=EXCLUDED.content,uploaded_by=EXCLUDED.uploaded_by,artifact_brief=CASE WHEN EXCLUDED.artifact_brief <> '' THEN EXCLUDED.artifact_brief ELSE audit_entry_evidence.artifact_brief END,uploaded_at=now()`,
+        [id, itemId, filename, file.mimetype, file.buffer, user.userId, brief],
       );
-      return { item_id: itemId, filename };
+      const [row] = await em.query(
+        'SELECT artifact_brief FROM audit_entry_evidence WHERE audit_id=$1 AND item_id=$2',
+        [id, itemId],
+      );
+      return {
+        item_id: itemId,
+        filename,
+        artifact_brief: row?.artifact_brief || '',
+      };
     });
+  }
+
+  async saveArtifactBrief(
+    user: ReqUser,
+    id: string,
+    itemId: string,
+    artifactBrief: string,
+  ) {
+    return this.ds.transaction(async (em) => {
+      await this.editable(user, id, em, itemId);
+      const brief = String(artifactBrief || '')
+        .trim()
+        .slice(0, 4000);
+      const rows = await em.query(
+        `UPDATE audit_entry_evidence SET artifact_brief=$3 WHERE audit_id=$1 AND item_id=$2 RETURNING item_id, filename, artifact_brief`,
+        [id, itemId, brief],
+      );
+      if (!rows.length) {
+        throw new BadRequestException(
+          'Upload an onsite artifact for this point before saving its brief',
+        );
+      }
+      return rows[0];
+    });
+  }
+
+  async scrutinizePoint(
+    user: ReqUser,
+    id: string,
+    itemId: string,
+    dto: AiScrutinyAuditEntryDto = {},
+  ) {
+    if (!this.aiCore) {
+      throw new BadRequestException(
+        'AI scrutiny service is not configured on this server',
+      );
+    }
+    // editable() takes a row lock, which TypeORM only allows inside a
+    // transaction. Keep it short: the lock is released before the document is
+    // read and the model is called, neither of which writes anything.
+    const { session, item } = await this.ds.transaction((em) =>
+      this.editable(user, id, em, itemId),
+    );
+    const mode: 'ONLINE' | 'PHYSICAL' =
+      session.audit_mode === 'ONLINE' ? 'ONLINE' : 'PHYSICAL';
+
+    let extractedText = '';
+    let images: string[] | undefined;
+    let limitation =
+      'AI draft remarks require auditor verification before saving and submitting.';
+    let sourceFile: string | null = null;
+    let artifactBrief = String(dto.artifactBrief || '').trim();
+
+    if (mode === 'ONLINE') {
+      const [doc] = await this.ds.query(
+        `SELECT id, filename, mime_type, content, revision, review_status
+           FROM audit_entry_documents
+          WHERE audit_id=$1 AND item_id=$2
+          ORDER BY revision DESC
+          LIMIT 1`,
+        [id, itemId],
+      );
+      if (!doc) {
+        throw new BadRequestException(
+          'Wait for the auditee to upload a document for this point before running AI scrutiny',
+        );
+      }
+      sourceFile = doc.filename;
+      const read = await readDocumentContent(doc.content as Buffer);
+      if (read.mode === 'NONE') {
+        limitation = `${read.reason} Verify the original document manually.`;
+      } else if (read.mode === 'VISION') {
+        images = read.images;
+        limitation =
+          'Image/scan interpretation requires auditor verification against the original uploaded document.';
+      } else {
+        extractedText = read.text.slice(0, 12000);
+        if (read.partial) {
+          limitation = `Only part of the document was read (${read.partial}). Verify all pages before saving.`;
+        }
+      }
+    } else {
+      const [ev] = await this.ds.query(
+        `SELECT filename, mime_type, content, artifact_brief
+           FROM audit_entry_evidence
+          WHERE audit_id=$1 AND item_id=$2`,
+        [id, itemId],
+      );
+      if (!artifactBrief && ev?.artifact_brief) {
+        artifactBrief = String(ev.artifact_brief).trim();
+      }
+      const obs = String(dto.answer || '').trim();
+      const rem = String(dto.remarks || '').trim();
+      if (!ev && !artifactBrief && !obs && !rem) {
+        throw new BadRequestException(
+          'Upload an onsite artifact or enter your artifact brief / observation before running AI scrutiny',
+        );
+      }
+      if (ev) {
+        sourceFile = ev.filename;
+        const read = await readDocumentContent(ev.content as Buffer);
+        if (read.mode === 'NONE') {
+          limitation = `${read.reason} AI reviewed your artifact brief and onsite notes only.`;
+        } else if (read.mode === 'VISION') {
+          images = read.images;
+          limitation =
+            'Onsite artifact image interpretation requires auditor verification before saving.';
+        } else {
+          extractedText = read.text.slice(0, 12000);
+          if (read.partial) {
+            limitation = `Only part of the artifact was read (${read.partial}). Verify the full physical record.`;
+          }
+        }
+      } else {
+        limitation =
+          'No artifact file uploaded; AI reviewed your onsite notes and brief only.';
+      }
+    }
+
+    const systemPrompt =
+      mode === 'ONLINE'
+        ? [
+            'You are a senior Indian statutory compliance auditor scrutinizing an auditee-uploaded document for an ONLINE audit.',
+            'Evaluate strictly against the statutory requirement and the extracted document evidence provided.',
+            'Do not invent facts, license numbers, or dates that are not present in the document.',
+            'Return ONLY valid JSON with keys:',
+            '  "suggestedStatus": "COMPLIED" | "NON_COMPLIED" | "NOT_APPLICABLE",',
+            '  "suggestedAnswer": string (concise 1-2 sentence observed check result),',
+            '  "suggestedRemarks": string (clear statutory audit remark citing what was verified or missing),',
+            '  "documentFeedback": string (concise feedback for the auditee document review),',
+            '  "confidence": "HIGH" | "MEDIUM" | "LOW"',
+          ].join('\n')
+        : [
+            'You are a senior Indian statutory compliance auditor assisting with a PHYSICAL / MANUAL onsite audit.',
+            'Review the auditor onsite observations, the brief of the physical artifacts inspected, and any uploaded artifact content against the statutory requirement.',
+            'Do not invent facts not supported by the artifact or auditor brief. Flag gaps clearly.',
+            'Return ONLY valid JSON with keys:',
+            '  "suggestedStatus": "COMPLIED" | "NON_COMPLIED" | "NOT_APPLICABLE",',
+            '  "suggestedAnswer": string (concise 1-2 sentence observed check result),',
+            '  "suggestedRemarks": string (clear statutory audit remark refining the onsite findings and artifact details),',
+            '  "confidence": "HIGH" | "MEDIUM" | "LOW"',
+          ].join('\n');
+
+    const userPrompt = [
+      `Audit Mode: ${mode === 'ONLINE' ? 'Online / Virtual Document Audit' : 'Physical / Manual Onsite Audit'}`,
+      `Statute: ${item!.statute}`,
+      `Item Head: ${item!.head}`,
+      `Requirement: ${item!.description}`,
+      `Legal Provision: ${item!.legalProvision || 'Not supplied'}`,
+      `Audit Parameter: ${item!.auditParameter || 'Not supplied'}`,
+      `Relevant Form: ${item!.relevantForm || 'Not supplied'}`,
+      `Due Date / Frequency: ${item!.dueDate || 'Not supplied'}`,
+      `Risk Type: ${item!.riskType} (Max Marks: ${item!.maxMarks})`,
+      sourceFile ? `Uploaded File: ${sourceFile}` : 'Uploaded File: None',
+      mode === 'PHYSICAL' && artifactBrief
+        ? `Auditor Artifact Brief:\n${artifactBrief}`
+        : '',
+      dto.answer?.trim()
+        ? `Auditor Current Observation:\n${dto.answer.trim()}`
+        : '',
+      dto.remarks?.trim()
+        ? `Auditor Current Remarks:\n${dto.remarks.trim()}`
+        : '',
+      extractedText
+        ? `Extracted Document/Artifact Text:\n${extractedText}`
+        : images?.length
+          ? 'Document/Artifact attached as vision image(s).'
+          : 'No readable text extracted from file.',
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+
+    const report: { failure?: string } = {};
+    const completion = await this.aiCore.complete(systemPrompt, userPrompt, {
+      images,
+      maxTokens: 900,
+      report: report as any,
+    });
+    if (!completion) {
+      throw new BadRequestException(
+        report.failure
+          ? `AI scrutiny could not complete (${report.failure}). Review manually or retry.`
+          : 'AI scrutiny is not configured yet. Configure the AI API key in AI Settings or enter remarks manually.',
+      );
+    }
+
+    let parsed: Record<string, any> = {};
+    try {
+      parsed = JSON.parse(completion.content || '{}');
+    } catch {
+      parsed = {};
+    }
+    // An unreadable reply must not turn into a "Non-complied" suggestion.
+    if (
+      !parsed ||
+      typeof parsed !== 'object' ||
+      (!String(parsed.suggestedAnswer || '').trim() &&
+        !String(parsed.suggestedRemarks || '').trim())
+    ) {
+      throw new BadRequestException(
+        'AI scrutiny returned no usable draft. Review manually or retry.',
+      );
+    }
+    const validStatuses = ['COMPLIED', 'NON_COMPLIED', 'NOT_APPLICABLE'];
+    const suggestedStatus = validStatuses.includes(parsed.suggestedStatus)
+      ? parsed.suggestedStatus
+      : 'NON_COMPLIED';
+    const validConfidence = ['HIGH', 'MEDIUM', 'LOW'];
+    const confidence = validConfidence.includes(parsed.confidence)
+      ? parsed.confidence
+      : 'MEDIUM';
+
+    return {
+      mode,
+      itemId,
+      sourceFile,
+      suggestedStatus,
+      suggestedAnswer: String(parsed.suggestedAnswer || '')
+        .trim()
+        .slice(0, 4000),
+      suggestedRemarks: String(parsed.suggestedRemarks || '')
+        .trim()
+        .slice(0, 10000),
+      documentFeedback:
+        mode === 'ONLINE'
+          ? String(parsed.documentFeedback || '')
+              .trim()
+              .slice(0, 4000)
+          : '',
+      confidence,
+      limitation,
+      model: completion.model,
+    };
   }
 
   async evidence(user: ReqUser, id: string, itemId: string) {

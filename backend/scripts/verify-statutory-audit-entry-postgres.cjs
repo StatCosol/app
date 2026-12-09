@@ -38,6 +38,17 @@ async function main() {
     );
     await db.query(migration);
     await db.query(migration); // Idempotent schema application.
+    // Later changes to these tables are separate files: the one above is
+    // already applied in production and must not be edited.
+    const artifactBrief = fs.readFileSync(
+      path.join(
+        __dirname,
+        '../migrations/20261209_statutory_entry_artifact_brief.sql',
+      ),
+      'utf8',
+    );
+    await db.query(artifactBrief);
+    await db.query(artifactBrief);
     const auditorRoleId = randomUUID();
     const clientRoleId = randomUUID();
     await db.query(
