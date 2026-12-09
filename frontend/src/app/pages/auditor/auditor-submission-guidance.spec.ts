@@ -116,6 +116,24 @@ describe('Auditor submission guidance', () => {
     c.statutoryEntry.answers = [{ item_id: 1 }, { item_id: 2 }, { item_id: 3 }];
     expect(c.canSubmitReviewRound).toBe(true); expect(c.statutoryMeta).toBe('3 answered'); expect(c.currentFocus.tab).toBe('submit');
   });
+  it('holds submission while the statutory checklist is loading or could not be read', () => {
+    const api = { auditorGetStatutoryEntry: vi.fn() };
+    const c: any = new AuditorAuditWorkspaceComponent({} as any, {} as any, api as any, {} as any, {} as any, {} as any, {} as any, {} as any, { markForCheck: vi.fn() } as any, {} as any);
+    c.audit = { status: 'IN_PROGRESS' }; c.auditId = 'audit-1';
+    c.checklistItems = [{ status: 'COMPLIED' }]; c.checklistSummary = { pending: 0 }; c.checklistTemplate = []; c.nonCompliances = [];
+    const reply = new Subject<any>(); api.auditorGetStatutoryEntry.mockReturnValue(reply);
+    c.loadStatutoryEntry();
+    expect(c.canSubmitReviewRound).toBe(false); expect(c.statutoryMeta).toBe('Loading');
+    expect(c.submitReviewGuardMessage).toBe('Load the statutory checklist successfully before submitting.');
+    reply.error(new Error('offline'));
+    expect(c.statutoryError).toBe(true); expect(c.canSubmitReviewRound).toBe(false); expect(c.statutoryMeta).toBe('Could not load');
+    expect(c.submitBlockers.map((b: any) => b.tab)).toEqual(['statutory']);
+    // Only a successful reply saying there is no session clears it; a retry resets the error.
+    const retry = new Subject<any>(); api.auditorGetStatutoryEntry.mockReturnValue(retry);
+    c.loadStatutoryEntry(); expect(c.statutoryError).toBe(false); expect(c.canSubmitReviewRound).toBe(false);
+    retry.next({ session: null, items: [], answers: [] }); retry.complete();
+    expect(c.canSubmitReviewRound).toBe(true); expect(c.submitBlockers).toEqual([]); expect(c.statutoryMeta).toBe('Not started');
+  });
   it('opens on the recommended step once loading finishes, unless a tab was chosen', () => {
     const c: any = workspace(); c.audit = { status: 'IN_PROGRESS' }; c.branchDocuments = []; c.contractorDocuments = [];
     c.auditDocuments = [{ id: 'd', status: 'SUBMITTED' }]; c.reportStatusLoaded = true; c.openRecommended = true;
