@@ -1,0 +1,114 @@
+<section class="points">
+  <ui-page-header title="Statutory points" subtitle="The auditor's submitted checklist, point by point. Query a single point instead of sending the whole report back; the auditor replies and can correct that point." />
+  <p><a routerLink="/crm/audits">Back to audits</a></p>
+
+  @if (message) { <p role="status" class="ok">{{ message }}</p> }
+  @if (error) { <p role="alert" class="error">{{ error }}</p> }
+  @if (loading && !data) { <ui-loading-spinner text="Opening the checklist..." /> }
+
+  @if (data) {
+    <p class="summary" data-testid="points-summary">
+      <strong>{{ data.audit.code || 'Audit' }}</strong> · {{ data.mode === 'ONLINE' ? 'Online audit' : 'Physical audit' }} ·
+      {{ counts.all }} points, {{ counts.nonComplied }} non-complied ·
+      {{ counts.awaitingAuditor }} quer{{ counts.awaitingAuditor === 1 ? 'y' : 'ies' }} waiting on the auditor,
+      {{ counts.queried - counts.awaitingAuditor }} waiting on you
+    </p>
+    @if (!data.canQuery) {
+      <p class="hint" data-testid="points-locked">New queries are closed: the checklist is not submitted, the audit is closed, or the report is already approved. Send the report back to query a point.</p>
+    }
+
+    <div class="filters aligned-filter-controls">
+      <label>Show
+        <select [(ngModel)]="show" data-testid="points-show">
+          <option value="ALL">All points ({{ counts.all }})</option>
+          <option value="NON_COMPLIED">Non-complied ({{ counts.nonComplied }})</option>
+          <option value="QUERIED">With a query ({{ counts.queried }})</option>
+          <option value="CHANGED">Changed by the auditor ({{ counts.changed }})</option>
+        </select>
+      </label>
+      <ui-button variant="secondary" icon="refresh" [disabled]="loading || busy" (clicked)="load()">Refresh</ui-button>
+    </div>
+
+    @for (item of visibleItems; track item.id) {
+      <article [class.changed]="active(item.id)?.changed" [attr.data-testid]="'point-' + item.id">
+        <header>
+          <div>
+            <h2>{{ item.serial }}. {{ item.description }}</h2>
+            <p class="law">{{ item.category }} · {{ item.statute }}@if (item.legalProvision) { · {{ item.legalProvision }} }</p>
+          </div>
+          <span class="chip" [attr.data-status]="item.answer?.status">{{ label(item.answer?.status) }}</span>
+        </header>
+        @if (item.answer) {
+          <p><strong>Answer:</strong> {{ item.answer.answer }}</p>
+          @if (item.answer.remarks) { <p class="text"><strong>Auditor's remarks:</strong> {{ item.answer.remarks }}</p> }
+        }
+        @if (item.document) { <p class="law">Auditee document: {{ item.document.filename }} ({{ item.document.reviewStatus | lowercase }})</p> }
+        @if (item.artifact) { <p class="law">Auditor's evidence: {{ item.artifact.filename }}@if (item.artifact.brief) { · {{ item.artifact.brief }} }</p> }
+
+        @if (active(item.id); as query) {
+          <div class="query" [attr.data-testid]="'query-' + query.id">
+            <p><strong>Your query</strong> · {{ query.raisedAt | date: 'medium' }}</p>
+            <p class="text">{{ query.question }}</p>
+            @if (query.status === 'OPEN') {
+              <p class="hint">Waiting for the auditor's reply.</p>
+            } @else {
+              <p><strong>Auditor's reply</strong> · {{ query.repliedByName || 'Auditor' }} · {{ query.repliedAt | date: 'medium' }}</p>
+              <p class="text">{{ query.reply }}</p>
+            }
+            @if (query.changed) {
+              <table class="diff" data-testid="point-diff">
+                <thead><tr><th></th><th>When you asked</th><th>Now</th></tr></thead>
+                <tbody>
+                  <tr [class.differs]="query.before.status !== item.answer?.status"><th>Status</th><td>{{ label(query.before.status) }}</td><td>{{ label(item.answer?.status) }}</td></tr>
+                  <tr [class.differs]="query.before.answer !== item.answer?.answer"><th>Answer</th><td>{{ query.before.answer }}</td><td>{{ item.answer?.answer }}</td></tr>
+                  <tr [class.differs]="(query.before.remarks || '') !== (item.answer?.remarks || '')"><th>Remarks</th><td>{{ query.before.remarks || 'None' }}</td><td>{{ item.answer?.remarks || 'None' }}</td></tr>
+                </tbody>
+              </table>
+            }
+            @if (query.status === 'ANSWERED') {
+              @if (effect(item, query)) { <p class="warn" data-testid="resolve-effect">{{ effect(item, query) }}</p> }
+              <label>Note (optional)<input [(ngModel)]="notes[query.id]" maxlength="2000" placeholder="Why you accept this reply"></label>
+              <div class="actions">
+                <ui-button icon="check-circle" [disabled]="busy" (clicked)="resolve(item, query)">{{ query.changed ? 'Accept the correction and close' : 'Close the query' }}</ui-button>
+              </div>
+              <p class="hint">Not satisfied? Close this query, then raise a new one on the point.</p>
+            } @else {
+              <div class="actions"><ui-button variant="secondary" [disabled]="busy" (clicked)="resolve(item, query)">Withdraw the query</ui-button></div>
+            }
+          </div>
+        } @else if (data.canQuery && item.answer) {
+          @if (askingItem === item.id) {
+            <form class="query" (ngSubmit)="raise(item)">
+              <label>Query to the auditor
+                <textarea name="question" rows="3" maxlength="2000" [(ngModel)]="question" placeholder="What should the auditor recheck or explain on this point?"></textarea>
+              </label>
+              <div class="actions">
+                <ui-button type="submit" [disabled]="busy || question.trim().length < 5">Send query</ui-button>
+                <ui-button variant="secondary" [disabled]="busy" (clicked)="ask(item.id)">Cancel</ui-button>
+              </div>
+            </form>
+          } @else {
+            <div class="actions"><ui-button variant="secondary" [disabled]="busy" (clicked)="ask(item.id)">Query this point</ui-button></div>
+          }
+        }
+
+        @if (history(item.id).length) {
+          <details>
+            <summary>Earlier queries ({{ history(item.id).length }})</summary>
+            @for (old of history(item.id); track old.id) {
+              <div class="old">
+                <p class="text"><strong>Query:</strong> {{ old.question }}</p>
+                @if (old.reply) { <p class="text"><strong>Reply:</strong> {{ old.reply }}</p> }
+                @if (old.changed && old.after) { <p>Changed from {{ label(old.before.status) }} to {{ label(old.after.status) }}.</p> }
+                @if (old.resolutionNote) { <p class="text"><strong>Your note:</strong> {{ old.resolutionNote }}</p> }
+                <p class="law">Closed {{ old.resolvedAt | date: 'medium' }}</p>
+              </div>
+            }
+          </details>
+        }
+      </article>
+    } @empty {
+      <p data-testid="points-empty">No points match this filter.</p>
+    }
+  }
+</section>

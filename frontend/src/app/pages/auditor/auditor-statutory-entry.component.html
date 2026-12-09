@@ -6,6 +6,7 @@
       <p>Review the legal requirements, record your findings and save each compliance point.</p>
     </div>
     <a routerLink="/auditor/audits">Assigned audits</a>
+    @if (auditId) { <a [routerLink]="['/auditor/audits', auditId, 'crm-queries']" data-testid="crm-queries-link">CRM queries</a> }
   </header>
   @if (loading) {
     <p role="status">Loading assigned audits…</p>

@@ -1,0 +1,21 @@
+.queries { max-width: 1000px; margin: auto; padding: 24px; display: grid; gap: 16px; color: var(--text-primary, #193e35); }
+header { display: flex; justify-content: space-between; align-items: start; gap: 16px; flex-wrap: wrap; }
+.eyebrow { font-size: 12px; letter-spacing: 0.08em; color: #47605a; margin: 0; }
+h1 { font-size: 22px; margin: 2px 0 6px; }
+h2 { font-size: 17px; margin: 8px 0 0; }
+h3 { font-size: 16px; margin: 0; }
+p { margin: 0; }
+.law, .hint { font-size: 13px; color: #47605a; }
+article { border: 1px solid #d5e0dc; border-radius: 12px; padding: 16px; background: #fff; display: grid; gap: 8px; overflow-wrap: anywhere; }
+article.done { background: #f7faf9; }
+.ask { background: #fdf3d8; border-radius: 8px; padding: 8px 10px; display: grid; gap: 4px; }
+.text { white-space: pre-wrap; }
+form { display: grid; gap: 10px; border-top: 1px solid #d5e0dc; padding-top: 10px; }
+label { display: grid; gap: 6px; font-size: 14px; }
+label.check { display: flex; align-items: center; gap: 8px; min-height: 40px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+input:not([type='checkbox']), select, textarea { min-height: 40px; padding: 8px 10px; border: 1px solid #b9c9c4; border-radius: 8px; font: inherit; max-width: 100%; background: #fff; color: inherit; }
+button.primary { justify-self: start; min-height: 40px; padding: 8px 16px; border: 0; border-radius: 8px; background: #17603f; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+button.primary:disabled { background: #9fb3ad; cursor: not-allowed; }
+.ok { color: #17603f; }
+.error { color: #8a1c12; }
