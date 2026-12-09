@@ -166,7 +166,12 @@ export function auditActions(
       'Correct report',
     );
 
-  if (facts.templateCount && !items.length)
+  // After submission the entry is read-only: there is nothing to start or
+  // select, so those lines would send the auditor to a page that refuses.
+  const editable =
+    !facts.auditStatus ||
+    ['PLANNED', 'ASSIGNED', 'IN_PROGRESS'].includes(facts.auditStatus);
+  if (editable && facts.templateCount && !items.length)
     add(
       'CHECKLIST',
       `Audit not started. ${facts.templateCount} checklist points are already available for this audit type.`,
@@ -176,7 +181,7 @@ export function auditActions(
   // A checklist that is merely available is not news. The statutory checklist
   // gets a line only while it needs the auditor: scope not chosen yet, or
   // points still unanswered, named by part.
-  if (facts.factoryCatalogue) {
+  if (editable && facts.factoryCatalogue) {
     const parts: StatutoryPending[] = facts.statutoryPending || [];
     if (!facts.entryConfigured)
       add(
@@ -509,11 +514,15 @@ export class AuditActionDashboardService {
 
             return {
               ...a,
+              // With no report row, a submitted audit is waiting on others.
               deadlineActionable:
                 !facts.held &&
-                (!facts.reportStatus || facts.reportStatus === 'DRAFT'),
+                (facts.reportStatus
+                  ? facts.reportStatus === 'DRAFT'
+                  : a.status !== 'SUBMITTED'),
               actions: auditActions(items, docs, {
                 ...facts,
+                auditStatus: a.status,
                 templateCount: entries.length,
                 templateItems: entries.map(([itemLabel, docType, kind], i) => ({
                   id: `template-${i}`,

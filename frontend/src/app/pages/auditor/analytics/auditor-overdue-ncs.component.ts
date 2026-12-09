@@ -48,8 +48,8 @@ interface OverdueNc {
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <ui-page-header
-      title="Overdue Non-Compliances"
-      subtitle="Non-compliances whose correction date has passed without an accepted correction"
+      title="Overdue corrections"
+      subtitle="Rejected documents whose correction date has passed without an accepted correction"
     ></ui-page-header>
 
     <div class="p-6 space-y-4">
@@ -74,7 +74,7 @@ interface OverdueNc {
       @if (!loading && items.length === 0 && !error) {
 <div>
         <ui-empty-state
-          title="No overdue non-compliances"
+          title="No overdue corrections"
           description="No open correction deadlines have expired for your assigned audits."
           icon="check-circle"
         ></ui-empty-state>

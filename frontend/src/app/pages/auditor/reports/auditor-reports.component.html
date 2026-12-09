@@ -104,6 +104,7 @@
               [queryParams]="{ auditId: row.auditId }" icon="eye" [iconOnly]="false" label="Findings">
               Findings
             </ui-button>
+            @if (hasReportContent(row)) {
             <ui-button
               [variant]="canEditReport(row) ? 'primary' : 'secondary'"
               size="sm"
@@ -111,6 +112,7 @@
               [routerLink]="['/auditor/reports', row.auditId, 'builder']">
               {{ canEditReport(row) ? 'Edit report' : 'View report' }}
             </ui-button>
+            }
           </div>
         </ng-template>
       </ui-data-table>

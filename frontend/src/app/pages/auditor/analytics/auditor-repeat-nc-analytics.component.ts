@@ -55,8 +55,8 @@ interface ClientOpt {
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <ui-page-header
-      title="Repeat NC Analytics"
-      subtitle="The same non-compliance raised in more than one audit of a client"
+      title="Repeat findings"
+      subtitle="The same finding raised in more than one audit of a client"
     ></ui-page-header>
 
     <div class="p-6 space-y-6">
@@ -102,7 +102,8 @@ interface ClientOpt {
       @if (!loading && !clientId) {
 <div>
         <ui-empty-state
-          message="Choose a client above to see its recurring findings."
+          title="Choose a client"
+          description="Pick a client above to see the findings raised in more than one of its audits."
           icon="search"
         ></ui-empty-state>
       </div>
@@ -111,7 +112,8 @@ interface ClientOpt {
       @if (!loading && clientId && items.length === 0 && !error) {
 <div>
         <ui-empty-state
-          message="No finding has been raised in more than one audit for this client."
+          title="No repeat findings"
+          description="No finding has been raised in more than one audit for this client."
           icon="check-circle"
         ></ui-empty-state>
       </div>

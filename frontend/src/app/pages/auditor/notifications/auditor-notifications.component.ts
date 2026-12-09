@@ -13,14 +13,14 @@ import { ThreadContextLink, ThreadDetail, ThreadListItem } from '../../../shared
   template: `
     <main class="max-w-7xl mx-auto px-4 sm:px-6 py-6">
       <ui-page-header
-        title="AuditXpert Notifications"
-        description="Audit reminders, correction updates, routed queries, and daily non-compliance follow-ups"
+        title="Messages"
+        description="Reminders about your audits and queries from clients and CRM. Open one to read it and reply."
         icon="bell">
       </ui-page-header>
 
       <app-thread-layout
         [api]="api"
-        title="Notifications"
+        title="Messages"
         [contextLink]="auditsLink"
         [canClose]="false"
         [canResolve]="false"

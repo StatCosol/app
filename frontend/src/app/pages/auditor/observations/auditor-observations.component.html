@@ -1,11 +1,12 @@
 <div class="page-wrap">
   <header class="page-head card">
     <div>
-      <h1>Corrections &amp; Verification</h1>
+      <h1>Corrections</h1>
     </div>
     <div class="head-controls">
       @if (selected?.auditId) { <a class="standard-action btn btn-secondary" [routerLink]="['/auditor/audits', selected.auditId, 'workspace']" title="Open assigned audit" aria-label="Open assigned audit" data-action-label="Open assigned audit" data-action-icon="eye"><ui-icon name="eye" [size]="20" /> <span>Open assigned audit</span></a> }
-      <button type="button" class="standard-action btn btn-secondary" [disabled]="loading || busy || !filteredRows.length" (click)="nextObservation()">Next observation</button>
+      <a class="standard-action btn btn-secondary" routerLink="/auditor/analytics/overdue-ncs">Overdue corrections</a>
+      <button type="button" class="standard-action btn btn-secondary" [disabled]="loading || busy || !filteredRows.length" (click)="nextObservation()">Next finding</button>
       <button type="button" class="standard-action btn btn-secondary" [disabled]="!filterAuditId" (click)="exportPdf()" title="Export PDF" aria-label="Export PDF" data-action-label="Export PDF" data-action-icon="download"><ui-icon name="download" [size]="20" /> <span>Export PDF</span></button>
     </div>
   </header>
@@ -98,7 +99,7 @@
 <section class="workspace-grid">
     <article class="card list-pane">
       <header class="section-head">
-        <h2>Observation Status List</h2>
+        <h2>Findings</h2>
         <span>{{ filteredRows.length === 1 ? '1 observation' : filteredRows.length + ' observations' }} · highest risk first</span>
       </header>
 
@@ -149,7 +150,7 @@
       @if (selected; as item) {
 <article class="card">
         <header class="section-head">
-          <h2>Branch Response Panel</h2>
+          <h2>Branch response</h2>
           <span [class]="statusClass(item.status)">{{ statusLabel(item.status) }}</span>
         </header>
 
@@ -237,7 +238,7 @@
       @if (selected; as item) {
 <article class="card">
         <header class="section-head">
-          <h2>CAPA Detail Card</h2>
+          <h2>Corrective and preventive action</h2>
           <span>{{ item.observationTitle || item.title || 'Observation' }}</span>
         </header>
 
@@ -264,7 +265,7 @@
       @if (selected; as item) {
 <article class="card">
         <header class="section-head">
-          <h2>Evidence Preview Panel</h2>
+          <h2>Evidence</h2>
           <span>{{ evidencePaths(item).length }} files</span>
         </header>
 
