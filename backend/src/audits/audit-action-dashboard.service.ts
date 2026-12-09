@@ -198,9 +198,14 @@ export function auditActions(
         'Continue statutory checklist',
       );
   }
+  // With a statutory checklist in use, its points are the audit. An older
+  // workspace point nobody touched is not work; one with evidence attached or
+  // a generated remark still is. Same rule as the server's submit check.
+  const statutoryInUse = !!facts.entryConfigured;
   const reviewPending = items.filter(
     (i) =>
-      ['PENDING', 'UPLOADED'].includes(i.status) ||
+      i.status === 'UPLOADED' ||
+      (!statutoryInUse && i.status === 'PENDING') ||
       (i.automatedRemarks && !i.automationReviewed),
   );
   const sitePending = reviewPending.filter(
@@ -250,7 +255,7 @@ export function auditActions(
       !documentsForItem(i, docs).length,
   ).length;
 
-  if (missing)
+  if (missing && !statutoryInUse)
     add(
       'MISSING',
       `${missing} required checklist point(s) have no uploaded evidence.`,
@@ -274,6 +279,22 @@ export function auditActions(
       'Review AI drafts',
     );
 
+  if (editable && +facts.entryAiFailed)
+    add(
+      'AI_FAILED',
+      `AI could not scrutinise ${facts.entryAiFailed} statutory point(s). Open them to see why, then retry or review manually.`,
+      'statutory',
+      'Review AI failures',
+    );
+
+  if (editable && +facts.entryAiReady)
+    add(
+      'AI_READY',
+      `${facts.entryAiReady} AI draft(s) waiting on statutory points - check and save each one.`,
+      'statutory',
+      'Review AI drafts',
+    );
+
   if (!items.length && !facts.templateCount)
     add(
       'CHECKLIST',
@@ -286,7 +307,8 @@ export function auditActions(
     !reviewPending.length &&
     !uploaded &&
     !+facts.resubmitted &&
-    !+facts.waiting
+    !+facts.waiting &&
+    !(statutoryInUse && (facts.statutoryPending || []).length)
   )
     add(
       'REPORT',
@@ -340,9 +362,10 @@ export class AuditActionDashboardService {
       .map((a: any) => a.auditId);
 
     // Batch set-based reads across all assigned audits instead of N×8 per-audit queries.
-    const [allItems, allFacts, allStatutory] = await Promise.all([
-      this.db.query(
-        `SELECT
+    const [allItems, allFacts, allStatutory, allEntryDrafts] =
+      await Promise.all([
+        this.db.query(
+          `SELECT
            i.audit_id AS "auditId",
            i.id,
            i.item_label AS "itemLabel",
@@ -363,10 +386,10 @@ export class AuditActionDashboardService {
            GROUP BY audit_id, item_id
          ) ev ON ev.audit_id = i.audit_id AND ev.item_id = i.id
          WHERE i.audit_id = ANY($1::uuid[])`,
-        [auditIds],
-      ),
-      this.db.query(
-        `SELECT
+          [auditIds],
+        ),
+        this.db.query(
+          `SELECT
            ids.audit_id AS "auditId",
            COALESCE(lr.returned, FALSE) AS returned,
            lr.status AS "reportStatus",
@@ -423,11 +446,11 @@ export class AuditActionDashboardService {
              AND s.outcome = 'PENDING'
            GROUP BY s.audit_id
          ) ai ON ai.audit_id = ids.audit_id`,
-        [auditIds],
-      ),
-      factoryAuditIds.length
-        ? this.db.query(
-            `SELECT
+          [auditIds],
+        ),
+        factoryAuditIds.length
+          ? this.db.query(
+              `SELECT
                s.audit_id AS "auditId",
                s.categories,
                COALESCE((
@@ -447,10 +470,37 @@ export class AuditActionDashboardService {
                ), ARRAY[]::text[]) AS answered
              FROM audit_entry_sessions s
              WHERE s.audit_id = ANY($1::uuid[])`,
-            [factoryAuditIds],
-          )
-        : Promise.resolve([]),
-    ]);
+              [factoryAuditIds],
+            )
+          : Promise.resolve([]),
+        // AI drafts on statutory points the auditor has not saved since. Kept
+        // apart, and allowed to fail, so the dashboard never depends on it.
+        factoryAuditIds.length
+          ? this.db
+              .query(
+                `SELECT d.audit_id AS "auditId",
+                      COUNT(*) FILTER (WHERE d.state = 'READY')::int AS ready,
+                      COUNT(*) FILTER (WHERE d.state = 'FAILED')::int AS failed
+                 FROM audit_entry_ai_drafts d
+                 JOIN audit_entry_sessions s
+                   ON s.audit_id = d.audit_id AND s.submitted_at IS NULL
+                WHERE d.audit_id = ANY($1::uuid[])
+                  AND NOT EXISTS (
+                    SELECT 1 FROM audit_entry_answers w
+                     WHERE w.audit_id = d.audit_id
+                       AND w.item_id = d.item_id
+                       AND w.updated_at >= d.updated_at
+                  )
+                GROUP BY d.audit_id`,
+                [factoryAuditIds],
+              )
+              .catch(() => [])
+          : Promise.resolve([]),
+      ]);
+    const entryDraftsByAudit = new Map<string, any>();
+    for (const row of allEntryDrafts || []) {
+      entryDraftsByAudit.set(row.auditId, row);
+    }
 
     const itemsByAudit = new Map<string, any[]>();
     for (const row of allItems || []) {
@@ -534,6 +584,8 @@ export class AuditActionDashboardService {
                   files: 0,
                 })),
                 factoryCatalogue,
+                entryAiReady: entryDraftsByAudit.get(a.auditId)?.ready || 0,
+                entryAiFailed: entryDraftsByAudit.get(a.auditId)?.failed || 0,
                 statutoryPending: statutory
                   ? statutoryPending(
                       Array.isArray(statutory.categories)

@@ -49,6 +49,15 @@ async function main() {
     );
     await db.query(artifactBrief);
     await db.query(artifactBrief);
+    const aiDrafts = fs.readFileSync(
+      path.join(
+        __dirname,
+        '../migrations/20261210_statutory_entry_ai_drafts.sql',
+      ),
+      'utf8',
+    );
+    await db.query(aiDrafts);
+    await db.query(aiDrafts);
     const auditorRoleId = randomUUID();
     const clientRoleId = randomUUID();
     await db.query(
@@ -221,12 +230,12 @@ async function main() {
         });
       }
       await db.query(
-        "INSERT INTO audit_checklist_items(audit_id,status) VALUES($1,'PENDING')",
+        "INSERT INTO audit_checklist_items(audit_id,status) VALUES($1,'UPLOADED')",
         [id],
       );
       await assert.rejects(
         () => service.submit(auditor, id),
-        /existing workspace checklist/,
+        /workspace checklist/,
       );
       assert.equal(
         (
@@ -238,7 +247,8 @@ async function main() {
         null,
       );
       await db.query(
-        "UPDATE audit_checklist_items SET status='NOT_APPLICABLE' WHERE audit_id=$1",
+        // An older workspace point nobody touched no longer holds a statutory audit back.
+        "UPDATE audit_checklist_items SET status='PENDING' WHERE audit_id=$1",
         [id],
       );
       const result = await service.submit(auditor, id);

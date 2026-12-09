@@ -171,6 +171,36 @@ describe('Auditor submission guidance', () => {
     expect(c.editingObservationId).toBe(''); expect(c.observationForm.observation).toBe('');
     expect(c.canEditObservation({ id: 'o2', status: 'CLOSED' })).toBe(false);
   });
+  it('does not ask for the older checklist a second time once a statutory checklist is in use', () => {
+    const c = workspace(); c.audit = { status: 'IN_PROGRESS' }; c.nonCompliances = [];
+    c.checklistItems = [{ status: 'PENDING' }, { status: 'PENDING' }]; c.checklistSummary = { pending: 2 }; c.checklistTemplate = [];
+    expect(c.canSubmitReviewRound).toBe(false);
+    // Every statutory point has a saved decision: the audit is ready.
+    c.statutoryEntry = { session: { audit_mode: 'PHYSICAL' }, items: [{ id: 'p1' }], answers: [{ item_id: 'p1' }] };
+    expect(c.checklistOutstanding).toBe(0);
+    expect(c.submitBlockers).toEqual([]);
+    expect(c.canSubmitReviewRound).toBe(true);
+    expect(c.currentFocus.tab).toBe('submit');
+    expect(c.workspaceTabs.find(t => t.key === 'checklist')!.meta).toBe('Nothing waiting');
+    // Evidence attached to an older point still needs the auditor, as on the server.
+    c.checklistItems = [{ status: 'PENDING' }, { status: 'UPLOADED' }];
+    expect(c.checklistOutstanding).toBe(1);
+    expect(c.submitBlockers.map(b => b.tab)).toEqual(['checklist']);
+    expect(c.canSubmitReviewRound).toBe(false);
+    expect(c.submitReviewGuardMessage).toContain('Evidence & site inspection');
+  });
+  it('follows the mode stored with the audit, not the one in the link', () => {
+    const c = workspace(); (c as any).urlMode = 'ONLINE';
+    c.statutoryEntry = { session: { audit_mode: 'PHYSICAL' }, items: [], answers: [] };
+    (c as any).applyAuditMode();
+    expect(c.auditMode).toBe('OFFLINE');
+    c.statutoryEntry = { session: { audit_mode: 'ONLINE' }, items: [], answers: [] };
+    (c as any).urlMode = 'OFFLINE'; (c as any).applyAuditMode();
+    expect(c.auditMode).toBe('ONLINE');
+    // No statutory checklist: the link still decides, as before.
+    c.statutoryEntry = { session: null, items: [], answers: [] }; (c as any).applyAuditMode();
+    expect(c.auditMode).toBe('OFFLINE');
+  });
   it('has no blockers exactly when the audit can be submitted', () => {
     const c = workspace(); c.audit = { status: 'IN_PROGRESS' };
     c.checklistItems = [{ status: 'COMPLIED' }]; c.checklistSummary = { pending: 0 }; c.checklistTemplate = [];

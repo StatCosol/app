@@ -125,6 +125,13 @@ export class StatutoryAuditEntryController {
   ) {
     return this.entry.scrutinizePoint(user, id, itemId, dto);
   }
+  @Post(':id/ai-scrutiny/pending')
+  scrutinizePending(
+    @CurrentUser() user: ReqUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.entry.scrutinizePending(user, id);
+  }
   @Get(':id/points/:itemId/evidence')
   async evidence(
     @CurrentUser() user: ReqUser,
