@@ -145,6 +145,8 @@ const serviceMigrationFiles = new Set([
   '20261209_statutory_entry_artifact_brief.sql',
   // Indexes for the /uploads download check's stored-path lookups.
   '20261127_uploads_path_indexes.sql',
+  // CCO quality reviews of published audit reports (new table).
+  '20261210c_audit_report_qa_reviews.sql',
 ]);
 
 const config = {
