@@ -3,11 +3,10 @@
     <div>
       <span class="eyebrow">AUDITXPERT · MY WORK</span>
       <h1>Your audit priorities</h1>
-      <p>What changed, what is due and where to act. Documents stay inside the scheduled audit.</p>
+      <p>What changed, what is due, and where to act.</p>
     </div>
     <div class="header-actions">
-      <a routerLink="/auditor/audits">All schedules</a
-      ><button type="button" (click)="refresh()" [disabled]="loading">
+      <button type="button" (click)="refresh()" [disabled]="loading">
         {{ loading ? 'Refreshing…' : 'Refresh' }}
       </button>
     </div>
@@ -18,7 +17,7 @@
     </div>
   }
   @if (loading) {
-    <p role="status" class="loading">Loading assigned schedules and pending actions…</p>
+    <p role="status" class="loading">Loading pending audit actions…</p>
   }
   @if (!loading && !error) {
     <section class="filters" aria-label="Filter audit actions">
@@ -30,10 +29,10 @@
           }
         </select></label
       ><label
-        >Find a schedule, branch or vendor<input
+        >Find an audit, branch or vendor<input
           [(ngModel)]="search"
           (ngModelChange)="page = 1"
-          placeholder="Schedule ID, branch or vendor" /></label
+          placeholder="Audit code, branch or vendor" /></label
       ><label
         >Action<select [(ngModel)]="kind" (ngModelChange)="page = 1">
           <option value="ALL">All actions</option>
@@ -88,8 +87,8 @@
       </button>
     </section>
     <div class="feed-heading">
-      <h2>Scheduled audit actions</h2>
-      <span>{{ filtered.length }} audit component(s)</span>
+      <h2>Audit actions</h2>
+      <span>{{ filtered.length }} audit(s)</span>
       @if (kind !== 'ALL') {
         <button type="button" (click)="select('ALL')">Show all actions</button>
       }

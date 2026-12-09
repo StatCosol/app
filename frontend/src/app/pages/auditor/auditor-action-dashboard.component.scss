@@ -4,7 +4,7 @@
 .action-dashboard {
   max-width: 1440px;
   margin: auto;
-  padding: 24px;
+  padding: 14px 18px;
   color: #0f172a;
 }
 .heading,
@@ -15,72 +15,73 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 18px;
+  gap: 12px;
 }
 .heading {
   position: relative;
   overflow: hidden;
   align-items: center;
-  margin-bottom: 22px;
-  padding: 26px 28px;
-  border-radius: 20px;
+  margin-bottom: 14px;
+  padding: 16px 20px;
+  border-radius: 14px;
   background: linear-gradient(135deg, #103429 0%, #163f32 52%, #1d5744 100%);
   border: 1px solid rgba(255, 255, 255, 0.14);
-  box-shadow: 0 16px 36px -14px rgba(16, 52, 41, 0.36);
+  box-shadow: 0 12px 26px -14px rgba(16, 52, 41, 0.36);
   color: #ffffff;
 }
 .heading .eyebrow {
   display: inline-block;
-  padding: 4px 10px;
+  padding: 2px 8px;
   border-radius: 9999px;
   background: rgba(255, 255, 255, 0.12);
   border: 1px solid rgba(255, 255, 255, 0.18);
-  font-size: 11px;
+  font-size: 10px;
   letter-spacing: 0.1em;
   font-weight: 700;
   color: #a7f3d0;
 }
 .heading h1 {
   color: #ffffff !important;
-  font-size: clamp(24px, 2.5vw, 30px);
+  font-size: clamp(20px, 2vw, 24px);
   font-weight: 800;
   letter-spacing: -0.02em;
-  margin: 10px 0 6px;
+  margin: 6px 0 3px;
 }
 .heading p {
   color: rgba(226, 232, 240, 0.86);
   margin: 0;
-  font-size: 14px;
+  font-size: 13px;
   max-width: 640px;
 }
 h2 {
-  font-size: 20px;
+  font-size: 16px;
   font-weight: 700;
   color: #0f172a;
   margin: 0;
 }
 h3 {
-  font-size: 17px;
+  font-size: 15px;
   font-weight: 700;
   color: #0f172a;
-  margin: 4px 0;
+  margin: 2px 0;
 }
 p {
-  line-height: 1.55;
-  margin: 8px 0;
+  line-height: 1.45;
+  margin: 4px 0;
   color: #475569;
 }
 button,
 a {
   font: inherit;
   cursor: pointer;
-  border-radius: 10px;
-  padding: 10px 14px;
+  border-radius: 8px;
+  padding: 7px 12px;
   border: 1px solid #cbd5e1;
   background: #ffffff;
   color: #163f32;
   text-decoration: none;
   font-weight: 600;
+  font-size: 13px;
   white-space: nowrap;
   transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
 }
@@ -121,18 +122,18 @@ button:disabled {
 .filters {
   display: grid;
   grid-template-columns: 1fr 1.5fr 1fr;
-  gap: 16px;
+  gap: 12px;
   background: #ffffff;
   border: 1px solid rgba(226, 232, 240, 0.9);
-  border-radius: 16px;
-  padding: 18px 20px;
-  box-shadow: 0 6px 20px -8px rgba(15, 23, 42, 0.06);
+  border-radius: 12px;
+  padding: 12px 14px;
+  box-shadow: 0 4px 14px -8px rgba(15, 23, 42, 0.06);
 }
 label {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  font-size: 12px;
+  gap: 4px;
+  font-size: 11px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -143,11 +144,11 @@ select {
   width: 100%;
   min-width: 0;
   border: 1px solid #cbd5e1;
-  border-radius: 10px;
-  padding: 10px 12px;
+  border-radius: 8px;
+  padding: 7px 10px;
   background: #f8fafc;
   font: inherit;
-  font-size: 14px;
+  font-size: 13px;
   text-transform: none;
   letter-spacing: normal;
   font-weight: 500;
@@ -156,26 +157,26 @@ select {
 input:focus,
 select:focus {
   background: #ffffff;
-  border-color: #2563eb;
+  border-color: #163f32;
 }
 .deadlines {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  gap: 14px;
-  margin: 20px 0 26px;
+  gap: 10px;
+  margin: 12px 0 16px;
 }
 .deadlines button {
   text-align: left;
-  padding: 18px 20px;
+  padding: 10px 14px;
   white-space: normal;
-  border-radius: 16px;
+  border-radius: 12px;
   border: 1px solid rgba(226, 232, 240, 0.9);
   border-left-width: 4px;
-  box-shadow: 0 4px 14px -6px rgba(15, 23, 42, 0.06);
+  box-shadow: 0 4px 12px -6px rgba(15, 23, 42, 0.06);
 }
 .deadlines button:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 10px 22px -10px rgba(15, 23, 42, 0.14);
+  transform: translateY(-1px);
+  box-shadow: 0 8px 18px -10px rgba(15, 23, 42, 0.14);
 }
 .deadlines button:nth-child(1) {
   border-left-color: #ef4444;
@@ -191,7 +192,7 @@ select:focus {
 }
 .deadlines span {
   display: block;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -199,74 +200,76 @@ select:focus {
 }
 .deadlines strong {
   display: block;
-  font-size: 30px;
+  font-size: 22px;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
-  margin-top: 6px;
+  margin-top: 2px;
   color: #0f172a;
 }
 .feed-heading {
   flex-wrap: wrap;
-  margin-bottom: 14px;
+  margin-bottom: 10px;
 }
 .feed-heading > span {
   color: #64748b;
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
 }
 .audit-card {
   background: #ffffff;
   border: 1px solid rgba(226, 232, 240, 0.9);
-  border-radius: 16px;
-  margin-bottom: 16px;
+  border-radius: 12px;
+  margin-bottom: 10px;
   overflow: hidden;
-  box-shadow: 0 6px 20px -10px rgba(15, 23, 42, 0.08);
+  box-shadow: 0 4px 14px -10px rgba(15, 23, 42, 0.08);
   transition: box-shadow 0.15s ease, border-color 0.15s ease;
 }
 .audit-card:hover {
   border-color: #cbd5e1;
-  box-shadow: 0 12px 28px -12px rgba(15, 23, 42, 0.14);
+  box-shadow: 0 8px 20px -12px rgba(15, 23, 42, 0.14);
 }
 .audit-card header {
   align-items: flex-start;
-  padding: 18px 22px;
+  padding: 10px 14px;
   background: linear-gradient(180deg, #f8fafc 0%, #f1f5f9 100%);
   border-bottom: 1px solid #e2e8f0;
 }
 .client {
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  color: #1d4ed8;
+  color: #047857;
   margin: 0;
 }
 .audit-card h3 span {
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 500;
   color: #64748b;
 }
 .reference {
-  font-size: 12px;
+  font-size: 11px;
   color: #64748b;
+  margin: 1px 0 0;
   overflow-wrap: anywhere;
 }
 .scope {
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 500;
   color: #334155;
+  margin: 2px 0 0;
 }
 .deadline {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  min-width: 145px;
-  font-size: 12px;
+  gap: 2px;
+  min-width: 120px;
+  font-size: 11px;
   text-align: right;
   color: #475569;
 }
 .deadline strong {
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 700;
   color: #0f172a;
 }
@@ -275,35 +278,44 @@ select:focus {
 }
 ul {
   list-style: none;
-  padding: 0 22px;
+  padding: 0 14px;
   margin: 0;
 }
 li {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 20px;
-  padding: 15px 0;
+  gap: 12px;
+  padding: 8px 0;
   border-top: 1px solid #f1f5f9;
 }
 li:first-child {
   border-top: 0;
 }
+li > div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
 li p {
-  margin: 6px 0 0;
+  margin: 0;
   color: #1e293b;
-  font-size: 14px;
+  font-size: 13px;
+  line-height: 1.4;
 }
 li a {
-  font-size: 13px;
+  font-size: 12px;
+  padding: 5px 12px;
   flex-shrink: 0;
   background: #f8fafc;
-  color: #0a1f44;
+  color: #163f32;
   border-color: #cbd5e1;
 }
 li a:hover {
-  background: #0a1f44;
-  border-color: #0a1f44;
+  background: #163f32;
+  border-color: #163f32;
   color: #ffffff;
 }
 .event {
@@ -422,13 +434,13 @@ li a:hover {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 6px;
+  gap: 2px;
   background: #ffffff;
   color: #0f172a;
-  min-height: 108px;
+  min-height: 64px;
 }
 :host .deadlines .metric-card.selected {
-  background: #eff6ff;
-  border-color: #2563eb;
-  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.16);
+  background: #ecfdf5;
+  border-color: #059669;
+  box-shadow: 0 0 0 2px rgba(5, 150, 105, 0.16);
 }
