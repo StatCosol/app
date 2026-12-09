@@ -115,6 +115,33 @@ button:disabled {
   background: #fff7e5;
   border: 1px solid #eed8a7;
 }
+.empty-state h2 {
+  margin: 0 0 6px;
+  color: #183044;
+}
+.empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 12px;
+}
+.action-btn {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid #abbcc8;
+  border-radius: 5px;
+  background: #fff;
+  color: #183044;
+  padding: 8px 13px;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.action-btn.primary {
+  background: #086c79;
+  border-color: #086c79;
+  color: #fff;
+}
 .error {
   background: #fff0ed;
   color: #912821;

@@ -46,9 +46,11 @@
       >Unit<select
         [ngModel]="branchId"
         (ngModelChange)="changeContext('branchId', $event)"
-        [disabled]="busy || !clientId"
+        [disabled]="busy || !clientId || !units.length"
       >
-        <option value="">Select unit</option>
+        <option value="">
+          {{ clientId && supported && !units.length ? 'No ' + unitTypeLabel.toLowerCase() + ' units assigned' : 'Select unit' }}
+        </option>
         @for (u of units; track u.id) {
           <option [value]="u.id">{{ u.name }}</option>
         }
@@ -58,7 +60,7 @@
       >Audit<select
         [ngModel]="auditId"
         (ngModelChange)="selectAudit($event)"
-        [disabled]="busy || !branchId"
+        [disabled]="busy || !branchId || !audits.length"
       >
         <option value="">Select audit</option>
         @for (a of audits; track a.id) {
@@ -564,6 +566,38 @@
       }
     }
   } @else if (!loading) {
-    <p class="notice">Choose a company, unit and assigned audit to begin.</p>
+    @if (clientId && supported && !typeAssignments.length) {
+      <section class="notice empty-state" role="status">
+        <h2>No assigned {{ unitTypeLabel }} audits for {{ selectedClientName }}</h2>
+        <p>
+          This company has no assigned {{ unitTypeLabel.toLowerCase() }} audit yet.
+          @if (otherClientAuditTypes.length) {
+            Assigned audit type(s) for {{ selectedClientName }}:
+            <strong>{{ otherClientAuditTypes.join(', ') }}</strong
+            >.
+          }
+          The {{ unitTypeLabel }} statutory checklist ({{ categories.length }} categories ·
+          {{ cataloguePoints | number }} points) opens once a {{ unitTypeLabel.toLowerCase() }}
+          audit is started or assigned.
+        </p>
+        <div class="empty-actions">
+          <a class="action-btn primary" routerLink="/auditor/conduct-audit"
+            >Start a {{ unitTypeLabel }} audit</a
+          >
+          <a
+            class="action-btn"
+            routerLink="/auditor/audits"
+            [queryParams]="{ clientId: clientId }"
+            >View assigned audits</a
+          >
+        </div>
+      </section>
+    } @else if (clientId && supported && !branchId) {
+      <p class="notice">Select a unit and assigned audit above to open the checklist.</p>
+    } @else if (clientId && supported && branchId && !auditId) {
+      <p class="notice">Select an assigned audit above to open the checklist.</p>
+    } @else {
+      <p class="notice">Choose a company, unit and assigned audit to begin.</p>
+    }
   }
 </section>

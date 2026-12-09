@@ -135,6 +135,19 @@ export class AuditorStatutoryEntryComponent implements OnInit {
   get audits() {
     return this.typeAssignments.filter((a) => (a.branchId || 'company') === this.branchId);
   }
+  get selectedClientName(): string {
+    return this.clients.find((c) => c.id === this.clientId)?.name || 'this company';
+  }
+  get unitTypeLabel(): string {
+    return this.types.find((t) => t.value === this.unitType)?.label || this.label(this.unitType);
+  }
+  get otherClientAuditTypes(): string[] {
+    if (!this.clientId) return [];
+    const others = this.assignments
+      .filter((a) => a.clientId === this.clientId && (a.auditType !== this.unitType || !!a.contractorId))
+      .map((a) => this.label(a.auditType));
+    return [...new Set(others)].sort();
+  }
   get supported() {
     return this.types.find((t) => t.value === this.unitType)?.available === true;
   }
@@ -354,6 +367,14 @@ export class AuditorStatutoryEntryComponent implements OnInit {
     this.error = '';
     this.message = '';
     this.showSubmit = false;
+    if (this.clientId && this.supported) {
+      if (field !== 'branchId' && this.units.length === 1) {
+        this.branchId = this.units[0].id;
+      }
+      if (this.branchId && this.audits.length === 1) {
+        void this.selectAudit(this.audits[0].id);
+      }
+    }
   }
   async selectAudit(id: string) {
     if (!this.canLeave()) return;
