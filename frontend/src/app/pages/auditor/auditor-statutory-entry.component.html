@@ -113,15 +113,23 @@
           <label>Auditee name<input [(ngModel)]="auditeeName" maxlength="200" required /></label>
           <label
             >Audit mode<select [(ngModel)]="auditMode">
-              <option value="PHYSICAL">Physical / onsite inspection</option>
-              <option value="ONLINE">Online / virtual document audit</option>
+              <option value="PHYSICAL">Physical / Manual onsite audit</option>
+              <option value="ONLINE">Online / Virtual document audit</option>
             </select></label
           >
           @if (auditMode === 'ONLINE') {
             <p class="notice">
-              The auditee can upload documents against each point from their Audit Documents page.
-              Review their uploads before recording compliance. A complied point requires an
-              approved document.
+              <strong>Online audit flow:</strong> The auditee uploads documents against every
+              checklist point from their Audit Documents page. Run AI scrutiny to inspect each
+              uploaded document and draft remarks, then verify, accept or request re-upload, save,
+              and submit.
+            </p>
+          } @else {
+            <p class="notice">
+              <strong>Physical / Manual audit flow:</strong> Inspect physical documents onsite,
+              record observations and remarks, upload onsite artifacts and brief the artifact
+              details. Run AI scrutiny to review the artifact &amp; brief and draft remarks, then
+              verify, save, and submit.
             </p>
           }
           <fieldset>
@@ -165,9 +173,16 @@
       <p class="notice">
         Mode:
         <strong>{{
-          session.audit_mode === 'ONLINE' ? 'Online / Virtual' : 'Physical / Onsite'
+          session.audit_mode === 'ONLINE'
+            ? 'Online / Virtual document audit'
+            : 'Physical / Manual onsite audit'
         }}</strong
         >. Scope: {{ session.categories.length }} selected categories.
+        @if (session.audit_mode === 'ONLINE') {
+          Auditee uploads documents per point → AI scrutinizes &amp; drafts remarks → Auditor checks, saves &amp; submits.
+        } @else {
+          Auditor inspects onsite, uploads artifacts &amp; briefs details → AI checks &amp; drafts remarks → Auditor checks, saves &amp; submits.
+        }
       </p>
       @if (!readonly && !session.submitted_at && !editingScope) {
         <button
@@ -327,19 +342,28 @@
                     rows="2"
                   ></textarea>
                 </label>
-                <button
-                  type="button"
-                  (click)="reviewDocument(p, 'APPROVED')"
-                  [disabled]="readonly || busy"
-                >
-                  Accept document</button
-                ><button
-                  type="button"
-                  (click)="reviewDocument(p, 'REJECTED')"
-                  [disabled]="readonly || busy || !reviewRemarks[p.id]?.trim()"
-                >
-                  Request re-upload
-                </button>
+                <div class="doc-actions">
+                  <button
+                    type="button"
+                    (click)="scrutinize(p)"
+                    [disabled]="readonly || busy || aiLoading.has(p.id)"
+                  >
+                    {{ aiLoading.has(p.id) ? 'AI scrutinizing…' : 'AI scrutinize document' }}
+                  </button>
+                  <button
+                    type="button"
+                    (click)="reviewDocument(p, 'APPROVED')"
+                    [disabled]="readonly || busy"
+                  >
+                    Accept document</button
+                  ><button
+                    type="button"
+                    (click)="reviewDocument(p, 'REJECTED')"
+                    [disabled]="readonly || busy || !reviewRemarks[p.id]?.trim()"
+                  >
+                    Request re-upload
+                  </button>
+                </div>
               } @else {
                 <p>
                   Awaiting document from the auditee. Record a reason if the point is non-complied
@@ -397,9 +421,13 @@
                 placeholder="Findings, reason or supporting detail"
               ></textarea>
             </label>
-            <div>
+            <div class="artifact-box">
               <label
-                >Auditor snapshot / evidence<input
+                >{{
+                  session.audit_mode === 'ONLINE'
+                    ? 'Auditor snapshot / evidence'
+                    : 'Onsite artifact upload'
+                }}<input
                   type="file"
                   accept="image/png,image/jpeg,application/pdf"
                   (change)="upload(p, $event)"
@@ -410,8 +438,63 @@
                   {{ evidence[p.id] }}
                 </button>
               }
+              @if (session.audit_mode !== 'ONLINE') {
+                <label class="brief-label"
+                  >Artifact brief / details<textarea
+                    [(ngModel)]="artifactBriefs[p.id]"
+                    [disabled]="readonly || busy"
+                    rows="2"
+                    maxlength="4000"
+                    placeholder="Brief the physical register, license, or photo inspected onsite"
+                  ></textarea>
+                </label>
+                <div class="artifact-actions">
+                  @if (evidence[p.id]) {
+                    <button
+                      type="button"
+                      (click)="saveArtifactBrief(p)"
+                      [disabled]="readonly || busy"
+                    >
+                      Save brief
+                    </button>
+                  }
+                  <button
+                    type="button"
+                    (click)="scrutinize(p)"
+                    [disabled]="readonly || busy || aiLoading.has(p.id)"
+                  >
+                    {{ aiLoading.has(p.id) ? 'AI checking…' : 'AI check & draft remarks' }}
+                  </button>
+                </div>
+              }
             </div>
           </div>
+          @if (aiScrutiny[p.id]; as ai) {
+            <section class="ai-scrutiny" aria-label="AI scrutiny suggestion">
+              <div class="ai-head">
+                <strong>AI scrutiny draft</strong>
+                <span class="ai-badge">{{ label(ai.suggestedStatus) }} · {{ ai.confidence }} confidence</span>
+              </div>
+              @if (ai.suggestedAnswer) {
+                <p><strong>Observed check:</strong> {{ ai.suggestedAnswer }}</p>
+              }
+              @if (ai.suggestedRemarks) {
+                <p><strong>AI remarks:</strong> {{ ai.suggestedRemarks }}</p>
+              }
+              @if (ai.documentFeedback) {
+                <p><strong>Document feedback:</strong> {{ ai.documentFeedback }}</p>
+              }
+              <p class="ai-note">{{ ai.limitation }}</p>
+              <button
+                type="button"
+                class="primary"
+                (click)="applyAiScrutiny(p)"
+                [disabled]="readonly || busy"
+              >
+                Apply AI remarks to draft
+              </button>
+            </section>
+          }
           <footer>
             <span>{{
               dirty.has(p.id) ? 'Unsaved changes' : saved[p.id] ? 'Saved' : 'Not yet saved'

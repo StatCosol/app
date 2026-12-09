@@ -78,6 +78,22 @@ export class AuditorStatutoryEntryComponent implements OnInit {
   drafts: Record<string, Answer> = {};
   saved: Record<string, Answer> = {};
   evidence: Record<string, string> = {};
+  artifactBriefs: Record<string, string> = {};
+  aiScrutiny: Record<
+    string,
+    {
+      mode: string;
+      sourceFile: string | null;
+      suggestedStatus: string;
+      suggestedAnswer: string;
+      suggestedRemarks: string;
+      documentFeedback: string;
+      confidence: string;
+      limitation: string;
+      model?: string;
+    }
+  > = {};
+  aiLoading = new Set<string>();
   dirty = new Set<string>();
   auditeeName = '';
   auditMode = 'PHYSICAL';
@@ -312,6 +328,9 @@ export class AuditorStatutoryEntryComponent implements OnInit {
     this.saved = {};
     this.drafts = {};
     this.evidence = {};
+    this.artifactBriefs = {};
+    this.aiScrutiny = {};
+    this.aiLoading.clear();
     this.documents = {};
     this.reviewRemarks = {};
     this.dirty.clear();
@@ -329,6 +348,9 @@ export class AuditorStatutoryEntryComponent implements OnInit {
     this.drafts = {};
     this.dirty.clear();
     this.evidence = {};
+    this.artifactBriefs = {};
+    this.aiScrutiny = {};
+    this.aiLoading.clear();
     this.documents = {};
     this.reviewRemarks = {};
     this.category = '';
@@ -353,6 +375,9 @@ export class AuditorStatutoryEntryComponent implements OnInit {
       this.saved = {};
       this.drafts = {};
       this.evidence = {};
+      this.artifactBriefs = {};
+      this.aiScrutiny = {};
+      this.aiLoading.clear();
       if (this.audit) this.audit.status = data.auditStatus;
       for (const p of this.items)
         this.drafts[p.id] = { answer: '', status: '', remarks: '', version: 0 };
@@ -366,7 +391,10 @@ export class AuditorStatutoryEntryComponent implements OnInit {
         if (!a.stale) this.saved[a.item_id] = answer;
         this.drafts[a.item_id] = { ...answer };
       }
-      for (const e of data.evidence) this.evidence[e.item_id] = e.filename;
+      for (const e of data.evidence) {
+        this.evidence[e.item_id] = e.filename;
+        this.artifactBriefs[e.item_id] = e.artifact_brief || '';
+      }
       this.documents = {};
       this.reviewRemarks = {};
       for (const d of data.documents) {
@@ -452,6 +480,9 @@ export class AuditorStatutoryEntryComponent implements OnInit {
     }
     const form = new FormData();
     form.append('file', file);
+    if (this.artifactBriefs[point.id]?.trim()) {
+      form.append('artifactBrief', this.artifactBriefs[point.id].trim());
+    }
     this.busy = true;
     this.error = '';
     try {
@@ -462,13 +493,74 @@ export class AuditorStatutoryEntryComponent implements OnInit {
         ),
       );
       this.evidence[point.id] = result.filename;
-      this.message = 'Evidence saved.';
+      if (result.artifact_brief !== undefined) {
+        this.artifactBriefs[point.id] = result.artifact_brief;
+      }
+      this.message = 'Onsite artifact saved.';
     } catch (e) {
       this.fail(e);
     } finally {
       this.busy = false;
       input.value = '';
     }
+  }
+  async saveArtifactBrief(point: Point) {
+    if (!this.evidence[point.id] || this.readonly || this.busy) return;
+    this.busy = true;
+    this.error = '';
+    try {
+      const result = await firstValueFrom(
+        this.http.put<any>(
+          `${this.base}/${this.auditId}/points/${encodeURIComponent(point.id)}/evidence/brief`,
+          { artifactBrief: this.artifactBriefs[point.id] || '' },
+        ),
+      );
+      this.artifactBriefs[point.id] = result.artifact_brief || '';
+      this.message = 'Artifact brief saved.';
+    } catch (e) {
+      this.fail(e);
+    } finally {
+      this.busy = false;
+    }
+  }
+  async scrutinize(point: Point) {
+    if (this.readonly || this.busy || this.aiLoading.has(point.id)) return;
+    this.aiLoading.add(point.id);
+    this.error = '';
+    try {
+      const draft = this.drafts[point.id];
+      const result = await firstValueFrom(
+        this.http.post<any>(
+          `${this.base}/${this.auditId}/points/${encodeURIComponent(point.id)}/ai-scrutiny`,
+          {
+            answer: draft?.answer || '',
+            remarks: draft?.remarks || '',
+            artifactBrief: this.artifactBriefs[point.id] || '',
+          },
+        ),
+      );
+      this.aiScrutiny[point.id] = result;
+      this.message = 'AI scrutiny completed. Review the draft remarks and apply or edit before saving.';
+    } catch (e) {
+      this.fail(e);
+    } finally {
+      this.aiLoading.delete(point.id);
+    }
+  }
+  applyAiScrutiny(point: Point) {
+    const ai = this.aiScrutiny[point.id];
+    if (!ai || this.readonly) return;
+    const draft = this.drafts[point.id];
+    if (draft) {
+      if (ai.suggestedAnswer) draft.answer = ai.suggestedAnswer;
+      if (ai.suggestedStatus) draft.status = ai.suggestedStatus;
+      if (ai.suggestedRemarks) draft.remarks = ai.suggestedRemarks;
+      this.edit(point.id);
+    }
+    if (this.session?.audit_mode === 'ONLINE' && ai.documentFeedback) {
+      this.reviewRemarks[point.id] = ai.documentFeedback;
+    }
+    this.message = 'AI remarks applied to draft. Verify and click Save point when ready.';
   }
   async download(ncOnly = false) {
     this.busy = true;
