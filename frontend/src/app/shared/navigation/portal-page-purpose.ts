@@ -105,13 +105,13 @@ add('crm', {
   'risk-trend': ['Review risk over time', 'Compare compliance risk between reporting periods and identify clients requiring follow-up. Use Risk Heatmap for the current distribution.'],
 });
 add('auditor', {
-  'dashboard': ['Your audit workload', 'Review assigned audits, outstanding findings and deadlines. Select an audit scope before reviewing documents or recording results.'],
+  'dashboard': ['Your audit workload', 'What needs your action on each assigned audit, most urgent first. Each line opens that audit at the right place.'],
   'conduct-audit': ['Choose the audit you are conducting', 'Select the client, branch and audit type. For contractor audits, select the contractor or vendor to load the correct audit documents and checklist.'],
-  'audits': ['Audits assigned to you', 'Open an assigned audit and confirm its client, branch, audit type and contractor before reviewing evidence and preparing the report.'],
+  'audits': ['Audits assigned to you', 'All your assigned audits in one list. Open an audit to review evidence, record findings and prepare the report.'],
   'contractor-payroll': ['Verify contractor payment evidence', 'Compare wage calculations with wage registers, bank proofs and contractor bills for the selected period. Record verification only where evidence supports it.'],
   'observations': ['Verify corrections to audit observations', 'Review responses and correction evidence against audit observations. Record verification or return the observation for further correction.'],
-  'analytics/overdue-ncs': ['Findings past their due date', 'Identify overdue non-compliances and open the related audit finding to review its response, correction evidence and next action.'],
-  'analytics/repeat-ncs': ['Recurring non-compliance patterns', 'Compare repeated findings across audits to identify persistent risks. Open the underlying audit for evidence and corrective action.'],
+  'analytics/overdue-ncs': ['Corrections past their due date', 'Rejected documents whose correction date has passed. Open the audit to review the response, the corrected evidence and the next action.'],
+  'analytics/repeat-ncs': ['Findings that keep coming back', 'Compare repeated findings across audits to identify persistent risks. Open the underlying audit for evidence and corrective action.'],
   'reports': ['Audit reports and review status', 'Review your draft and submitted reports, confirm their audit scope and check review feedback. Submission is followed by CRM review before publication.'],
   'ai-audit': ['Assisted audit analysis', 'Review suggested insights alongside the original evidence. Validate findings yourself before including them in an audit report.'],
 });

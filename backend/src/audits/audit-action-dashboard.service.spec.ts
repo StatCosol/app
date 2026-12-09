@@ -14,6 +14,26 @@ const item = {
   status: 'PENDING',
   files: 0,
 };
+// A submitted audit with no checklist rows used to read "Audit not started".
+it('does not ask the auditor to start or scope an audit that is already submitted', () => {
+  const facts = {
+    templateCount: 45,
+    factoryCatalogue: true,
+    entryConfigured: false,
+  };
+  const kinds = (f: any) => auditActions([], [], f).map((a: any) => a.kind);
+  expect(kinds({ ...facts, auditStatus: 'PLANNED' })).toEqual(
+    expect.arrayContaining(['CHECKLIST', 'STATUTORY']),
+  );
+  expect(kinds({ ...facts, auditStatus: 'IN_PROGRESS' })).toEqual(
+    expect.arrayContaining(['CHECKLIST', 'STATUTORY']),
+  );
+  for (const auditStatus of ['SUBMITTED', 'COMPLETED', 'CORRECTION_PENDING']) {
+    expect(kinds({ ...facts, auditStatus })).not.toContain('CHECKLIST');
+    expect(kinds({ ...facts, auditStatus })).not.toContain('STATUTORY');
+  }
+});
+
 describe('audit action dashboard', () => {
   it('links resubmissions and uploads to their separate audit sections', () => {
     const actions = auditActions(

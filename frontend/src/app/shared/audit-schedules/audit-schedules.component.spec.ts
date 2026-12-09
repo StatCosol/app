@@ -19,9 +19,26 @@ describe('schedule hierarchy',()=>{
     await page.viewport(width,1000);const t=await setup();
     t.c.clientId='client1';t.c.changeClient();t.c.scheduleId='schedule1';t.c.changeSchedule();t.c.branchId='branch1';t.c.auditType='CONTRACTOR';t.c.mode='OFFLINE';t.fixture.detectChanges();
     expect(t.c.schedules.length).toBe(1);expect(t.c.unassigned.length).toBe(1);expect(t.c.visible.map(a=>a.id)).toEqual(['vendor1','vendor2']);
-    const links=Array.from(t.root.querySelectorAll('a'));expect(links).toHaveLength(2);expect(links[0].getAttribute('href')).toContain('mode=OFFLINE');expect(links[0].getAttribute('href')).toContain('vendor1/workspace');
+    const links=Array.from(t.root.querySelectorAll<HTMLAnchorElement>('[data-testid=my-audit] a'));expect(links).toHaveLength(2);expect(links[0].getAttribute('href')).toContain('mode=OFFLINE');expect(links[0].getAttribute('href')).toContain('vendor1/workspace');
     expect(t.root.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
-    t.c.changeClient();t.fixture.detectChanges();expect(t.root.querySelectorAll('a')).toHaveLength(0);t.http.verify();
+    t.c.changeClient();t.fixture.detectChanges();expect(t.root.querySelectorAll('[data-testid=my-audit] a')).toHaveLength(5);t.http.verify();
+  });
+  it('lists every assigned audit to the auditor at once, and only the programme picker to CRM',async()=>{
+    const t=await setup();
+    // Nothing chosen yet: all five audits are already listed, each with its own link.
+    expect(t.c.auditorRows.map(a=>a.id)).toEqual(['vendor1','vendor2','factory','branch2','old']);
+    const items=Array.from(t.root.querySelectorAll<HTMLElement>('[data-testid=my-audit]'));
+    expect(items).toHaveLength(5);
+    expect(items[2].textContent).toContain('Synthetic client · Test branch');expect(items[2].textContent).toContain('Factory audit');expect(items[2].textContent).toContain('Planned');
+    expect(items[2].querySelector('a')!.getAttribute('href')).toContain('factory/workspace');
+    expect(t.root.textContent).toContain('My audits');expect(t.root.textContent).not.toContain('1. Client');
+    // The selects narrow the list instead of gating it.
+    t.c.auditType='FACTORY';expect(t.c.auditorRows.map(a=>a.id)).toEqual(['factory']);
+    t.c.auditType='';t.c.clientId='client1';t.c.scheduleId='UNASSIGNED';expect(t.c.auditorRows.map(a=>a.id)).toEqual(['old']);
+    t.c.scheduleId='';t.c.statusScope='COMPLETED';expect(t.c.auditorRows).toEqual([]);
+    t.http.verify();TestBed.resetTestingModule();
+    const crm=await setup(true);
+    expect(crm.root.querySelectorAll('[data-testid=my-audit]')).toHaveLength(0);expect(crm.root.textContent).toContain('1. Client');crm.http.verify();
   });
   it('discards an earlier list response after changing actual/test scope',async()=>{
     const t=await setup();t.c.load();const old=t.http.expectOne('/api/v1/audit-programmes?recordScope=ACTUAL');
