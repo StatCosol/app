@@ -77,16 +77,16 @@ const BEFORE: Record<string, string[]> = {
     '/admin/users',
     '/admin/whatsapp',
   ],
+  // One entry per job (2026-12-09). Four pages left the auditor menu on purpose and
+  // are reached from the page they belong to: /auditor/my-work (same list as the
+  // dashboard), /auditor/conduct-audit (link under My Audits), /auditor/entry (opened
+  // from an audit) and /auditor/analytics/overdue-ncs (button on Corrections).
   auditor: [
     '/auditor/ai-audit',
-    '/auditor/analytics/overdue-ncs',
     '/auditor/analytics/repeat-ncs',
     '/auditor/audits',
-    '/auditor/conduct-audit',
     '/auditor/contractor-payroll',
     '/auditor/dashboard',
-    '/auditor/entry',
-    '/auditor/my-work',
     '/auditor/notifications',
     '/auditor/observations',
     '/auditor/reports',
