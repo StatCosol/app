@@ -79,6 +79,10 @@ export class AuditorStatutoryEntryComponent implements OnInit {
   saved: Record<string, Answer> = {};
   evidence: Record<string, string> = {};
   artifactBriefs: Record<string, string> = {};
+  /** The brief as the server holds it, to tell an edited brief from a saved one. */
+  savedBriefs: Record<string, string> = {};
+  /** Changes whenever the audit on screen changes, so a late AI reply for the previous one is dropped. */
+  private aiEpoch = 0;
   aiScrutiny: Record<
     string,
     {
@@ -209,7 +213,21 @@ export class AuditorStatutoryEntryComponent implements OnInit {
   }
   /** Saving the scope reloads the audit, which would discard unsaved answers and review remarks. */
   get hasUnsavedWork() {
-    return this.dirty.size > 0 || this.hasUnsavedReviewRemarks;
+    return this.dirty.size > 0 || this.hasUnsavedReviewRemarks || this.hasUnsavedBriefs;
+  }
+  /** True when the brief typed for a point differs from the one saved with its artifact. */
+  briefUnsaved(id: string): boolean {
+    return (this.artifactBriefs?.[id] || '').trim() !== (this.savedBriefs?.[id] || '');
+  }
+  get hasUnsavedBriefs(): boolean {
+    return Object.keys(this.artifactBriefs || {}).some((id) => this.briefUnsaved(id));
+  }
+  private resetAiState() {
+    this.artifactBriefs = {};
+    this.savedBriefs = {};
+    this.aiScrutiny = {};
+    this.aiLoading.clear();
+    this.aiEpoch++;
   }
   openScopeEdit() {
     this.scopeEdit = [...(this.session?.categories || [])];
@@ -226,7 +244,7 @@ export class AuditorStatutoryEntryComponent implements OnInit {
   async saveScopeEdit() {
     if (!this.scopeEdit.length || !this.scopeEditAcknowledged || this.busy) return;
     if (this.hasUnsavedWork) {
-      this.error = 'Save your answers and document review remarks before changing the scope.';
+      this.error = 'Save your answers, artifact briefs and document review remarks before changing the scope.';
       return;
     }
     this.busy = true;
@@ -265,6 +283,7 @@ export class AuditorStatutoryEntryComponent implements OnInit {
       !this.busy &&
       !this.dirty.size &&
       !this.hasUnsavedReviewRemarks &&
+      !this.hasUnsavedBriefs &&
       this.items.length > 0 &&
       this.completed === this.items.length
     );
@@ -307,12 +326,12 @@ export class AuditorStatutoryEntryComponent implements OnInit {
   canLeave() {
     return (
       !this.busy &&
-      ((!this.dirty.size && !this.hasUnsavedReviewRemarks) ||
-        window.confirm('Leave this audit and discard unsaved answers or document review remarks?'))
+      (!this.hasUnsavedWork ||
+        window.confirm('Leave this audit and discard unsaved answers, artifact briefs or document review remarks?'))
     );
   }
   @HostListener('window:beforeunload', ['$event']) beforeUnload(e: BeforeUnloadEvent) {
-    if (this.dirty.size || this.hasUnsavedReviewRemarks || this.busy) {
+    if (this.hasUnsavedWork || this.busy) {
       e.preventDefault();
       e.returnValue = '';
     }
@@ -328,9 +347,7 @@ export class AuditorStatutoryEntryComponent implements OnInit {
     this.saved = {};
     this.drafts = {};
     this.evidence = {};
-    this.artifactBriefs = {};
-    this.aiScrutiny = {};
-    this.aiLoading.clear();
+    this.resetAiState();
     this.documents = {};
     this.reviewRemarks = {};
     this.dirty.clear();
@@ -348,9 +365,7 @@ export class AuditorStatutoryEntryComponent implements OnInit {
     this.drafts = {};
     this.dirty.clear();
     this.evidence = {};
-    this.artifactBriefs = {};
-    this.aiScrutiny = {};
-    this.aiLoading.clear();
+    this.resetAiState();
     this.documents = {};
     this.reviewRemarks = {};
     this.category = '';
@@ -375,9 +390,7 @@ export class AuditorStatutoryEntryComponent implements OnInit {
       this.saved = {};
       this.drafts = {};
       this.evidence = {};
-      this.artifactBriefs = {};
-      this.aiScrutiny = {};
-      this.aiLoading.clear();
+      this.resetAiState();
       if (this.audit) this.audit.status = data.auditStatus;
       for (const p of this.items)
         this.drafts[p.id] = { answer: '', status: '', remarks: '', version: 0 };
@@ -394,6 +407,7 @@ export class AuditorStatutoryEntryComponent implements OnInit {
       for (const e of data.evidence) {
         this.evidence[e.item_id] = e.filename;
         this.artifactBriefs[e.item_id] = e.artifact_brief || '';
+        this.savedBriefs[e.item_id] = e.artifact_brief || '';
       }
       this.documents = {};
       this.reviewRemarks = {};
@@ -495,6 +509,7 @@ export class AuditorStatutoryEntryComponent implements OnInit {
       this.evidence[point.id] = result.filename;
       if (result.artifact_brief !== undefined) {
         this.artifactBriefs[point.id] = result.artifact_brief;
+        this.savedBriefs[point.id] = result.artifact_brief;
       }
       this.message = 'Onsite artifact saved.';
     } catch (e) {
@@ -516,6 +531,7 @@ export class AuditorStatutoryEntryComponent implements OnInit {
         ),
       );
       this.artifactBriefs[point.id] = result.artifact_brief || '';
+      this.savedBriefs[point.id] = result.artifact_brief || '';
       this.message = 'Artifact brief saved.';
     } catch (e) {
       this.fail(e);
@@ -527,6 +543,9 @@ export class AuditorStatutoryEntryComponent implements OnInit {
     if (this.readonly || this.busy || this.aiLoading.has(point.id)) return;
     this.aiLoading.add(point.id);
     this.error = '';
+    // Point ids are shared between audits, so a reply that arrives after the
+    // auditor moved to another audit must not land on that audit's point.
+    const epoch = this.aiEpoch;
     try {
       const draft = this.drafts[point.id];
       const result = await firstValueFrom(
@@ -539,12 +558,13 @@ export class AuditorStatutoryEntryComponent implements OnInit {
           },
         ),
       );
+      if (epoch !== this.aiEpoch) return;
       this.aiScrutiny[point.id] = result;
       this.message = 'AI scrutiny completed. Review the draft remarks and apply or edit before saving.';
     } catch (e) {
-      this.fail(e);
+      if (epoch === this.aiEpoch) this.fail(e);
     } finally {
-      this.aiLoading.delete(point.id);
+      if (epoch === this.aiEpoch) this.aiLoading.delete(point.id);
     }
   }
   applyAiScrutiny(point: Point) {

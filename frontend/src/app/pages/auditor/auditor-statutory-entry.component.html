@@ -448,6 +448,13 @@
                     placeholder="Brief the physical register, license, or photo inspected onsite"
                   ></textarea>
                 </label>
+                @if (!readonly && briefUnsaved(p.id)) {
+                  <p class="brief-unsaved" role="status">
+                    {{ evidence[p.id]
+                      ? 'Brief not saved yet. Click Save brief to keep it.'
+                      : 'Brief not saved yet. Upload the onsite artifact to keep it, or clear it.' }}
+                  </p>
+                }
                 <div class="artifact-actions">
                   @if (evidence[p.id]) {
                     <button

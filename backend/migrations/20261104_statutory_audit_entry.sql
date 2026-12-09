@@ -31,10 +31,8 @@ CREATE TABLE IF NOT EXISTS audit_entry_evidence (
   content bytea NOT NULL CHECK (octet_length(content) <= 5242880),
   uploaded_by uuid NOT NULL REFERENCES users(id),
   uploaded_at timestamptz NOT NULL DEFAULT now(),
-  artifact_brief text NOT NULL DEFAULT '',
   PRIMARY KEY (audit_id,item_id)
 );
-ALTER TABLE audit_entry_evidence ADD COLUMN IF NOT EXISTS artifact_brief text NOT NULL DEFAULT '';
 ALTER TABLE audit_non_compliances ADD COLUMN IF NOT EXISTS entry_item_id text;
 CREATE UNIQUE INDEX IF NOT EXISTS audit_nc_entry_item_unique
   ON audit_non_compliances(audit_id,entry_item_id) WHERE entry_item_id IS NOT NULL;

@@ -414,11 +414,11 @@ export class StatutoryAuditEntryService {
         'AI scrutiny service is not configured on this server',
       );
     }
-    const { session, item } = await this.editable(
-      user,
-      id,
-      this.ds.manager,
-      itemId,
+    // editable() takes a row lock, which TypeORM only allows inside a
+    // transaction. Keep it short: the lock is released before the document is
+    // read and the model is called, neither of which writes anything.
+    const { session, item } = await this.ds.transaction((em) =>
+      this.editable(user, id, em, itemId),
     );
     const mode: 'ONLINE' | 'PHYSICAL' =
       session.audit_mode === 'ONLINE' ? 'ONLINE' : 'PHYSICAL';
@@ -568,6 +568,17 @@ export class StatutoryAuditEntryService {
       parsed = JSON.parse(completion.content || '{}');
     } catch {
       parsed = {};
+    }
+    // An unreadable reply must not turn into a "Non-complied" suggestion.
+    if (
+      !parsed ||
+      typeof parsed !== 'object' ||
+      (!String(parsed.suggestedAnswer || '').trim() &&
+        !String(parsed.suggestedRemarks || '').trim())
+    ) {
+      throw new BadRequestException(
+        'AI scrutiny returned no usable draft. Review manually or retry.',
+      );
     }
     const validStatuses = ['COMPLIED', 'NON_COMPLIED', 'NOT_APPLICABLE'];
     const suggestedStatus = validStatuses.includes(parsed.suggestedStatus)

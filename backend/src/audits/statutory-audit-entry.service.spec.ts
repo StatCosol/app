@@ -384,6 +384,68 @@ describe('Statutory audit entry', () => {
       service.save(auditor, 'audit', point.id, dto),
     ).rejects.toBeInstanceOf(ConflictException);
   });
+  describe('AI scrutiny', () => {
+    // TypeORM refuses a pessimistic lock outside a transaction; the plain
+    // manager here behaves the same way, so a check made on it fails.
+    function scrutinyService(reply: string | null) {
+      const plain = {
+        ...em,
+        findOne: jest.fn(async (_entity: any, options: any) => {
+          if (options?.lock)
+            throw new Error('PessimisticLockTransactionRequiredError');
+          return audit;
+        }),
+      };
+      const ai = {
+        complete: jest.fn(async () =>
+          reply === null ? null : { content: reply, model: 'test-model' },
+        ),
+      };
+      const svc = new StatutoryAuditEntryService(
+        {
+          manager: plain,
+          query: em.query,
+          transaction: (fn: any) => fn(em),
+        } as any,
+        access,
+        ai as any,
+      );
+      return { svc, ai };
+    }
+    it('checks the audit is editable inside a transaction, then drafts remarks', async () => {
+      const { svc, ai } = scrutinyService(
+        JSON.stringify({
+          suggestedStatus: 'COMPLIED',
+          suggestedAnswer: 'Register seen',
+          suggestedRemarks: 'Register maintained up to date',
+          confidence: 'HIGH',
+        }),
+      );
+      const result = await svc.scrutinizePoint(auditor, 'audit', point.id, {
+        answer: 'Register seen onsite',
+      });
+      expect(ai.complete).toHaveBeenCalledTimes(1);
+      expect(result).toMatchObject({
+        mode: 'PHYSICAL',
+        suggestedStatus: 'COMPLIED',
+        suggestedRemarks: 'Register maintained up to date',
+      });
+    });
+    it('does not call the model for a submitted audit', async () => {
+      audit.status = 'SUBMITTED';
+      const { svc, ai } = scrutinyService('{}');
+      await expect(
+        svc.scrutinizePoint(auditor, 'audit', point.id, { answer: 'x' }),
+      ).rejects.toBeInstanceOf(ConflictException);
+      expect(ai.complete).not.toHaveBeenCalled();
+    });
+    it('reports an unreadable reply instead of suggesting non-compliance', async () => {
+      const { svc } = scrutinyService('Sorry, I cannot help with that.');
+      await expect(
+        svc.scrutinizePoint(auditor, 'audit', point.id, { answer: 'x' }),
+      ).rejects.toThrow('no usable draft');
+    });
+  });
   it('requires existing workspace checklist review before statutory submission', async () => {
     answers = category.items.map((i) => ({
       item_id: i.id,
