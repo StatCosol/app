@@ -51,6 +51,31 @@ const KIND_LABELS: Record<string, string> = {
   WAITING: 'Awaiting correction',
   CONTINUE: 'In progress',
 };
+/** One audit at the end of a drill-down branch, with the link that opens its work. */
+export interface DrillTarget {
+  audit: DashboardAudit;
+  /** The vendor for a contractor audit, otherwise the audit category. */
+  label: string;
+  action: DashboardAction;
+}
+export interface DrillUnit {
+  key: string;
+  label: string;
+  targets: DrillTarget[];
+}
+export interface DrillSchedule {
+  key: string;
+  label: string;
+  count: number;
+  units: DrillUnit[];
+}
+export interface DrillClient {
+  id: string;
+  name: string;
+  count: number;
+  overdue: number;
+  schedules: DrillSchedule[];
+}
 export function deadlineDays(today: string, due: string | null): number | null {
   if (!due) return null;
   const n =
@@ -75,6 +100,8 @@ export class AuditorActionDashboardComponent implements OnInit, OnDestroy {
   search = '';
   page = 1;
   readonly pageSize = 10;
+  /** LIST: one card per audit, most urgent first. TREE: the same audits, client by client. */
+  view: 'LIST' | 'TREE' = 'LIST';
   private request?: Subscription;
   constructor(
     private http: HttpClient,
@@ -167,6 +194,60 @@ export class AuditorActionDashboardComponent implements OnInit, OnDestroy {
   select(kind: string) {
     this.kind = kind;
     this.page = 1;
+  }
+  /**
+   * The audits on screen, grouped client > audit schedule > unit > vendor or
+   * category. It follows the client, search and card filters, so a card's count
+   * can be opened client by client.
+   */
+  get tree(): DrillClient[] {
+    const clients = new Map<string, DrillClient>();
+    for (const a of this.filtered) {
+      const action = this.primaryAction(a);
+      if (!action) continue;
+      let client = clients.get(a.clientId);
+      if (!client) {
+        client = { id: a.clientId, name: a.clientName || 'Client not specified', count: 0, overdue: 0, schedules: [] };
+        clients.set(a.clientId, client);
+      }
+      const scheduleKey = a.scheduleId || 'period:' + (a.periodCode || '');
+      let schedule = client.schedules.find((s) => s.key === scheduleKey);
+      if (!schedule) {
+        schedule = {
+          key: scheduleKey,
+          label: a.scheduleTitle || (a.periodCode ? 'Period ' + a.periodCode : 'Schedule not specified'),
+          count: 0,
+          units: [],
+        };
+        client.schedules.push(schedule);
+      }
+      const unitKey = a.branchId || 'none';
+      let unit = schedule.units.find((u) => u.key === unitKey);
+      if (!unit) {
+        unit = { key: unitKey, label: a.branchName || 'Unit not specified', targets: [] };
+        schedule.units.push(unit);
+      }
+      unit.targets.push({ audit: a, label: a.contractorName || this.sentence(a.auditType), action });
+      schedule.count++;
+      client.count++;
+      if (this.ageing(a) === 'late') client.overdue++;
+    }
+    return [...clients.values()].sort((x, y) => x.name.localeCompare(y.name));
+  }
+  /** The action a drill-down row opens: the one the selected card is about, else the most urgent. */
+  primaryAction(a: DashboardAudit): DashboardAction | undefined {
+    return a.actions.find((x) => x.kind === this.kind) || a.actions[0];
+  }
+  /** late: past its due date. soon: due within two days. ok: later. none: no date, or waiting on others. */
+  ageing(a: DashboardAudit): 'late' | 'soon' | 'ok' | 'none' {
+    const n = this.days(a);
+    if (n === null || !this.actionable(a)) return 'none';
+    return n < 0 ? 'late' : n <= 2 ? 'soon' : 'ok';
+  }
+  /** IN_PROGRESS -> "In progress". */
+  sentence(value: string) {
+    const text = String(value || '').toLowerCase().replace(/_/g, ' ');
+    return text.charAt(0).toUpperCase() + text.slice(1);
   }
   dueLabel(a: DashboardAudit) {
     const n = this.days(a);
