@@ -758,6 +758,25 @@ textarea:focus {
   font-weight: 700;
 }
 
+.tab-btn__step {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin-right: 0.4rem;
+  border-radius: 50%;
+  background: #e2e8f0;
+  color: #1e293b;
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.tab-btn--active .tab-btn__step {
+  background: #1d4ed8;
+  color: #fff;
+}
+
 .tab-btn__meta {
   font-size: 0.7rem;
   color: #5b6472;

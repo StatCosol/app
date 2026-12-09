@@ -92,6 +92,59 @@ describe('Auditor submission guidance', () => {
     expect(c.submitBlockers.some(b => /observation/i.test(b.text))).toBe(false);
     expect(c.workspaceTabs.find(t => t.key === 'findings')?.label).toBe('Observations');
   });
+  it('numbers the steps in working order and keeps reference tabs unnumbered', () => {
+    const c = workspace(); c.audit = { status: 'IN_PROGRESS' }; c.nonCompliances = [{ status: 'NC_RAISED' }];
+    const steps = c.workspaceTabs.map(t => [t.key, t.step]);
+    expect(steps).toEqual([['documents', 1], ['checklist', 2], ['statutory', 3], ['findings', 4], ['corrected', 5], ['submit', 6], ['info', undefined], ['history', undefined]]);
+    c.auditMode = 'OFFLINE'; c.nonCompliances = [];
+    expect(c.workspaceTabs.map(t => t.key).slice(0, 5)).toEqual(['checklist', 'documents', 'statutory', 'findings', 'submit']);
+    expect(c.workspaceTabs.find(t => t.key === 'submit')?.step).toBe(5);
+  });
+  it('counts a started statutory checklist in Finish Audit, as the server does on submit', () => {
+    const c = workspace(); c.audit = { status: 'IN_PROGRESS' };
+    c.checklistItems = [{ status: 'COMPLIED' }]; c.checklistSummary = { pending: 0 }; c.checklistTemplate = []; c.nonCompliances = [];
+    expect(c.canSubmitReviewRound).toBe(true);
+    // Never started: a reminder only, exactly as the server treats it.
+    c.statutoryEntry = { session: null, items: [], answers: [] };
+    expect(c.canSubmitReviewRound).toBe(true); expect(c.statutoryMeta).toBe('Not started');
+    // Started: unanswered points and answers given on a replaced document both block.
+    c.statutoryEntry = { session: { audit_mode: 'ONLINE' }, items: [{ id: 1 }, { id: 2 }, { id: 3 }], answers: [{ item_id: 1 }, { item_id: 2, stale: true }] };
+    expect(c.statutoryPendingCount).toBe(2); expect(c.statutoryMeta).toBe('2 pending');
+    expect(c.canSubmitReviewRound).toBe(false);
+    expect(c.submitBlockers).toEqual([{ text: '2 statutory checklist points still need a saved decision.', tab: 'statutory', button: 'Open statutory checklist' }]);
+    expect(c.currentFocus.tab).toBe('statutory');
+    c.statutoryEntry.answers = [{ item_id: 1 }, { item_id: 2 }, { item_id: 3 }];
+    expect(c.canSubmitReviewRound).toBe(true); expect(c.statutoryMeta).toBe('3 answered'); expect(c.currentFocus.tab).toBe('submit');
+  });
+  it('holds submission while the statutory checklist is loading or could not be read', () => {
+    const api = { auditorGetStatutoryEntry: vi.fn() };
+    const c: any = new AuditorAuditWorkspaceComponent({} as any, {} as any, api as any, {} as any, {} as any, {} as any, {} as any, {} as any, { markForCheck: vi.fn() } as any, {} as any);
+    c.audit = { status: 'IN_PROGRESS' }; c.auditId = 'audit-1';
+    c.checklistItems = [{ status: 'COMPLIED' }]; c.checklistSummary = { pending: 0 }; c.checklistTemplate = []; c.nonCompliances = [];
+    const reply = new Subject<any>(); api.auditorGetStatutoryEntry.mockReturnValue(reply);
+    c.loadStatutoryEntry();
+    expect(c.canSubmitReviewRound).toBe(false); expect(c.statutoryMeta).toBe('Loading');
+    expect(c.submitReviewGuardMessage).toBe('Load the statutory checklist successfully before submitting.');
+    reply.error(new Error('offline'));
+    expect(c.statutoryError).toBe(true); expect(c.canSubmitReviewRound).toBe(false); expect(c.statutoryMeta).toBe('Could not load');
+    expect(c.submitBlockers.map((b: any) => b.tab)).toEqual(['statutory']);
+    // Only a successful reply saying there is no session clears it; a retry resets the error.
+    const retry = new Subject<any>(); api.auditorGetStatutoryEntry.mockReturnValue(retry);
+    c.loadStatutoryEntry(); expect(c.statutoryError).toBe(false); expect(c.canSubmitReviewRound).toBe(false);
+    retry.next({ session: null, items: [], answers: [] }); retry.complete();
+    expect(c.canSubmitReviewRound).toBe(true); expect(c.submitBlockers).toEqual([]); expect(c.statutoryMeta).toBe('Not started');
+  });
+  it('opens on the recommended step once loading finishes, unless a tab was chosen', () => {
+    const c: any = workspace(); c.audit = { status: 'IN_PROGRESS' }; c.branchDocuments = []; c.contractorDocuments = [];
+    c.auditDocuments = [{ id: 'd', status: 'SUBMITTED' }]; c.reportStatusLoaded = true; c.openRecommended = true;
+    c.loadingDocs = true; c.applyRecommendedTab(); expect(c.activeTab).toBe('checklist');
+    c.loadingDocs = false; c.applyRecommendedTab(); expect(c.activeTab).toBe(c.currentFocus.tab);
+    // Later reloads never move the auditor again.
+    c.activeTab = 'findings'; c.applyRecommendedTab(); expect(c.activeTab).toBe('findings');
+    // The statutory checklist is another page: clicking its step goes there, auto-open never does.
+    const navigate = vi.fn(); c.router = { navigate }; c.auditId = 'audit-1';
+    c.switchTab('statutory'); expect(navigate).toHaveBeenCalledWith(['/auditor/entry'], { queryParams: { auditId: 'audit-1' } }); expect(c.activeTab).toBe('findings');
+  });
   it('creates observations for the points without one, and loads a saved observation for editing', () => {
     const c: any = workspace(); c.audit = { status: 'IN_PROGRESS' }; c.auditId = 'audit-1';
     c.checklistItems = [{ id: '1', status: 'NON_COMPLIED', itemLabel: 'Fire NOC' }, { id: '2', status: 'NON_COMPLIED', itemLabel: 'Form XII' }];
