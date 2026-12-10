@@ -33,6 +33,7 @@ export interface AuditDashboardAction {
  * auditor has to decide, then what is still awaited from others.
  */
 const ACTION_ORDER = [
+  'CRM_QUERY',
   'CORRECTION',
   'UPLOAD',
   'RETURNED',
@@ -92,6 +93,7 @@ function statutoryText(parts: StatutoryPending[]): string {
 /** Audits with something newly received come first, then by due date. */
 export function auditRank(actions: AuditDashboardAction[]): number {
   const kinds = actions.map((a) => a.kind);
+  if (kinds.includes('CRM_QUERY')) return 0;
   if (kinds.includes('CORRECTION')) return 0;
   if (kinds.includes('UPLOAD')) return 1;
   if (kinds.includes('RETURNED')) return 2;
@@ -131,6 +133,18 @@ export function auditActions(
       `${facts.waiting} correction request(s) awaiting upload.`,
       'corrected',
       'View pending corrections',
+    );
+
+  // A CRM query on a statutory point arrives after the report is submitted,
+  // so it is listed ahead of the report lines that end this list early.
+  if (+facts.crmQueries)
+    add(
+      'CRM_QUERY',
+      +facts.crmQueries === 1
+        ? 'CRM has asked about 1 statutory point. Reply, and correct the point if it needs it.'
+        : `CRM has asked about ${+facts.crmQueries} statutory points. Reply to each, and correct the point if it needs it.`,
+      'crm-queries',
+      'Answer CRM queries',
     );
 
   if (facts.held) {
@@ -362,7 +376,7 @@ export class AuditActionDashboardService {
       .map((a: any) => a.auditId);
 
     // Batch set-based reads across all assigned audits instead of N×8 per-audit queries.
-    const [allItems, allFacts, allStatutory, allEntryDrafts] =
+    const [allItems, allFacts, allStatutory, allEntryDrafts, allCrmQueries] =
       await Promise.all([
         this.db.query(
           `SELECT
@@ -496,7 +510,24 @@ export class AuditActionDashboardService {
               )
               .catch(() => [])
           : Promise.resolve([]),
+        // CRM queries on single statutory points still waiting for this
+        // auditor's reply. Allowed to fail for the same reason.
+        Promise.resolve()
+          .then(() =>
+            this.db.query(
+              `SELECT q.audit_id AS "auditId", COUNT(*)::int AS open
+               FROM audit_entry_point_queries q
+              WHERE q.audit_id = ANY($1::uuid[]) AND q.status = 'OPEN'
+              GROUP BY q.audit_id`,
+              [auditIds],
+            ),
+          )
+          .catch(() => []),
       ]);
+    const crmQueriesByAudit = new Map<string, number>();
+    for (const row of allCrmQueries || []) {
+      crmQueriesByAudit.set(row.auditId, +row.open || 0);
+    }
     const entryDraftsByAudit = new Map<string, any>();
     for (const row of allEntryDrafts || []) {
       entryDraftsByAudit.set(row.auditId, row);
@@ -584,6 +615,7 @@ export class AuditActionDashboardService {
                   files: 0,
                 })),
                 factoryCatalogue,
+                crmQueries: crmQueriesByAudit.get(a.auditId) || 0,
                 entryAiReady: entryDraftsByAudit.get(a.auditId)?.ready || 0,
                 entryAiFailed: entryDraftsByAudit.get(a.auditId)?.failed || 0,
                 statutoryPending: statutory
