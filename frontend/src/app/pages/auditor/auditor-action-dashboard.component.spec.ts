@@ -117,6 +117,27 @@ describe('Auditor action dashboard', () => {
     const href = fixture.nativeElement.querySelector('.audit-card a').getAttribute('href');
     expect(href).toContain('/auditor/entry?auditId=audit-a');
   });
+  it('counts audits with a CRM query and opens the page where it is answered', () => {
+    load([
+      {
+        ...audit,
+        actions: [
+          { kind: 'CRM_QUERY', tab: 'crm-queries', text: 'CRM has asked about 1 statutory point.', button: 'Answer CRM queries' },
+        ],
+      },
+      { ...audit, auditId: 'audit-b', auditCode: 'AUD-B' },
+    ]);
+    expect(fixture.componentInstance.count('CRM_QUERY')).toBe(1);
+    const card = [...fixture.nativeElement.querySelectorAll('.deadlines.work .metric-card')].find((b: any) =>
+      b.textContent.includes('CRM queries to answer'),
+    ) as HTMLElement;
+    expect(card.textContent).toContain('1');
+    const link = [...fixture.nativeElement.querySelectorAll('.audit-card a')].find((a: any) =>
+      a.textContent.includes('Answer CRM queries'),
+    ) as HTMLElement;
+    expect(link.getAttribute('href')).toBe('/auditor/audits/audit-a/crm-queries');
+    expect(fixture.nativeElement.textContent).toContain('CRM query');
+  });
   it('uses explicit action eligibility for submitted audits with draft reports', () => {
     load();
     expect(fixture.componentInstance.count('TODAY')).toBe(1);

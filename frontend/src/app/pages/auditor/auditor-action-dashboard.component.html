@@ -37,6 +37,7 @@
         >Action<select [(ngModel)]="kind" (ngModelChange)="page = 1">
           <option value="ALL">All actions</option>
           <option value="UPLOAD">Uploads to review</option>
+          <option value="CRM_QUERY">CRM queries to answer</option>
           <option value="CORRECTION">Resubmissions to verify</option>
           <option value="MISSING">Missing checklist evidence</option>
           <option value="WAITING">Awaiting corrections</option>
@@ -87,7 +88,9 @@
       </button>
     </section>
     <section class="deadlines work" aria-label="Work waiting for you">
-      <button type="button" class="metric-card" [class.selected]="kind === 'AI_READY'" (click)="select('AI_READY')">
+      <button type="button" class="metric-card" [class.selected]="kind === 'CRM_QUERY'" (click)="select('CRM_QUERY')">
+        <span>CRM queries to answer</span><strong>{{ count('CRM_QUERY') }}</strong></button
+      ><button type="button" class="metric-card" [class.selected]="kind === 'AI_READY'" (click)="select('AI_READY')">
         <span>AI remarks ready to check</span><strong>{{ count('AI_READY') }}</strong></button
       ><button type="button" class="metric-card" [class.selected]="kind === 'AI_FAILED'" (click)="select('AI_FAILED')">
         <span>AI could not remark</span><strong>{{ count('AI_FAILED') }}</strong></button
@@ -199,7 +202,7 @@
               <div>
                 <span
                   class="event"
-                  [class.attention]="action.kind === 'AI_FAILED' || action.kind === 'MISSING'"
+                  [class.attention]="action.kind === 'AI_FAILED' || action.kind === 'MISSING' || action.kind === 'CRM_QUERY'"
                   >{{ kindLabel(action.kind) }}</span
                 >
                 <p>{{ action.text }}</p>
