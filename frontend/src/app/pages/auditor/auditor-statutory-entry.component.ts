@@ -7,6 +7,8 @@ import { firstValueFrom } from 'rxjs';
 import { AuditorCrossRegisterCheckComponent } from './auditor-cross-register-check.component';
 import { environment } from '../../../environments/environment';
 import { ProtectedFileService } from '../../shared/files/services/protected-file.service';
+import { AuthService } from '../../core/auth.service';
+import { CaptureKind, FieldCaptureQueue, QueuedCapture, fieldCaptureQueue, neverReachedServer } from './field-offline-queue';
 import {
   CaptureFacts,
   VOICE_NOTE_MAX_BYTES,
@@ -74,6 +76,87 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
   private route = inject(ActivatedRoute);
   private files = inject(ProtectedFileService);
   private cdr = inject(ChangeDetectorRef, { optional: true });
+  private auth = inject(AuthService, { optional: true });
+  private queue: FieldCaptureQueue | null = null;
+  /** Onsite captures of this audit kept on this device until the connection returns. */
+  queuedCaptures: QueuedCapture[] = [];
+  sendingQueued = false;
+  private readonly onOnline = () => void this.sendQueued();
+  private captureQueue(): FieldCaptureQueue {
+    this.queue ??= fieldCaptureQueue(this.auth?.getUser()?.id);
+    return this.queue;
+  }
+  queuedFor(itemId: string, kind: CaptureKind): QueuedCapture | null {
+    return this.queuedCaptures.find((c) => c.itemId === itemId && c.kind === kind) || null;
+  }
+  async refreshQueued() {
+    const auditId = this.auditId;
+    const list = auditId ? await this.captureQueue().list(auditId) : [];
+    if (auditId === this.auditId) this.queuedCaptures = list;
+    this.cdr?.markForCheck();
+  }
+  /** Keeps a capture on this device. False when this browser cannot, so the caller reports the failure. */
+  private async keepForLater(point: Point, kind: CaptureKind, file: Blob, filename: string, fields: Record<string, string>) {
+    try {
+      await this.captureQueue().add({ auditId: this.auditId, itemId: point.id, kind, file, filename, fields });
+      await this.refreshQueued();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  /** Shows a capture that has now reached the server, if its audit is the one on screen. */
+  private showSent(entry: QueuedCapture, saved: any) {
+    if (entry.auditId !== this.auditId || !saved) return;
+    if (entry.kind === 'voice') {
+      this.voiceNotes[entry.itemId] = saved;
+      return;
+    }
+    this.documentsChanged++;
+    this.evidence[entry.itemId] = saved.filename;
+    this.evidenceFacts[entry.itemId] = saved;
+    // A brief typed since the capture was queued is the auditor's newer text: leave it.
+    if (saved.artifact_brief !== undefined && !this.briefUnsaved(entry.itemId)) {
+      this.artifactBriefs[entry.itemId] = saved.artifact_brief;
+      this.savedBriefs[entry.itemId] = saved.artifact_brief;
+    }
+  }
+  /** Uploads what is waiting on this device, for every audit of this auditor. */
+  async sendQueued(retryRefused = false) {
+    const queue = this.captureQueue();
+    if (this.sendingQueued || !queue.available || !(await queue.list()).length) return;
+    this.sendingQueued = true;
+    this.cdr?.markForCheck();
+    try {
+      const result = await queue.flush(async (entry) => {
+        const form = new FormData();
+        form.append('file', entry.file, entry.filename);
+        for (const [name, value] of Object.entries(entry.fields)) form.append(name, value);
+        const saved = await firstValueFrom(
+          this.http.post<any>(
+            `${this.base}/${entry.auditId}/points/${encodeURIComponent(entry.itemId)}/${entry.kind === 'voice' ? 'voice-note' : 'evidence'}`,
+            form,
+          ),
+        );
+        this.showSent(entry, saved);
+      }, retryRefused);
+      const sent = result.sent.length;
+      if (sent)
+        this.message =
+          `${sent} capture${sent === 1 ? '' : 's'} kept on this device ${sent === 1 ? 'was' : 'were'} uploaded.` +
+          (result.waiting ? ` ${result.waiting} still waiting for a connection.` : '');
+      if (result.refused.length && retryRefused)
+        this.error = `${result.refused.length} capture${result.refused.length === 1 ? ' was' : 's were'} not accepted by the server. The reason is shown on the point.`;
+    } finally {
+      this.sendingQueued = false;
+      await this.refreshQueued();
+    }
+  }
+  async discardQueued(entry: QueuedCapture) {
+    if (!window.confirm(`Discard ${entry.filename}? It was never uploaded and cannot be recovered.`)) return;
+    await this.captureQueue().discard(entry.key);
+    await this.refreshQueued();
+  }
   /** When and where each onsite artifact was captured, as the auditor's device reported it. */
   evidenceFacts: Record<string, CaptureFacts> = {};
   siteCheckins: Array<CaptureFacts & { id: string; user_name?: string | null }> = [];
@@ -369,6 +452,7 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
     this.aiEpoch++;
   }
   ngOnDestroy() {
+    if (typeof window !== 'undefined') window.removeEventListener('online', this.onOnline);
     this.stopAiPoll();
     this.resetFieldState();
   }
@@ -385,6 +469,7 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
     this.recordingFor = '';
     this.checkingIn = false;
     this.fieldRun++;
+    this.queuedCaptures = [];
   }
   /** Moves on whenever the audit on screen changes; work started before then is dropped. */
   private fieldRun = 0;
@@ -468,13 +553,22 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
       const form = new FormData();
       form.append('file', clip.file);
       form.append('durationS', String(clip.seconds));
-      this.voiceNotes[point.id] = await firstValueFrom(
-        this.http.post<any>(
-          `${this.base}/${this.auditId}/points/${encodeURIComponent(point.id)}/voice-note`,
-          form,
-        ),
-      );
-      this.message = 'Voice note saved.';
+      try {
+        this.voiceNotes[point.id] = await firstValueFrom(
+          this.http.post<any>(
+            `${this.base}/${this.auditId}/points/${encodeURIComponent(point.id)}/voice-note`,
+            form,
+          ),
+        );
+        this.message = 'Voice note saved.';
+      } catch (e) {
+        if (
+          !neverReachedServer(e) ||
+          !(await this.keepForLater(point, 'voice', clip.file, clip.file.name, { durationS: String(clip.seconds) }))
+        )
+          throw e;
+        this.message = 'No connection. The voice note is kept on this device and will upload when the connection returns.';
+      }
     } catch (e) {
       this.fail(e);
     } finally {
@@ -718,11 +812,14 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
       !this.dirty.size &&
       !this.hasUnsavedReviewRemarks &&
       !this.hasUnsavedBriefs &&
+      // A capture still on this device would be refused once the audit is submitted.
+      !this.queuedCaptures?.length &&
       this.items.length > 0 &&
       this.completed === this.items.length
     );
   }
   async ngOnInit() {
+    if (typeof window !== 'undefined') window.addEventListener('online', this.onOnline);
     try {
       const [catalogue, assignments] = await Promise.all([
         firstValueFrom(this.http.get<any>(`${this.base}/catalogue`)),
@@ -852,6 +949,8 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
       this.siteCheckins = data.siteCheckins || [];
       this.voiceNotes = {};
       for (const v of data.voiceNotes || []) this.voiceNotes[v.item_id] = v;
+      // Anything this device still holds for this auditor is tried now.
+      void this.refreshQueued?.().then(() => this.sendQueued());
       for (const e of data.evidence) {
         this.evidence[e.item_id] = e.filename;
         this.evidenceFacts[e.item_id] = e;
@@ -945,8 +1044,14 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
     }
     const form = new FormData();
     form.append('file', file);
+    // The same fields are kept beside the file if it has to wait for a connection.
+    const fields: Record<string, string> = {};
+    const field = (name: string, value: string) => {
+      form.append(name, value);
+      fields[name] = value;
+    };
     if (this.artifactBriefs[point.id]?.trim()) {
-      form.append('artifactBrief', this.artifactBriefs[point.id].trim());
+      field('artifactBrief', this.artifactBriefs[point.id].trim());
     }
     this.busy = true;
     this.error = '';
@@ -954,13 +1059,13 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
     try {
       if (this.physical) {
         // The moment the auditor chose the file, by this device's clock.
-        form.append('capturedAt', new Date().toISOString());
+        field('capturedAt', new Date().toISOString());
         const position = await this.locate(6000);
         located = !!position;
         if (position) {
-          form.append('latitude', String(position.latitude));
-          form.append('longitude', String(position.longitude));
-          if (position.accuracyM !== null) form.append('accuracyM', String(position.accuracyM));
+          field('latitude', String(position.latitude));
+          field('longitude', String(position.longitude));
+          if (position.accuracyM !== null) field('accuracyM', String(position.accuracyM));
         }
       }
       const result = await firstValueFrom(
@@ -980,7 +1085,10 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
         'Onsite artifact saved.' +
         (located ? '' : ' Its location was not recorded: this device did not give one.');
     } catch (e) {
-      this.fail(e);
+      if (this.physical && neverReachedServer(e) && (await this.keepForLater(point, 'evidence', file, file.name, fields)))
+        this.message =
+          'No connection. The artifact is kept on this device, with the time and place it was captured, and will upload when the connection returns.';
+      else this.fail(e);
     } finally {
       this.busy = false;
       input.value = '';
