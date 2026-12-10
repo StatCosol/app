@@ -144,6 +144,7 @@ const BEFORE: Record<string, string[]> = {
     '/cco/payroll-approvals',
     '/cco/profile',
     '/cco/registers',
+    '/cco/report-quality',
     '/cco/risk-heatmap',
     '/cco/service-package-approvals',
   ],

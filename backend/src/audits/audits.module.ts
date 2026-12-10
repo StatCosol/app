@@ -11,6 +11,7 @@ import {
 import { StatutoryAuditEntryService } from './statutory-audit-entry.service';
 import { AuditFieldworkController } from './audit-fieldwork.controller';
 import { AuditActionApprovalController } from './audit-action-approval.controller';
+import { AuditReportQaController } from './audit-report-qa.controller';
 import { AuditFieldworkService } from './audit-fieldwork.service';
 import { PayrollDocumentReconciliationModule } from '../payroll-reconciliation/payroll-document-reconciliation.module';
 import { Module, forwardRef } from '@nestjs/common';
@@ -96,6 +97,7 @@ import {
     StatutoryAuditEntryController,
     AuditeeStatutoryAuditEntryController,
     AuditActionApprovalController,
+    AuditReportQaController,
     AuditFieldworkController,
     AuditFollowUpsController,
     AuditEntryController,
