@@ -21,3 +21,6 @@ h2 { font-size: 16px; margin: 0 0 4px; }
 .warn { background: #fdf3d8; border-radius: 8px; padding: 8px 10px; color: #5c3d00; }
 .ok { color: #17603f; }
 .error { color: #8a1c12; }
+.visits { border: 1px solid #d5e0dc; border-radius: 12px; padding: 12px 16px; background: #fff; display: grid; gap: 6px; overflow-wrap: anywhere; }
+.visits ul { margin: 0; padding-left: 18px; font-size: 14px; }
+button.link { background: none; border: 0; padding: 0 4px; color: #0b5c4d; text-decoration: underline; font: inherit; cursor: pointer; min-height: 24px; }

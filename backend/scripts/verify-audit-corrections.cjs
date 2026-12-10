@@ -192,7 +192,8 @@ async function main() {
     CREATE TABLE audit_observations(id uuid PRIMARY KEY,audit_id uuid,category_id uuid,sequence_number int,observation text,clause text,risk text,status text,recommendation text,consequences text,compliance_requirements text,elaboration text,evidence_file_paths text,created_at timestamptz);
     CREATE TABLE audit_item_evidence(id uuid,item_id uuid,file_name text,uploaded_role text,revision int,description text,location text,created_at timestamptz);
     CREATE TABLE audit_entry_answers(audit_id uuid,item_id text,answer text,status text,remarks text);
-    CREATE TABLE audit_entry_evidence(audit_id uuid,item_id text,filename text);
+    CREATE TABLE audit_entry_evidence(audit_id uuid,item_id text,filename text,captured_at timestamptz,latitude double precision,longitude double precision,accuracy_m integer);
+    CREATE TABLE audit_entry_voice_notes(audit_id uuid,item_id text,duration_s integer);
     CREATE TABLE audit_entry_documents(audit_id uuid,item_id text,filename text,revision int,review_status text);
   `);
   await ds.query(readFileSync(join(__dirname,'../migrations/20261128_audit_report_publications.sql'),'utf8'));
