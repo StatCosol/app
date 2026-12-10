@@ -127,6 +127,47 @@ describe('Auditor action dashboard', () => {
     expect(fixture.componentInstance.count('OVERDUE')).toBe(0);
     expect(fixture.componentInstance.dueLabel({ ...audit, dueDate: '2026-12-01', deadlineActionable: false })).toBe('Awaiting review');
   });
+  it('drills down client > schedule > unit > vendor or category, straight to the work', () => {
+    const statutory = { kind: 'STATUTORY', text: '3 points pending', tab: 'statutory', button: 'Continue statutory checklist' };
+    load([
+      audit,
+      { ...audit, auditId: 'audit-b', auditCode: 'AUD-200', contractorName: 'Second Vendor', dueDate: '2026-12-01' },
+      { ...audit, auditId: 'audit-c', auditCode: 'AUD-300', auditType: 'FACTORY', contractorName: null, branchId: 'b2', branchName: 'Unit 2', dueDate: '2026-12-20', actions: [statutory, audit.actions[0]] },
+      { ...audit, auditId: 'audit-d', auditCode: 'AUD-400', clientId: 'c2', clientName: 'Another Client', scheduleId: null, scheduleTitle: null },
+    ]);
+    const c = fixture.componentInstance;
+    expect(c.tree.map((x) => [x.name, x.count, x.overdue])).toEqual([
+      ['Another Client', 1, 0],
+      ['Example Client', 3, 1],
+    ]);
+    const example = c.tree[1];
+    expect(example.schedules.map((s) => [s.label, s.count])).toEqual([['November review', 3]]);
+    expect(example.schedules[0].units.map((u) => [u.label, u.targets.map((t) => t.label)])).toEqual([
+      ['Plant', ['Example Vendor', 'Second Vendor']],
+      ['Unit 2', ['Factory']],
+    ]);
+    // No schedule on the audit: the period stands in for it.
+    expect(c.tree[0].schedules[0].label).toBe('Period 2026-11');
+    expect(c.ageing(c.items[0])).toBe('soon');
+    expect(c.ageing(c.items[1])).toBe('late');
+    expect(c.ageing(c.items[2])).toBe('ok');
+
+    fixture.nativeElement.querySelector('[data-testid=view-by-client]').click();
+    fixture.detectChanges();
+    const tree = fixture.nativeElement.querySelector('[data-testid=drilldown]');
+    expect(tree.querySelectorAll('.drill-client')).toHaveLength(2);
+    expect(fixture.nativeElement.querySelector('.audit-card')).toBeNull();
+    const links = [...tree.querySelectorAll('a')].map((l: any) => l.getAttribute('href'));
+    expect(links.some((h) => h.includes('/auditor/entry') && h.includes('auditId=audit-c'))).toBe(true);
+    expect(links.some((h) => h.includes('/auditor/audits/audit-b/workspace') && h.includes('tab=corrected'))).toBe(true);
+
+    // A card narrows the tree, and its row opens the work that card is about.
+    c.select('CORRECTION');
+    expect(c.tree[1].schedules[0].units[1].targets[0].action.kind).toBe('CORRECTION');
+    c.select('STATUTORY');
+    expect(c.tree.map((x) => x.name)).toEqual(['Example Client']);
+    expect(c.tree[0].count).toBe(1);
+  });
   it('filters by vendor and does not mix clients', () => {
     load();
     fixture.componentInstance.search = 'other';

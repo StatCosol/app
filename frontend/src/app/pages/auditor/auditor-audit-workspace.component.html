@@ -10,8 +10,12 @@
 }
   </header>
   <app-audit-context [audit]="audit" />
-  @if (hasAuditContext) { <section class="card"><h2>{{ auditMode === 'OFFLINE' ? 'Offline site audit' : 'Online document audit' }}</h2>
+  @if (hasAuditContext) { <section class="card" data-testid="audit-mode-card"><h2>{{ auditMode === 'OFFLINE' ? (statutoryInUse ? 'Physical / Manual onsite audit' : 'Offline site audit') : 'Online document audit' }}</h2>
+    @if (statutoryInUse) {
+    <p>{{ auditMode === 'OFFLINE' ? 'Inspect the documents on site. On each statutory point record your remarks, upload the artifact and brief what it shows. AI checks the artifact and brief and drafts remarks; you check each point.' : 'The auditee uploads a document against each statutory point. AI scrutinises each upload and drafts remarks; you check each point and accept the document or ask for a re-upload.' }} The statutory checklist is this audit's checklist, and you submit once from Finish Audit.</p>
+    } @else {
     <p>{{ auditMode === 'OFFLINE' ? 'Complete the applicable checklist, attach site artifacts to each point and enter brief remarks. AI drafts answers for your review.' : 'Review the uploaded documents mapped to each checklist point, verify AI suggestions and record your decision and remarks.' }} Submit the completed assessment for CRM approval and score/report publication.</p>
+    }
   </section> }
 
   <!-- Phase 4: Publish preliminary findings dialog -->
@@ -98,7 +102,7 @@
       </article>
       <article class="summary-card summary-card--warn">
         <span class="label">Pending Decisions</span>
-        <strong>{{ pendingReviewCount + (checklistSummary.pending || 0) }}</strong>
+        <strong>{{ pendingReviewCount + checklistOutstanding }}</strong>
         <span class="sub">{{ reviewedDocumentCount }} of {{ auditDocuments.length }} files reviewed</span>
       </article>
       <article class="summary-card summary-card--warn">
@@ -126,7 +130,7 @@
 
     <section class="card workspace-focus">
       <div>
-        <div class="workspace-focus__eyebrow">Recommended next step · {{ formatLabel(auditDetail.status) }} · {{ pendingReviewCount + (checklistSummary.pending || 0) }} pending</div>
+        <div class="workspace-focus__eyebrow">Recommended next step · {{ formatLabel(auditDetail.status) }} · {{ pendingReviewCount + checklistOutstanding }} pending</div>
         <h2>{{ currentFocus.title }}</h2>
         <p>{{ currentFocus.detail }}</p>
       </div>
