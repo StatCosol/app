@@ -268,6 +268,8 @@ export class AuditorCrossRegisterCheckComponent implements OnChanges, OnDestroy 
   private cdr = inject(ChangeDetectorRef);
   @Input() auditId = '';
   @Input() readonly = false;
+  /** Changes whenever a document of the audit is added, replaced or refreshed. */
+  @Input() documentsChanged = 0;
   /** A document of a finding was clicked: the checklist shows that point. */
   @Output() openPoint = new EventEmitter<string>();
   view: CrossCheckView | null = null;
@@ -283,7 +285,12 @@ export class AuditorCrossRegisterCheckComponent implements OnChanges, OnDestroy 
   }
 
   ngOnChanges(changes: SimpleChanges) {
-    if (!changes['auditId']) return;
+    if (!changes['auditId']) {
+      // Same audit, different documents: the count, the button and the
+      // out-of-date warning are read again; the result on screen stays.
+      if (changes['documentsChanged'] && this.auditId) void this.load();
+      return;
+    }
     this.stop();
     this.epoch++;
     this.view = null;

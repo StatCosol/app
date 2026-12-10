@@ -367,7 +367,11 @@ export class StatutoryEntryCrossCheckService {
           source.note = 'The file is no longer on this point.';
           continue;
         }
-        const read = await readDocumentContent(content);
+        // The reader fits the text to the budget itself: a long register keeps
+        // its closing pages (totals, signatures) and says which pages it left out.
+        const read = await readDocumentContent(content, undefined, {
+          maxChars: TEXT_PER_DOCUMENT,
+        });
         if (read.mode === 'NONE') {
           source.read = 'UNREADABLE';
           source.note = read.reason;
@@ -392,11 +396,9 @@ export class StatutoryEntryCrossCheckService {
           source.read = 'TEXT';
           source.note = read.partial
             ? `Only part of the document was read (${read.partial}).`
-            : read.text.length > TEXT_PER_DOCUMENT
-              ? 'Only the first part of the document was read.'
-              : '';
+            : '';
           parts.push(
-            `Document ${source.number}: ${source.filename}\nUploaded for: ${source.head || 'a checklist point'}${point?.relevantForm ? ` (${point.relevantForm})` : ''}\nContent:\n${read.text.slice(0, TEXT_PER_DOCUMENT)}`,
+            `Document ${source.number}: ${source.filename}\nUploaded for: ${source.head || 'a checklist point'}${point?.relevantForm ? ` (${point.relevantForm})` : ''}\nContent:\n${read.text}`,
           );
         }
       }

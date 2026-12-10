@@ -399,4 +399,22 @@ describe('Statutory audit entry: cross-register check', () => {
       expect.objectContaining({ state: 'NONE', available: 0 }),
     );
   });
+
+  it('asks the reader to fit each document to the check budget, so closing pages are kept', async () => {
+    readContent.mockImplementation(async () => ({
+      mode: 'TEXT',
+      text: 'Muster roll, total workers 140',
+      pages: 40,
+      partial: 'pages 1-6 and 39-40 of 40',
+    }));
+    await service.run(auditor, 'audit');
+    await settle();
+    expect(readContent).toHaveBeenCalledTimes(3);
+    for (const call of readContent.mock.calls)
+      expect(call[2]).toEqual({ maxChars: 6000 });
+    const view: any = await service.read(auditor, 'audit');
+    expect(view.sources[0].note).toBe(
+      'Only part of the document was read (pages 1-6 and 39-40 of 40).',
+    );
+  });
 });

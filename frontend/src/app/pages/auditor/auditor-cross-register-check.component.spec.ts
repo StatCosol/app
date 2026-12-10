@@ -65,6 +65,25 @@ describe('Cross-register check panel', () => {
     expect(button().textContent).toContain('Run cross-register check');
   });
 
+  it('reads the panel again when a document of the same audit is added or replaced', async () => {
+    await open({ ...base, available: 1 });
+    expect(button().disabled).toBe(true);
+    // The auditor uploads a second artifact: the page counts the change.
+    fixture.componentRef.setInput('documentsChanged', 1);
+    fixture.detectChanges();
+    http.expectOne((r) => r.method === 'GET' && r.url.endsWith('/audit-1/cross-check')).flush({ ...base, available: 2 });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(button().disabled).toBe(false);
+    // A finished check whose document is then replaced shows as out of date.
+    fixture.componentRef.setInput('documentsChanged', 2);
+    fixture.detectChanges();
+    http.expectOne((r) => r.method === 'GET' && r.url.endsWith('/audit-1/cross-check')).flush({ ...ready, stale: true });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(text()).toContain('Headcount differs');
+    expect(el().querySelector('[data-testid=cross-check-stale]')).not.toBeNull();
+  });
   it('explains why the check cannot run', async () => {
     await open({ ...base, available: 1 });
     expect(button().disabled).toBe(true);

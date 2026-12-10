@@ -79,6 +79,8 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
   drafts: Record<string, Answer> = {};
   saved: Record<string, Answer> = {};
   evidence: Record<string, string> = {};
+  /** Counts every change to the audit's artifacts and documents, for the cross-register panel. */
+  documentsChanged = 0;
   artifactBriefs: Record<string, string> = {};
   /** The brief as the server holds it, to tell an edited brief from a saved one. */
   savedBriefs: Record<string, string> = {};
@@ -691,6 +693,7 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
         ),
       );
       this.evidence[point.id] = result.filename;
+      this.documentsChanged++;
       if (result.artifact_brief !== undefined) {
         this.artifactBriefs[point.id] = result.artifact_brief;
         this.savedBriefs[point.id] = result.artifact_brief;
@@ -808,6 +811,7 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
     try {
       const data = await firstValueFrom(this.http.get<any>(`${this.base}/${this.auditId}`));
       const previousDocuments = this.documents;
+      this.documentsChanged++;
       const previousRemarks = this.reviewRemarks;
       this.documents = {};
       this.reviewRemarks = {};
