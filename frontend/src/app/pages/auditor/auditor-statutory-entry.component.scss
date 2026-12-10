@@ -467,3 +467,11 @@ legend {
   margin: 8px 0 0;
   font-size: 14px;
 }
+
+.bulk-accept {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+}

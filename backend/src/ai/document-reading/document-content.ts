@@ -15,6 +15,7 @@ import { PDFParse } from 'pdf-parse';
 import { runLocalOcr } from '../../payroll-reconciliation/local-ocr';
 import type { OcrPage } from '../../payroll-reconciliation/ocr-table';
 import { runLocalSheetReader, WorkbookPreview } from './local-sheet-reader';
+import { maskIdentityNumbers } from '../../common/identity-mask';
 
 export type ExtractionMode = 'TEXT' | 'OCR' | 'VISION' | 'NONE';
 
@@ -254,10 +255,30 @@ export function fitSheets(
   };
 }
 
+/**
+ * Reads a file for the model. Aadhaar and bank account numbers in the text
+ * are masked to their last four digits unless the caller asks to keep them:
+ * a review needs to know a number is present, not the number. A scan sent as
+ * an image cannot be masked this way.
+ */
 export async function readDocumentContent(
   buffer: Buffer,
   readers: ContentReaders = defaultReaders,
-  opts: { maxChars?: number } = {},
+  opts: { maxChars?: number; keepIdentityNumbers?: boolean } = {},
+): Promise<DocumentContent> {
+  const content = await readContent(buffer, readers, opts);
+  if (
+    opts.keepIdentityNumbers ||
+    (content.mode !== 'TEXT' && content.mode !== 'OCR')
+  )
+    return content;
+  return { ...content, text: maskIdentityNumbers(content.text) };
+}
+
+async function readContent(
+  buffer: Buffer,
+  readers: ContentReaders,
+  opts: { maxChars?: number },
 ): Promise<DocumentContent> {
   const maxChars = opts.maxChars ?? MAX_TEXT_CHARS;
   if (!buffer?.length) return { mode: 'NONE', reason: 'Empty file' };

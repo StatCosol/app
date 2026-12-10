@@ -171,6 +171,51 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
   get completed() {
     return Object.keys(this.saved).length;
   }
+  /** Latest auditee documents nobody has accepted or sent back yet. */
+  get documentsWaiting(): any[] {
+    return Object.values(this.documents).filter((d: any) => d.review_status === 'PENDING');
+  }
+  confirmingBulkAccept = false;
+  /**
+   * Accept every waiting document in one step. The server accepts only those
+   * still unchanged since this screen read them and names the rest.
+   */
+  async acceptWaitingDocuments() {
+    const waiting = this.documentsWaiting;
+    this.confirmingBulkAccept = false;
+    if (!waiting.length || this.readonly) return;
+    this.busy = true;
+    this.error = '';
+    try {
+      const result = await firstValueFrom(
+        this.http.post<{
+          accepted: Array<{ item_id: string; documentId: string; version: number }>;
+          skipped: Array<{ documentId: string; reason: string }>;
+        }>(`${this.base}/${this.auditId}/documents/bulk-accept`, {
+          documents: waiting.map((d: any) => ({ documentId: d.id, version: d.review_version })),
+        }),
+      );
+      for (const a of result.accepted) {
+        const d = this.documents[a.item_id];
+        if (!d || d.id !== a.documentId) continue;
+        d.review_status = 'APPROVED';
+        d.review_version = a.version;
+        delete this.saved[a.item_id];
+        this.dirty.add(a.item_id);
+      }
+      const n = result.accepted.length;
+      const left = result.skipped.length;
+      this.message =
+        `${n} document${n === 1 ? '' : 's'} accepted. Save each compliance point to record your conclusion.` +
+        (left
+          ? ` ${left} ${left === 1 ? 'was' : 'were'} left as ${left === 1 ? 'it' : 'they'} changed meanwhile; refresh auditee documents to see ${left === 1 ? 'it' : 'them'}.`
+          : '');
+    } catch (e) {
+      this.fail(e);
+    } finally {
+      this.busy = false;
+    }
+  }
   get hasUnsavedReviewRemarks() {
     return Object.entries(this.documents).some(
       ([id, document]) =>

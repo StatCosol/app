@@ -14,10 +14,12 @@ import { AccessScopeService, ReqUser } from '../access/access-scope.service';
 import { AiCoreService } from '../ai/ai-core.service';
 import { readDocumentContent } from '../ai/document-reading/document-content';
 import { AuditEntity } from './entities/audit.entity';
+import { maskIdentityNumbers } from '../common/identity-mask';
 import { actualAuditSql } from '../common/actual-records';
 import { fieldworkBlocksSubmission } from './audit-fieldwork-report';
 import {
   AiScrutinyAuditEntryDto,
+  BulkAcceptDocumentsDto,
   ConfigureAuditEntryDto,
   ReviewAuditEntryDocumentDto,
   SaveAuditEntryDto,
@@ -972,17 +974,26 @@ export class StatutoryAuditEntryService {
         itemId,
         sourceFile,
         suggestedStatus,
-        suggestedAnswer: String(parsed.suggestedAnswer || '')
-          .trim()
-          .slice(0, 4000),
-        suggestedRemarks: String(parsed.suggestedRemarks || '')
-          .trim()
-          .slice(0, 10000),
+        // A scan goes to the model as an image, unmasked. What the model
+        // writes back from it must not carry an identity number into remarks
+        // that reach the report and the client.
+        suggestedAnswer: maskIdentityNumbers(
+          String(parsed.suggestedAnswer || '')
+            .trim()
+            .slice(0, 4000),
+        ),
+        suggestedRemarks: maskIdentityNumbers(
+          String(parsed.suggestedRemarks || '')
+            .trim()
+            .slice(0, 10000),
+        ),
         documentFeedback:
           mode === 'ONLINE'
-            ? String(parsed.documentFeedback || '')
-                .trim()
-                .slice(0, 4000)
+            ? maskIdentityNumbers(
+                String(parsed.documentFeedback || '')
+                  .trim()
+                  .slice(0, 4000),
+              )
             : '',
         confidence,
         limitation,
@@ -1314,6 +1325,68 @@ export class StatutoryAuditEntryService {
         status: dto.status,
         version: document.review_version + 1,
       };
+    });
+  }
+  /**
+   * Accept several auditee documents in one step. Each is accepted only if it
+   * is still the latest version of its point, still waiting for review, and
+   * unchanged since the auditor's screen read it; the rest are reported back,
+   * not failed, so one stale row does not undo the others.
+   */
+  async acceptDocuments(
+    user: ReqUser,
+    id: string,
+    dto: BulkAcceptDocumentsDto,
+  ) {
+    return this.ds.transaction(async (em) => {
+      await this.editable(user, id, em);
+      const latest = await this.latestDocuments(id, em);
+      const accepted: Array<{
+        item_id: string;
+        documentId: string;
+        version: number;
+      }> = [];
+      const skipped: Array<{ documentId: string; reason: string }> = [];
+      const seen = new Set<string>();
+      for (const wanted of dto.documents) {
+        if (seen.has(wanted.documentId)) continue;
+        seen.add(wanted.documentId);
+        const document = latest.find((d) => d.id === wanted.documentId);
+        if (!document) {
+          skipped.push({
+            documentId: wanted.documentId,
+            reason: 'A newer version was uploaded',
+          });
+          continue;
+        }
+        if (document.review_version !== wanted.version) {
+          skipped.push({
+            documentId: wanted.documentId,
+            reason: 'It was reviewed in the meantime',
+          });
+          continue;
+        }
+        if (document.review_status !== 'PENDING') {
+          skipped.push({
+            documentId: wanted.documentId,
+            reason:
+              document.review_status === 'APPROVED'
+                ? 'It is already accepted'
+                : 'A re-upload was requested for it',
+          });
+          continue;
+        }
+        await em.query(
+          `UPDATE audit_entry_documents SET review_status='APPROVED',review_version=review_version+1,reviewed_by=$3,reviewed_at=now() WHERE audit_id=$1 AND id=$2`,
+          [id, document.id, user.userId],
+        );
+        accepted.push({
+          item_id: document.item_id,
+          documentId: document.id,
+          version: document.review_version + 1,
+        });
+      }
+      return { accepted, skipped };
     });
   }
   async documentFile(user: ReqUser, id: string, documentId: string) {

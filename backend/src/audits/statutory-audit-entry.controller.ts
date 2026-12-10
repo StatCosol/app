@@ -24,6 +24,7 @@ import { assertSafeFile, makeSafeUploadOptions } from '../common/safe-upload';
 import { StatutoryAuditEntryService } from './statutory-audit-entry.service';
 import {
   AiScrutinyAuditEntryDto,
+  BulkAcceptDocumentsDto,
   ChangeAuditEntryScopeDto,
   ConfigureAuditEntryDto,
   ReviewAuditEntryDocumentDto,
@@ -77,6 +78,13 @@ export class StatutoryAuditEntryController {
     @Body() dto: ReviewAuditEntryDocumentDto,
   ) {
     return this.entry.reviewDocument(user, id, documentId, dto);
+  }
+  @Post(':id/documents/bulk-accept') acceptDocuments(
+    @CurrentUser() user: ReqUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: BulkAcceptDocumentsDto,
+  ) {
+    return this.entry.acceptDocuments(user, id, dto);
   }
   @Get(':id/documents/:documentId') async document(
     @CurrentUser() user: ReqUser,

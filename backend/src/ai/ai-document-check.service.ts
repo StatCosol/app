@@ -332,6 +332,8 @@ export class AiDocumentCheckService {
       if (buffer && aiReady)
         content = await readDocumentContent(buffer, this.readers, {
           maxChars: CHECK_TEXT_CHARS,
+          // Unchanged here: this check may be asked about the number itself.
+          keepIdentityNumbers: true,
         });
       const partial =
         content.mode === 'TEXT' || content.mode === 'OCR'

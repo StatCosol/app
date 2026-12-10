@@ -315,3 +315,48 @@ describe('readDocumentContent: long documents', () => {
     );
   });
 });
+
+describe('readDocumentContent and identity numbers', () => {
+  const row =
+    'Ravi Kumar, Aadhaar 2341 2341 2346, A/c No: 50100123456789, UAN 100234567891, wages 18,500. ';
+  it('masks Aadhaar and bank account numbers in the text given to the model', async () => {
+    const c = await readDocumentContent(
+      PDF,
+      readers({
+        pdfText: jest.fn().mockResolvedValue({ text: row.repeat(3), total: 1 }),
+      }),
+    );
+    expect(c.mode).toBe('TEXT');
+    if (c.mode !== 'TEXT') return;
+    expect(c.text).toContain('Aadhaar XXXX XXXX 2346');
+    expect(c.text).toContain('A/c No: XXXXXXXXXX6789');
+    expect(c.text).not.toContain('2341 2341 2346');
+    expect(c.text).not.toContain('50100123456789');
+    // What an audit compares is still there.
+    expect(c.text).toContain('UAN 100234567891');
+    expect(c.text).toContain('wages 18,500');
+  });
+  it('masks the text read from a scan as well', async () => {
+    const c = await readDocumentContent(
+      PDF,
+      readers({
+        pdfText: jest.fn().mockResolvedValue({ text: '', total: 1 }),
+        ocr: jest.fn().mockResolvedValue([{ text: row.repeat(2) }]),
+      }),
+    );
+    expect(c.mode).toBe('OCR');
+    if (c.mode !== 'OCR') return;
+    expect(c.text).toContain('XXXX XXXX 2346');
+    expect(c.text).not.toContain('50100123456789');
+  });
+  it('keeps the numbers only for a caller that asks for them', async () => {
+    const c = await readDocumentContent(
+      PDF,
+      readers({
+        pdfText: jest.fn().mockResolvedValue({ text: row.repeat(3), total: 1 }),
+      }),
+      { keepIdentityNumbers: true },
+    );
+    expect(c.mode === 'TEXT' && c.text).toContain('2341 2341 2346');
+  });
+});
