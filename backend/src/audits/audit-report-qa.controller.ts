@@ -79,11 +79,13 @@ export class AuditReportQaController {
     // The review is saved. A notice that fails to send must not undo it or
     // invite a second submission.
     const notice = qaNotice(result);
-    const recipients = [
-      ...new Set([result.report.auditorId, result.report.crmId]),
-    ].filter((id): id is string => !!id);
-    let notified = 0;
-    for (const to of recipients) {
+    // Reported per person: a recall request that reached only the auditor must
+    // not read to the CCO as if the CRM had been told as well.
+    const send = async (
+      to: string | null,
+      who: string,
+    ): Promise<'SENT' | 'FAILED' | 'NONE'> => {
+      if (!to) return 'NONE';
       try {
         await this.notifications.notifyUser(
           to,
@@ -96,13 +98,28 @@ export class AuditReportQaController {
           },
           { fromUserId: user.userId, fromRole: 'CCO' },
         );
-        notified++;
-      } catch (error) {
+        return 'SENT';
+      } catch {
         this.logger.warn(
-          `Report review ${result.id} saved; notice to one recipient failed`,
+          `Report review ${result.id} saved; notice to the ${who} failed`,
         );
+        return 'FAILED';
       }
-    }
-    return { id: result.id, verdict: result.verdict, notified };
+    };
+    const { auditorId, crmId } = result.report;
+    const auditor = await send(auditorId, 'auditor');
+    const crm =
+      crmId && crmId === auditorId ? auditor : await send(crmId, 'CRM');
+    const sent = new Set(
+      [auditor === 'SENT' && auditorId, crm === 'SENT' && crmId].filter(
+        Boolean,
+      ),
+    );
+    return {
+      id: result.id,
+      verdict: result.verdict,
+      notified: sent.size,
+      notice: { auditor, crm },
+    };
   }
 }

@@ -85,4 +85,24 @@ describe('CCO report quality review', () => {
     t.c.save(pending);
     expect(t.c.message).toContain('tell the auditor and CRM yourself');
   });
+
+  it('names the person a notice did not reach instead of saying both were told', () => {
+    const t = setup();
+    const told = (notice: any, notified: number) => {
+      t.c.toggle(pending);
+      Object.assign(t.c.card, { citationAccuracy: 2, evidenceClarity: 2, briefProfessionalism: 2, verdict: 'RECALL_REQUESTED', note: 'TEST ONLY recall and correct.' });
+      t.api.ccoReviewReport.mockReturnValueOnce(of({ notified, notice }) as any);
+      t.c.save(pending);
+      return t.c.message;
+    };
+    const partial = told({ auditor: 'SENT', crm: 'FAILED' }, 1);
+    expect(partial).toContain('The auditor has been told.');
+    expect(partial).toContain('The notice to the CRM could not be sent; tell the CRM yourself.');
+    expect(partial).not.toContain('auditor and CRM have been told');
+    expect(told({ auditor: 'SENT', crm: 'SENT' }, 2)).toContain('The auditor and CRM have been told.');
+    expect(told({ auditor: 'FAILED', crm: 'FAILED' }, 0)).toContain('tell the auditor and CRM yourself');
+    const unassigned = told({ auditor: 'SENT', crm: 'NONE' }, 1);
+    expect(unassigned).toContain('The auditor has been told.');
+    expect(unassigned).toContain('This audit has no CRM assigned.');
+  });
 });

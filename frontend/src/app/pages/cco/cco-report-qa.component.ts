@@ -114,13 +114,28 @@ export class CcoReportQaComponent implements OnInit, OnDestroy {
       aiOverrideAccuracy: c.aiOverrideAccuracy, verdict: c.verdict, note: c.note.trim(),
     }).pipe(takeUntil(this.destroy$), finalize(() => { this.busy = false; this.cdr.markForCheck(); })).subscribe({
       next: (result) => {
-        const told = result?.notified ?? 0;
-        this.message = `Review saved for ${row.auditCode || 'the report'}. ` + (told ? 'The auditor and CRM have been told.' : 'No notice could be sent; tell the auditor and CRM yourself.');
+        this.message = `Review saved for ${row.auditCode || 'the report'}. ` + this.whoWasTold(result);
         this.openId = '';
         this.load();
       },
       error: (e) => { this.error = describeApiError(e, 'The review was not saved.'); },
     });
+  }
+
+  /** Names each person the notice did not reach, so the CCO knows whom to tell. */
+  private whoWasTold(result: any): string {
+    const notice = result?.notice;
+    if (!notice) return result?.notified ? 'The auditor and CRM have been told.' : 'No notice could be sent; tell the auditor and CRM yourself.';
+    const people = [{ name: 'auditor', state: notice.auditor }, { name: 'CRM', state: notice.crm }];
+    const names = (state: string) => people.filter((p) => p.state === state).map((p) => p.name).join(' and ');
+    const sent = names('SENT');
+    const failed = names('FAILED');
+    const none = names('NONE');
+    return [
+      sent ? `The ${sent} ${sent.includes(' and ') ? 'have' : 'has'} been told.` : '',
+      failed ? `The notice to the ${failed} could not be sent; tell the ${failed} yourself.` : '',
+      none ? `This audit has no ${none.replace(' and ', ' or ')} assigned.` : '',
+    ].filter(Boolean).join(' ');
   }
 
   private blank(): Scorecard {

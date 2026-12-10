@@ -229,21 +229,29 @@ export async function reportQaDetail(
   reportId: string,
   allowedClientIds: string[],
 ) {
-  const [report] = await db.query(
+  const [row] = await db.query(
     `SELECT r.id AS "reportId", r.audit_id AS "auditId", r.status,
             COALESCE(r.version_no, 1) AS "versionNo", r.report_number AS "reportNumber",
             r.executive_summary AS "executiveSummary", r.scope, r.methodology,
             r.findings, r.recommendations, r.published_date AS "publishedDate",
             r.doc_score AS "docScore", r.obs_score AS "obsScore", r.blended_score AS "score",
+            r.selected_observation_ids AS "selectedObservationIds",
             a.client_id AS "clientId", a.audit_code AS "auditCode"
        FROM audit_reports r
        JOIN audits a ON a.id = r.audit_id
       WHERE r.id = $1`,
     [reportId],
   );
-  if (!report) throw new NotFoundException('Report not found');
-  if (!allowedClientIds.includes(report.clientId))
+  if (!row) throw new NotFoundException('Report not found');
+  if (!allowedClientIds.includes(row.clientId))
     throw new ForbiddenException('Client not in CCO scope');
+  // The published report prints only the observations the auditor selected
+  // (all of them when none were picked). The CCO judges that same list, so
+  // the rule here is the one issued-report.ts renders with.
+  const { selectedObservationIds, ...report } = row;
+  const selected = Array.isArray(selectedObservationIds)
+    ? selectedObservationIds
+    : [];
   const [observations, nonCompliances] = await Promise.all([
     db.query(
       `SELECT o.sequence_number AS "sequenceNumber", o.observation, o.risk, o.clause,
@@ -251,8 +259,9 @@ export async function reportQaDetail(
               o.elaboration, o.recommendation, o.status
          FROM audit_observations o
         WHERE o.audit_id = $1
+          AND ($2::uuid[] = '{}'::uuid[] OR o.id = ANY($2::uuid[]))
         ORDER BY o.sequence_number NULLS LAST, o.created_at`,
-      [report.auditId],
+      [report.auditId, selected],
     ),
     db.query(
       `SELECT nc.document_name AS "documentName", nc.remark, nc.status,

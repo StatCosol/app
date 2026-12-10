@@ -3,7 +3,12 @@ import {
   ConflictException,
   ForbiddenException,
 } from '@nestjs/common';
-import { qaNotice, recordReportQa, reportQaQueue } from './audit-report-qa';
+import {
+  qaNotice,
+  recordReportQa,
+  reportQaDetail,
+  reportQaQueue,
+} from './audit-report-qa';
 
 describe('CCO report quality review', () => {
   const cco = { userId: 'cco-1', roleCode: 'CCO' };
@@ -133,5 +138,43 @@ describe('CCO report quality review', () => {
     expect(notice.message).toContain('recall the report');
     expect(notice.message).toContain('AI overrides 2');
     expect(notice.message).toContain('Cite the rule number');
+  });
+  it('shows the CCO only the observations the published report printed', async () => {
+    const detail = (selected: unknown) => {
+      db.query.mockImplementation(async (sql: string) =>
+        sql.includes('FROM audit_reports r')
+          ? [
+              {
+                reportId: 'report-1',
+                auditId: 'audit-1',
+                clientId: 'client-1',
+                selectedObservationIds: selected,
+              },
+            ]
+          : [],
+      );
+      return reportQaDetail(db, 'report-1', ['client-1']);
+    };
+    const result: any = await detail(['obs-2']);
+    const [sql, params] = db.query.mock.calls.find(([q]: [string]) =>
+      q.includes('FROM audit_observations'),
+    );
+    expect(sql).toContain(
+      "$2::uuid[] = '{}'::uuid[] OR o.id = ANY($2::uuid[])",
+    );
+    expect(params).toEqual(['audit-1', ['obs-2']]);
+    expect(result).not.toHaveProperty('selectedObservationIds');
+
+    // Nothing picked means the report printed them all.
+    db.query.mockClear();
+    await detail(null);
+    expect(
+      db.query.mock.calls.find(([q]: [string]) =>
+        q.includes('FROM audit_observations'),
+      )[1],
+    ).toEqual(['audit-1', []]);
+    await expect(reportQaDetail(db, 'report-1', ['other'])).rejects.toThrow(
+      ForbiddenException,
+    );
   });
 });
