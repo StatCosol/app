@@ -583,9 +583,62 @@ describe('Statutory audit entry', () => {
       });
       await (svc as any).draftChain;
       expect(ai.complete).toHaveBeenCalledTimes(1);
-      expect(stored().find((p: any[]) => p[2] === 'READY')).toEqual(
+      const ready = stored().find((p: any[]) => p[2] === 'READY');
+      expect(ready).toEqual(
         expect.arrayContaining([point.id, 'READY', 'BULK']),
       );
+      // The queued row already carries the token the finished draft will have.
+      const queuedRow = stored().find((p: any[]) => p.length === 4);
+      expect(queuedRow).toEqual(['audit', point.id, 'BULK', ready[4]]);
+      expect(queuedRow[3]).toMatch(/^ev:\d+:/);
+    });
+    it('shows a queued point as in progress and does not queue it twice', async () => {
+      session.audit_mode = 'ONLINE';
+      documents = [document];
+      const { svc, ai, stored } = withAi(draftReply, (sql) =>
+        sql.startsWith('SELECT item_id,state,origin')
+          ? [
+              {
+                item_id: point.id,
+                state: 'QUEUED',
+                source_token: 'doc:doc-1',
+                updated_at: new Date(),
+              },
+            ]
+          : undefined,
+      );
+      const data: any = await svc.read(auditor, 'audit');
+      expect(data.aiDrafts[0]).toMatchObject({ state: 'QUEUED', stale: false });
+      expect(await svc.scrutinizePending(auditor, 'audit')).toMatchObject({
+        queued: 0,
+        alreadyDrafted: 1,
+      });
+      await (svc as any).draftChain;
+      expect(ai.complete).not.toHaveBeenCalled();
+      expect(stored()).toHaveLength(0);
+    });
+    it('queues an upload with the token of the document just uploaded', async () => {
+      session.audit_mode = 'ONLINE';
+      readContent.mockResolvedValue({ mode: 'TEXT', text: 'Licence valid' });
+      const { svc, stored } = withAi(draftReply, (sql) =>
+        sql.startsWith('INSERT INTO audit_entry_documents') ||
+        sql.startsWith('SELECT id, filename') ||
+        sql.startsWith('SELECT id FROM audit_entry_documents')
+          ? [document]
+          : undefined,
+      );
+      await svc.auditeeUpload(auditee, 'audit', point.id, {
+        originalname: 'licence.pdf',
+        mimetype: 'application/pdf',
+        buffer: Buffer.from('x'),
+      } as any);
+      await (svc as any).draftChain;
+      expect(stored().find((p: any[]) => p.length === 4)).toEqual([
+        'audit',
+        point.id,
+        'UPLOAD',
+        'doc:doc-1',
+      ]);
     });
     it('marks a draft stale once its document is replaced', async () => {
       session.audit_mode = 'ONLINE';

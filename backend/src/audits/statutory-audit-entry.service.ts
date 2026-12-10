@@ -488,7 +488,19 @@ export class StatutoryAuditEntryService {
       );
     const wanted = withSource.filter((i: any) => !fresh(i));
     const queued = wanted.slice(0, BULK_SCRUTINY_LIMIT).map((i: any) => i.id);
-    for (const itemId of queued) await this.markQueued(id, itemId, 'BULK');
+    // The token read() compared the drafts against: a queued row carrying it
+    // reads as in progress, so the page waits for it and a second request
+    // does not queue the same point again.
+    const tokenOf = (itemId: string) =>
+      online
+        ? this.documentSourceToken(
+            data.documents.find((d: any) => d.item_id === itemId),
+          )
+        : this.evidenceSourceToken(
+            data.evidence.find((e: any) => e.item_id === itemId),
+          );
+    for (const itemId of queued)
+      await this.markQueued(id, itemId, 'BULK', tokenOf(itemId));
     this.queueDrafts(id, queued, 'BULK', true);
     return {
       queued: queued.length,
@@ -587,12 +599,39 @@ export class StatutoryAuditEntryService {
     }
   }
 
-  private async markQueued(id: string, itemId: string, origin: DraftOrigin) {
+  /**
+   * Mark a point as waiting for its draft. The row carries the token of the
+   * document or artifact about to be read: without it drafts() would call the
+   * row stale, and a stale row is neither shown as running nor counted as
+   * already asked for.
+   */
+  private async markQueued(
+    id: string,
+    itemId: string,
+    origin: DraftOrigin,
+    token: string,
+  ) {
     await this.ds.query(
-      `INSERT INTO audit_entry_ai_drafts(audit_id,item_id,state,origin) VALUES($1,$2,'QUEUED',$3)
-       ON CONFLICT(audit_id,item_id) DO UPDATE SET state='QUEUED',origin=EXCLUDED.origin,updated_at=now()`,
-      [id, itemId, origin],
+      `INSERT INTO audit_entry_ai_drafts(audit_id,item_id,state,origin,source_token) VALUES($1,$2,'QUEUED',$3,$4)
+       ON CONFLICT(audit_id,item_id) DO UPDATE SET state='QUEUED',origin=EXCLUDED.origin,source_token=EXCLUDED.source_token,updated_at=now()`,
+      [id, itemId, origin, token],
     );
+  }
+
+  /** The point's current source token, read without the file itself. */
+  private async currentSourceToken(session: any, id: string, itemId: string) {
+    if (session.audit_mode === 'ONLINE') {
+      const [doc] = await this.ds.query(
+        'SELECT id FROM audit_entry_documents WHERE audit_id=$1 AND item_id=$2 ORDER BY revision DESC LIMIT 1',
+        [id, itemId],
+      );
+      return this.documentSourceToken(doc);
+    }
+    const [ev] = await this.ds.query(
+      'SELECT artifact_brief, uploaded_at FROM audit_entry_evidence WHERE audit_id=$1 AND item_id=$2',
+      [id, itemId],
+    );
+    return this.evidenceSourceToken(ev);
   }
 
   private async storeDraft(
@@ -673,7 +712,13 @@ export class StatutoryAuditEntryService {
           await this.dropQueued(id, itemId);
           continue;
         }
-        if (!alreadyMarked) await this.markQueued(id, itemId, origin);
+        if (!alreadyMarked)
+          await this.markQueued(
+            id,
+            itemId,
+            origin,
+            await this.currentSourceToken(session, id, itemId),
+          );
         const outcome = await this.draftPoint(session, item, id, {});
         if (!outcome.ok && outcome.code === 'NOT_CONFIGURED') {
           // AI is switched off. An upload must not leave a failure behind for
