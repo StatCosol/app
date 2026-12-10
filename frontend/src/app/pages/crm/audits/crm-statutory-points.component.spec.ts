@@ -100,4 +100,31 @@ describe('CRM statutory points', () => {
     expect((t.api as any).crmVoiceNote).toHaveBeenCalledWith('a1', 'p1');
     expect(t.c.playingFor).toBe(''); expect(t.c.error).toContain('Voice note not found');
   });
+
+  it('plays one voice note at a time when Listen is pressed again before the first download arrives', async () => {
+    const { Subject } = await import('rxjs');
+    const t = setup({ ...base, siteCheckins: [], items: [{ ...point('p1', 1, 'COMPLIED'), voiceNote: { durationS: 5, recordedAt: null } }], queries: [] });
+    const downloads: any[] = [];
+    (t.api as any).crmVoiceNote = vi.fn(() => { const s = new Subject<Blob>(); downloads.push(s); return s; });
+    const players: any[] = [];
+    vi.stubGlobal('Audio', class { onended: any = null; pause = vi.fn(); play = vi.fn(async () => undefined); constructor() { players.push(this); } });
+    const create = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:test');
+    const revoke = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+    try {
+      const item = t.c.data.items[0];
+      t.c.playVoice(item); // Listen
+      t.c.playVoice(item); // Stop
+      t.c.playVoice(item); // Listen again
+      downloads[0].next(new Blob(['a'])); downloads[0].complete();
+      expect(players.length).toBe(0); // the first download is no longer wanted
+      downloads[1].next(new Blob(['b'])); downloads[1].complete();
+      expect(players.length).toBe(1);
+      expect(t.c.playingFor).toBe('p1');
+      t.c.playVoice(item); // Stop
+      expect(players[0].pause).toHaveBeenCalled();
+      expect(t.c.playingFor).toBe('');
+    } finally {
+      create.mockRestore(); revoke.mockRestore(); vi.unstubAllGlobals();
+    }
+  });
 });

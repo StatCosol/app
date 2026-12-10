@@ -36,6 +36,8 @@ export class CrmStatutoryPointsComponent implements OnInit, OnDestroy {
   playingFor = '';
   private player: HTMLAudioElement | null = null;
   private playerUrl = '';
+  /** Moves on at every Listen and Stop, so a download that arrives late is dropped. */
+  private playRun = 0;
   readonly hasPosition = hasPosition;
   readonly positionLabel = positionLabel;
   readonly mapLink = mapLink;
@@ -94,22 +96,25 @@ export class CrmStatutoryPointsComponent implements OnInit, OnDestroy {
     if (same) return;
     this.error = '';
     this.playingFor = item.id;
+    const run = this.playRun;
     this.api.crmVoiceNote(this.auditId, item.id).pipe(takeUntil(this.destroy$), finalize(() => this.cdr.markForCheck())).subscribe({
       next: (blob) => {
-        if (this.playingFor !== item.id) return;
+        if (run !== this.playRun) return;
         this.playerUrl = URL.createObjectURL(blob);
         this.player = new Audio(this.playerUrl);
         this.player.onended = () => { this.stopVoice(); this.cdr.markForCheck(); };
         void this.player.play().catch(() => {
+          if (run !== this.playRun) return;
           this.stopVoice();
           this.error = 'This browser could not play the voice note.';
           this.cdr.markForCheck();
         });
       },
-      error: (e) => { this.stopVoice(); this.error = describeApiError(e, 'The voice note could not be opened.'); },
+      error: (e) => { if (run !== this.playRun) return; this.stopVoice(); this.error = describeApiError(e, 'The voice note could not be opened.'); },
     });
   }
   private stopVoice() {
+    this.playRun++;
     this.player?.pause();
     this.player = null;
     if (this.playerUrl) URL.revokeObjectURL(this.playerUrl);
