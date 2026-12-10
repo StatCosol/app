@@ -1,4 +1,4 @@
-import { Component, HostListener, OnInit, inject, ChangeDetectionStrategy } from '@angular/core';
+import { Component, HostListener, OnDestroy, OnInit, inject, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
@@ -54,7 +54,7 @@ interface Answer {
   changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['./auditor-statutory-entry.component.scss'],
 })
-export class AuditorStatutoryEntryComponent implements OnInit {
+export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
   private http = inject(HttpClient);
   private route = inject(ActivatedRoute);
   private files = inject(ProtectedFileService);
@@ -98,6 +98,17 @@ export class AuditorStatutoryEntryComponent implements OnInit {
     }
   > = {};
   aiLoading = new Set<string>();
+  /** Why AI could not scrutinise a point; cleared when a retry succeeds. */
+  aiFailures: Record<string, { code: string; reason: string; sourceFile: string | null }> = {};
+  /** Points the server is scrutinising in the background right now. */
+  aiQueued = new Set<string>();
+  /** Points that were a non-compliance in an earlier audit of this unit. */
+  repeatNcs: Record<
+    string,
+    { count: number; audit_code: string | null; period_code: string | null; remark: string | null; status: string | null }
+  > = {};
+  private aiPoll: ReturnType<typeof setTimeout> | null = null;
+  private aiPollsLeft = 0;
   dirty = new Set<string>();
   auditeeName = '';
   auditMode = 'PHYSICAL';
@@ -172,7 +183,12 @@ export class AuditorStatutoryEntryComponent implements OnInit {
     return this.items.filter(
       (p) =>
         (!this.category || p.category === this.category) &&
-        (!this.statusFilter || (this.saved[p.id]?.status || 'PENDING') === this.statusFilter) &&
+        (!this.statusFilter ||
+          (this.statusFilter === 'AI_READY'
+            ? this.aiDraftWaiting(p.id)
+            : this.statusFilter === 'AI_FAILED'
+              ? !!this.aiFailures[p.id] && !this.saved[p.id]
+              : (this.saved[p.id]?.status || 'PENDING') === this.statusFilter)) &&
         (!q ||
           `${p.description} ${p.statute} ${p.auditParameter || ''} ${p.head}`
             .toLowerCase()
@@ -239,8 +255,140 @@ export class AuditorStatutoryEntryComponent implements OnInit {
     this.artifactBriefs = {};
     this.savedBriefs = {};
     this.aiScrutiny = {};
+    this.aiFailures = {};
+    this.aiQueued.clear();
+    this.repeatNcs = {};
     this.aiLoading.clear();
+    this.stopAiPoll();
     this.aiEpoch++;
+  }
+  ngOnDestroy() {
+    this.stopAiPoll();
+  }
+  private stopAiPoll() {
+    if (this.aiPoll) clearTimeout(this.aiPoll);
+    this.aiPoll = null;
+  }
+  /** A draft is waiting when AI has written one and the auditor has not saved the point since. */
+  aiDraftWaiting(id: string): boolean {
+    return !!this.aiScrutiny[id] && !this.saved[id];
+  }
+  get aiReadyCount(): number {
+    return this.items.filter((p) => this.aiDraftWaiting(p.id)).length;
+  }
+  get aiFailedCount(): number {
+    return this.items.filter((p) => !!this.aiFailures[p.id] && !this.saved[p.id]).length;
+  }
+  /** Unanswered points that have a document (online) or an artifact (physical) for AI to read. */
+  get aiScrutinisable(): number {
+    const online = this.session?.audit_mode === 'ONLINE';
+    return this.items.filter(
+      (p) =>
+        !this.saved[p.id] &&
+        !this.aiDraftWaiting(p.id) &&
+        !this.aiQueued.has(p.id) &&
+        (online ? !!this.documents[p.id] : !!this.evidence[p.id]),
+    ).length;
+  }
+  /**
+   * Drafts the server holds: written when the auditee uploaded, or by
+   * "scrutinise all". A draft about a replaced document is ignored, and one the
+   * auditor asked for in this sitting is never overwritten by an older one.
+   */
+  private applyServerDrafts(data: any) {
+    this.repeatNcs = {};
+    for (const nc of data?.repeatNcs || []) this.repeatNcs[nc.item_id] = nc;
+    this.aiQueued.clear();
+    const failures: typeof this.aiFailures = {};
+    for (const d of data?.aiDrafts || []) {
+      if (d.stale) continue;
+      if (d.state === 'QUEUED') this.aiQueued.add(d.item_id);
+      else if (d.state === 'FAILED')
+        failures[d.item_id] = {
+          code: d.failure_code || 'FAILED',
+          reason: d.failure_reason || 'AI scrutiny could not complete.',
+          sourceFile: d.source_file || null,
+        };
+      else if (d.state === 'READY')
+        this.aiScrutiny[d.item_id] = {
+          mode: this.session?.audit_mode === 'ONLINE' ? 'ONLINE' : 'PHYSICAL',
+          sourceFile: d.source_file || null,
+          suggestedStatus: d.suggested_status || '',
+          suggestedAnswer: d.suggested_answer || '',
+          suggestedRemarks: d.suggested_remarks || '',
+          documentFeedback: d.document_feedback || '',
+          confidence: d.confidence || 'MEDIUM',
+          limitation: d.limitation || '',
+          model: d.model || undefined,
+        };
+    }
+    this.aiFailures = failures;
+    for (const id of Object.keys(failures)) delete this.aiScrutiny[id];
+    if (this.aiQueued.size && this.aiPollsLeft > 0) this.scheduleAiPoll();
+    else this.stopAiPoll();
+  }
+  private scheduleAiPoll() {
+    this.stopAiPoll();
+    const epoch = this.aiEpoch;
+    this.aiPoll = setTimeout(async () => {
+      this.aiPoll = null;
+      if (epoch !== this.aiEpoch || !this.auditId) return;
+      this.aiPollsLeft--;
+      try {
+        const data = await firstValueFrom(this.http.get<any>(`${this.base}/${this.auditId}`));
+        if (epoch !== this.aiEpoch) return;
+        const before = this.aiQueued.size;
+        this.applyServerDrafts(data);
+        if (before && !this.aiQueued.size) this.message = this.aiFinishedMessage();
+      } catch {
+        // A missed poll is not an error worth showing; Refresh still works.
+      }
+    }, 6000);
+  }
+  /** Ask the server to scrutinise every unanswered point that has something to read. */
+  async scrutinizeAll() {
+    if (this.readonly || this.busy || !this.auditId) return;
+    this.busy = true;
+    this.error = '';
+    const epoch = this.aiEpoch;
+    try {
+      const result = await firstValueFrom(
+        this.http.post<any>(`${this.base}/${this.auditId}/ai-scrutiny/pending`, {}),
+      );
+      if (epoch !== this.aiEpoch) return;
+      const online = this.session?.audit_mode === 'ONLINE';
+      if (!result.queued) {
+        this.message = result.alreadyDrafted
+          ? 'Every point with something to read already has an AI draft.'
+          : online
+            ? 'No uploaded documents are waiting for AI scrutiny.'
+            : 'No artifacts are waiting for AI scrutiny. Upload an artifact on a point first.';
+      } else {
+        this.message =
+          `AI is scrutinising ${result.queued} point(s). Drafts appear on each point as they are written; you can keep working.` +
+          (result.remaining ? ` ${result.remaining} more will need another run.` : '');
+      }
+      const data = await firstValueFrom(this.http.get<any>(`${this.base}/${this.auditId}`));
+      if (epoch !== this.aiEpoch) return;
+      // About ten minutes of polling; after that the point reads as interrupted.
+      this.aiPollsLeft = 100;
+      this.applyServerDrafts(data);
+      // A short run can be over before the first look.
+      if (result.queued && !this.aiQueued.size) this.message = this.aiFinishedMessage();
+    } catch (e) {
+      if (epoch === this.aiEpoch) this.fail(e);
+    } finally {
+      this.busy = false;
+    }
+  }
+  private aiFinishedMessage(): string {
+    const failed = this.aiFailedCount;
+    const ready = this.aiReadyCount;
+    return (
+      'AI scrutiny finished. ' +
+      (ready ? `${ready} draft(s) are waiting: check each one before saving the point. ` : '') +
+      (failed ? `${failed} point(s) could not be scrutinised; the reason is shown on each.` : '')
+    ).trim();
   }
   openScopeEdit() {
     this.scopeEdit = [...(this.session?.categories || [])];
@@ -438,6 +586,8 @@ export class AuditorStatutoryEntryComponent implements OnInit {
       }
       this.dirty.clear();
       for (const a of data.answers) if (a.stale) this.dirty.add(a.item_id);
+      this.aiPollsLeft = 100;
+      this.applyServerDrafts(data);
     } catch (e) {
       this.fail(e);
     } finally {
@@ -581,9 +731,16 @@ export class AuditorStatutoryEntryComponent implements OnInit {
       );
       if (epoch !== this.aiEpoch) return;
       this.aiScrutiny[point.id] = result;
+      delete this.aiFailures[point.id];
+      this.aiQueued.delete(point.id);
       this.message = 'AI scrutiny completed. Review the draft remarks and apply or edit before saving.';
-    } catch (e) {
-      if (epoch === this.aiEpoch) this.fail(e);
+    } catch (e: any) {
+      if (epoch === this.aiEpoch) {
+        this.fail(e);
+        // Kept on the point, so the reason is still there after the banner is gone.
+        delete this.aiScrutiny[point.id];
+        this.aiFailures[point.id] = { code: 'FAILED', reason: this.error, sourceFile: null };
+      }
     } finally {
       if (epoch === this.aiEpoch) this.aiLoading.delete(point.id);
     }
@@ -657,6 +814,12 @@ export class AuditorStatutoryEntryComponent implements OnInit {
           delete this.saved[a.item_id];
           this.dirty.add(a.item_id);
         }
+      // A replaced document makes its draft out of date; the new one may already have its own.
+      for (const id of Object.keys(this.aiScrutiny))
+        if (previousDocuments[id] && previousDocuments[id].id !== this.documents[id]?.id)
+          delete this.aiScrutiny[id];
+      this.aiPollsLeft = 100;
+      this.applyServerDrafts(data);
       if (this.audit) this.audit.status = data.auditStatus;
     } catch (e) {
       this.fail(e);

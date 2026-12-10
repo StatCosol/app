@@ -17,6 +17,7 @@ const db = new Client({ host, port: Number(env.DB_PORT || env.AUDITXPERT_TEST_PO
     CREATE TEMP TABLE audit_reports (id text, audit_id text, status text, held_at timestamptz, executive_summary text, scope text, methodology text, findings text, recommendations text, selected_observation_ids jsonb, finalized_at timestamptz, updated_at timestamptz DEFAULT NOW(), created_at timestamptz DEFAULT NOW());
     CREATE TEMP TABLE audit_observations (id text, audit_id text);
     CREATE TEMP TABLE audit_checklist_items (audit_id text, status text, automated_remarks text, automation_reviewed boolean);
+    CREATE TEMP TABLE audit_entry_sessions (audit_id text);
     INSERT INTO audits VALUES ('test-audit','IN_PROGRESS','test-auditor');
     INSERT INTO audit_reports (id,audit_id,status,executive_summary,scope,methodology,findings,recommendations,selected_observation_ids) VALUES ('test-report','test-audit','DRAFT','Complete executive summary for this audit','Audited site and period','Document and site review method','Findings from reviewed documents and evidence','Recommended corrective actions for this audit','[]');
     INSERT INTO audit_observations VALUES ('owned','test-audit'),('foreign','other-audit');`);

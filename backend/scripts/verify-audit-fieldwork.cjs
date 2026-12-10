@@ -37,6 +37,8 @@ let app,db,source;let checks=0;const check=message=>{checks++;console.log('PASS 
  await db.exec('CREATE TABLE audit_non_compliances(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),audit_id uuid REFERENCES audits(id))');
  const statutoryMigration=fs.readFileSync(path.join(root,'backend/migrations/20261104_statutory_audit_entry.sql'),'utf8');await db.exec(statutoryMigration);await db.exec(statutoryMigration);
  const artifactBriefMigration=fs.readFileSync(path.join(root,'backend/migrations/20261209_statutory_entry_artifact_brief.sql'),'utf8');await db.exec(artifactBriefMigration);await db.exec(artifactBriefMigration);
+ const aiDraftsMigration=fs.readFileSync(path.join(root,'backend/migrations/20261210_statutory_entry_ai_drafts.sql'),'utf8');await db.exec(aiDraftsMigration);await db.exec(aiDraftsMigration);
+ const guardMigration=fs.readFileSync(path.join(root,'backend/migrations/20261210b_fieldwork_guard_statutory_checklist.sql'),'utf8');await db.exec(guardMigration);await db.exec(guardMigration);
  await db.query('INSERT INTO clients VALUES($1,$2),($3,$4)',[clientId,'Northstar Industries',uuid(20),'Other Company']);
  await db.query('INSERT INTO client_branches VALUES($1,$2,$3,true,false),($4,$2,$5,true,false)',[branchId,clientId,'Chennai - Manufacturing Unit',otherBranchId,'Other branch']);
  for(const [name,u]of Object.entries(identities)){u.userId=u.id;u.name='Test '+name;u.email=name+'@audit-test.invalid';await db.query('INSERT INTO users VALUES($1,$2)',[u.id,u.name]);for(const b of u.branchIds||[])await db.query('INSERT INTO user_branches VALUES($1,$2)',[u.id,b]);}

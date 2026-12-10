@@ -1,3 +1,4 @@
+import { createHash } from 'crypto';
 import { operationalDate } from '../common/operational-date';
 import { AuditType } from '../common/enums';
 import {
@@ -14,6 +15,7 @@ import { AiCoreService } from '../ai/ai-core.service';
 import { readDocumentContent } from '../ai/document-reading/document-content';
 import { AuditEntity } from './entities/audit.entity';
 import { actualAuditSql } from '../common/actual-records';
+import { fieldworkBlocksSubmission } from './audit-fieldwork-report';
 import {
   AiScrutinyAuditEntryDto,
   ConfigureAuditEntryDto,
@@ -29,8 +31,32 @@ import {
   entryScore,
 } from './statutory-audit-entry.catalogue';
 
+type DraftOrigin = 'MANUAL' | 'UPLOAD' | 'BULK';
+type DraftFailure =
+  | 'NO_SOURCE'
+  | 'UNREADABLE'
+  | 'NOT_CONFIGURED'
+  | 'AI_UNAVAILABLE'
+  | 'NO_DRAFT';
+type DraftOutcome =
+  | { ok: true; token: string; draft: Record<string, any> }
+  | {
+      ok: false;
+      token: string;
+      code: DraftFailure;
+      message: string;
+      sourceFile: string | null;
+    };
+/** A queued draft older than this was interrupted (restart) and can be retried. */
+const QUEUED_DRAFT_TIMEOUT_MS = 10 * 60 * 1000;
+/** Points one "scrutinise all pending" request may queue. */
+const BULK_SCRUTINY_LIMIT = 60;
+
 @Injectable()
 export class StatutoryAuditEntryService {
+  /** AI calls made on the server's own initiative run one at a time. */
+  private draftChain: Promise<void> = Promise.resolve();
+
   constructor(
     private readonly ds: DataSource,
     private readonly access: AccessScopeService,
@@ -272,6 +298,8 @@ export class StatutoryAuditEntryService {
       )!.name,
     }));
     const documents = await this.latestDocuments(id);
+    const aiDrafts = await this.drafts(id, session, documents, evidence);
+    const repeatNcs = await this.repeatNcs(audit, items);
     const markedAnswers = answers.map((a) => ({
       ...a,
       stale:
@@ -285,6 +313,8 @@ export class StatutoryAuditEntryService {
       answers: markedAnswers,
       evidence,
       documents,
+      aiDrafts,
+      repeatNcs,
       auditStatus: audit.status,
       score: entryScore(
         items,
@@ -420,6 +450,305 @@ export class StatutoryAuditEntryService {
     const { session, item } = await this.ds.transaction((em) =>
       this.editable(user, id, em, itemId),
     );
+    const outcome = await this.draftPoint(session, item!, id, dto);
+    await this.storeDraft(id, itemId, 'MANUAL', outcome);
+    if (!outcome.ok) throw new BadRequestException(outcome.message);
+    return outcome.draft;
+  }
+
+  /**
+   * Queue AI scrutiny for every point that has something to read and no saved
+   * decision yet. Returns at once; the drafts appear on the points as they are
+   * written. A point whose last attempt failed is tried again.
+   */
+  async scrutinizePending(user: ReqUser, id: string) {
+    if (!this.aiCore) {
+      throw new BadRequestException(
+        'AI scrutiny service is not configured on this server',
+      );
+    }
+    await this.ds.transaction((em) => this.editable(user, id, em));
+    const data = await this.read(user, id);
+    const online = data.session.audit_mode === 'ONLINE';
+    const unanswered = data.items.filter(
+      (i: any) =>
+        !data.answers.some((a: any) => a.item_id === i.id && !a.stale),
+    );
+    const hasSource = (i: any) =>
+      online
+        ? data.documents.some((d: any) => d.item_id === i.id)
+        : data.evidence.some((e: any) => e.item_id === i.id);
+    const withSource = unanswered.filter(hasSource);
+    const fresh = (i: any) =>
+      (data.aiDrafts || []).some(
+        (d: any) =>
+          d.item_id === i.id &&
+          !d.stale &&
+          ['READY', 'QUEUED'].includes(d.state),
+      );
+    const wanted = withSource.filter((i: any) => !fresh(i));
+    const queued = wanted.slice(0, BULK_SCRUTINY_LIMIT).map((i: any) => i.id);
+    // The token read() compared the drafts against: a queued row carrying it
+    // reads as in progress, so the page waits for it and a second request
+    // does not queue the same point again.
+    const tokenOf = (itemId: string) =>
+      online
+        ? this.documentSourceToken(
+            data.documents.find((d: any) => d.item_id === itemId),
+          )
+        : this.evidenceSourceToken(
+            data.evidence.find((e: any) => e.item_id === itemId),
+          );
+    for (const itemId of queued)
+      await this.markQueued(id, itemId, 'BULK', tokenOf(itemId));
+    this.queueDrafts(id, queued, 'BULK', true);
+    return {
+      queued: queued.length,
+      alreadyDrafted: withSource.length - wanted.length,
+      nothingToRead: unanswered.length - withSource.length,
+      remaining: wanted.length - queued.length,
+    };
+  }
+
+  private documentSourceToken(doc: any): string {
+    return doc ? `doc:${doc.id}` : '';
+  }
+  private evidenceSourceToken(ev: any): string {
+    if (!ev) return '';
+    const brief = createHash('sha1')
+      .update(String(ev.artifact_brief || ''))
+      .digest('hex')
+      .slice(0, 12);
+    return `ev:${new Date(ev.uploaded_at).getTime()}:${brief}`;
+  }
+
+  /** Saved drafts, each marked stale when its document or artifact changed. */
+  private async drafts(
+    id: string,
+    session: any,
+    documents: any[],
+    evidence: any[],
+  ) {
+    let rows: any[];
+    try {
+      rows = await this.ds.query(
+        'SELECT item_id,state,origin,source_token,source_file,suggested_status,suggested_answer,suggested_remarks,document_feedback,confidence,limitation,failure_code,failure_reason,model,updated_at FROM audit_entry_ai_drafts WHERE audit_id=$1',
+        [id],
+      );
+    } catch {
+      // Drafts are an aid. The checklist must open without them.
+      return [];
+    }
+    if (!Array.isArray(rows)) return [];
+    const online = session.audit_mode === 'ONLINE';
+    return rows.map((row) => {
+      const current = online
+        ? this.documentSourceToken(
+            documents.find((d) => d.item_id === row.item_id),
+          )
+        : this.evidenceSourceToken(
+            evidence.find((e) => e.item_id === row.item_id),
+          );
+      const interrupted =
+        row.state === 'QUEUED' &&
+        Date.now() - new Date(row.updated_at).getTime() >
+          QUEUED_DRAFT_TIMEOUT_MS;
+      return {
+        ...row,
+        state: interrupted ? 'FAILED' : row.state,
+        failure_code: interrupted ? 'INTERRUPTED' : row.failure_code,
+        failure_reason: interrupted
+          ? 'AI scrutiny did not finish. Run it again.'
+          : row.failure_reason,
+        stale: row.source_token !== current,
+      };
+    });
+  }
+
+  /**
+   * Points in this checklist that were a non-compliance in an earlier audit of
+   * the same branch (and the same contractor, for a contractor audit).
+   */
+  private async repeatNcs(audit: AuditEntity, items: Array<{ id: string }>) {
+    if (!items.length) return [];
+    try {
+      const rows = await this.ds.query(
+        `SELECT DISTINCT ON (nc.entry_item_id)
+                nc.entry_item_id AS item_id,
+                (count(*) OVER (PARTITION BY nc.entry_item_id))::int AS count,
+                a.audit_code, a.period_code, nc.remark, nc.status, nc.raised_at
+           FROM audit_non_compliances nc
+           JOIN audits a ON a.id = nc.audit_id
+          WHERE nc.entry_item_id = ANY($2::text[])
+            AND a.id <> $1
+            AND a.client_id = $3
+            AND a.branch_id IS NOT DISTINCT FROM $4
+            AND a.contractor_user_id IS NOT DISTINCT FROM $5
+          ORDER BY nc.entry_item_id, nc.raised_at DESC`,
+        [
+          audit.id,
+          items.map((i) => i.id),
+          audit.clientId,
+          audit.branchId || null,
+          audit.contractorUserId || null,
+        ],
+      );
+      return Array.isArray(rows) ? rows : [];
+    } catch {
+      return [];
+    }
+  }
+
+  /**
+   * Mark a point as waiting for its draft. The row carries the token of the
+   * document or artifact about to be read: without it drafts() would call the
+   * row stale, and a stale row is neither shown as running nor counted as
+   * already asked for.
+   */
+  private async markQueued(
+    id: string,
+    itemId: string,
+    origin: DraftOrigin,
+    token: string,
+  ) {
+    await this.ds.query(
+      `INSERT INTO audit_entry_ai_drafts(audit_id,item_id,state,origin,source_token) VALUES($1,$2,'QUEUED',$3,$4)
+       ON CONFLICT(audit_id,item_id) DO UPDATE SET state='QUEUED',origin=EXCLUDED.origin,source_token=EXCLUDED.source_token,updated_at=now()`,
+      [id, itemId, origin, token],
+    );
+  }
+
+  /** The point's current source token, read without the file itself. */
+  private async currentSourceToken(session: any, id: string, itemId: string) {
+    if (session.audit_mode === 'ONLINE') {
+      const [doc] = await this.ds.query(
+        'SELECT id FROM audit_entry_documents WHERE audit_id=$1 AND item_id=$2 ORDER BY revision DESC LIMIT 1',
+        [id, itemId],
+      );
+      return this.documentSourceToken(doc);
+    }
+    const [ev] = await this.ds.query(
+      'SELECT artifact_brief, uploaded_at FROM audit_entry_evidence WHERE audit_id=$1 AND item_id=$2',
+      [id, itemId],
+    );
+    return this.evidenceSourceToken(ev);
+  }
+
+  private async storeDraft(
+    id: string,
+    itemId: string,
+    origin: DraftOrigin,
+    outcome: DraftOutcome,
+  ) {
+    // Nothing to read is not a failed scrutiny; there is nothing to record.
+    if (!outcome.ok && outcome.code === 'NO_SOURCE') return;
+    const d = outcome.ok ? outcome.draft : null;
+    try {
+      await this.ds.query(
+        `INSERT INTO audit_entry_ai_drafts(audit_id,item_id,state,origin,source_token,source_file,suggested_status,suggested_answer,suggested_remarks,document_feedback,confidence,limitation,failure_code,failure_reason,model)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
+         ON CONFLICT(audit_id,item_id) DO UPDATE SET state=EXCLUDED.state,origin=EXCLUDED.origin,source_token=EXCLUDED.source_token,source_file=EXCLUDED.source_file,suggested_status=EXCLUDED.suggested_status,suggested_answer=EXCLUDED.suggested_answer,suggested_remarks=EXCLUDED.suggested_remarks,document_feedback=EXCLUDED.document_feedback,confidence=EXCLUDED.confidence,limitation=EXCLUDED.limitation,failure_code=EXCLUDED.failure_code,failure_reason=EXCLUDED.failure_reason,model=EXCLUDED.model,updated_at=now()`,
+        [
+          id,
+          itemId,
+          outcome.ok ? 'READY' : 'FAILED',
+          origin,
+          outcome.token,
+          (d ? d.sourceFile : !outcome.ok ? outcome.sourceFile : null) || null,
+          d?.suggestedStatus || null,
+          d?.suggestedAnswer || '',
+          d?.suggestedRemarks || '',
+          d?.documentFeedback || '',
+          d?.confidence || null,
+          d?.limitation || '',
+          outcome.ok ? null : outcome.code,
+          outcome.ok ? '' : outcome.message,
+          d?.model || null,
+        ],
+      );
+    } catch {
+      // The draft was still produced; failing to keep it must not lose it.
+    }
+  }
+
+  private async dropQueued(id: string, itemId: string) {
+    try {
+      await this.ds.query(
+        "DELETE FROM audit_entry_ai_drafts WHERE audit_id=$1 AND item_id=$2 AND state='QUEUED'",
+        [id, itemId],
+      );
+    } catch {
+      // Left as QUEUED, it reads as interrupted after the timeout.
+    }
+  }
+
+  /** Run scrutiny in the background, one model call at a time. */
+  private queueDrafts(
+    id: string,
+    itemIds: string[],
+    origin: DraftOrigin,
+    alreadyMarked = false,
+  ) {
+    if (!this.aiCore || !itemIds.length) return;
+    this.draftChain = this.draftChain
+      .then(() => this.runQueued(id, itemIds, origin, alreadyMarked))
+      .catch(() => undefined);
+  }
+
+  private async runQueued(
+    id: string,
+    itemIds: string[],
+    origin: DraftOrigin,
+    alreadyMarked: boolean,
+  ) {
+    for (let index = 0; index < itemIds.length; index++) {
+      const itemId = itemIds[index];
+      try {
+        const session = await this.session(id);
+        const item = session
+          ? this.items(session).find((i) => i.id === itemId)
+          : undefined;
+        if (!session || session.submitted_at || !item) {
+          await this.dropQueued(id, itemId);
+          continue;
+        }
+        if (!alreadyMarked)
+          await this.markQueued(
+            id,
+            itemId,
+            origin,
+            await this.currentSourceToken(session, id, itemId),
+          );
+        const outcome = await this.draftPoint(session, item, id, {});
+        if (!outcome.ok && outcome.code === 'NOT_CONFIGURED') {
+          // AI is switched off. An upload must not leave a failure behind for
+          // something nobody asked to run; a bulk request is told once.
+          if (origin === 'BULK')
+            await this.storeDraft(id, itemId, origin, outcome);
+          else await this.dropQueued(id, itemId);
+          for (const rest of itemIds.slice(index + 1))
+            await this.dropQueued(id, rest);
+          return;
+        }
+        if (!outcome.ok && outcome.code === 'NO_SOURCE') {
+          await this.dropQueued(id, itemId);
+          continue;
+        }
+        await this.storeDraft(id, itemId, origin, outcome);
+      } catch {
+        await this.dropQueued(id, itemId);
+      }
+    }
+  }
+
+  /** Read the point's document or artifact and ask the model for a draft. */
+  private async draftPoint(
+    session: any,
+    item: EntryItem,
+    id: string,
+    dto: AiScrutinyAuditEntryDto,
+  ): Promise<DraftOutcome> {
+    const itemId = item.id;
     const mode: 'ONLINE' | 'PHYSICAL' =
       session.audit_mode === 'ONLINE' ? 'ONLINE' : 'PHYSICAL';
 
@@ -428,6 +757,7 @@ export class StatutoryAuditEntryService {
     let limitation =
       'AI draft remarks require auditor verification before saving and submitting.';
     let sourceFile: string | null = null;
+    let token = '';
     let artifactBrief = String(dto.artifactBrief || '').trim();
 
     if (mode === 'ONLINE') {
@@ -440,14 +770,28 @@ export class StatutoryAuditEntryService {
         [id, itemId],
       );
       if (!doc) {
-        throw new BadRequestException(
-          'Wait for the auditee to upload a document for this point before running AI scrutiny',
-        );
+        return {
+          ok: false,
+          token,
+          code: 'NO_SOURCE',
+          sourceFile,
+          message:
+            'Wait for the auditee to upload a document for this point before running AI scrutiny',
+        };
       }
       sourceFile = doc.filename;
+      token = this.documentSourceToken(doc);
       const read = await readDocumentContent(doc.content as Buffer);
       if (read.mode === 'NONE') {
-        limitation = `${read.reason} Verify the original document manually.`;
+        // With nothing read there is nothing to scrutinise: a remark written
+        // now would be a guess about a document nobody has seen.
+        return {
+          ok: false,
+          token,
+          code: 'UNREADABLE',
+          sourceFile,
+          message: `AI could not read ${doc.filename}. ${read.reason} Open the document yourself, or ask the auditee for a readable copy.`,
+        };
       } else if (read.mode === 'VISION') {
         images = read.images;
         limitation =
@@ -460,25 +804,40 @@ export class StatutoryAuditEntryService {
       }
     } else {
       const [ev] = await this.ds.query(
-        `SELECT filename, mime_type, content, artifact_brief
+        `SELECT filename, mime_type, content, artifact_brief, uploaded_at
            FROM audit_entry_evidence
           WHERE audit_id=$1 AND item_id=$2`,
         [id, itemId],
       );
+      token = this.evidenceSourceToken(ev);
       if (!artifactBrief && ev?.artifact_brief) {
         artifactBrief = String(ev.artifact_brief).trim();
       }
       const obs = String(dto.answer || '').trim();
       const rem = String(dto.remarks || '').trim();
       if (!ev && !artifactBrief && !obs && !rem) {
-        throw new BadRequestException(
-          'Upload an onsite artifact or enter your artifact brief / observation before running AI scrutiny',
-        );
+        return {
+          ok: false,
+          token,
+          code: 'NO_SOURCE',
+          sourceFile,
+          message:
+            'Upload an onsite artifact or enter your artifact brief / observation before running AI scrutiny',
+        };
       }
       if (ev) {
         sourceFile = ev.filename;
         const read = await readDocumentContent(ev.content as Buffer);
         if (read.mode === 'NONE') {
+          if (!artifactBrief && !obs && !rem) {
+            return {
+              ok: false,
+              token,
+              code: 'UNREADABLE',
+              sourceFile,
+              message: `AI could not read ${ev.filename}. ${read.reason} Add a brief of the artifact and run it again.`,
+            };
+          }
           limitation = `${read.reason} AI reviewed your artifact brief and onsite notes only.`;
         } else if (read.mode === 'VISION') {
           images = read.images;
@@ -522,14 +881,14 @@ export class StatutoryAuditEntryService {
 
     const userPrompt = [
       `Audit Mode: ${mode === 'ONLINE' ? 'Online / Virtual Document Audit' : 'Physical / Manual Onsite Audit'}`,
-      `Statute: ${item!.statute}`,
-      `Item Head: ${item!.head}`,
-      `Requirement: ${item!.description}`,
-      `Legal Provision: ${item!.legalProvision || 'Not supplied'}`,
-      `Audit Parameter: ${item!.auditParameter || 'Not supplied'}`,
-      `Relevant Form: ${item!.relevantForm || 'Not supplied'}`,
-      `Due Date / Frequency: ${item!.dueDate || 'Not supplied'}`,
-      `Risk Type: ${item!.riskType} (Max Marks: ${item!.maxMarks})`,
+      `Statute: ${item.statute}`,
+      `Item Head: ${item.head}`,
+      `Requirement: ${item.description}`,
+      `Legal Provision: ${item.legalProvision || 'Not supplied'}`,
+      `Audit Parameter: ${item.auditParameter || 'Not supplied'}`,
+      `Relevant Form: ${item.relevantForm || 'Not supplied'}`,
+      `Due Date / Frequency: ${item.dueDate || 'Not supplied'}`,
+      `Risk Type: ${item.riskType} (Max Marks: ${item.maxMarks})`,
       sourceFile ? `Uploaded File: ${sourceFile}` : 'Uploaded File: None',
       mode === 'PHYSICAL' && artifactBrief
         ? `Auditor Artifact Brief:\n${artifactBrief}`
@@ -550,17 +909,28 @@ export class StatutoryAuditEntryService {
       .join('\n\n');
 
     const report: { failure?: string } = {};
-    const completion = await this.aiCore.complete(systemPrompt, userPrompt, {
+    const completion = await this.aiCore!.complete(systemPrompt, userPrompt, {
       images,
       maxTokens: 900,
       report: report as any,
     });
     if (!completion) {
-      throw new BadRequestException(
-        report.failure
-          ? `AI scrutiny could not complete (${report.failure}). Review manually or retry.`
-          : 'AI scrutiny is not configured yet. Configure the AI API key in AI Settings or enter remarks manually.',
-      );
+      return report.failure
+        ? {
+            ok: false,
+            token,
+            code: 'AI_UNAVAILABLE',
+            sourceFile,
+            message: `AI scrutiny could not complete (${report.failure}). Review manually or retry.`,
+          }
+        : {
+            ok: false,
+            token,
+            code: 'NOT_CONFIGURED',
+            sourceFile,
+            message:
+              'AI scrutiny is not configured yet. Configure the AI API key in AI Settings or enter remarks manually.',
+          };
     }
 
     let parsed: Record<string, any> = {};
@@ -576,9 +946,14 @@ export class StatutoryAuditEntryService {
       (!String(parsed.suggestedAnswer || '').trim() &&
         !String(parsed.suggestedRemarks || '').trim())
     ) {
-      throw new BadRequestException(
-        'AI scrutiny returned no usable draft. Review manually or retry.',
-      );
+      return {
+        ok: false,
+        token,
+        code: 'NO_DRAFT',
+        sourceFile,
+        message:
+          'AI scrutiny returned no usable draft. Review manually or retry.',
+      };
     }
     const validStatuses = ['COMPLIED', 'NON_COMPLIED', 'NOT_APPLICABLE'];
     const suggestedStatus = validStatuses.includes(parsed.suggestedStatus)
@@ -590,25 +965,29 @@ export class StatutoryAuditEntryService {
       : 'MEDIUM';
 
     return {
-      mode,
-      itemId,
-      sourceFile,
-      suggestedStatus,
-      suggestedAnswer: String(parsed.suggestedAnswer || '')
-        .trim()
-        .slice(0, 4000),
-      suggestedRemarks: String(parsed.suggestedRemarks || '')
-        .trim()
-        .slice(0, 10000),
-      documentFeedback:
-        mode === 'ONLINE'
-          ? String(parsed.documentFeedback || '')
-              .trim()
-              .slice(0, 4000)
-          : '',
-      confidence,
-      limitation,
-      model: completion.model,
+      ok: true,
+      token,
+      draft: {
+        mode,
+        itemId,
+        sourceFile,
+        suggestedStatus,
+        suggestedAnswer: String(parsed.suggestedAnswer || '')
+          .trim()
+          .slice(0, 4000),
+        suggestedRemarks: String(parsed.suggestedRemarks || '')
+          .trim()
+          .slice(0, 10000),
+        documentFeedback:
+          mode === 'ONLINE'
+            ? String(parsed.documentFeedback || '')
+                .trim()
+                .slice(0, 4000)
+            : '',
+        confidence,
+        limitation,
+        model: completion.model,
+      },
     };
   }
 
@@ -653,13 +1032,12 @@ export class StatutoryAuditEntryService {
             );
         }
       }
-      const pendingWorkspace = await em.query(
-        "SELECT 1 FROM audit_checklist_items WHERE audit_id=$1 AND (status IN ('PENDING','UPLOADED') OR (automated_remarks IS NOT NULL AND NOT automation_reviewed)) LIMIT 1",
-        [id],
-      );
-      if (pendingWorkspace.length)
+      // The statutory points are this audit's checklist. An older workspace
+      // point nobody touched no longer holds the audit back; evidence that was
+      // attached to one, or a generated remark, still needs the auditor.
+      if (await fieldworkBlocksSubmission(em, id))
         throw new BadRequestException(
-          'Review the existing workspace checklist and documents before submitting this audit',
+          'Review the evidence attached in the workspace checklist, and verify its generated remarks, before submitting this audit',
         );
       const score = entryScore(items, answers);
       const nonCompliedAnswers = answers.filter(
@@ -887,7 +1265,7 @@ export class StatutoryAuditEntryService {
     itemId: string,
     file: Express.Multer.File,
   ) {
-    return this.ds.transaction(async (em) => {
+    const row = await this.ds.transaction(async (em) => {
       const { session } = await this.auditeeAudit(user, id, em, true);
       if (!this.items(session).some((i) => i.id === itemId))
         throw new BadRequestException('Point outside audit scope');
@@ -900,6 +1278,10 @@ export class StatutoryAuditEntryService {
       );
       return row;
     });
+    // After the upload is committed, and never part of the auditee's request:
+    // the auditor finds a draft waiting, the auditee never waits for the model.
+    this.queueDrafts(id, [itemId], 'UPLOAD');
+    return row;
   }
   async reviewDocument(
     user: ReqUser,

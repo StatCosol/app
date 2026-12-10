@@ -18,7 +18,7 @@ export async function fieldworkAppendix(
   Array<{ label: string; status: string; remarks: string; evidence: string }>
 > {
   const fieldwork = await db.query(
-    `SELECT i.item_label AS label,i.status,COALESCE(i.remarks,'') AS remarks,COALESCE((SELECT string_agg(e.file_name || ' [' || e.uploaded_role || ', revision ' || e.revision || '] - ' || e.description || CASE WHEN e.location IS NOT NULL THEN ' | Location: ' || e.location ELSE '' END, E'\n' ORDER BY e.created_at, e.id) FROM audit_item_evidence e WHERE e.item_id=i.id),'No files attached') AS evidence FROM audit_checklist_items i WHERE i.audit_id=$1 ORDER BY i.sort_order,i.created_at,i.id`,
+    `SELECT i.item_label AS label,i.status,COALESCE(i.remarks,'') AS remarks,COALESCE((SELECT string_agg(e.file_name || ' [' || e.uploaded_role || ', revision ' || e.revision || '] - ' || e.description || CASE WHEN e.location IS NOT NULL THEN ' | Location: ' || e.location ELSE '' END, E'\n' ORDER BY e.created_at, e.id) FROM audit_item_evidence e WHERE e.item_id=i.id),'No files attached') AS evidence FROM audit_checklist_items i WHERE i.audit_id=$1 AND NOT (i.status='PENDING' AND EXISTS(SELECT 1 FROM audit_entry_sessions s WHERE s.audit_id=i.audit_id) AND NOT EXISTS(SELECT 1 FROM audit_item_evidence e WHERE e.item_id=i.id)) ORDER BY i.sort_order,i.created_at,i.id`,
     [auditId],
   );
   const statutory = await db.query(
@@ -65,12 +65,26 @@ export async function fieldworkAppendix(
   ];
 }
 
-export async function assertFieldworkReviewed(db: Db, auditId: string) {
+/**
+ * Whether the workspace checklist still stands between an audit and its
+ * submission. Evidence attached to a point (UPLOADED) and generated remarks
+ * always need the auditor. A point nobody touched (PENDING) blocks only when
+ * that checklist is the audit's checklist: once a statutory checklist is in
+ * use its points are the audit, and the same work is not asked for twice.
+ */
+export async function fieldworkBlocksSubmission(
+  db: Db,
+  auditId: string,
+): Promise<boolean> {
   const rows = await db.query(
-    `SELECT 1 FROM audit_checklist_items WHERE audit_id=$1 AND (status IN ('PENDING','UPLOADED') OR (automated_remarks IS NOT NULL AND NOT automation_reviewed)) LIMIT 1`,
+    `SELECT 1 FROM audit_checklist_items i WHERE i.audit_id=$1 AND (i.status='UPLOADED' OR (i.automated_remarks IS NOT NULL AND NOT i.automation_reviewed) OR (i.status='PENDING' AND NOT EXISTS(SELECT 1 FROM audit_entry_sessions s WHERE s.audit_id=i.audit_id))) LIMIT 1`,
     [auditId],
   );
-  if (rows.length)
+  return rows.length > 0;
+}
+
+export async function assertFieldworkReviewed(db: Db, auditId: string) {
+  if (await fieldworkBlocksSubmission(db, auditId))
     throw new BadRequestException(
       'Review all audit evidence before finalizing the report.',
     );

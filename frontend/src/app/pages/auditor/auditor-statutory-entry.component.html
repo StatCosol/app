@@ -122,16 +122,16 @@
           @if (auditMode === 'ONLINE') {
             <p class="notice">
               <strong>Online audit flow:</strong> The auditee uploads documents against every
-              checklist point from their Audit Documents page. Run AI scrutiny to inspect each
-              uploaded document and draft remarks, then verify, accept or request re-upload, save,
-              and submit.
+              checklist point from their Audit Documents page. AI scrutinises each document as
+              soon as it is uploaded and leaves a draft on the point. You check the draft, accept
+              the document or request a re-upload, save, and submit.
             </p>
           } @else {
             <p class="notice">
               <strong>Physical / Manual audit flow:</strong> Inspect physical documents onsite,
               record observations and remarks, upload onsite artifacts and brief the artifact
-              details. Run AI scrutiny to review the artifact &amp; brief and draft remarks, then
-              verify, save, and submit.
+              details. Run AI scrutiny on one point, or on every point with an artifact at once,
+              to draft remarks from the artifact &amp; brief. You check each draft, save, and submit.
             </p>
           }
           <fieldset>
@@ -181,7 +181,7 @@
         }}</strong
         >. Scope: {{ session.categories.length }} selected categories.
         @if (session.audit_mode === 'ONLINE') {
-          Auditee uploads documents per point → AI scrutinizes &amp; drafts remarks → Auditor checks, saves &amp; submits.
+          Auditee uploads documents per point → AI scrutinises each upload &amp; drafts remarks → Auditor checks, saves &amp; submits.
         } @else {
           Auditor inspects onsite, uploads artifacts &amp; briefs details → AI checks &amp; drafts remarks → Auditor checks, saves &amp; submits.
         }
@@ -253,6 +253,31 @@
           Refresh auditee documents
         </button>
       }
+      @if (!readonly) {
+        <section class="ai-summary" aria-label="AI scrutiny">
+          <p role="status" data-testid="ai-summary">
+            <strong>AI scrutiny:</strong>
+            {{ aiReadyCount }} draft{{ aiReadyCount === 1 ? '' : 's' }} waiting for your check ·
+            {{ aiFailedCount }} could not be scrutinised
+            @if (aiQueued.size) { · {{ aiQueued.size }} in progress }
+          </p>
+          <button
+            type="button"
+            data-testid="ai-scrutinise-all"
+            (click)="scrutinizeAll()"
+            [disabled]="busy || aiQueued.size > 0 || (aiScrutinisable === 0 && aiFailedCount === 0)"
+            [title]="aiScrutinisable === 0 && aiFailedCount === 0 ? (session.audit_mode === 'ONLINE' ? 'No uploaded document is waiting for AI scrutiny' : 'Upload an artifact on a point first') : 'Draft remarks for every unanswered point that has something to read'"
+          >
+            {{ aiQueued.size ? 'AI is working…' : 'AI scrutinise all pending' }}
+          </button>
+          @if (aiReadyCount) {
+            <button type="button" (click)="statusFilter = 'AI_READY'; page = 1">Show AI drafts</button>
+          }
+          @if (aiFailedCount) {
+            <button type="button" (click)="statusFilter = 'AI_FAILED'; page = 1">Show AI failures</button>
+          }
+        </section>
+      }
       <section class="progress-bar">
         <div>
           <strong>{{ completed }} / {{ items.length }} saved</strong
@@ -285,6 +310,8 @@
             <option value="COMPLIED">Complied</option>
             <option value="NON_COMPLIED">Non-complied</option>
             <option value="NOT_APPLICABLE">Not applicable</option>
+            <option value="AI_READY">AI draft waiting</option>
+            <option value="AI_FAILED">AI could not scrutinise</option>
           </select></label
         >
       </section>
@@ -301,6 +328,20 @@
             </div>
             <span class="risk">{{ p.riskType }} · {{ p.maxMarks }} marks</span>
           </header>
+          @if (repeatNcs[p.id]; as repeat) {
+            <details class="repeat-nc" data-testid="repeat-nc">
+              <summary>
+                <span class="repeat-badge">Repeat NC</span>
+                Non-complied in {{ repeat.count }} earlier audit{{ repeat.count === 1 ? '' : 's' }} of this unit
+              </summary>
+              <p>
+                <strong>Last time:</strong>
+                {{ repeat.audit_code || 'Earlier audit' }}@if (repeat.period_code) { · {{ repeat.period_code }} }
+                @if (repeat.status) { · {{ label(repeat.status) }} }
+              </p>
+              @if (repeat.remark) { <p class="repeat-remark">{{ repeat.remark }}</p> }
+            </details>
+          }
           <dl>
             <div>
               <dt>Statute</dt>
@@ -478,6 +519,23 @@
               }
             </div>
           </div>
+          @if (aiQueued.has(p.id)) {
+            <p class="ai-queued" role="status">AI is scrutinising this point…</p>
+          }
+          @if (aiFailures[p.id]; as failure) {
+            <section class="ai-failed" role="status" aria-label="AI scrutiny failed" data-testid="ai-failed">
+              <strong>AI could not scrutinise this point</strong>
+              <p>{{ failure.reason }}</p>
+              <button
+                type="button"
+                (click)="scrutinize(p)"
+                [disabled]="readonly || busy || aiLoading.has(p.id)"
+              >
+                {{ aiLoading.has(p.id) ? 'Retrying…' : 'Retry AI' }}
+              </button>
+              <span class="ai-note">Or enter the result and remarks yourself below.</span>
+            </section>
+          }
           @if (aiScrutiny[p.id]; as ai) {
             <section class="ai-scrutiny" aria-label="AI scrutiny suggestion">
               <div class="ai-head">
