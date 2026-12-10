@@ -7,7 +7,7 @@
  * It is deliberately narrow. A 12-digit number is masked as Aadhaar only when
  * it passes Aadhaar's own check digit, so UANs, challan numbers and amounts
  * are left alone. A bank account is masked only where the text says it is one,
- * or on a line that carries an IFSC code.
+ * or where it is the number beside an IFSC code.
  */
 
 // Verhoeff check digit, as used by Aadhaar.
@@ -55,6 +55,33 @@ const LABELLED_ACCOUNT =
   /((?:a\/c|acct|account|acc)\.?(?:\s*(?:no|number|num|#))?\.?\s*[:\-–]?\s*)(\d(?:[ -]?\d){8,17})(?!\d)/gi;
 const IFSC = /\b[A-Z]{4}0[A-Z0-9]{6}\b/;
 const LONG_NUMBER = /(?<![\dX])\d{9,18}(?!\d)/g;
+/** A label just before a number that says it is something other than a bank account. */
+const OTHER_NUMBER =
+  /\b(?:uan|esic?|ip|pf|epf|trrn|crn|challan|mobile|phone|ph|tel|ref|reference|utr|txn|transaction|emp|employee|code|id)\.?(?:\s*(?:no|number|num|code|id|#))?\.?\s*[:\-–|]?\s*$/i;
+
+/**
+ * On a row that names the bank by IFSC, the account is the unlabelled long
+ * number nearest the code. Only that one is masked: a UAN or a challan
+ * reference on the same row is what an audit has to read.
+ */
+function maskAccountBesideIfsc(line: string): string {
+  const code = IFSC.exec(line);
+  if (!code) return line;
+  const middle = code.index + code[0].length / 2;
+  let best: { index: number; text: string; distance: number } | null = null;
+  for (const m of line.matchAll(LONG_NUMBER)) {
+    if (OTHER_NUMBER.test(line.slice(0, m.index))) continue;
+    const distance = Math.abs(m.index + m[0].length / 2 - middle);
+    if (!best || distance < best.distance)
+      best = { index: m.index, text: m[0], distance };
+  }
+  if (!best) return line;
+  return (
+    line.slice(0, best.index) +
+    keepLastFour(best.text) +
+    line.slice(best.index + best.text.length)
+  );
+}
 
 export function maskIdentityNumbers(text: string): string {
   if (!text) return text;
@@ -70,8 +97,7 @@ export function maskIdentityNumbers(text: string): string {
       );
       // A row of a wage register or bank statement names the bank by IFSC and
       // gives the account with no label beside it.
-      if (IFSC.test(out)) out = out.replace(LONG_NUMBER, keepLastFour);
-      return out;
+      return maskAccountBesideIfsc(out);
     })
     .join('\n');
 }

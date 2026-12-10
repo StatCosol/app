@@ -66,6 +66,31 @@ describe('identity number masking', () => {
     ).toBe('SBIN0004321 XXXXXXX6789\nChallan 30123456789');
   });
 
+  it('keeps a UAN or a reference that shares a row with an IFSC code', () => {
+    expect(
+      maskIdentityNumbers('UAN 100234567891 | HDFC0001234 | 50100123456789'),
+    ).toBe('UAN 100234567891 | HDFC0001234 | XXXXXXXXXX6789');
+    // No labels at all: only the number beside the code is the account.
+    expect(
+      maskIdentityNumbers(
+        '7 | Ravi | 100234567891 | 4512345678 | 50100123456789 | HDFC0001234 | 18,500',
+      ),
+    ).toBe(
+      '7 | Ravi | 100234567891 | 4512345678 | XXXXXXXXXX6789 | HDFC0001234 | 18,500',
+    );
+    expect(
+      maskIdentityNumbers('SBIN0004321 UTR No: 426112345678 A/c 30123456789'),
+    ).toBe('SBIN0004321 UTR No: 426112345678 A/c XXXXXXX6789');
+    // A name that happens to end like a label is not a label.
+    expect(maskIdentityNumbers('Sandip 50100123456789 HDFC0001234')).toBe(
+      'Sandip XXXXXXXXXX6789 HDFC0001234',
+    );
+    // Nothing but a labelled reference beside the code: nothing is masked.
+    expect(maskIdentityNumbers('Challan No 331260001234 SBIN0004321')).toBe(
+      'Challan No 331260001234 SBIN0004321',
+    );
+  });
+
   it('does not touch what is not an identity number', () => {
     const text = [
       'Licence No. TS/FAC/2026/004512 valid till 31-12-2026',

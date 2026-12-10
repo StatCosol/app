@@ -47,6 +47,32 @@ describe('Statutory audit entry: accept all waiting documents', () => {
     expect(c.message).toContain('1 was left');
     expect(c.confirmingBulkAccept).toBe(false); expect(c.busy).toBe(false);
   });
+  it('sends a large checklist in parts of 100 and adds the results up', async () => {
+    const documents: Record<string, any> = {};
+    for (let i = 0; i < 230; i++) documents['p' + i] = { id: 'd' + i, review_status: 'PENDING', review_version: 0 };
+    const post = vi.fn((_url: string, body: any) => of({
+      accepted: body.documents.map((d: any) => ({ item_id: 'p' + d.documentId.slice(1), documentId: d.documentId, version: 1 })),
+      skipped: [],
+    }));
+    const c = page(documents, post);
+    await proto.acceptWaitingDocuments.call(c);
+    expect(post.mock.calls.map((call) => call[1].documents.length)).toEqual([100, 100, 30]);
+    expect(Object.values(c.documents).every((d: any) => d.review_status === 'APPROVED')).toBe(true);
+    expect(c.message).toContain('230 documents accepted');
+  });
+  it('keeps what was accepted and says so when a later part fails', async () => {
+    const documents: Record<string, any> = {};
+    for (let i = 0; i < 150; i++) documents['p' + i] = { id: 'd' + i, review_status: 'PENDING', review_version: 0 };
+    let call = 0;
+    const post = vi.fn((_url: string, body: any) => call++ === 0
+      ? of({ accepted: body.documents.map((d: any) => ({ item_id: 'p' + d.documentId.slice(1), documentId: d.documentId, version: 1 })), skipped: [] })
+      : throwError(() => new Error('network')));
+    const c = page(documents, post);
+    await proto.acceptWaitingDocuments.call(c);
+    expect(c.fail).toHaveBeenCalled();
+    expect(c.message).toContain('100 documents were accepted before this stopped');
+    expect(c.documentsWaiting.length).toBe(50); expect(c.busy).toBe(false);
+  });
   it('does nothing on a read-only checklist or with nothing waiting', async () => {
     const post = vi.fn();
     const c = page({ a: { id: 'd1', review_status: 'PENDING', review_version: 0 } }, post);
