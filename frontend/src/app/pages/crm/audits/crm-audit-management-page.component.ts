@@ -2,7 +2,7 @@ import { IconComponent } from '../../../shared/ui/icon/icon.component';
 import { AuditSchedulesComponent } from '../../../shared/audit-schedules/audit-schedules.component';
 import { contractorScopeReadiness } from '../../../shared/audit-planning-readiness';
 import { CommonModule } from '@angular/common';
-import { Router } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { HttpClient } from '@angular/common/http';
 import { AuditFilePreviewComponent, AuditFilePreview } from '../../../shared/files/components/audit-file-preview.component';
 import {
@@ -147,6 +147,7 @@ interface ClientAssignmentPreview {
   standalone: true,
   imports: [AuditSchedulesComponent, AuditFilePreviewComponent, IconComponent,
     CommonModule,
+    RouterLink,
     FormsModule,
     PageHeaderComponent,
     LoadingSpinnerComponent,

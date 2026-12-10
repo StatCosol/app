@@ -154,6 +154,7 @@ export const CRM_ROUTES: Routes = [
       { path: 'reports', loadComponent: CrmReportsComponent },
       { path: 'automation-rules', loadComponent: () => import('../../shared/automation-rules/automation-rules.component').then(m => m.AutomationRulesComponent) },
       { path: 'audits', loadComponent: CrmAuditManagementPageComponent },
+      { path: 'audits/:auditId/points', loadComponent: () => import('./audits/crm-statutory-points.component').then(m => m.CrmStatutoryPointsComponent) },
       { path: 'audit-monitoring', loadComponent: CrmAuditMonitoringComponent },
       { path: 'audit-analytics/repeat-ncs', loadComponent: CrmRepeatNcAnalyticsComponent },
       { path: 'expiry-tasks', loadComponent: CrmExpiryTasksComponent },

@@ -9,6 +9,11 @@ import {
   AuditeeStatutoryAuditEntryController,
 } from './statutory-audit-entry.controller';
 import { StatutoryAuditEntryService } from './statutory-audit-entry.service';
+import { StatutoryEntryPointQueriesService } from './statutory-entry-point-queries.service';
+import {
+  AuditorStatutoryEntryQueriesController,
+  CrmStatutoryEntryPointsController,
+} from './statutory-entry-point-queries.controller';
 import { AuditFieldworkController } from './audit-fieldwork.controller';
 import { AuditActionApprovalController } from './audit-action-approval.controller';
 import { AuditReportQaController } from './audit-report-qa.controller';
@@ -96,6 +101,8 @@ import {
     ClientAuditAssignmentController,
     StatutoryAuditEntryController,
     AuditeeStatutoryAuditEntryController,
+    CrmStatutoryEntryPointsController,
+    AuditorStatutoryEntryQueriesController,
     AuditActionApprovalController,
     AuditReportQaController,
     AuditFieldworkController,
@@ -119,6 +126,7 @@ import {
     AuditProgrammeService,
     ClientAuditAssignmentService,
     StatutoryAuditEntryService,
+    StatutoryEntryPointQueriesService,
     AuditFieldworkService,
     AuditFollowUpsService,
     AuditFollowUpsJob,
