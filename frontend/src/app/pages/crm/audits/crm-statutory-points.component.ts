@@ -99,7 +99,8 @@ export class CrmStatutoryPointsComponent implements OnInit, OnDestroy {
   /** What accepting will do for the client, so the CRM knows before clicking. */
   effect(item: any, query: PointQuery): string {
     const now = item.answer?.status;
-    if (!query.changed || now === query.before.status) return '';
+    if (!query.changed) return '';
+    if (now === query.before.status) return now === 'NON_COMPLIED' ? 'Accepting updates the wording of the non-compliance the client already has for this point.' : '';
     if (now === 'NON_COMPLIED') return 'Accepting raises a non-compliance to the client for this point.';
     if (query.before.status === 'NON_COMPLIED') return 'Accepting withdraws the non-compliance already sent to the client for this point.';
     return '';
@@ -114,7 +115,8 @@ export class CrmStatutoryPointsComponent implements OnInit, OnDestroy {
       next: (result) => {
         this.message = `Query on point ${item.serial} closed.` +
           (result?.nonCompliance === 'RAISED' ? ' A non-compliance was raised to the client.' : '') +
-          (result?.nonCompliance === 'WITHDRAWN' ? ' The non-compliance sent to the client was withdrawn.' : '');
+          (result?.nonCompliance === 'WITHDRAWN' ? ' The non-compliance sent to the client was withdrawn.' : '') +
+          (result?.nonCompliance === 'UPDATED' ? ' The non-compliance the client has now carries the corrected wording.' : '');
         this.load();
       },
       error: (e) => { this.error = describeApiError(e, 'The query was not closed.'); },

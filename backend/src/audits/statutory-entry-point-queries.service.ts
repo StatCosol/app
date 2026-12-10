@@ -446,7 +446,25 @@ export class StatutoryEntryPointQueriesService {
         (answer.status !== before.status ||
           answer.answer !== before.answer ||
           (answer.remarks || '') !== (before.remarks || ''));
-      let nonCompliance: 'RAISED' | 'WITHDRAWN' | null = null;
+      let nonCompliance: 'RAISED' | 'WITHDRAWN' | 'UPDATED' | null = null;
+      if (
+        changed &&
+        answer.status === before.status &&
+        answer.status === 'NON_COMPLIED'
+      ) {
+        // Still non-complied, but the finding was reworded: the client must
+        // read the accepted wording, not the one sent at submission.
+        await this.assertOpenForReview(em, audit, session);
+        const item = this.items(session).find((i) => i.id === query.item_id)!;
+        const updated = await em.query(
+          `UPDATE audit_non_compliances SET remark=$3, updated_at=now()
+            WHERE audit_id=$1 AND entry_item_id=$2 AND status NOT IN ('ACCEPTED','CLOSED')
+              AND remark IS DISTINCT FROM $3
+            RETURNING id`,
+          [id, item.id, this.ncRemark(item, answer)],
+        );
+        if (updated.length) nonCompliance = 'UPDATED';
+      }
       if (changed && answer.status !== before.status) {
         await this.assertOpenForReview(em, audit, session);
         const item = this.items(session).find((i) => i.id === query.item_id)!;
@@ -462,9 +480,7 @@ export class StatutoryEntryPointQueriesService {
               id,
               item.id,
               item.description.slice(0, 512),
-              [item.statute, item.legalProvision, answer.answer, answer.remarks]
-                .filter(Boolean)
-                .join('\n'),
+              this.ncRemark(item, answer),
               audit.contractor_user_id ? 'CONTRACTOR' : 'BRANCH',
               await this.ncRecipient(em, audit),
             ],
@@ -510,6 +526,13 @@ export class StatutoryEntryPointQueriesService {
       );
       return { id: queryId, status: 'RESOLVED', changed, nonCompliance };
     });
+  }
+
+  /** The wording the client reads; same shape as checklist submission writes. */
+  private ncRemark(item: EntryItem, answer: any): string {
+    return [item.statute, item.legalProvision, answer.answer, answer.remarks]
+      .filter(Boolean)
+      .join('\n');
   }
 
   /** Who at the client receives a non-compliance; same order as checklist submission. */

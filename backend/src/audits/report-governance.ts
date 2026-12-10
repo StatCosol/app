@@ -44,6 +44,7 @@ export async function transitionGovernedReport(
       [report.id],
     );
     if (!locked) throw new BadRequestException('Report not found');
+    await assertNoPointQueriesPending(manager, identity.audit_id);
     await transitionReportState(manager, locked, action, actorId);
     if (action !== 'approve')
       await archiveIssuedReport(manager, report.id, actorId);
@@ -59,6 +60,36 @@ export async function transitionGovernedReport(
   return transactionManager
     ? perform(transactionManager)
     : dataSource.transaction(perform);
+}
+
+/**
+ * A CRM query on a statutory point holds the report: the auditor's correction
+ * reaches the client (a non-compliance raised or withdrawn) only when the CRM
+ * accepts it, and that cannot happen once the report is approved. Runs under
+ * the audit lock the caller already holds, the same lock raising, answering
+ * and accepting a query take.
+ *
+ * The table check is its own statement because PostgreSQL resolves relations
+ * while parsing: approval must keep working where the table is not yet there.
+ */
+async function assertNoPointQueriesPending(
+  manager: EntityManager,
+  auditId: string,
+): Promise<void> {
+  const [table] = await manager.query(
+    "SELECT to_regclass('public.audit_entry_point_queries') IS NOT NULL AS present",
+  );
+  if (!table?.present) return;
+  const [pending] = await manager.query(
+    "SELECT count(*)::int AS total FROM audit_entry_point_queries WHERE audit_id=$1 AND status <> 'RESOLVED'",
+    [auditId],
+  );
+  if (pending?.total > 0)
+    throw new BadRequestException(
+      pending.total === 1
+        ? 'A query on a statutory point is still open. Resolve it from the statutory points before approving or publishing the report'
+        : `${pending.total} queries on statutory points are still open. Resolve them from the statutory points before approving or publishing the report`,
+    );
 }
 
 /** Conditional state/date write; publication callers must also archive in their transaction. */

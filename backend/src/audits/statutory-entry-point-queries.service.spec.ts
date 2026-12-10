@@ -109,6 +109,11 @@ describe('CRM queries on statutory checklist points', () => {
           ncs.push({ item: params[1], status: 'NC_RAISED' });
           return [{ id: 'nc-1' }];
         }
+        if (q.startsWith('UPDATE audit_non_compliances SET remark=$3')) {
+          const open = ncs.filter((n) => n.status === 'NC_RAISED');
+          open.forEach((n) => (n.remark = params[2]));
+          return open.map(() => ({ id: 'nc-1' }));
+        }
         if (q.startsWith('UPDATE audit_non_compliances')) {
           const open = ncs.filter((n) => n.status === 'NC_RAISED');
           open.forEach((n) => (n.status = 'CLOSED'));
@@ -232,6 +237,38 @@ describe('CRM queries on statutory checklist points', () => {
     await expect(svc.resolve(crm, 'audit-1', 'query-1')).rejects.toThrow(
       'already resolved',
     );
+  });
+
+  it('rewrites the open non-compliance when a Non-complied point is reworded, and leaves a closed one alone', async () => {
+    ncs = [{ item: item.id, status: 'NC_RAISED', remark: 'old wording' }];
+    audit.status = 'CORRECTION_PENDING';
+    await svc.raise(crm, 'audit-1', item.id, 'Please state what is missing');
+    await svc.reply(auditor, 'audit-1', 'query-1', 'Reworded the finding', {
+      status: 'NON_COMPLIED',
+      answer: answer.answer,
+      remarks: 'Board missing at gate 2',
+    });
+    expect(ncs[0].remark).toBe('old wording');
+    expect(await svc.resolve(crm, 'audit-1', 'query-1')).toMatchObject({
+      changed: true,
+      nonCompliance: 'UPDATED',
+    });
+    expect(ncs[0].remark).toContain('Board missing at gate 2');
+    expect(ncs[0].status).toBe('NC_RAISED');
+    expect(audit.status).toBe('CORRECTION_PENDING');
+
+    ncs = [{ item: item.id, status: 'CLOSED', remark: 'settled' }];
+    await svc.raise(crm, 'audit-1', item.id, 'One more wording question');
+    await svc.reply(auditor, 'audit-1', 'query-1', 'Reworded again', {
+      status: 'NON_COMPLIED',
+      answer: answer.answer,
+      remarks: 'Board missing at gates 2 and 3',
+    });
+    expect(await svc.resolve(crm, 'audit-1', 'query-1')).toMatchObject({
+      changed: true,
+      nonCompliance: null,
+    });
+    expect(ncs[0].remark).toBe('settled');
   });
 
   it('raises a non-compliance when the accepted correction is Non-complied, and none when nothing changed', async () => {

@@ -78,4 +78,54 @@ describe('Persisted report review decisions', () => {
     ).rejects.toThrow('Review storage failed');
     expect(archiveIssuedReport).toHaveBeenCalled();
   });
+  it.each(['approve', 'publishCrm', 'publishAdmin'] as const)(
+    'refuses to %s while a statutory point query is unresolved',
+    async (action) => {
+      const t = setup(action === 'approve' ? 'SUBMITTED' : 'APPROVED');
+      const original = t.query.getMockImplementation()!;
+      t.query.mockImplementation(async (sql): Promise<any> => {
+        if (sql.includes('to_regclass')) return [{ present: true }];
+        if (sql.includes('FROM audit_entry_point_queries'))
+          return [{ total: 2 }];
+        return original(sql);
+      });
+      await expect(
+        transitionGovernedReport(
+          t.ds,
+          { id: 'report', status: 'SUBMITTED' },
+          action,
+          'reviewer',
+        ),
+      ).rejects.toThrow('2 queries on statutory points are still open');
+      expect(t.query).not.toHaveBeenCalledWith(
+        expect.stringContaining('UPDATE audit_reports'),
+        expect.any(Array),
+      );
+      expect(archiveIssuedReport).not.toHaveBeenCalled();
+    },
+  );
+  it('approves when every point query is resolved, and where the table is not there yet', async () => {
+    for (const present of [true, false]) {
+      const t = setup();
+      const original = t.query.getMockImplementation()!;
+      t.query.mockImplementation(async (sql): Promise<any> => {
+        if (sql.includes('to_regclass')) return [{ present }];
+        if (sql.includes('FROM audit_entry_point_queries')) {
+          if (!present) throw new Error('relation does not exist');
+          return [{ total: 0 }];
+        }
+        return original(sql);
+      });
+      await transitionGovernedReport(
+        t.ds,
+        { id: 'report', status: 'SUBMITTED' },
+        'approve',
+        'reviewer',
+      );
+      expect(t.query).toHaveBeenCalledWith(
+        expect.stringContaining('UPDATE audit_reports'),
+        expect.any(Array),
+      );
+    }
+  });
 });
