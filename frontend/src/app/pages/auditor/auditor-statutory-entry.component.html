@@ -187,6 +187,36 @@
           Auditor inspects onsite, uploads artifacts &amp; briefs details → AI checks &amp; drafts remarks → Auditor checks, saves &amp; submits.
         }
       </p>
+      @if (session.audit_mode !== 'ONLINE') {
+        <section class="site-visit" aria-label="Site check-in" data-testid="site-visit">
+          <div>
+            <strong>Site check-in</strong>
+            @if (siteCheckins.length) {
+              <ul>
+                @for (c of siteCheckins; track c.id) {
+                  <li>
+                    {{ c.checked_in_at | date: 'dd MMM yyyy, HH:mm' }} ·
+                    <a class="map-link" [href]="mapLink(c)" target="_blank" rel="noopener noreferrer">{{ positionLabel(c) }}</a>
+                    @if (c.user_name) {
+                      · {{ c.user_name }}
+                    }
+                  </li>
+                }
+              </ul>
+            } @else {
+              <p>
+                No check-in recorded for this audit yet. Check in when you reach the unit: it records
+                the time and this device's location.
+              </p>
+            }
+          </div>
+          @if (!readonly) {
+            <button type="button" (click)="checkIn()" [disabled]="busy || checkingIn">
+              {{ checkingIn ? 'Finding location…' : 'Check in at site' }}
+            </button>
+          }
+        </section>
+      }
       @if (!readonly && !session.submitted_at && !editingScope) {
         <button
           type="button"
@@ -295,6 +325,12 @@
           }
         </section>
       }
+      <app-auditor-cross-register-check
+        [auditId]="auditId"
+        [readonly]="readonly"
+        [documentsChanged]="documentsChanged"
+        (openPoint)="showPoint($event)"
+      />
       <section class="progress-bar">
         <div>
           <strong>{{ completed }} / {{ items.length }} saved</strong
@@ -337,7 +373,7 @@
         select the compliance status. Non-compliance and non-applicability require remarks.
       </p>
       @for (p of visible; track p.id) {
-        <article class="point" [class.unsaved]="dirty.has(p.id)">
+        <article class="point" [id]="'point-' + p.id" [class.unsaved]="dirty.has(p.id)">
           <header>
             <div>
               <p class="eyebrow">{{ categoryLabel(p.category) }} · POINT {{ p.serial }}</p>
@@ -498,6 +534,20 @@
                   {{ evidence[p.id] }}
                 </button>
               }
+              @if (session.audit_mode !== 'ONLINE' && evidence[p.id] && evidenceFacts[p.id]; as facts) {
+                <p class="capture-stamp" data-testid="capture-stamp">
+                  @if (facts.captured_at) {
+                    Captured {{ facts.captured_at | date: 'dd MMM yyyy, HH:mm' }}
+                  } @else if (facts.uploaded_at) {
+                    Uploaded {{ facts.uploaded_at | date: 'dd MMM yyyy, HH:mm' }}
+                  }
+                  @if (hasPosition(facts)) {
+                    · <a class="map-link" [href]="mapLink(facts)" target="_blank" rel="noopener noreferrer">{{ positionLabel(facts) }}</a>
+                  } @else {
+                    · location not recorded
+                  }
+                </p>
+              }
               @if (session.audit_mode !== 'ONLINE') {
                 <label class="brief-label"
                   >Artifact brief / details<textarea
@@ -515,6 +565,27 @@
                       : 'Brief not saved yet. Upload the onsite artifact to keep it, or clear it.' }}
                   </p>
                 }
+                <div class="voice-note" data-testid="voice-note">
+                  @if (voiceNotes[p.id]; as note) {
+                    <span>Voice note saved{{ note.duration_s ? ' · ' + note.duration_s + ' s' : '' }}</span>
+                    <button type="button" (click)="playVoice(p)">
+                      {{ playingFor === p.id ? 'Stop' : 'Play' }}
+                    </button>
+                    @if (!readonly) {
+                      <button type="button" (click)="deleteVoice(p)" [disabled]="busy">Delete</button>
+                    }
+                  }
+                  @if (!readonly && canRecordVoice) {
+                    @if (recordingFor === p.id) {
+                      <button type="button" class="recording" (click)="stopVoice(p)">Stop and save</button>
+                      <span role="status">Recording… up to 3 minutes</span>
+                    } @else {
+                      <button type="button" (click)="startVoice(p)" [disabled]="busy || !!recordingFor">
+                        {{ voiceNotes[p.id] ? 'Record again' : 'Record voice note' }}
+                      </button>
+                    }
+                  }
+                </div>
                 <div class="artifact-actions">
                   @if (evidence[p.id]) {
                     <button

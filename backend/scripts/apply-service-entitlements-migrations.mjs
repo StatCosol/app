@@ -147,6 +147,8 @@ const serviceMigrationFiles = new Set([
   '20261209_statutory_entry_artifact_brief.sql',
   // Stored AI scrutiny drafts per statutory point (new table).
   '20261210_statutory_entry_ai_drafts.sql',
+  // Cross-register AI check: one stored result per statutory audit (new table).
+  '20261212b_statutory_entry_cross_checks.sql',
   // Submit/report guard: with a statutory checklist, an untouched older
   // workspace point no longer blocks. Replaces the function, not the file.
   '20261210b_fieldwork_guard_statutory_checklist.sql',
@@ -154,6 +156,8 @@ const serviceMigrationFiles = new Set([
   '20261127_uploads_path_indexes.sql',
   // CCO quality reviews of published audit reports (new table).
   '20261210c_audit_report_qa_reviews.sql',
+  // Physical audits: capture time/position on artifacts, site check-ins, voice notes.
+  '20261212_statutory_entry_field_evidence.sql',
 ]);
 
 const config = {

@@ -23,7 +23,15 @@ import {
   ConfigureAuditEntryDto,
   ReviewAuditEntryDocumentDto,
   SaveAuditEntryDto,
+  SiteCheckinDto,
 } from './dto/statutory-audit-entry.dto';
+import {
+  RawCaptureStamp,
+  VOICE_NOTE_MAX_BYTES,
+  captureStamp,
+  voiceNoteMime,
+  voiceNoteSeconds,
+} from './statutory-entry-field-evidence';
 import {
   CATALOGUE_VERSION,
   ENTRY_CATEGORIES,
@@ -170,6 +178,19 @@ export class StatutoryAuditEntryService {
     return { session, item };
   }
 
+  /**
+   * For services that work beside the checklist: the caller's own audit and
+   * its checklist session. With forEdit the checklist must still be open
+   * (scope chosen, not submitted), exactly as for saving an answer.
+   */
+  async auditorSession(user: ReqUser, id: string, forEdit = false) {
+    if (forEdit)
+      return (await this.ds.transaction((em) => this.editable(user, id, em)))
+        .session;
+    await this.audit(user, id);
+    return this.session(id);
+  }
+
   async configure(user: ReqUser, id: string, dto: ConfigureAuditEntryDto) {
     return this.ds.transaction(async (em) => {
       const audit = await this.audit(user, id, em, true);
@@ -248,7 +269,8 @@ export class StatutoryAuditEntryService {
         const used: Array<{ item_id: string }> = await em.query(
           `SELECT item_id::text AS item_id FROM audit_entry_answers WHERE audit_id=$1 AND item_id::text=ANY($2::text[])
            UNION SELECT item_id::text FROM audit_entry_evidence WHERE audit_id=$1 AND item_id::text=ANY($2::text[])
-           UNION SELECT item_id::text FROM audit_entry_documents WHERE audit_id=$1 AND item_id::text=ANY($2::text[])`,
+           UNION SELECT item_id::text FROM audit_entry_documents WHERE audit_id=$1 AND item_id::text=ANY($2::text[])
+           UNION SELECT item_id::text FROM audit_entry_voice_notes WHERE audit_id=$1 AND item_id::text=ANY($2::text[])`,
           [id, itemIds],
         );
         if (used.length) {
@@ -290,9 +312,21 @@ export class StatutoryAuditEntryService {
       [id],
     );
     const evidence = await this.ds.query(
-      'SELECT item_id,filename,mime_type,artifact_brief,uploaded_at FROM audit_entry_evidence WHERE audit_id=$1',
+      'SELECT item_id,filename,mime_type,artifact_brief,uploaded_at,captured_at,latitude,longitude,accuracy_m FROM audit_entry_evidence WHERE audit_id=$1',
       [id],
     );
+    const [siteCheckins, voiceNotes] = await Promise.all([
+      this.fieldRows(
+        `SELECT c.id, c.latitude, c.longitude, c.accuracy_m, c.checked_in_at, u.name AS user_name
+           FROM audit_entry_site_checkins c LEFT JOIN users u ON u.id=c.user_id
+          WHERE c.audit_id=$1 ORDER BY c.checked_in_at`,
+        [id],
+      ),
+      this.fieldRows(
+        'SELECT item_id, mime_type, duration_s, recorded_at FROM audit_entry_voice_notes WHERE audit_id=$1',
+        [id],
+      ),
+    ]);
     const items = this.items(session).map((item) => ({
       ...item,
       category: ENTRY_CATEGORIES.find((c) =>
@@ -314,6 +348,8 @@ export class StatutoryAuditEntryService {
       items,
       answers: markedAnswers,
       evidence,
+      siteCheckins,
+      voiceNotes,
       documents,
       aiDrafts,
       repeatNcs,
@@ -386,9 +422,15 @@ export class StatutoryAuditEntryService {
     itemId: string,
     file: Express.Multer.File,
     artifactBrief = '',
+    rawStamp?: RawCaptureStamp,
   ) {
     return this.ds.transaction(async (em) => {
-      await this.editable(user, id, em, itemId);
+      const { session } = await this.editable(user, id, em, itemId);
+      // Where and when an artifact was captured matters onsite only. An
+      // auditor's desk location in an online audit is not recorded.
+      const stamp = captureStamp(
+        session.audit_mode === 'ONLINE' ? undefined : rawStamp,
+      );
       const filename = file.originalname
         .replace(/[^a-zA-Z0-9._ -]/g, '_')
         .slice(0, 200);
@@ -396,17 +438,34 @@ export class StatutoryAuditEntryService {
         .trim()
         .slice(0, 4000);
       await em.query(
-        `INSERT INTO audit_entry_evidence(audit_id,item_id,filename,mime_type,content,uploaded_by,artifact_brief) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(audit_id,item_id) DO UPDATE SET filename=EXCLUDED.filename,mime_type=EXCLUDED.mime_type,content=EXCLUDED.content,uploaded_by=EXCLUDED.uploaded_by,artifact_brief=CASE WHEN EXCLUDED.artifact_brief <> '' THEN EXCLUDED.artifact_brief ELSE audit_entry_evidence.artifact_brief END,uploaded_at=now()`,
-        [id, itemId, filename, file.mimetype, file.buffer, user.userId, brief],
+        `INSERT INTO audit_entry_evidence(audit_id,item_id,filename,mime_type,content,uploaded_by,artifact_brief,captured_at,latitude,longitude,accuracy_m) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT(audit_id,item_id) DO UPDATE SET filename=EXCLUDED.filename,mime_type=EXCLUDED.mime_type,content=EXCLUDED.content,uploaded_by=EXCLUDED.uploaded_by,artifact_brief=CASE WHEN EXCLUDED.artifact_brief <> '' THEN EXCLUDED.artifact_brief ELSE audit_entry_evidence.artifact_brief END,captured_at=EXCLUDED.captured_at,latitude=EXCLUDED.latitude,longitude=EXCLUDED.longitude,accuracy_m=EXCLUDED.accuracy_m,uploaded_at=now()`,
+        [
+          id,
+          itemId,
+          filename,
+          file.mimetype,
+          file.buffer,
+          user.userId,
+          brief,
+          stamp.capturedAt,
+          stamp.latitude,
+          stamp.longitude,
+          stamp.accuracyM,
+        ],
       );
       const [row] = await em.query(
-        'SELECT artifact_brief FROM audit_entry_evidence WHERE audit_id=$1 AND item_id=$2',
+        'SELECT artifact_brief,uploaded_at,captured_at,latitude,longitude,accuracy_m FROM audit_entry_evidence WHERE audit_id=$1 AND item_id=$2',
         [id, itemId],
       );
       return {
         item_id: itemId,
         filename,
         artifact_brief: row?.artifact_brief || '',
+        uploaded_at: row?.uploaded_at ?? null,
+        captured_at: row?.captured_at ?? null,
+        latitude: row?.latitude ?? null,
+        longitude: row?.longitude ?? null,
+        accuracy_m: row?.accuracy_m ?? null,
       };
     });
   }
@@ -1010,6 +1069,111 @@ export class StatutoryAuditEntryService {
     );
     if (!file) throw new NotFoundException('Evidence not found');
     return file;
+  }
+
+  /**
+   * Check-ins and voice notes are read apart from the checklist and may fail
+   * without taking it down: the checklist is the work, these support it.
+   */
+  private fieldRows(sql: string, params: unknown[]): Promise<any[]> {
+    return Promise.resolve()
+      .then(() => this.ds.query(sql, params))
+      .then((rows) => (Array.isArray(rows) ? rows : []))
+      .catch(() => []);
+  }
+
+  /** The auditor records being at the unit. Physical audits only. */
+  async checkIn(user: ReqUser, id: string, dto: SiteCheckinDto) {
+    return this.ds.transaction(async (em) => {
+      const { session } = await this.editable(user, id, em);
+      if (session.audit_mode === 'ONLINE')
+        throw new BadRequestException(
+          'Site check-in is for physical audits. This audit is conducted online.',
+        );
+      // A second tap within two minutes is the same visit, not a new one.
+      const [recent] = await em.query(
+        `SELECT id, latitude, longitude, accuracy_m, checked_in_at FROM audit_entry_site_checkins
+          WHERE audit_id=$1 AND user_id=$2 AND checked_in_at > now() - interval '2 minutes'
+          ORDER BY checked_in_at DESC LIMIT 1`,
+        [id, user.userId],
+      );
+      if (recent) return recent;
+      const [row] = await em.query(
+        `INSERT INTO audit_entry_site_checkins(audit_id,user_id,latitude,longitude,accuracy_m)
+         VALUES($1,$2,$3,$4,$5)
+         RETURNING id, latitude, longitude, accuracy_m, checked_in_at`,
+        [
+          id,
+          user.userId,
+          dto.latitude,
+          dto.longitude,
+          dto.accuracyM == null ? null : Math.round(dto.accuracyM),
+        ],
+      );
+      return row;
+    });
+  }
+
+  /** One spoken note per point; recording again replaces it. */
+  async saveVoiceNote(
+    user: ReqUser,
+    id: string,
+    itemId: string,
+    file: Express.Multer.File | undefined,
+    durationS?: unknown,
+  ) {
+    const mime = voiceNoteMime(file?.buffer);
+    if (!file || !mime)
+      throw new BadRequestException(
+        'The recording could not be read as audio. Record it again.',
+      );
+    if (file.buffer.length > VOICE_NOTE_MAX_BYTES)
+      throw new BadRequestException(
+        'The recording is over 2 MB. Record a shorter note.',
+      );
+    return this.ds.transaction(async (em) => {
+      const { session } = await this.editable(user, id, em, itemId);
+      if (session.audit_mode === 'ONLINE')
+        throw new BadRequestException(
+          'Voice notes are for physical audits. This audit is conducted online.',
+        );
+      const [row] = await em.query(
+        `INSERT INTO audit_entry_voice_notes(audit_id,item_id,mime_type,content,duration_s,recorded_by)
+         VALUES($1,$2,$3,$4,$5,$6)
+         ON CONFLICT(audit_id,item_id) DO UPDATE SET mime_type=EXCLUDED.mime_type,content=EXCLUDED.content,duration_s=EXCLUDED.duration_s,recorded_by=EXCLUDED.recorded_by,recorded_at=now()
+         RETURNING item_id, mime_type, duration_s, recorded_at`,
+        [
+          id,
+          itemId,
+          mime,
+          file.buffer,
+          voiceNoteSeconds(durationS),
+          user.userId,
+        ],
+      );
+      return row;
+    });
+  }
+
+  async voiceNote(user: ReqUser, id: string, itemId: string) {
+    await this.audit(user, id);
+    const [note] = await this.ds.query(
+      'SELECT mime_type,content FROM audit_entry_voice_notes WHERE audit_id=$1 AND item_id=$2',
+      [id, itemId],
+    );
+    if (!note) throw new NotFoundException('Voice note not found');
+    return note as { mime_type: string; content: Buffer };
+  }
+
+  async deleteVoiceNote(user: ReqUser, id: string, itemId: string) {
+    return this.ds.transaction(async (em) => {
+      await this.editable(user, id, em, itemId);
+      await em.query(
+        'DELETE FROM audit_entry_voice_notes WHERE audit_id=$1 AND item_id=$2',
+        [id, itemId],
+      );
+      return { item_id: itemId, deleted: true };
+    });
   }
 
   async hasSession(id: string) {

@@ -160,6 +160,51 @@ button:disabled {
 .brief-label {
   margin-top: 10px;
 }
+.site-visit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 12px 0;
+  padding: 12px 14px;
+  border: 1px solid #cfe3e6;
+  border-radius: 10px;
+  background: #f4fafb;
+}
+.site-visit ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+}
+.site-visit p {
+  margin: 6px 0 0;
+}
+.capture-stamp {
+  margin: 4px 0 0;
+  font-size: 0.8rem;
+  color: #475569;
+}
+a.map-link {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #086c79;
+  text-decoration: underline;
+}
+.voice-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 0.85rem;
+}
+.voice-note .recording {
+  background: #b42318;
+  border-color: #b42318;
+  color: #fff;
+}
 .brief-unsaved {
   margin: 4px 0 0;
   font-size: 0.8rem;
