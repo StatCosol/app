@@ -147,6 +147,8 @@ const serviceMigrationFiles = new Set([
   '20261209_statutory_entry_artifact_brief.sql',
   // Stored AI scrutiny drafts per statutory point (new table).
   '20261210_statutory_entry_ai_drafts.sql',
+  // Cross-register AI check: one stored result per statutory audit (new table).
+  '20261212b_statutory_entry_cross_checks.sql',
   // Submit/report guard: with a statutory checklist, an untouched older
   // workspace point no longer blocks. Replaces the function, not the file.
   '20261210b_fieldwork_guard_statutory_checklist.sql',

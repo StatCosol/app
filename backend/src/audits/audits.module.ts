@@ -10,6 +10,8 @@ import {
 } from './statutory-audit-entry.controller';
 import { StatutoryAuditEntryService } from './statutory-audit-entry.service';
 import { StatutoryEntryPointQueriesService } from './statutory-entry-point-queries.service';
+import { StatutoryEntryCrossCheckService } from './statutory-entry-cross-check.service';
+import { StatutoryEntryCrossCheckController } from './statutory-entry-cross-check.controller';
 import {
   AuditorStatutoryEntryQueriesController,
   CrmStatutoryEntryPointsController,
@@ -100,6 +102,7 @@ import {
     AuditProgrammeController,
     ClientAuditAssignmentController,
     StatutoryAuditEntryController,
+    StatutoryEntryCrossCheckController,
     AuditeeStatutoryAuditEntryController,
     CrmStatutoryEntryPointsController,
     AuditorStatutoryEntryQueriesController,
@@ -127,6 +130,7 @@ import {
     ClientAuditAssignmentService,
     StatutoryAuditEntryService,
     StatutoryEntryPointQueriesService,
+    StatutoryEntryCrossCheckService,
     AuditFieldworkService,
     AuditFollowUpsService,
     AuditFollowUpsJob,

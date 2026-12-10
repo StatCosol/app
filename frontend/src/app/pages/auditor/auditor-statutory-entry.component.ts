@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
+import { AuditorCrossRegisterCheckComponent } from './auditor-cross-register-check.component';
 import { environment } from '../../../environments/environment';
 import { ProtectedFileService } from '../../shared/files/services/protected-file.service';
 
@@ -49,7 +50,7 @@ interface Answer {
 @Component({
   standalone: true,
   selector: 'app-auditor-statutory-entry',
-  imports: [CommonModule, FormsModule, RouterLink],
+  imports: [CommonModule, FormsModule, RouterLink, AuditorCrossRegisterCheckComponent],
   templateUrl: './auditor-statutory-entry.component.html',
   changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['./auditor-statutory-entry.component.scss'],
@@ -200,6 +201,18 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
   }
   get visible() {
     return this.filtered.slice((this.page - 1) * this.pageSize, this.page * this.pageSize);
+  }
+  /** Bring one point of the checklist on screen, whatever filter is on. */
+  showPoint(itemId: string) {
+    const index = this.items.findIndex((p) => p.id === itemId);
+    if (index < 0) return;
+    const point = this.items[index];
+    this.category = '';
+    this.statusFilter = '';
+    this.search = '';
+    this.page = Math.floor(index / this.pageSize) + 1;
+    this.message = `Showing point ${point.serial} of ${this.categoryLabel(point.category)}.`;
+    setTimeout(() => document.getElementById('point-' + itemId)?.scrollIntoView({ block: 'start' }), 0);
   }
   get cataloguePoints() {
     return this.categories.reduce((n, c) => n + c.count, 0);
