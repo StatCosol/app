@@ -127,3 +127,50 @@ describe('Statutory audit entry: field evidence', () => {
     expect(c.error).toContain('Allow microphone access');
   });
 });
+
+describe('Statutory audit entry: field work started on another audit', () => {
+  it('does not record a check-in against the audit opened while the location was awaited', async () => {
+    let give: (v: unknown) => void = () => undefined;
+    const c = context({ fieldRun: 0, locate: vi.fn(() => new Promise((r) => (give = r))) });
+    const pending = proto.checkIn.call(c);
+    // The auditor opens another audit: the page resets its field state.
+    c.auditId = 'audit-2'; c.fieldRun++; c.checkingIn = false;
+    give(here);
+    await pending;
+    expect(c.http.post).not.toHaveBeenCalled();
+    expect(c.siteCheckins).toEqual([]); expect(c.message).toBe(''); expect(c.error).toBe('');
+  });
+  it('drops the reply of a check-in that was sent before the audit changed', async () => {
+    let reply: (v: unknown) => void = () => undefined;
+    const post = vi.fn(() => ({ subscribe: undefined }));
+    const { Observable } = await import('rxjs');
+    const c = context({ fieldRun: 0, http: { post: vi.fn(() => new Observable((o) => { reply = (v) => { o.next(v); o.complete(); }; })) } });
+    void post;
+    const pending = proto.checkIn.call(c);
+    await Promise.resolve(); await Promise.resolve();
+    expect(c.http.post.mock.calls[0][0]).toBe('/x/audit-1/site-checkins');
+    c.auditId = 'audit-2'; c.fieldRun++; c.checkingIn = true; // the new audit's own check-in is running
+    reply({ id: 'c1', checked_in_at: '2026-12-11T10:00:00Z' });
+    await pending;
+    expect(c.siteCheckins).toEqual([]);
+    expect(c.checkingIn).toBe(true);
+  });
+  it('does not start recording once the audit has changed, and shows no microphone error', async () => {
+    const { VoiceStartCancelled } = await import('./field-capture');
+    const cancel = vi.fn();
+    const c = context({ fieldRun: 0, recorder: { start: vi.fn(async () => { c.fieldRun++; }), cancel } });
+    await proto.startVoice.call(c, point);
+    expect(cancel).toHaveBeenCalled(); expect(c.recordingFor).toBe('');
+    const d = context({ fieldRun: 0, recorder: { start: vi.fn(async () => { throw new VoiceStartCancelled(); }), cancel } });
+    await proto.startVoice.call(d, point);
+    expect(d.error).toBe(''); expect(d.recordingFor).toBe('');
+  });
+  it('keeps a category in scope when its only recorded work is a voice note', () => {
+    const c: any = {
+      items: [{ id: 'a1', category: 'A' }, { id: 'b1', category: 'B' }],
+      saved: {}, evidence: {}, documents: {}, dirty: new Set<string>(), voiceNotes: { b1: { duration_s: 9 } },
+    };
+    const used = Object.getOwnPropertyDescriptor(proto, 'categoriesWithWork')!.get!.call(c);
+    expect([...used]).toEqual(['B']);
+  });
+});

@@ -10,6 +10,7 @@ import {
   CaptureFacts,
   VOICE_NOTE_MAX_BYTES,
   VoiceRecorder,
+  VoiceStartCancelled,
   canRecordVoice,
   devicePosition,
   hasPosition,
@@ -253,7 +254,13 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
   get categoriesWithWork(): Set<string> {
     const used = new Set<string>();
     for (const p of this.items)
-      if (this.saved[p.id] || this.evidence[p.id] || this.documents[p.id] || this.dirty.has(p.id))
+      if (
+        this.saved[p.id] ||
+        this.evidence[p.id] ||
+        this.documents[p.id] ||
+        this.voiceNotes?.[p.id] ||
+        this.dirty.has(p.id)
+      )
         used.add(p.category);
     return used;
   }
@@ -304,7 +311,10 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
     this.voiceNotes = {};
     this.recordingFor = '';
     this.checkingIn = false;
+    this.fieldRun++;
   }
+  /** Moves on whenever the audit on screen changes; work started before then is dropped. */
+  private fieldRun = 0;
   /** Kept as a method so the page never depends on the device having a location. */
   locate(timeoutMs: number) {
     return devicePosition(timeoutMs);
@@ -314,29 +324,34 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
     this.checkingIn = true;
     this.error = '';
     this.message = '';
+    // The visit belongs to the audit that was open when the button was pressed.
+    const run = this.fieldRun;
+    const auditId = this.auditId;
     try {
       const position = await this.locate(15000);
+      if (run !== this.fieldRun) return;
       if (!position) {
         this.error =
           'This device did not give its location. Allow location access for this site in the browser, then check in again.';
         return;
       }
       const row = await firstValueFrom(
-        this.http.post<any>(`${this.base}/${this.auditId}/site-checkins`, {
+        this.http.post<any>(`${this.base}/${auditId}/site-checkins`, {
           latitude: position.latitude,
           longitude: position.longitude,
           ...(position.accuracyM === null ? {} : { accuracyM: position.accuracyM }),
         }),
       );
+      if (run !== this.fieldRun) return;
       const repeat = this.siteCheckins.some((c) => c.id === row.id);
       if (!repeat) this.siteCheckins = [...this.siteCheckins, row];
       this.message = repeat
         ? 'You checked in a moment ago; that check-in stands.'
         : 'Site check-in recorded.';
     } catch (e) {
-      this.fail(e);
+      if (run === this.fieldRun) this.fail(e);
     } finally {
-      this.checkingIn = false;
+      if (run === this.fieldRun) this.checkingIn = false;
       this.cdr?.markForCheck();
     }
   }
@@ -345,10 +360,17 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
     if (this.voiceNotes[point.id] && !window.confirm('Replace the voice note saved for this point?')) return;
     this.error = '';
     this.message = '';
+    const run = this.fieldRun;
     try {
       await this.recorder.start(() => void this.stopVoice(point));
+      if (run !== this.fieldRun) {
+        this.recorder.cancel();
+        return;
+      }
       this.recordingFor = point.id;
-    } catch {
+    } catch (e) {
+      // Left the audit while the browser was still asking for the microphone.
+      if (e instanceof VoiceStartCancelled || run !== this.fieldRun) return;
       this.error =
         'The microphone could not be used. Allow microphone access for this site in the browser, then try again.';
     } finally {

@@ -254,7 +254,8 @@ export class StatutoryAuditEntryService {
         const used: Array<{ item_id: string }> = await em.query(
           `SELECT item_id::text AS item_id FROM audit_entry_answers WHERE audit_id=$1 AND item_id::text=ANY($2::text[])
            UNION SELECT item_id::text FROM audit_entry_evidence WHERE audit_id=$1 AND item_id::text=ANY($2::text[])
-           UNION SELECT item_id::text FROM audit_entry_documents WHERE audit_id=$1 AND item_id::text=ANY($2::text[])`,
+           UNION SELECT item_id::text FROM audit_entry_documents WHERE audit_id=$1 AND item_id::text=ANY($2::text[])
+           UNION SELECT item_id::text FROM audit_entry_voice_notes WHERE audit_id=$1 AND item_id::text=ANY($2::text[])`,
           [id, itemIds],
         );
         if (used.length) {

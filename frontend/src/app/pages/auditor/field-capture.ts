@@ -97,6 +97,13 @@ export interface VoiceClip {
   seconds: number;
 }
 
+/** A start that was cancelled before the microphone was granted. Not an error to show. */
+export class VoiceStartCancelled extends Error {
+  constructor() {
+    super('Recording was cancelled');
+  }
+}
+
 /** One recording at a time, from the device microphone. */
 export class VoiceRecorder {
   private recorder: MediaRecorder | null = null;
@@ -104,6 +111,8 @@ export class VoiceRecorder {
   private chunks: Blob[] = [];
   private startedAt = 0;
   private limit: ReturnType<typeof setTimeout> | null = null;
+  /** Moves on at every cancel, so a start still waiting for permission knows it was dropped. */
+  private run = 0;
 
   get recording() {
     return !!this.recorder && this.recorder.state === 'recording';
@@ -112,7 +121,14 @@ export class VoiceRecorder {
   /** `onLimit` runs when the recording reaches the maximum length. */
   async start(onLimit: () => void) {
     this.cancel();
-    this.stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const run = this.run;
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    if (run !== this.run) {
+      // Cancelled while the permission prompt was open: never leave the microphone on.
+      stream.getTracks().forEach((t) => t.stop());
+      throw new VoiceStartCancelled();
+    }
+    this.stream = stream;
     const Recorder = (globalThis as any).MediaRecorder as typeof MediaRecorder;
     const type = RECORDER_TYPES.find((t) => !Recorder.isTypeSupported || Recorder.isTypeSupported(t));
     this.recorder = new Recorder(this.stream, {
@@ -155,6 +171,7 @@ export class VoiceRecorder {
   }
 
   cancel() {
+    this.run++;
     if (this.recorder && this.recorder.state !== 'inactive') {
       this.recorder.onstop = null;
       try {

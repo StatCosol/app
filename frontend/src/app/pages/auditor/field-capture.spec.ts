@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { devicePosition, hasPosition, mapLink, positionLabel } from './field-capture';
+import { VoiceRecorder, VoiceStartCancelled } from './field-capture';
 
 describe('Field capture', () => {
   it('returns the device position with its accuracy rounded', async () => {
@@ -45,6 +46,29 @@ describe('Field capture', () => {
       expect(hasPosition(facts as any)).toBe(false);
       expect(positionLabel(facts as any)).toBe('');
       expect(mapLink(facts as any)).toBe('');
+    }
+  });
+});
+
+describe('VoiceRecorder', () => {
+  it('switches the microphone off when permission arrives after the recording was cancelled', async () => {
+    const stop = vi.fn();
+    let grant: (v: unknown) => void = () => undefined;
+    vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: vi.fn(() => new Promise((r) => (grant = r))) } });
+    const created = vi.fn();
+    vi.stubGlobal('MediaRecorder', class { constructor() { created(); } });
+    try {
+      const recorder = new VoiceRecorder();
+      const onLimit = vi.fn();
+      const starting = recorder.start(onLimit);
+      recorder.cancel(); // the auditor left the page with the prompt still open
+      grant({ getTracks: () => [{ stop }] });
+      await expect(starting).rejects.toBeInstanceOf(VoiceStartCancelled);
+      expect(stop).toHaveBeenCalledTimes(1);
+      expect(created).not.toHaveBeenCalled();
+      expect(recorder.recording).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
     }
   });
 });
