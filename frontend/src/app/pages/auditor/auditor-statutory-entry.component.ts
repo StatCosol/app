@@ -692,8 +692,8 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
           form,
         ),
       );
-      this.evidence[point.id] = result.filename;
       this.documentsChanged++;
+      this.evidence[point.id] = result.filename;
       if (result.artifact_brief !== undefined) {
         this.artifactBriefs[point.id] = result.artifact_brief;
         this.savedBriefs[point.id] = result.artifact_brief;
