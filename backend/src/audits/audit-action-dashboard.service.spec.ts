@@ -197,6 +197,38 @@ describe('audit action dashboard', () => {
       button: 'Continue statutory checklist',
     });
   });
+  it('does not list an untouched older point once the statutory checklist is in use', () => {
+    const kinds = (facts: any, rows: any[] = [item]) =>
+      auditActions(rows, [], facts).map((a) => a.kind);
+    const statutory = {
+      factoryCatalogue: true,
+      entryConfigured: true,
+      statutoryPending: [{ name: 'Environment', pending: 3 }],
+    };
+    expect(kinds({})).toEqual(expect.arrayContaining(['REVIEW', 'MISSING']));
+    expect(kinds(statutory)).toEqual(['STATUTORY']);
+    // Evidence attached to an older point still needs the auditor.
+    expect(
+      kinds(statutory, [{ ...item, status: 'UPLOADED', files: 1 }]),
+    ).toEqual(expect.arrayContaining(['REVIEW', 'STATUTORY']));
+  });
+  it('sends statutory AI drafts and failures to the statutory checklist', () => {
+    const actions = auditActions([], [], {
+      factoryCatalogue: true,
+      entryConfigured: true,
+      statutoryPending: [{ name: 'Environment', pending: 3 }],
+      entryAiReady: 2,
+      entryAiFailed: 1,
+    });
+    expect(actions.find((a) => a.kind === 'AI_READY')).toMatchObject({
+      tab: 'statutory',
+      text: expect.stringContaining('2 AI draft(s)'),
+    });
+    expect(actions.find((a) => a.kind === 'AI_FAILED')).toMatchObject({
+      tab: 'statutory',
+      button: 'Review AI failures',
+    });
+  });
   it('says nothing about a statutory checklist that is fully answered', () => {
     expect(
       auditActions([item], [], {

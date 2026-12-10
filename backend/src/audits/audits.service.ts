@@ -6,7 +6,10 @@ import {
   contractorScopeReadiness,
 } from './contractor-audit-scope';
 import { StatutoryAuditEntryService } from './statutory-audit-entry.service';
-import { fieldworkScore } from './audit-fieldwork-report';
+import {
+  fieldworkBlocksSubmission,
+  fieldworkScore,
+} from './audit-fieldwork-report';
 import { requestAuditAction } from './audit-action-approval';
 import { randomUUID } from 'crypto';
 import { AuditorSummaryQueryDto } from '../auditor/dto/auditor-dashboard-query.dto';
@@ -631,7 +634,10 @@ export class AuditsService implements OnModuleInit {
     }
 
     if (['COMPLETED', 'CLOSED'].includes(targetStatus)) {
-      await this.assertChecklistReviewed(auditId);
+      const statutory =
+        !!this.statutoryEntry &&
+        (await this.statutoryEntry.hasSession(auditId));
+      await this.assertChecklistReviewed(auditId, statutory);
       const latestReport = await this.reportService.getLatestReportRow(auditId);
       if (latestReport?.held_at)
         throw new BadRequestException(
@@ -1065,7 +1071,19 @@ export class AuditsService implements OnModuleInit {
   async listNcsForVendor(user: ReqUser, auditId: string) {
     return this.ncService.listNcsForVendor(user, auditId);
   }
-  private async assertChecklistReviewed(auditId: string): Promise<void> {
+  private async assertChecklistReviewed(
+    auditId: string,
+    statutory = false,
+  ): Promise<void> {
+    if (statutory) {
+      // The statutory checklist is this audit's checklist; the workspace one
+      // only holds the audit back where something on it awaits the auditor.
+      if (await fieldworkBlocksSubmission(this.dataSource, auditId))
+        throw new BadRequestException(
+          'Review the evidence attached in the workspace checklist, and verify its generated remarks, before submitting',
+        );
+      return;
+    }
     const items = await this.checklistRepo.find({ where: { auditId } });
     if (
       !items.length ||
@@ -1092,7 +1110,9 @@ export class AuditsService implements OnModuleInit {
       throw new BadRequestException('Audit already completed/closed/cancelled');
     }
 
-    await this.assertChecklistReviewed(auditId);
+    const statutory =
+      !!this.statutoryEntry && (await this.statutoryEntry.hasSession(auditId));
+    await this.assertChecklistReviewed(auditId, statutory);
 
     // Use this audit's period/vendor scope and its own latest reviews.
     const documents = await this.documentReviewService.listDocumentsForAudit(
@@ -1108,10 +1128,7 @@ export class AuditsService implements OnModuleInit {
         'Review all audit documents before submitting',
       );
     }
-    if (
-      this.statutoryEntry &&
-      (await this.statutoryEntry.hasSession(auditId))
-    ) {
+    if (this.statutoryEntry && statutory) {
       const result = await this.statutoryEntry.submit(
         user,
         auditId,

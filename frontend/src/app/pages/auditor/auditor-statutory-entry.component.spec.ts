@@ -79,9 +79,9 @@ describe('Statutory audit entry scope', () => {
     const { Subject } = await import('rxjs');
     const reply = new Subject<any>();
     const c: any = {
-      readonly: false, busy: false, aiLoading: new Set<string>(), aiScrutiny: {}, drafts: {}, artifactBriefs: {},
+      readonly: false, busy: false, aiLoading: new Set<string>(), aiScrutiny: {}, aiFailures: {}, aiQueued: new Set<string>(), drafts: {}, artifactBriefs: {},
       savedBriefs: {}, aiEpoch: 0, error: '', message: '', base: '/x', auditId: 'audit-a',
-      http: { post: vi.fn(() => reply) }, fail: proto.fail, resetAiState: proto.resetAiState,
+      http: { post: vi.fn(() => reply) }, fail: proto.fail, resetAiState: proto.resetAiState, stopAiPoll: proto.stopAiPoll,
     };
     const pending = proto.scrutinize.call(c, { id: 'p1' });
     expect(c.aiLoading.has('p1')).toBe(true);
@@ -105,6 +105,83 @@ describe('Statutory audit entry scope', () => {
     await second;
     expect(c.aiScrutiny.p1.suggestedRemarks).toBe('finding for audit B');
     expect(c.aiLoading.has('p1')).toBe(false);
+  });
+  function aiContext(extra: any = {}) {
+    const c: any = {
+      session: { audit_mode: 'ONLINE' }, items: [{ id: 'p1' }, { id: 'p2' }, { id: 'p3' }, { id: 'p4' }],
+      saved: {}, aiScrutiny: {}, aiFailures: {}, aiQueued: new Set<string>(), repeatNcs: {},
+      documents: {}, evidence: {}, aiPollsLeft: 0, aiPoll: null, category: '', search: '', statusFilter: '',
+      stopAiPoll: proto.stopAiPoll, scheduleAiPoll: vi.fn(), aiDraftWaiting: proto.aiDraftWaiting, ...extra,
+    };
+    for (const name of ['filtered', 'aiReadyCount', 'aiFailedCount', 'aiScrutinisable'])
+      Object.defineProperty(c, name, { get: () => Object.getOwnPropertyDescriptor(proto, name)!.get!.call(c) });
+    return c;
+  }
+  it('shows the drafts AI wrote on upload, the reason for a failure, and ignores a draft about a replaced document', () => {
+    const c = aiContext();
+    proto.applyServerDrafts.call(c, {
+      aiDrafts: [
+        { item_id: 'p1', state: 'READY', stale: false, suggested_status: 'COMPLIED', suggested_remarks: 'Licence valid', confidence: 'HIGH', source_file: 'licence.pdf' },
+        { item_id: 'p2', state: 'FAILED', stale: false, failure_code: 'UNREADABLE', failure_reason: 'AI could not read scan.pdf. The file is password protected.' },
+        { item_id: 'p3', state: 'READY', stale: true, suggested_remarks: 'About the old file' },
+        { item_id: 'p4', state: 'QUEUED', stale: false },
+      ],
+      repeatNcs: [{ item_id: 'p2', count: 2, audit_code: 'AUD-2025-007', period_code: '2025-10' }],
+    });
+    expect(c.aiScrutiny.p1).toMatchObject({ suggestedStatus: 'COMPLIED', suggestedRemarks: 'Licence valid', sourceFile: 'licence.pdf' });
+    expect(c.aiScrutiny.p3).toBeUndefined();
+    expect(c.aiFailures.p2.reason).toContain('password protected');
+    expect([...c.aiQueued]).toEqual(['p4']);
+    expect(c.repeatNcs.p2).toMatchObject({ count: 2, audit_code: 'AUD-2025-007' });
+    expect(c.aiReadyCount).toBe(1);
+    expect(c.aiFailedCount).toBe(1);
+    // Nothing is polling unless a run was started in this sitting.
+    expect(c.scheduleAiPoll).not.toHaveBeenCalled();
+    c.statusFilter = 'AI_READY'; expect(c.filtered.map((p: any) => p.id)).toEqual(['p1']);
+    c.statusFilter = 'AI_FAILED'; expect(c.filtered.map((p: any) => p.id)).toEqual(['p2']);
+    // A saved point no longer counts as a waiting draft or a failure.
+    c.saved = { p1: { status: 'COMPLIED' }, p2: { status: 'NON_COMPLIED' } };
+    expect(c.aiReadyCount).toBe(0); expect(c.aiFailedCount).toBe(0);
+  });
+  it('counts only unanswered points with something to read as ready for AI', () => {
+    const c = aiContext({ documents: { p1: { id: 'd1' }, p2: { id: 'd2' } }, saved: { p2: {} } });
+    expect(c.aiScrutinisable).toBe(1);
+    c.session = { audit_mode: 'PHYSICAL' }; c.evidence = { p3: 'photo.jpg', p4: 'register.pdf' };
+    expect(c.aiScrutinisable).toBe(2);
+    c.aiQueued.add('p3');
+    expect(c.aiScrutinisable).toBe(1);
+  });
+  it('keeps the reason on the point when a retry fails, and clears it when one succeeds', async () => {
+    const { of, throwError } = await import('rxjs');
+    const c = aiContext({
+      readonly: false, busy: false, aiLoading: new Set<string>(), aiEpoch: 0, drafts: {}, artifactBriefs: {},
+      error: '', message: '', base: '/x', auditId: 'audit-1', fail: proto.fail,
+      http: { post: vi.fn(() => throwError(() => ({ error: { message: 'AI could not read scan.pdf. The scan is too faint.' } }))) },
+    });
+    await proto.scrutinize.call(c, { id: 'p1' });
+    expect(c.aiFailures.p1.reason).toContain('too faint');
+    expect(c.aiScrutiny.p1).toBeUndefined();
+    c.http.post = vi.fn(() => of({ suggestedStatus: 'COMPLIED', suggestedRemarks: 'Readable now' }));
+    await proto.scrutinize.call(c, { id: 'p1' });
+    expect(c.aiFailures.p1).toBeUndefined();
+    expect(c.aiScrutiny.p1.suggestedRemarks).toBe('Readable now');
+  });
+  it('says plainly when scrutinise-all finds nothing to read', async () => {
+    const { of } = await import('rxjs');
+    const c = aiContext({
+      readonly: false, busy: false, aiEpoch: 0, error: '', message: '', base: '/x', auditId: 'audit-1', fail: proto.fail,
+      session: { audit_mode: 'PHYSICAL' }, applyServerDrafts: vi.fn(), aiFinishedMessage: proto.aiFinishedMessage,
+      http: { post: vi.fn(() => of({ queued: 0, alreadyDrafted: 0, nothingToRead: 29, remaining: 0 })), get: vi.fn(() => of({})) },
+    });
+    await proto.scrutinizeAll.call(c);
+    expect(c.http.post).toHaveBeenCalledWith('/x/audit-1/ai-scrutiny/pending', {});
+    expect(c.message).toContain('Upload an artifact on a point first');
+    c.http.post = vi.fn(() => of({ queued: 3, alreadyDrafted: 1, nothingToRead: 0, remaining: 0 }));
+    await proto.scrutinizeAll.call(c);
+    // Nothing is still queued in this stub, so the run reads as finished.
+    expect(c.message).toContain('AI scrutiny finished');
+    expect(c.applyServerDrafts).toHaveBeenCalledTimes(2);
+    expect(c.busy).toBe(false);
   });
   it('selects or clears every category, and counts the points chosen', () => {
     const c = { categories: [{ name: 'A', count: 10 }, { name: 'B', count: 5 }], scope: [] as string[] };

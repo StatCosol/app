@@ -10,6 +10,12 @@ import {
   entryScore,
 } from './statutory-audit-entry.catalogue';
 
+jest.mock('../ai/document-reading/document-content', () => ({
+  readDocumentContent: jest.fn(),
+}));
+import { readDocumentContent } from '../ai/document-reading/document-content';
+const readContent = readDocumentContent as jest.Mock;
+
 describe('Statutory audit entry', () => {
   const auditor: any = { userId: 'auditor', roleCode: 'AUDITOR' };
   const auditee: any = {
@@ -446,7 +452,246 @@ describe('Statutory audit entry', () => {
       ).rejects.toThrow('no usable draft');
     });
   });
-  it('requires existing workspace checklist review before statutory submission', async () => {
+  describe('AI drafts kept on the point', () => {
+    const draftReply = JSON.stringify({
+      suggestedStatus: 'COMPLIED',
+      suggestedAnswer: 'Licence seen',
+      suggestedRemarks: 'Licence valid for the period',
+      documentFeedback: 'Clear copy',
+      confidence: 'HIGH',
+    });
+    function withAi(reply: string | null, extra: (sql: string) => any) {
+      const original = em.query.getMockImplementation();
+      em.query.mockImplementation((sql: string, params: any[]) => {
+        const hit = extra(sql.trim());
+        return hit === undefined ? original(sql, params) : Promise.resolve(hit);
+      });
+      const ai = {
+        complete: jest.fn(async () =>
+          reply === null ? null : { content: reply, model: 'test-model' },
+        ),
+      };
+      const svc = new StatutoryAuditEntryService(
+        {
+          manager: em,
+          query: em.query,
+          transaction: (fn: any) => fn(em),
+        } as any,
+        access,
+        ai as any,
+      );
+      const stored = () =>
+        em.query.mock.calls
+          .filter(([sql]: [string]) =>
+            sql.trim().startsWith('INSERT INTO audit_entry_ai_drafts'),
+          )
+          .map(([, params]: [string, any[]]) => params);
+      return { svc, ai, stored };
+    }
+    const document = {
+      id: 'doc-1',
+      item_id: point.id,
+      filename: 'licence.pdf',
+      content: Buffer.from('x'),
+      review_version: 0,
+    };
+    beforeEach(() => readContent.mockReset());
+
+    it('scrutinises the document as soon as the auditee uploads it', async () => {
+      session.audit_mode = 'ONLINE';
+      readContent.mockResolvedValue({ mode: 'TEXT', text: 'Licence valid' });
+      const { svc, ai, stored } = withAi(draftReply, (sql) =>
+        sql.startsWith('INSERT INTO audit_entry_documents') ||
+        sql.startsWith('SELECT id, filename')
+          ? [document]
+          : undefined,
+      );
+      await svc.auditeeUpload(auditee, 'audit', point.id, {
+        originalname: 'licence.pdf',
+        mimetype: 'application/pdf',
+        buffer: Buffer.from('x'),
+      } as any);
+      await (svc as any).draftChain;
+      expect(ai.complete).toHaveBeenCalledTimes(1);
+      // First the point is marked as queued, then the draft replaces it.
+      const ready = stored().find((p: any[]) => p[2] === 'READY');
+      expect(ready).toEqual(
+        expect.arrayContaining([
+          'audit',
+          point.id,
+          'READY',
+          'UPLOAD',
+          'doc:doc-1',
+        ]),
+      );
+    });
+    it('leaves no failure behind an upload when AI is switched off', async () => {
+      session.audit_mode = 'ONLINE';
+      readContent.mockResolvedValue({ mode: 'TEXT', text: 'Licence valid' });
+      const { svc, stored } = withAi(null, (sql) =>
+        sql.startsWith('INSERT INTO audit_entry_documents') ||
+        sql.startsWith('SELECT id, filename')
+          ? [document]
+          : undefined,
+      );
+      await svc.auditeeUpload(auditee, 'audit', point.id, {
+        originalname: 'licence.pdf',
+        mimetype: 'application/pdf',
+        buffer: Buffer.from('x'),
+      } as any);
+      await (svc as any).draftChain;
+      expect(stored().some((p: any[]) => p[2] === 'FAILED')).toBe(false);
+    });
+    it('does not ask the model about a document it could not read', async () => {
+      session.audit_mode = 'ONLINE';
+      readContent.mockResolvedValue({
+        mode: 'NONE',
+        reason: 'The file is password protected.',
+      });
+      const { svc, ai, stored } = withAi(draftReply, (sql) =>
+        sql.startsWith('SELECT id, filename') ? [document] : undefined,
+      );
+      await expect(
+        svc.scrutinizePoint(auditor, 'audit', point.id, {}),
+      ).rejects.toThrow('password protected');
+      expect(ai.complete).not.toHaveBeenCalled();
+      expect(stored()[0]).toEqual(
+        expect.arrayContaining(['FAILED', 'MANUAL', 'UNREADABLE']),
+      );
+    });
+    it('queues every unanswered point that has an artifact, and only those', async () => {
+      readContent.mockResolvedValue({ mode: 'TEXT', text: 'Register page' });
+      const evidence = {
+        item_id: point.id,
+        filename: 'register.jpg',
+        artifact_brief: 'Form 12 register, Oct',
+        uploaded_at: new Date('2026-12-01T10:00:00Z'),
+        content: Buffer.from('x'),
+      };
+      const { svc, ai, stored } = withAi(draftReply, (sql) =>
+        sql.startsWith('SELECT item_id,filename,mime_type,artifact_brief')
+          ? [evidence]
+          : sql.startsWith('SELECT filename, mime_type, content')
+            ? [evidence]
+            : undefined,
+      );
+      const result = await svc.scrutinizePending(auditor, 'audit');
+      expect(result).toMatchObject({
+        queued: 1,
+        nothingToRead: category.items.length - 1,
+        alreadyDrafted: 0,
+      });
+      await (svc as any).draftChain;
+      expect(ai.complete).toHaveBeenCalledTimes(1);
+      const ready = stored().find((p: any[]) => p[2] === 'READY');
+      expect(ready).toEqual(
+        expect.arrayContaining([point.id, 'READY', 'BULK']),
+      );
+      // The queued row already carries the token the finished draft will have.
+      const queuedRow = stored().find((p: any[]) => p.length === 4);
+      expect(queuedRow).toEqual(['audit', point.id, 'BULK', ready[4]]);
+      expect(queuedRow[3]).toMatch(/^ev:\d+:/);
+    });
+    it('shows a queued point as in progress and does not queue it twice', async () => {
+      session.audit_mode = 'ONLINE';
+      documents = [document];
+      const { svc, ai, stored } = withAi(draftReply, (sql) =>
+        sql.startsWith('SELECT item_id,state,origin')
+          ? [
+              {
+                item_id: point.id,
+                state: 'QUEUED',
+                source_token: 'doc:doc-1',
+                updated_at: new Date(),
+              },
+            ]
+          : undefined,
+      );
+      const data: any = await svc.read(auditor, 'audit');
+      expect(data.aiDrafts[0]).toMatchObject({ state: 'QUEUED', stale: false });
+      expect(await svc.scrutinizePending(auditor, 'audit')).toMatchObject({
+        queued: 0,
+        alreadyDrafted: 1,
+      });
+      await (svc as any).draftChain;
+      expect(ai.complete).not.toHaveBeenCalled();
+      expect(stored()).toHaveLength(0);
+    });
+    it('queues an upload with the token of the document just uploaded', async () => {
+      session.audit_mode = 'ONLINE';
+      readContent.mockResolvedValue({ mode: 'TEXT', text: 'Licence valid' });
+      const { svc, stored } = withAi(draftReply, (sql) =>
+        sql.startsWith('INSERT INTO audit_entry_documents') ||
+        sql.startsWith('SELECT id, filename') ||
+        sql.startsWith('SELECT id FROM audit_entry_documents')
+          ? [document]
+          : undefined,
+      );
+      await svc.auditeeUpload(auditee, 'audit', point.id, {
+        originalname: 'licence.pdf',
+        mimetype: 'application/pdf',
+        buffer: Buffer.from('x'),
+      } as any);
+      await (svc as any).draftChain;
+      expect(stored().find((p: any[]) => p.length === 4)).toEqual([
+        'audit',
+        point.id,
+        'UPLOAD',
+        'doc:doc-1',
+      ]);
+    });
+    it('marks a draft stale once its document is replaced', async () => {
+      session.audit_mode = 'ONLINE';
+      documents = [{ ...document, id: 'doc-2' }];
+      const { svc } = withAi(draftReply, (sql) =>
+        sql.startsWith('SELECT item_id,state,origin')
+          ? [
+              {
+                item_id: point.id,
+                state: 'READY',
+                source_token: 'doc:doc-1',
+                updated_at: new Date(),
+              },
+            ]
+          : undefined,
+      );
+      const data: any = await svc.read(auditor, 'audit');
+      expect(data.aiDrafts).toEqual([
+        expect.objectContaining({ item_id: point.id, stale: true }),
+      ]);
+    });
+    it('reads a queued draft that never finished as failed, so it can be retried', async () => {
+      const { svc } = withAi(draftReply, (sql) =>
+        sql.startsWith('SELECT item_id,state,origin')
+          ? [
+              {
+                item_id: point.id,
+                state: 'QUEUED',
+                source_token: '',
+                updated_at: new Date(Date.now() - 60 * 60 * 1000),
+              },
+            ]
+          : undefined,
+      );
+      const data: any = await svc.read(auditor, 'audit');
+      expect(data.aiDrafts[0]).toMatchObject({
+        state: 'FAILED',
+        failure_code: 'INTERRUPTED',
+      });
+    });
+    it('opens the checklist even when drafts cannot be read', async () => {
+      const original = em.query.getMockImplementation();
+      em.query.mockImplementation((sql: string, params: any[]) =>
+        sql.includes('audit_entry_ai_drafts')
+          ? Promise.reject(new Error('relation does not exist'))
+          : original(sql, params),
+      );
+      const data: any = await service.read(auditor, 'audit');
+      expect(data.aiDrafts).toEqual([]);
+      expect(data.items).toHaveLength(category.items.length);
+    });
+  });
+  it('still asks for evidence attached in the workspace checklist to be reviewed', async () => {
     answers = category.items.map((i) => ({
       item_id: i.id,
       status: 'NOT_APPLICABLE',
@@ -455,13 +700,29 @@ describe('Statutory audit entry', () => {
     }));
     const original = em.query.getMockImplementation();
     em.query.mockImplementation((sql: string, params: any[]) =>
-      sql.startsWith('SELECT 1 FROM audit_checklist_items') &&
-      sql.includes('PENDING')
+      sql.startsWith('SELECT 1 FROM audit_checklist_items')
         ? Promise.resolve([{}])
         : original(sql, params),
     );
     await expect(service.submit(auditor, 'audit')).rejects.toThrow(
-      'existing workspace checklist',
+      'workspace checklist',
+    );
+  });
+  it('does not hold a statutory audit back for an older point nobody touched', async () => {
+    answers = category.items.map((i) => ({
+      item_id: i.id,
+      status: 'NOT_APPLICABLE',
+      answer: 'N/A',
+      remarks: 'Not applicable',
+    }));
+    await service.submit(auditor, 'audit');
+    const [sql] = em.query.mock.calls.find(([q]: [string]) =>
+      q.startsWith('SELECT 1 FROM audit_checklist_items'),
+    );
+    // An untouched (PENDING) point counts only where no statutory checklist exists.
+    expect(sql).toContain("i.status='UPLOADED'");
+    expect(sql).toContain(
+      "i.status='PENDING' AND NOT EXISTS(SELECT 1 FROM audit_entry_sessions",
     );
   });
 });
