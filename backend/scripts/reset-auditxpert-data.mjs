@@ -76,6 +76,7 @@ const STEPS = [
   { table: 'audit_entry_answers', where: null },
   { table: 'audit_entry_evidence', where: null },
   { table: 'audit_entry_documents', where: null },
+  { table: 'audit_entry_cross_checks', where: null },
   { table: 'audit_entry_sessions', where: null },
   { table: 'audit_item_evidence', where: null },
   { table: 'audit_item_reviews', where: null },

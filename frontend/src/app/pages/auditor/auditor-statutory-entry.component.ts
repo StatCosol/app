@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
+import { AuditorCrossRegisterCheckComponent } from './auditor-cross-register-check.component';
 import { environment } from '../../../environments/environment';
 import { ProtectedFileService } from '../../shared/files/services/protected-file.service';
 import {
@@ -60,7 +61,7 @@ interface Answer {
 @Component({
   standalone: true,
   selector: 'app-auditor-statutory-entry',
-  imports: [CommonModule, FormsModule, RouterLink],
+  imports: [CommonModule, FormsModule, RouterLink, AuditorCrossRegisterCheckComponent],
   templateUrl: './auditor-statutory-entry.component.html',
   changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['./auditor-statutory-entry.component.scss'],
@@ -105,6 +106,8 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
   drafts: Record<string, Answer> = {};
   saved: Record<string, Answer> = {};
   evidence: Record<string, string> = {};
+  /** Counts every change to the audit's artifacts and documents, for the cross-register panel. */
+  documentsChanged = 0;
   artifactBriefs: Record<string, string> = {};
   /** The brief as the server holds it, to tell an edited brief from a saved one. */
   savedBriefs: Record<string, string> = {};
@@ -227,6 +230,18 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
   }
   get visible() {
     return this.filtered.slice((this.page - 1) * this.pageSize, this.page * this.pageSize);
+  }
+  /** Bring one point of the checklist on screen, whatever filter is on. */
+  showPoint(itemId: string) {
+    const index = this.items.findIndex((p) => p.id === itemId);
+    if (index < 0) return;
+    const point = this.items[index];
+    this.category = '';
+    this.statusFilter = '';
+    this.search = '';
+    this.page = Math.floor(index / this.pageSize) + 1;
+    this.message = `Showing point ${point.serial} of ${this.categoryLabel(point.category)}.`;
+    setTimeout(() => document.getElementById('point-' + itemId)?.scrollIntoView({ block: 'start' }), 0);
   }
   get cataloguePoints() {
     return this.categories.reduce((n, c) => n + c.count, 0);
@@ -896,6 +911,7 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
           form,
         ),
       );
+      this.documentsChanged++;
       this.evidence[point.id] = result.filename;
       this.evidenceFacts[point.id] = result;
       if (result.artifact_brief !== undefined) {
@@ -1018,6 +1034,7 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
     try {
       const data = await firstValueFrom(this.http.get<any>(`${this.base}/${this.auditId}`));
       const previousDocuments = this.documents;
+      this.documentsChanged++;
       const previousRemarks = this.reviewRemarks;
       this.documents = {};
       this.reviewRemarks = {};

@@ -176,6 +176,19 @@ export class StatutoryAuditEntryService {
     return { session, item };
   }
 
+  /**
+   * For services that work beside the checklist: the caller's own audit and
+   * its checklist session. With forEdit the checklist must still be open
+   * (scope chosen, not submitted), exactly as for saving an answer.
+   */
+  async auditorSession(user: ReqUser, id: string, forEdit = false) {
+    if (forEdit)
+      return (await this.ds.transaction((em) => this.editable(user, id, em)))
+        .session;
+    await this.audit(user, id);
+    return this.session(id);
+  }
+
   async configure(user: ReqUser, id: string, dto: ConfigureAuditEntryDto) {
     return this.ds.transaction(async (em) => {
       const audit = await this.audit(user, id, em, true);

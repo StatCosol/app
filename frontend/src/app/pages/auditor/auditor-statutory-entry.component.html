@@ -309,6 +309,12 @@
           }
         </section>
       }
+      <app-auditor-cross-register-check
+        [auditId]="auditId"
+        [readonly]="readonly"
+        [documentsChanged]="documentsChanged"
+        (openPoint)="showPoint($event)"
+      />
       <section class="progress-bar">
         <div>
           <strong>{{ completed }} / {{ items.length }} saved</strong
@@ -351,7 +357,7 @@
         select the compliance status. Non-compliance and non-applicability require remarks.
       </p>
       @for (p of visible; track p.id) {
-        <article class="point" [class.unsaved]="dirty.has(p.id)">
+        <article class="point" [id]="'point-' + p.id" [class.unsaved]="dirty.has(p.id)">
           <header>
             <div>
               <p class="eyebrow">{{ categoryLabel(p.category) }} · POINT {{ p.serial }}</p>
