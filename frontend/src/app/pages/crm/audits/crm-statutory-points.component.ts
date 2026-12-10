@@ -6,6 +6,7 @@ import { Subject, finalize, takeUntil } from 'rxjs';
 import { POINT_STATUS_LABELS, PointQuery, StatutoryPointQueriesService } from '../../../core/statutory-point-queries.service';
 import { ActionButtonComponent, LoadingSpinnerComponent, PageHeaderComponent } from '../../../shared/ui';
 import { describeApiError } from '../../../shared/utils/api-error.util';
+import { hasPosition, mapLink, positionLabel } from '../../auditor/field-capture';
 
 type Show = 'ALL' | 'NON_COMPLIED' | 'QUERIED' | 'CHANGED';
 
@@ -31,6 +32,13 @@ export class CrmStatutoryPointsComponent implements OnInit, OnDestroy {
   /** Notes typed against queries about to be accepted, by query id. */
   notes: Record<string, string> = {};
   private readonly destroy$ = new Subject<void>();
+  /** The point whose voice note is playing. */
+  playingFor = '';
+  private player: HTMLAudioElement | null = null;
+  private playerUrl = '';
+  readonly hasPosition = hasPosition;
+  readonly positionLabel = positionLabel;
+  readonly mapLink = mapLink;
 
   constructor(private api: StatutoryPointQueriesService, private route: ActivatedRoute, private cdr: ChangeDetectorRef) {}
 
@@ -79,6 +87,36 @@ export class CrmStatutoryPointsComponent implements OnInit, OnDestroy {
     });
   }
 
+  /** Plays the auditor's voice note for a point; a second click stops it. */
+  playVoice(item: any) {
+    const same = this.playingFor === item.id;
+    this.stopVoice();
+    if (same) return;
+    this.error = '';
+    this.playingFor = item.id;
+    this.api.crmVoiceNote(this.auditId, item.id).pipe(takeUntil(this.destroy$), finalize(() => this.cdr.markForCheck())).subscribe({
+      next: (blob) => {
+        if (this.playingFor !== item.id) return;
+        this.playerUrl = URL.createObjectURL(blob);
+        this.player = new Audio(this.playerUrl);
+        this.player.onended = () => { this.stopVoice(); this.cdr.markForCheck(); };
+        void this.player.play().catch(() => {
+          this.stopVoice();
+          this.error = 'This browser could not play the voice note.';
+          this.cdr.markForCheck();
+        });
+      },
+      error: (e) => { this.stopVoice(); this.error = describeApiError(e, 'The voice note could not be opened.'); },
+    });
+  }
+  private stopVoice() {
+    this.player?.pause();
+    this.player = null;
+    if (this.playerUrl) URL.revokeObjectURL(this.playerUrl);
+    this.playerUrl = '';
+    this.playingFor = '';
+  }
+
   ask(itemId: string) {
     this.askingItem = this.askingItem === itemId ? '' : itemId;
     this.question = '';
@@ -123,5 +161,5 @@ export class CrmStatutoryPointsComponent implements OnInit, OnDestroy {
     });
   }
 
-  ngOnDestroy() { this.destroy$.next(); this.destroy$.complete(); }
+  ngOnDestroy() { this.stopVoice(); this.destroy$.next(); this.destroy$.complete(); }
 }

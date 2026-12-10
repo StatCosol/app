@@ -11,6 +11,44 @@ export async function fieldworkScore(db: Db, auditId: string) {
     ? { ...r, score: r.total ? Math.round((r.complied / r.total) * 100) : 100 }
     : null;
 }
+const IST = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Asia/Kolkata',
+  day: '2-digit',
+  month: 'short',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+});
+const finite = (v: unknown): number | null => {
+  if (v === null || v === undefined || v === '') return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+};
+/**
+ * " [captured onsite 11 Dec 2026, 10:02 IST at 17.38504, 78.48667 (within 12 m)]"
+ * The time and place are what the auditor's device reported.
+ */
+export function captureNote(row: any): string {
+  if (!row) return '';
+  const parts: string[] = [];
+  const at = row.captured_at ? new Date(row.captured_at) : null;
+  if (at && !Number.isNaN(at.getTime())) parts.push(`${IST.format(at)} IST`);
+  const lat = finite(row.latitude);
+  const lng = finite(row.longitude);
+  if (lat !== null && lng !== null) {
+    const accuracy = finite(row.accuracy_m);
+    parts.push(
+      `at ${lat.toFixed(5)}, ${lng.toFixed(5)}${accuracy === null ? '' : ` (within ${accuracy} m)`}`,
+    );
+  }
+  return parts.length ? ` [captured onsite ${parts.join(' ')}]` : '';
+}
+export function voiceNoteLine(row: any): string | null {
+  if (!row) return null;
+  const seconds = finite(row.duration_s);
+  return `Auditor's voice note recorded onsite${seconds ? ` (${seconds} s)` : ''}`;
+}
 export async function fieldworkAppendix(
   db: Db,
   auditId: string,
@@ -25,6 +63,20 @@ export async function fieldworkAppendix(
     `SELECT a.item_id,a.answer,a.status,a.remarks,e.filename AS evidence,d.filename AS document,d.revision,d.review_status FROM audit_entry_answers a LEFT JOIN audit_entry_evidence e ON e.audit_id=a.audit_id AND e.item_id=a.item_id LEFT JOIN LATERAL (SELECT filename,revision,review_status FROM audit_entry_documents WHERE audit_id=a.audit_id AND item_id=a.item_id ORDER BY revision DESC LIMIT 1) d ON true WHERE a.audit_id=$1 ORDER BY a.item_id`,
     [auditId],
   );
+  // Field facts of a physical audit, read apart from the answers so the
+  // statement above stays as it was.
+  const captures: any[] = statutory.some((row: any) => row.evidence)
+    ? await db.query(
+        'SELECT item_id, captured_at, latitude, longitude, accuracy_m FROM audit_entry_evidence WHERE audit_id=$1 AND (captured_at IS NOT NULL OR latitude IS NOT NULL)',
+        [auditId],
+      )
+    : [];
+  const voiceNotes: any[] = statutory.length
+    ? await db.query(
+        'SELECT item_id, duration_s FROM audit_entry_voice_notes WHERE audit_id=$1',
+        [auditId],
+      )
+    : [];
   const orderedPoints = ENTRY_CATEGORIES.flatMap((c) =>
     c.items.map((p) => ({ ...p, category: c.name })),
   );
@@ -48,7 +100,15 @@ export async function fieldworkAppendix(
         remarks: [row.answer, row.remarks].filter(Boolean).join(' — '),
         evidence:
           [
-            row.evidence,
+            row.evidence
+              ? row.evidence +
+                captureNote(
+                  (captures || []).find((c) => c.item_id === row.item_id),
+                )
+              : null,
+            voiceNoteLine(
+              (voiceNotes || []).find((v) => v.item_id === row.item_id),
+            ),
             row.document
               ? row.document +
                 ' [Auditee, version ' +

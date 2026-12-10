@@ -65,4 +65,39 @@ describe('CRM statutory points', () => {
     expect(t.el.textContent).not.toContain('Query this point');
     expect(t.c.effect(t.c.data.items[0], query('q', 'p1', 'ANSWERED', true, 'COMPLIED') as any)).toBe('');
   });
+
+  it('shows the site visits, when and where an artifact was captured, and lets the CRM hear a voice note', () => {
+    const artifact = { filename: 'register.jpg', brief: '', captured_at: '2026-12-11T04:32:00Z', uploaded_at: '2026-12-11T04:33:00Z', latitude: 17.385044, longitude: 78.486671, accuracy_m: 12 };
+    const t = setup({
+      ...base,
+      siteCheckins: [{ id: 'c1', checked_in_at: '2026-12-11T04:00:00Z', latitude: 17.385, longitude: 78.4866, accuracy_m: 20, auditorName: 'TEST Auditor' }],
+      items: [{ ...point('p1', 1, 'COMPLIED'), artifact, voiceNote: { durationS: 35, recordedAt: '2026-12-11T04:40:00Z' } }, { ...point('p2', 2, 'COMPLIED'), artifact: { filename: 'board.jpg', brief: '', uploaded_at: '2026-12-11T05:00:00Z' }, voiceNote: null }],
+      queries: [],
+    });
+    const visits = t.el.querySelector('[data-testid=site-visits]')!;
+    expect(visits.textContent).toContain('TEST Auditor');
+    expect(visits.querySelector('a')!.getAttribute('href')).toBe('https://www.google.com/maps?q=17.385,78.4866');
+    const stamps = [...t.el.querySelectorAll('[data-testid=capture-stamp]')].map((e) => e.textContent!.replace(/\s+/g, ' ').trim());
+    expect(stamps[0]).toContain('Captured'); expect(stamps[0]).toContain('17.38504, 78.48667 (within 12 m)');
+    expect(stamps[1]).toContain('Uploaded'); expect(stamps[1]).toContain('location not recorded');
+    expect(t.el.querySelector('[data-testid=voice-p1]')!.textContent).toContain('Listen');
+    expect(t.el.querySelector('[data-testid=voice-p2]')).toBeNull();
+  });
+
+  it('says so when no visit was recorded, and shows no field details on an online audit', () => {
+    const physical = setup({ ...base, siteCheckins: [], items: [point('p1', 1, 'COMPLIED')], queries: [] });
+    expect(physical.el.querySelector('[data-testid=site-visits]')!.textContent).toContain('No site check-in was recorded');
+    TestBed.resetTestingModule();
+    const online = setup({ ...base, mode: 'ONLINE', siteCheckins: [], items: [{ ...point('p1', 1, 'COMPLIED'), artifact: { filename: 'x.pdf', brief: '' } }], queries: [] });
+    expect(online.el.querySelector('[data-testid=site-visits]')).toBeNull();
+    expect(online.el.querySelector('[data-testid=capture-stamp]')).toBeNull();
+  });
+
+  it('reports a voice note that cannot be opened and stops showing it as playing', () => {
+    const t = setup({ ...base, siteCheckins: [], items: [{ ...point('p1', 1, 'COMPLIED'), voiceNote: { durationS: 5, recordedAt: null } }], queries: [] });
+    (t.api as any).crmVoiceNote = vi.fn(() => throwError(() => ({ error: { message: 'Voice note not found' } })));
+    t.c.playVoice(t.c.data.items[0]);
+    expect((t.api as any).crmVoiceNote).toHaveBeenCalledWith('a1', 'p1');
+    expect(t.c.playingFor).toBe(''); expect(t.c.error).toContain('Voice note not found');
+  });
 });

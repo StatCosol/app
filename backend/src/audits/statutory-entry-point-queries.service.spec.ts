@@ -24,6 +24,7 @@ describe('CRM queries on statutory checklist points', () => {
   let assigned: boolean;
   let notices: any[];
   let svc: StatutoryEntryPointQueriesService;
+  let field: { evidence: any[]; voice: any[]; checkins: any[] };
 
   beforeEach(() => {
     audit = {
@@ -51,6 +52,7 @@ describe('CRM queries on statutory checklist points', () => {
     };
     report = { status: 'SUBMITTED', held_at: null };
     query = null;
+    field = { evidence: [], voice: [], checkins: [] };
     ncs = [];
     sql = [];
     assigned = true;
@@ -63,6 +65,11 @@ describe('CRM queries on statutory checklist points', () => {
         if (q.startsWith('SELECT * FROM audit_entry_sessions'))
           return [session];
         if (q.includes('FROM audit_reports')) return report ? [report] : [];
+        if (q.includes('FROM audit_entry_evidence')) return field.evidence;
+        if (q.includes('content FROM audit_entry_voice_notes'))
+          return field.voice.filter((v: any) => v.item_id === params[1]);
+        if (q.includes('FROM audit_entry_voice_notes')) return field.voice;
+        if (q.includes('FROM audit_entry_site_checkins')) return field.checkins;
         if (q.startsWith('INSERT INTO audit_entry_point_queries')) {
           if (query && query.status !== 'RESOLVED') return [];
           query = {
@@ -292,5 +299,86 @@ describe('CRM queries on statutory checklist points', () => {
       nonCompliance: null,
     });
     expect(sql.some((q) => q.includes('audit_non_compliances'))).toBe(false);
+  });
+
+  describe('field evidence in the CRM view', () => {
+    beforeEach(() => {
+      field.evidence = [
+        {
+          item_id: item.id,
+          filename: 'register.jpg',
+          artifact_brief: 'Form 12',
+          captured_at: '2026-12-11T04:32:00.000Z',
+          uploaded_at: '2026-12-11T04:33:00.000Z',
+          latitude: 17.385044,
+          longitude: 78.486671,
+          accuracy_m: 12,
+        },
+      ];
+      field.voice = [
+        {
+          item_id: item.id,
+          duration_s: 35,
+          recorded_at: '2026-12-11T04:40:00.000Z',
+          mime_type: 'audio/webm',
+          content: Buffer.from('audio'),
+        },
+      ];
+      field.checkins = [
+        {
+          id: 'c1',
+          checked_in_at: '2026-12-11T04:00:00.000Z',
+          latitude: 17.385,
+          longitude: 78.4866,
+          accuracy_m: 20,
+          auditor_name: 'Vikram Auditor',
+        },
+      ];
+    });
+    it('shows the CRM when and where each artifact was captured, the visits, and that a voice note exists', async () => {
+      const view: any = await svc.crmRead(crm, 'audit-1');
+      expect(view.siteCheckins).toEqual([
+        {
+          id: 'c1',
+          checked_in_at: '2026-12-11T04:00:00.000Z',
+          latitude: 17.385,
+          longitude: 78.4866,
+          accuracy_m: 20,
+          auditorName: 'Vikram Auditor',
+        },
+      ]);
+      const point = view.items.find((i: any) => i.id === item.id);
+      expect(point.artifact).toEqual({
+        filename: 'register.jpg',
+        brief: 'Form 12',
+        captured_at: '2026-12-11T04:32:00.000Z',
+        uploaded_at: '2026-12-11T04:33:00.000Z',
+        latitude: 17.385044,
+        longitude: 78.486671,
+        accuracy_m: 12,
+      });
+      expect(point.voiceNote).toEqual({
+        durationS: 35,
+        recordedAt: '2026-12-11T04:40:00.000Z',
+      });
+      // The list never carries the recording itself.
+      expect(JSON.stringify(view)).not.toContain('audio/webm');
+      const other = view.items.find((i: any) => i.id !== item.id);
+      expect(other.voiceNote).toBeNull();
+    });
+    it('lets the assigned CRM listen to a voice note, and nobody else', async () => {
+      const note = await svc.crmVoiceNote(crm, 'audit-1', item.id);
+      expect(note.mime_type).toBe('audio/webm');
+      await expect(
+        svc.crmVoiceNote(crm, 'audit-1', category.items[1].id),
+      ).rejects.toThrow('Voice note not found');
+      await expect(
+        svc.crmVoiceNote(crm, 'audit-1', 'not-in-this-audit'),
+      ).rejects.toThrow('Voice note not found');
+      assigned = false;
+      await expect(
+        svc.crmVoiceNote(crm, 'audit-1', item.id),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+    });
   });
 });
