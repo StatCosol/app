@@ -520,3 +520,30 @@ legend {
   gap: 0.5rem;
   font-size: 0.875rem;
 }
+
+.queued-captures {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid #b7791f;
+  border-radius: 8px;
+  background: #fdf3d8;
+  color: #4a3200;
+}
+.queued-captures p {
+  margin: 0.25rem 0 0;
+  font-size: 0.875rem;
+}
+.queued-capture {
+  display: block;
+  margin: 0.25rem 0;
+  font-size: 0.8125rem;
+  color: #4a3200;
+  overflow-wrap: anywhere;
+}
+.queued-capture.refused {
+  color: #8a1c1c;
+}

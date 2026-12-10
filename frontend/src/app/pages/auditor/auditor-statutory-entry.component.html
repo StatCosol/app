@@ -217,6 +217,23 @@
           }
         </section>
       }
+      @if (queuedCaptures.length) {
+        <section class="queued-captures" role="status" data-testid="queued-captures">
+          <div>
+            <strong>
+              {{ queuedCaptures.length }} capture{{ queuedCaptures.length === 1 ? '' : 's' }} kept on this device
+            </strong>
+            <p>
+              There was no connection, so {{ queuedCaptures.length === 1 ? 'it was' : 'they were' }} not uploaded.
+              Uploading resumes by itself when the connection returns. Keep using this browser and do not clear
+              its data until then. The audit cannot be submitted while a capture is waiting.
+            </p>
+          </div>
+          <button type="button" data-testid="queued-send" (click)="sendQueued(true)" [disabled]="sendingQueued || busy">
+            {{ sendingQueued ? 'Uploading…' : 'Upload now' }}
+          </button>
+        </section>
+      }
       @if (!readonly && !session.submitted_at && !editingScope) {
         <button
           type="button"
@@ -529,6 +546,13 @@
                   (change)="upload(p, $event)"
                   [disabled]="readonly || busy" /></label
               ><small>PNG, JPEG or PDF · up to 5 MB</small>
+              @if (queuedFor(p.id, 'evidence'); as waiting) {
+                <p class="queued-capture" [class.refused]="!!waiting.problem" data-testid="queued-evidence">
+                  {{ waiting.filename }} ·
+                  {{ waiting.problem ? 'not accepted: ' + waiting.problem : 'kept on this device, waiting for a connection' }}
+                  <button type="button" (click)="discardQueued(waiting)" [disabled]="sendingQueued">Discard</button>
+                </p>
+              }
               @if (evidence[p.id]) {
                 <button type="button" class="file-link" (click)="openEvidence(p)">
                   {{ evidence[p.id] }}
@@ -566,6 +590,12 @@
                   </p>
                 }
                 <div class="voice-note" data-testid="voice-note">
+                  @if (queuedFor(p.id, 'voice'); as waiting) {
+                    <span class="queued-capture" [class.refused]="!!waiting.problem" data-testid="queued-voice">
+                      {{ waiting.problem ? 'Voice note not accepted: ' + waiting.problem : 'Voice note kept on this device, waiting for a connection' }}
+                      <button type="button" (click)="discardQueued(waiting)" [disabled]="sendingQueued">Discard</button>
+                    </span>
+                  }
                   @if (voiceNotes[p.id]; as note) {
                     <span>Voice note saved{{ note.duration_s ? ' · ' + note.duration_s + ' s' : '' }}</span>
                     <button type="button" (click)="playVoice(p)">
