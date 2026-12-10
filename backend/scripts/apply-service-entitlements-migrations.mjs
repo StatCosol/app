@@ -154,6 +154,8 @@ const serviceMigrationFiles = new Set([
   '20261127_uploads_path_indexes.sql',
   // CCO quality reviews of published audit reports (new table).
   '20261210c_audit_report_qa_reviews.sql',
+  // Physical audits: capture time/position on artifacts, site check-ins, voice notes.
+  '20261212_statutory_entry_field_evidence.sql',
 ]);
 
 const config = {

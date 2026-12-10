@@ -1,4 +1,4 @@
-import { Component, HostListener, OnDestroy, OnInit, inject, ChangeDetectionStrategy } from '@angular/core';
+import { ChangeDetectorRef, Component, HostListener, OnDestroy, OnInit, inject, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
@@ -6,6 +6,17 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { ProtectedFileService } from '../../shared/files/services/protected-file.service';
+import {
+  CaptureFacts,
+  VOICE_NOTE_MAX_BYTES,
+  VoiceRecorder,
+  VoiceStartCancelled,
+  canRecordVoice,
+  devicePosition,
+  hasPosition,
+  mapLink,
+  positionLabel,
+} from './field-capture';
 
 interface Assignment {
   id: string;
@@ -58,6 +69,22 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
   private http = inject(HttpClient);
   private route = inject(ActivatedRoute);
   private files = inject(ProtectedFileService);
+  private cdr = inject(ChangeDetectorRef, { optional: true });
+  /** When and where each onsite artifact was captured, as the auditor's device reported it. */
+  evidenceFacts: Record<string, CaptureFacts> = {};
+  siteCheckins: Array<CaptureFacts & { id: string; user_name?: string | null }> = [];
+  voiceNotes: Record<string, { duration_s: number | null; recorded_at: string }> = {};
+  /** The point being recorded for, and the one being played back. */
+  recordingFor = '';
+  playingFor = '';
+  checkingIn = false;
+  readonly canRecordVoice = canRecordVoice();
+  readonly hasPosition = hasPosition;
+  readonly positionLabel = positionLabel;
+  readonly mapLink = mapLink;
+  private recorder = new VoiceRecorder();
+  private player: HTMLAudioElement | null = null;
+  private playerUrl = '';
   readonly base = `${environment.apiBaseUrl}/api/v1/auditor/statutory-audit-entry`;
   assignments: Assignment[] = [];
   categories: Category[] = [];
@@ -227,7 +254,13 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
   get categoriesWithWork(): Set<string> {
     const used = new Set<string>();
     for (const p of this.items)
-      if (this.saved[p.id] || this.evidence[p.id] || this.documents[p.id] || this.dirty.has(p.id))
+      if (
+        this.saved[p.id] ||
+        this.evidence[p.id] ||
+        this.documents[p.id] ||
+        this.voiceNotes?.[p.id] ||
+        this.dirty.has(p.id)
+      )
         used.add(p.category);
     return used;
   }
@@ -264,6 +297,173 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
   }
   ngOnDestroy() {
     this.stopAiPoll();
+    this.resetFieldState();
+  }
+  /** Physical (onsite) audit: the only kind that records positions, check-ins and voice notes. */
+  get physical(): boolean {
+    return !!this.session && this.session.audit_mode !== 'ONLINE';
+  }
+  private resetFieldState() {
+    this.recorder.cancel();
+    this.stopVoicePlayback();
+    this.evidenceFacts = {};
+    this.siteCheckins = [];
+    this.voiceNotes = {};
+    this.recordingFor = '';
+    this.checkingIn = false;
+    this.fieldRun++;
+  }
+  /** Moves on whenever the audit on screen changes; work started before then is dropped. */
+  private fieldRun = 0;
+  /** Kept as a method so the page never depends on the device having a location. */
+  locate(timeoutMs: number) {
+    return devicePosition(timeoutMs);
+  }
+  async checkIn() {
+    if (this.readonly || this.busy || this.checkingIn) return;
+    this.checkingIn = true;
+    this.error = '';
+    this.message = '';
+    // The visit belongs to the audit that was open when the button was pressed.
+    const run = this.fieldRun;
+    const auditId = this.auditId;
+    try {
+      const position = await this.locate(15000);
+      if (run !== this.fieldRun) return;
+      if (!position) {
+        this.error =
+          'This device did not give its location. Allow location access for this site in the browser, then check in again.';
+        return;
+      }
+      const row = await firstValueFrom(
+        this.http.post<any>(`${this.base}/${auditId}/site-checkins`, {
+          latitude: position.latitude,
+          longitude: position.longitude,
+          ...(position.accuracyM === null ? {} : { accuracyM: position.accuracyM }),
+        }),
+      );
+      if (run !== this.fieldRun) return;
+      const repeat = this.siteCheckins.some((c) => c.id === row.id);
+      if (!repeat) this.siteCheckins = [...this.siteCheckins, row];
+      this.message = repeat
+        ? 'You checked in a moment ago; that check-in stands.'
+        : 'Site check-in recorded.';
+    } catch (e) {
+      if (run === this.fieldRun) this.fail(e);
+    } finally {
+      if (run === this.fieldRun) this.checkingIn = false;
+      this.cdr?.markForCheck();
+    }
+  }
+  async startVoice(point: Point) {
+    if (this.readonly || this.busy || this.recordingFor) return;
+    if (this.voiceNotes[point.id] && !window.confirm('Replace the voice note saved for this point?')) return;
+    this.error = '';
+    this.message = '';
+    const run = this.fieldRun;
+    try {
+      await this.recorder.start(() => void this.stopVoice(point));
+      if (run !== this.fieldRun) {
+        this.recorder.cancel();
+        return;
+      }
+      this.recordingFor = point.id;
+    } catch (e) {
+      // Left the audit while the browser was still asking for the microphone.
+      if (e instanceof VoiceStartCancelled || run !== this.fieldRun) return;
+      this.error =
+        'The microphone could not be used. Allow microphone access for this site in the browser, then try again.';
+    } finally {
+      this.cdr?.markForCheck();
+    }
+  }
+  async stopVoice(point: Point) {
+    if (this.recordingFor !== point.id) return;
+    this.recordingFor = '';
+    this.busy = true;
+    this.error = '';
+    try {
+      const clip = await this.recorder.stop();
+      if (!clip.file.size) {
+        this.error = 'Nothing was recorded. Try again.';
+        return;
+      }
+      if (clip.file.size > VOICE_NOTE_MAX_BYTES) {
+        this.error = 'The recording is over 2 MB. Record a shorter note.';
+        return;
+      }
+      const form = new FormData();
+      form.append('file', clip.file);
+      form.append('durationS', String(clip.seconds));
+      this.voiceNotes[point.id] = await firstValueFrom(
+        this.http.post<any>(
+          `${this.base}/${this.auditId}/points/${encodeURIComponent(point.id)}/voice-note`,
+          form,
+        ),
+      );
+      this.message = 'Voice note saved.';
+    } catch (e) {
+      this.fail(e);
+    } finally {
+      this.busy = false;
+      this.cdr?.markForCheck();
+    }
+  }
+  async playVoice(point: Point) {
+    const same = this.playingFor === point.id;
+    this.stopVoicePlayback();
+    if (same) return;
+    this.error = '';
+    try {
+      const blob = await firstValueFrom(
+        this.http.get(`${this.base}/${this.auditId}/points/${encodeURIComponent(point.id)}/voice-note`, {
+          responseType: 'blob',
+        }),
+      );
+      this.playerUrl = URL.createObjectURL(blob);
+      this.player = new Audio(this.playerUrl);
+      this.playingFor = point.id;
+      this.player.onended = () => {
+        this.stopVoicePlayback();
+        this.cdr?.markForCheck();
+      };
+      await this.player.play();
+    } catch (e) {
+      this.stopVoicePlayback();
+      this.fail(e);
+    } finally {
+      this.cdr?.markForCheck();
+    }
+  }
+  private stopVoicePlayback() {
+    if (this.player) {
+      this.player.onended = null;
+      this.player.pause();
+    }
+    this.player = null;
+    if (this.playerUrl) URL.revokeObjectURL(this.playerUrl);
+    this.playerUrl = '';
+    this.playingFor = '';
+  }
+  async deleteVoice(point: Point) {
+    if (this.readonly || this.busy || !this.voiceNotes[point.id]) return;
+    if (!window.confirm('Delete the voice note saved for this point?')) return;
+    this.stopVoicePlayback();
+    this.busy = true;
+    this.error = '';
+    try {
+      await firstValueFrom(
+        this.http.delete(`${this.base}/${this.auditId}/points/${encodeURIComponent(point.id)}/voice-note`),
+      );
+      const rest = { ...this.voiceNotes };
+      delete rest[point.id];
+      this.voiceNotes = rest;
+      this.message = 'Voice note deleted.';
+    } catch (e) {
+      this.fail(e);
+    } finally {
+      this.busy = false;
+    }
   }
   private stopAiPoll() {
     if (this.aiPoll) clearTimeout(this.aiPoll);
@@ -508,6 +708,7 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
     this.saved = {};
     this.drafts = {};
     this.evidence = {};
+    this.resetFieldState();
     this.resetAiState();
     this.documents = {};
     this.reviewRemarks = {};
@@ -534,6 +735,7 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
     this.drafts = {};
     this.dirty.clear();
     this.evidence = {};
+    this.resetFieldState();
     this.resetAiState();
     this.documents = {};
     this.reviewRemarks = {};
@@ -573,8 +775,13 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
         if (!a.stale) this.saved[a.item_id] = answer;
         this.drafts[a.item_id] = { ...answer };
       }
+      this.evidenceFacts = {};
+      this.siteCheckins = data.siteCheckins || [];
+      this.voiceNotes = {};
+      for (const v of data.voiceNotes || []) this.voiceNotes[v.item_id] = v;
       for (const e of data.evidence) {
         this.evidence[e.item_id] = e.filename;
+        this.evidenceFacts[e.item_id] = e;
         this.artifactBriefs[e.item_id] = e.artifact_brief || '';
         this.savedBriefs[e.item_id] = e.artifact_brief || '';
       }
@@ -670,7 +877,19 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
     }
     this.busy = true;
     this.error = '';
+    let located = true;
     try {
+      if (this.physical) {
+        // The moment the auditor chose the file, by this device's clock.
+        form.append('capturedAt', new Date().toISOString());
+        const position = await this.locate(6000);
+        located = !!position;
+        if (position) {
+          form.append('latitude', String(position.latitude));
+          form.append('longitude', String(position.longitude));
+          if (position.accuracyM !== null) form.append('accuracyM', String(position.accuracyM));
+        }
+      }
       const result = await firstValueFrom(
         this.http.post<any>(
           `${this.base}/${this.auditId}/points/${encodeURIComponent(point.id)}/evidence`,
@@ -678,16 +897,20 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
         ),
       );
       this.evidence[point.id] = result.filename;
+      this.evidenceFacts[point.id] = result;
       if (result.artifact_brief !== undefined) {
         this.artifactBriefs[point.id] = result.artifact_brief;
         this.savedBriefs[point.id] = result.artifact_brief;
       }
-      this.message = 'Onsite artifact saved.';
+      this.message =
+        'Onsite artifact saved.' +
+        (located ? '' : ' Its location was not recorded: this device did not give one.');
     } catch (e) {
       this.fail(e);
     } finally {
       this.busy = false;
       input.value = '';
+      this.cdr?.markForCheck();
     }
   }
   async saveArtifactBrief(point: Point) {
