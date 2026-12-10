@@ -12,6 +12,8 @@ export type CaptureKind = 'evidence' | 'voice';
 
 export interface QueuedCapture {
   key: string;
+  /** Different for every capture: a retake of the same point has the same key and a new version. */
+  version: string;
   /** The auditor who made the capture; nobody else's session sends it. */
   userId: string;
   auditId: string;
@@ -30,6 +32,12 @@ export interface CaptureStore {
   put(entry: QueuedCapture): Promise<void>;
   all(): Promise<QueuedCapture[]>;
   delete(key: string): Promise<void>;
+  /**
+   * In one step: if the stored entry under `key` is still `version`, replace it
+   * with `next`, or remove it when `next` is null. A newer capture under the
+   * same key is left untouched. Says whether it acted.
+   */
+  swap(key: string, version: string, next: QueuedCapture | null): Promise<boolean>;
 }
 
 const DB_NAME = 'statco-field-captures';
@@ -79,6 +87,25 @@ export class IndexedDbCaptureStore implements CaptureStore {
   async delete(key: string) {
     await this.run('readwrite', (s) => s.delete(key));
   }
+  /** One transaction, so another tab cannot slip a retake in between the check and the write. */
+  async swap(key: string, version: string, next: QueuedCapture | null) {
+    const db = await this.open();
+    return new Promise<boolean>((resolve, reject) => {
+      const tx = db.transaction(STORE, 'readwrite');
+      const store = tx.objectStore(STORE);
+      let acted = false;
+      const read = store.get(key);
+      read.onsuccess = () => {
+        if ((read.result as QueuedCapture | undefined)?.version !== version) return;
+        acted = true;
+        if (next) store.put(next);
+        else store.delete(key);
+      };
+      tx.oncomplete = () => resolve(acted);
+      tx.onerror = () => reject(tx.error || read.error);
+      tx.onabort = () => reject(tx.error || new Error('The capture could not be updated on this device'));
+    });
+  }
 }
 
 /** A request that never reached the server, as opposed to one the server answered. */
@@ -86,6 +113,11 @@ export function neverReachedServer(e: unknown): boolean {
   const status = (e as { status?: unknown } | null)?.status;
   if (status === 0) return true;
   return status === undefined && typeof navigator !== 'undefined' && navigator.onLine === false;
+}
+
+function newVersion(): string {
+  const c = typeof crypto === 'undefined' ? undefined : crypto;
+  return c?.randomUUID ? c.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
 export function captureKey(userId: string, auditId: string, itemId: string, kind: CaptureKind) {
@@ -118,12 +150,15 @@ export class FieldCaptureQueue {
     return !!this.store && !!this.userId;
   }
 
-  async add(capture: Omit<QueuedCapture, 'key' | 'userId' | 'queuedAt' | 'problem'>): Promise<QueuedCapture> {
+  async add(
+    capture: Omit<QueuedCapture, 'key' | 'version' | 'userId' | 'queuedAt' | 'problem'>,
+  ): Promise<QueuedCapture> {
     if (!this.store || !this.userId) throw new Error('This browser cannot keep captures for later');
     const entry: QueuedCapture = {
       ...capture,
       userId: this.userId,
       key: captureKey(this.userId, capture.auditId, capture.itemId, capture.kind),
+      version: newVersion(),
       queuedAt: new Date().toISOString(),
     };
     await this.store.put(entry);
@@ -147,6 +182,20 @@ export class FieldCaptureQueue {
   }
 
   /**
+   * A newer capture of this point has reached the server directly: whatever
+   * was waiting for it is older and must never be sent over it.
+   */
+  async supersede(auditId: string, itemId: string, kind: CaptureKind) {
+    if (!this.store || !this.userId) return;
+    await this.store.delete(captureKey(this.userId, auditId, itemId, kind)).catch(() => undefined);
+  }
+
+  /** Resolves once no flush is running. */
+  async idle() {
+    await this.flushing?.catch(() => undefined);
+  }
+
+  /**
    * Sends what is waiting, oldest first. Stops at the first capture that still
    * cannot reach the server. A capture the server refuses stays, marked with
    * the reason, until the auditor discards it or captures the point again.
@@ -167,7 +216,8 @@ export class FieldCaptureQueue {
       }
       try {
         await send(entry);
-        await this.store!.delete(entry.key);
+        // Only this version: a retake queued while it was uploading stays.
+        await this.store!.swap(entry.key, entry.version, null);
         result.sent.push(entry);
       } catch (e) {
         if (neverReachedServer(e)) {
@@ -175,8 +225,9 @@ export class FieldCaptureQueue {
           break;
         }
         const refused = { ...entry, problem: reason(e) };
-        await this.store!.put(refused).catch(() => undefined);
-        result.refused.push(refused);
+        // A retake queued meanwhile is a different capture: the refusal is not its.
+        const marked = await this.store!.swap(entry.key, entry.version, refused).catch(() => false);
+        if (marked) result.refused.push(refused);
       }
     }
     return result;

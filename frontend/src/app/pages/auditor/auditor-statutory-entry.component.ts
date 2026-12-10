@@ -121,9 +121,33 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
       this.savedBriefs[entry.itemId] = saved.artifact_brief;
     }
   }
+  /**
+   * Before a capture is uploaded directly: let a running flush finish, so an
+   * older queued capture of the same point cannot land after the new one.
+   */
+  private async queueIdle() {
+    await this.captureQueue().idle();
+  }
+  /** After a direct upload succeeded: the capture that was waiting for this point is older; drop it. */
+  private async supersedeQueued(point: Point, kind: CaptureKind) {
+    await this.captureQueue().supersede(this.auditId, point.id, kind);
+    if (this.queuedCaptures.some((c) => c.itemId === point.id && c.kind === kind)) await this.refreshQueued();
+  }
+  /** A send asked for while a direct upload was running; it is made when that upload ends. */
+  private queuedSendHeld = false;
+  private sendHeldQueued() {
+    if (!this.queuedSendHeld) return;
+    this.queuedSendHeld = false;
+    void this.sendQueued();
+  }
   /** Uploads what is waiting on this device, for every audit of this auditor. */
   async sendQueued(retryRefused = false) {
     const queue = this.captureQueue();
+    // Not while a capture is being uploaded directly: the two must not cross.
+    if (this.busy) {
+      this.queuedSendHeld = true;
+      return;
+    }
     if (this.sendingQueued || !queue.available || !(await queue.list()).length) return;
     this.sendingQueued = true;
     this.cdr?.markForCheck();
@@ -554,12 +578,14 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
       form.append('file', clip.file);
       form.append('durationS', String(clip.seconds));
       try {
+        await this.queueIdle?.();
         this.voiceNotes[point.id] = await firstValueFrom(
           this.http.post<any>(
             `${this.base}/${this.auditId}/points/${encodeURIComponent(point.id)}/voice-note`,
             form,
           ),
         );
+        await this.supersedeQueued?.(point, 'voice');
         this.message = 'Voice note saved.';
       } catch (e) {
         if (
@@ -574,6 +600,7 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
     } finally {
       this.busy = false;
       this.cdr?.markForCheck();
+      this.sendHeldQueued?.();
     }
   }
   async playVoice(point: Point) {
@@ -1068,12 +1095,14 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
           if (position.accuracyM !== null) field('accuracyM', String(position.accuracyM));
         }
       }
+      await this.queueIdle?.();
       const result = await firstValueFrom(
         this.http.post<any>(
           `${this.base}/${this.auditId}/points/${encodeURIComponent(point.id)}/evidence`,
           form,
         ),
       );
+      await this.supersedeQueued?.(point, 'evidence');
       this.documentsChanged++;
       this.evidence[point.id] = result.filename;
       this.evidenceFacts[point.id] = result;
@@ -1093,6 +1122,7 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
       this.busy = false;
       input.value = '';
       this.cdr?.markForCheck();
+      this.sendHeldQueued?.();
     }
   }
   async saveArtifactBrief(point: Point) {

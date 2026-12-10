@@ -10,7 +10,7 @@ const offline = () => throwError(() => ({ status: 0 }));
 
 function memory(): CaptureStore & { rows: Map<string, QueuedCapture> } {
   const rows = new Map<string, QueuedCapture>();
-  return { rows, put: async (e) => void rows.set(e.key, e), all: async () => [...rows.values()], delete: async (k) => void rows.delete(k) };
+  return { rows, put: async (e) => void rows.set(e.key, e), all: async () => [...rows.values()], delete: async (k) => void rows.delete(k), swap: async (key, version, next) => { if (rows.get(key)?.version !== version) return false; if (next) rows.set(key, next); else rows.delete(key); return true; } };
 }
 function page(post: any, store = memory(), overrides: Record<string, unknown> = {}) {
   const queue = new FieldCaptureQueue(store, 'u1');
@@ -22,7 +22,7 @@ function page(post: any, store = memory(), overrides: Record<string, unknown> = 
     http: { post }, fail: proto.fail, captureQueue: () => queue,
     ...overrides,
   };
-  for (const name of ['refreshQueued', 'keepForLater', 'showSent', 'sendQueued', 'discardQueued', 'queuedFor', 'briefUnsaved'])
+  for (const name of ['refreshQueued', 'keepForLater', 'showSent', 'sendQueued', 'discardQueued', 'queuedFor', 'briefUnsaved', 'queueIdle', 'supersedeQueued', 'sendHeldQueued'])
     c[name] = proto[name];
   Object.defineProperty(c, 'physical', { get: () => Object.getOwnPropertyDescriptor(proto, 'physical')!.get!.call(c) });
   return { c, store, queue };
@@ -84,6 +84,65 @@ describe('Statutory audit entry: captures without a connection', () => {
     expect(c.queuedCaptures).toEqual([]);
     expect(c.message).toContain('1 capture kept on this device was uploaded');
     expect(c.documentsChanged).toBe(1);
+  });
+
+  it('never lets an older waiting capture overwrite a retake that uploaded directly', async () => {
+    const store = memory();
+    let down = true;
+    const names: string[] = [];
+    const post = vi.fn((_url: string, form: FormData) => {
+      if (down) return offline();
+      names.push((form.get('file') as File).name);
+      return of({ filename: (form.get('file') as File).name });
+    });
+    const { c } = page(post, store);
+    await proto.upload.call(c, point, picked()); // register.jpg waits on the device
+    expect(store.rows.size).toBe(1);
+    down = false;
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const retake = { target: { files: [new File([new Uint8Array([0xff, 0xd8, 0xff])], 'retake.jpg', { type: 'image/jpeg' })], value: 'x' } } as any;
+    await proto.upload.call(c, point, retake);
+    confirm.mockRestore();
+    expect(c.evidence.p1).toBe('retake.jpg');
+    expect(store.rows.size).toBe(0);
+    expect(c.queuedCaptures).toEqual([]);
+    await proto.sendQueued.call(c);
+    expect(names).toEqual(['retake.jpg']);
+  });
+
+  it('waits for a running upload of waiting captures before uploading a new one directly', async () => {
+    const order: string[] = [];
+    let release: () => void = () => undefined;
+    const queue = {
+      available: true,
+      idle: vi.fn(() => new Promise<void>((r) => (release = () => { order.push('flush done'); r(); }))),
+      supersede: vi.fn(async () => undefined), list: vi.fn(async () => []),
+    };
+    const post = vi.fn(() => { order.push('direct upload'); return of({ filename: 'register.jpg' }); });
+    const { c } = page(post, memory(), { captureQueue: () => queue });
+    const uploading = proto.upload.call(c, point, picked());
+    await new Promise((r) => setTimeout(r, 0));
+    expect(post).not.toHaveBeenCalled();
+    release();
+    await uploading;
+    expect(order).toEqual(['flush done', 'direct upload']);
+    expect(queue.supersede).toHaveBeenCalledWith('audit-1', 'p1', 'evidence');
+  });
+
+  it('holds a send asked for during a direct upload and makes it when that upload ends', async () => {
+    const store = memory();
+    await new FieldCaptureQueue(store, 'u1').add({ auditId: 'audit-1', itemId: 'p9', kind: 'evidence', file: new Blob(['x']), filename: 'waiting.jpg', fields: {} });
+    const post = vi.fn((_url: string, _form: FormData) => of({ filename: 'x.jpg' }));
+    const { c } = page(post, store, { busy: true });
+    await proto.sendQueued.call(c); // the connection came back mid-upload
+    expect(post).not.toHaveBeenCalled();
+    expect(c.queuedSendHeld).toBe(true);
+    c.busy = false;
+    proto.sendHeldQueued.call(c);
+    await new Promise((r) => setTimeout(r, 0));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(post.mock.calls[0][0]).toBe('/x/audit-1/points/p9/evidence');
+    expect(c.queuedSendHeld).toBe(false);
   });
 
   it("sends a capture kept for another audit without touching the audit on screen", async () => {

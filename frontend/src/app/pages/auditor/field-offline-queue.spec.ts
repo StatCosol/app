@@ -8,6 +8,7 @@ function memory(): CaptureStore & { rows: Map<string, QueuedCapture> } {
     put: async (e) => void rows.set(e.key, e),
     all: async () => [...rows.values()],
     delete: async (key) => void rows.delete(key),
+    swap: async (key, version, next) => { if (rows.get(key)?.version !== version) return false; if (next) rows.set(key, next); else rows.delete(key); return true; },
   };
 }
 const capture = (itemId: string, auditId = 'audit-1', kind: 'evidence' | 'voice' = 'evidence') => ({
@@ -81,6 +82,54 @@ describe('Field capture queue', () => {
     // Asked for explicitly, it is tried again.
     await queue.flush(async () => undefined, true);
     expect(await queue.list()).toEqual([]);
+  });
+
+  it('keeps a retake queued while the older capture of the same point was uploading', async () => {
+    const store = memory();
+    const queue = new FieldCaptureQueue(store, 'u1');
+    await queue.add({ ...capture('p1'), filename: 'old.jpg' });
+    let finish: () => void = () => undefined;
+    const sent: string[] = [];
+    const flushing = queue.flush((e) => new Promise<void>((r) => { sent.push(e.filename); finish = r; }));
+    await new Promise((r) => setTimeout(r, 0));
+    // The auditor retakes the photo while old.jpg is on its way.
+    await queue.add({ ...capture('p1'), filename: 'new.jpg' });
+    finish();
+    const result = await flushing;
+    expect(sent).toEqual(['old.jpg']);
+    expect(result.sent.map((e) => e.filename)).toEqual(['old.jpg']);
+    expect((await queue.list()).map((e) => e.filename)).toEqual(['new.jpg']);
+    // The retake goes on the next flush, after the older one, so it is what the server keeps.
+    await queue.flush(async (e) => void sent.push(e.filename));
+    expect(sent).toEqual(['old.jpg', 'new.jpg']);
+    expect(await queue.list()).toEqual([]);
+  });
+
+  it('does not mark a retake as refused because the older capture was', async () => {
+    const store = memory();
+    const queue = new FieldCaptureQueue(store, 'u1');
+    await queue.add({ ...capture('p1'), filename: 'old.jpg' });
+    let refuse: (e: unknown) => void = () => undefined;
+    const flushing = queue.flush(() => new Promise<void>((_r, reject) => (refuse = reject)));
+    await new Promise((r) => setTimeout(r, 0));
+    await queue.add({ ...capture('p1'), filename: 'new.jpg' });
+    refuse({ status: 400, error: { message: 'File type is not accepted' } });
+    const result = await flushing;
+    expect(result.refused).toEqual([]);
+    const [waiting] = await queue.list();
+    expect(waiting.filename).toBe('new.jpg');
+    expect(waiting.problem).toBeUndefined();
+  });
+
+  it('drops a waiting capture once a newer one of the same point has reached the server', async () => {
+    const store = memory();
+    const queue = new FieldCaptureQueue(store, 'u1');
+    await queue.add(capture('p1'));
+    await queue.add(capture('p1', 'audit-1', 'voice'));
+    await queue.add(capture('p2'));
+    await queue.supersede('audit-1', 'p1', 'evidence');
+    expect((await queue.list()).map((e) => e.kind + ':' + e.itemId).sort()).toEqual(['evidence:p2', 'voice:p1']);
+    await queue.idle(); // nothing running: resolves at once
   });
 
   it('runs one flush at a time', async () => {
