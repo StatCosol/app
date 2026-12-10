@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   ParseUUIDPipe,
@@ -29,7 +30,9 @@ import {
   ReviewAuditEntryDocumentDto,
   SaveArtifactBriefDto,
   SaveAuditEntryDto,
+  SiteCheckinDto,
 } from './dto/statutory-audit-entry.dto';
+import { VOICE_NOTE_MIMES } from './statutory-entry-field-evidence';
 
 @Controller({ path: 'auditor/statutory-audit-entry', version: '1' })
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -103,9 +106,75 @@ export class StatutoryAuditEntryController {
     @Param('itemId') itemId: string,
     @UploadedFile() file: Express.Multer.File,
     @Body('artifactBrief') artifactBrief?: string,
+    @Body('capturedAt') capturedAt?: string,
+    @Body('latitude') latitude?: string,
+    @Body('longitude') longitude?: string,
+    @Body('accuracyM') accuracyM?: string,
   ) {
     assertSafeFile(file, true);
-    return this.entry.upload(user, id, itemId, file, artifactBrief || '');
+    return this.entry.upload(user, id, itemId, file, artifactBrief || '', {
+      capturedAt,
+      latitude,
+      longitude,
+      accuracyM,
+    });
+  }
+  @Post(':id/site-checkins')
+  checkIn(
+    @CurrentUser() user: ReqUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: SiteCheckinDto,
+  ) {
+    return this.entry.checkIn(user, id, dto);
+  }
+  @Post(':id/points/:itemId/voice-note')
+  @UseInterceptors(
+    FileInterceptor(
+      'file',
+      makeSafeUploadOptions({
+        memory: true,
+        maxMb: 2,
+        allowedMimes: [...VOICE_NOTE_MIMES],
+      }),
+    ),
+  )
+  saveVoiceNote(
+    @CurrentUser() user: ReqUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('itemId') itemId: string,
+    @UploadedFile() file: Express.Multer.File,
+    @Body('durationS') durationS?: string,
+  ) {
+    // The service reads the first bytes itself: the general document check
+    // knows no audio formats.
+    return this.entry.saveVoiceNote(user, id, itemId, file, durationS);
+  }
+  @Get(':id/points/:itemId/voice-note')
+  async voiceNote(
+    @CurrentUser() user: ReqUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('itemId') itemId: string,
+    @Res() res: Response,
+  ) {
+    const note = await this.entry.voiceNote(user, id, itemId);
+    const ext =
+      note.mime_type === 'audio/mp4' ? 'm4a' : note.mime_type.slice(6);
+    res.setHeader('Content-Type', note.mime_type);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="voice-note.${ext}"`,
+    );
+    res.send(note.content);
+  }
+  @Delete(':id/points/:itemId/voice-note')
+  deleteVoiceNote(
+    @CurrentUser() user: ReqUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('itemId') itemId: string,
+  ) {
+    return this.entry.deleteVoiceNote(user, id, itemId);
   }
   @Put(':id/points/:itemId/evidence/brief')
   saveArtifactBrief(

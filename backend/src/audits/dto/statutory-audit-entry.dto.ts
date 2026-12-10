@@ -5,8 +5,10 @@ import {
   IsArray,
   IsIn,
   IsInt,
+  IsNumber,
   IsOptional,
   IsString,
+  Max,
   MaxLength,
   Min,
 } from 'class-validator';
@@ -43,6 +45,12 @@ export class SaveAuditEntryDto {
 }
 export class SaveArtifactBriefDto {
   @IsString() @MaxLength(4000) artifactBrief: string;
+}
+/** Where the auditor's device says it is when checking in at the unit. */
+export class SiteCheckinDto {
+  @IsNumber() @Min(-90) @Max(90) latitude: number;
+  @IsNumber() @Min(-180) @Max(180) longitude: number;
+  @IsOptional() @IsNumber() @Min(0) @Max(100000) accuracyM?: number;
 }
 export class AiScrutinyAuditEntryDto {
   @IsOptional() @IsString() @MaxLength(4000) answer?: string;
