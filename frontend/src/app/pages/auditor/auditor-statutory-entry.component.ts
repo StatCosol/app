@@ -58,6 +58,9 @@ interface Answer {
   remarks: string;
   version: number;
 }
+/** The most documents the bulk-accept endpoint takes in one request. */
+const BULK_ACCEPT_BATCH = 100;
+
 @Component({
   standalone: true,
   selector: 'app-auditor-statutory-entry',
@@ -200,6 +203,61 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
   }
   get completed() {
     return Object.keys(this.saved).length;
+  }
+  /** Latest auditee documents nobody has accepted or sent back yet. */
+  get documentsWaiting(): any[] {
+    return Object.values(this.documents).filter((d: any) => d.review_status === 'PENDING');
+  }
+  confirmingBulkAccept = false;
+  /**
+   * Accept every waiting document in one step. The server accepts only those
+   * still unchanged since this screen read them and names the rest.
+   */
+  async acceptWaitingDocuments() {
+    const waiting = this.documentsWaiting;
+    this.confirmingBulkAccept = false;
+    if (!waiting.length || this.readonly) return;
+    this.busy = true;
+    this.error = '';
+    let n = 0;
+    let left = 0;
+    try {
+      // The server takes up to 100 at a time; a large checklist goes in parts.
+      for (let from = 0; from < waiting.length; from += BULK_ACCEPT_BATCH) {
+        const result = await firstValueFrom(
+          this.http.post<{
+            accepted: Array<{ item_id: string; documentId: string; version: number }>;
+            skipped: Array<{ documentId: string; reason: string }>;
+          }>(`${this.base}/${this.auditId}/documents/bulk-accept`, {
+            documents: waiting
+              .slice(from, from + BULK_ACCEPT_BATCH)
+              .map((d: any) => ({ documentId: d.id, version: d.review_version })),
+          }),
+        );
+        for (const a of result.accepted) {
+          const d = this.documents[a.item_id];
+          if (!d || d.id !== a.documentId) continue;
+          d.review_status = 'APPROVED';
+          d.review_version = a.version;
+          delete this.saved[a.item_id];
+          this.dirty.add(a.item_id);
+        }
+        n += result.accepted.length;
+        left += result.skipped.length;
+      }
+      this.message =
+        `${n} document${n === 1 ? '' : 's'} accepted. Save each compliance point to record your conclusion.` +
+        (left
+          ? ` ${left} ${left === 1 ? 'was' : 'were'} left as ${left === 1 ? 'it' : 'they'} changed meanwhile; refresh auditee documents to see ${left === 1 ? 'it' : 'them'}.`
+          : '');
+    } catch (e) {
+      this.fail(e);
+      // Parts already accepted stay accepted; say how far it got.
+      if (n)
+        this.message = `${n} document${n === 1 ? ' was' : 's were'} accepted before this stopped. Use the button again for the rest.`;
+    } finally {
+      this.busy = false;
+    }
   }
   get hasUnsavedReviewRemarks() {
     return Object.entries(this.documents).some(

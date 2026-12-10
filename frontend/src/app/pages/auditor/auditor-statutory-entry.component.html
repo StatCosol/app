@@ -283,6 +283,22 @@
         <button type="button" (click)="refreshDocuments()" [disabled]="busy">
           Refresh auditee documents
         </button>
+        @if (!readonly && documentsWaiting.length) {
+          @if (confirmingBulkAccept) {
+            <span class="bulk-accept" role="group" aria-label="Accept waiting documents">
+              Accept {{ documentsWaiting.length }} document{{ documentsWaiting.length === 1 ? '' : 's' }}
+              without a re-upload request? Open the ones you have not seen first.
+              <button type="button" data-testid="bulk-accept-confirm" (click)="acceptWaitingDocuments()" [disabled]="busy">
+                Yes, accept
+              </button>
+              <button type="button" (click)="confirmingBulkAccept = false" [disabled]="busy">Cancel</button>
+            </span>
+          } @else {
+            <button type="button" data-testid="bulk-accept" (click)="confirmingBulkAccept = true" [disabled]="busy">
+              Accept all waiting documents ({{ documentsWaiting.length }})
+            </button>
+          }
+        }
       }
       @if (!readonly) {
         <section class="ai-summary" aria-label="AI scrutiny">
