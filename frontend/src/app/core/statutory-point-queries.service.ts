@@ -40,6 +40,10 @@ export class StatutoryPointQueriesService {
   crmRead(auditId: string): Observable<any> {
     return this.http.get(`${this.crm}/${auditId}`);
   }
+  /** The auditor's spoken note on one point, as an audio file. */
+  crmVoiceNote(auditId: string, itemId: string): Observable<Blob> {
+    return this.http.get(`${this.crm}/${auditId}/points/${encodeURIComponent(itemId)}/voice-note`, { responseType: 'blob' });
+  }
   raise(auditId: string, itemId: string, question: string): Observable<any> {
     return this.http.post(`${this.crm}/${auditId}/points/${encodeURIComponent(itemId)}/queries`, { question });
   }

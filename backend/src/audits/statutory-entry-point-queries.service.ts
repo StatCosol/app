@@ -182,13 +182,21 @@ export class StatutoryEntryPointQueriesService {
     const em = this.ds.manager;
     const audit = await this.forCrm(user, em, id);
     const session = await this.session(em, id);
-    const [answers, evidence, documents, rows, [report]] = await Promise.all([
+    const [
+      answers,
+      evidence,
+      documents,
+      rows,
+      [report],
+      voiceNotes,
+      siteCheckins,
+    ] = await Promise.all([
       em.query(
         'SELECT item_id, answer, status, remarks, version, updated_at FROM audit_entry_answers WHERE audit_id=$1',
         [id],
       ),
       em.query(
-        'SELECT item_id, filename, artifact_brief FROM audit_entry_evidence WHERE audit_id=$1',
+        'SELECT item_id, filename, artifact_brief, captured_at, uploaded_at, latitude, longitude, accuracy_m FROM audit_entry_evidence WHERE audit_id=$1',
         [id],
       ),
       em.query(
@@ -198,6 +206,15 @@ export class StatutoryEntryPointQueriesService {
       this.queryRows(em, id),
       em.query(
         'SELECT status FROM audit_reports WHERE audit_id=$1 ORDER BY updated_at DESC LIMIT 1',
+        [id],
+      ),
+      // What the auditor's device recorded onsite. Never the recording itself.
+      em.query(
+        'SELECT item_id, duration_s, recorded_at FROM audit_entry_voice_notes WHERE audit_id=$1',
+        [id],
+      ),
+      em.query(
+        'SELECT c.id, c.checked_in_at, c.latitude, c.longitude, c.accuracy_m, u.name AS auditor_name FROM audit_entry_site_checkins c LEFT JOIN users u ON u.id=c.user_id WHERE c.audit_id=$1 ORDER BY c.checked_in_at',
         [id],
       ),
     ]);
@@ -210,10 +227,21 @@ export class StatutoryEntryPointQueriesService {
       mode: session.audit_mode,
       submittedAt: session.submitted_at,
       canQuery,
+      siteCheckins: (siteCheckins || []).map((c: any) => ({
+        id: c.id,
+        checked_in_at: c.checked_in_at,
+        latitude: c.latitude,
+        longitude: c.longitude,
+        accuracy_m: c.accuracy_m,
+        auditorName: c.auditor_name || null,
+      })),
       items: this.items(session).map((item) => {
         const answer = answers.find((a: any) => a.item_id === item.id) || null;
         const artifact = evidence.find((e: any) => e.item_id === item.id);
         const document = documents.find((d: any) => d.item_id === item.id);
+        const voice = (voiceNotes || []).find(
+          (v: any) => v.item_id === item.id,
+        );
         return {
           id: item.id,
           serial: item.serial,
@@ -227,7 +255,15 @@ export class StatutoryEntryPointQueriesService {
             ? {
                 filename: artifact.filename,
                 brief: artifact.artifact_brief || '',
+                captured_at: artifact.captured_at ?? null,
+                uploaded_at: artifact.uploaded_at ?? null,
+                latitude: artifact.latitude ?? null,
+                longitude: artifact.longitude ?? null,
+                accuracy_m: artifact.accuracy_m ?? null,
               }
+            : null,
+          voiceNote: voice
+            ? { durationS: voice.duration_s, recordedAt: voice.recorded_at }
             : null,
           document: document
             ? {
@@ -239,6 +275,21 @@ export class StatutoryEntryPointQueriesService {
       }),
       queries: this.view(rows, answers),
     };
+  }
+
+  /** CRM: the auditor's spoken note on one point, to listen to during review. */
+  async crmVoiceNote(user: ReqUser, id: string, itemId: string) {
+    const em = this.ds.manager;
+    await this.forCrm(user, em, id);
+    const session = await this.session(em, id);
+    if (!this.items(session).some((item) => item.id === itemId))
+      throw new NotFoundException('Voice note not found');
+    const [note] = await em.query(
+      'SELECT mime_type, content FROM audit_entry_voice_notes WHERE audit_id=$1 AND item_id=$2',
+      [id, itemId],
+    );
+    if (!note) throw new NotFoundException('Voice note not found');
+    return note as { mime_type: string; content: Buffer };
   }
 
   /** CRM: ask the auditor about one point. */

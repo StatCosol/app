@@ -17,6 +17,25 @@
       <p class="hint" data-testid="points-locked">New queries are closed: the checklist is not submitted, the audit is closed, or the report is already approved. Send the report back to query a point.</p>
     }
 
+    @if (data.mode !== 'ONLINE') {
+      <section class="visits" aria-label="Site visits" data-testid="site-visits">
+        <strong>Site visits recorded by the auditor</strong>
+        @if (data.siteCheckins?.length) {
+          <ul>
+            @for (visit of data.siteCheckins; track visit.id) {
+              <li>
+                {{ visit.checked_in_at | date: 'dd MMM yyyy, HH:mm' }}@if (visit.auditorName) { · {{ visit.auditorName }} }
+                · <a [href]="mapLink(visit)" target="_blank" rel="noopener noreferrer">{{ positionLabel(visit) }}</a>
+              </li>
+            }
+          </ul>
+          <p class="hint">Time is the server's; the position is what the auditor's device reported.</p>
+        } @else {
+          <p class="hint">No site check-in was recorded for this audit.</p>
+        }
+      </section>
+    }
+
     <div class="filters aligned-filter-controls">
       <label>Show
         <select [(ngModel)]="show" data-testid="points-show">
@@ -44,6 +63,28 @@
         }
         @if (item.document) { <p class="law">Auditee document: {{ item.document.filename }} ({{ item.document.reviewStatus | lowercase }})</p> }
         @if (item.artifact) { <p class="law">Auditor's evidence: {{ item.artifact.filename }}@if (item.artifact.brief) { · {{ item.artifact.brief }} }</p> }
+        @if (item.artifact && data.mode !== 'ONLINE') {
+          <p class="law" data-testid="capture-stamp">
+            @if (item.artifact.captured_at) {
+              Captured {{ item.artifact.captured_at | date: 'dd MMM yyyy, HH:mm' }} by the auditor's device
+            } @else if (item.artifact.uploaded_at) {
+              Uploaded {{ item.artifact.uploaded_at | date: 'dd MMM yyyy, HH:mm' }}
+            }
+            @if (hasPosition(item.artifact)) {
+              · <a [href]="mapLink(item.artifact)" target="_blank" rel="noopener noreferrer">{{ positionLabel(item.artifact) }}</a>
+            } @else {
+              · location not recorded
+            }
+          </p>
+        }
+        @if (item.voiceNote) {
+          <p class="law">
+            Auditor's voice note@if (item.voiceNote.durationS) { ({{ item.voiceNote.durationS }} s) }
+            <button type="button" class="link" [attr.data-testid]="'voice-' + item.id" (click)="playVoice(item)">
+              {{ playingFor === item.id ? 'Stop' : 'Listen' }}
+            </button>
+          </p>
+        }
 
         @if (active(item.id); as query) {
           <div class="query" [attr.data-testid]="'query-' + query.id">

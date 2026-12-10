@@ -5,8 +5,10 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Res,
   UseGuards,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
@@ -29,6 +31,26 @@ export class CrmStatutoryEntryPointsController {
     @Param('id', ParseUUIDPipe) id: string,
   ) {
     return this.svc.crmRead(user, id);
+  }
+
+  @Get(':id/points/:itemId/voice-note')
+  async voiceNote(
+    @CurrentUser() user: ReqUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('itemId') itemId: string,
+    @Res() res: Response,
+  ) {
+    const note = await this.svc.crmVoiceNote(user, id, itemId);
+    const ext =
+      note.mime_type === 'audio/mp4' ? 'm4a' : note.mime_type.slice(6);
+    res.setHeader('Content-Type', note.mime_type);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="voice-note.${ext}"`,
+    );
+    res.send(note.content);
   }
 
   @Post(':id/points/:itemId/queries') raise(
