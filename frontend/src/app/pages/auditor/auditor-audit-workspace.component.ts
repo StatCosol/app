@@ -370,6 +370,8 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
   /** True until the first full load has opened the recommended step, or the auditor picked a tab. */
   private openRecommended = false;
   auditMode: 'ONLINE'|'OFFLINE' = 'ONLINE';
+  /** The mode the link asked for; used only until the audit's own stored mode is known. */
+  private urlMode: 'ONLINE'|'OFFLINE' = 'ONLINE';
   auditInfo: any = null;
   loadingInfo = false;
   submissionHistory: any[] = [];
@@ -422,7 +424,8 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
     combineLatest([this.route.paramMap, this.route.queryParamMap])
       .pipe(takeUntil(this.destroy$))
       .subscribe(([params, query]) => {
-        this.auditMode = query.get('mode') === 'OFFLINE' ? 'OFFLINE' : 'ONLINE';
+        this.urlMode = query.get('mode') === 'OFFLINE' ? 'OFFLINE' : 'ONLINE';
+        this.applyAuditMode();
         const paramAuditId = params.get('auditId');
         const queryAuditId = query.get('auditId');
         const nextAuditId = paramAuditId || queryAuditId || null;
@@ -481,7 +484,9 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
       {
         key: 'checklist',
         label: 'Evidence & site inspection',
-        meta: `${this.checklistSummary.pending || 0} pending`,
+        meta: this.statutoryInUse
+          ? (this.checklistOutstanding ? `${this.checklistOutstanding} to review` : 'Nothing waiting')
+          : `${this.checklistSummary.pending || 0} pending`,
       },
       {
         key: 'statutory',
@@ -535,6 +540,32 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
   }
 
   /** Points in the selected statutory scope with no saved decision, or one made on a since-replaced document. */
+  /** True once this audit has a statutory checklist: its points are then the audit's checklist. */
+  get statutoryInUse(): boolean {
+    return !!this.statutoryEntry?.session;
+  }
+
+  /**
+   * Workspace checklist points that still stand before submission. With a
+   * statutory checklist in use, an older point nobody touched is not asked for
+   * a second time; one with evidence attached still needs a decision. The
+   * server applies the same rule.
+   */
+  get checklistOutstanding(): number {
+    if (!this.statutoryInUse) return Number(this.checklistSummary.pending || 0);
+    return this.checklistItems.filter(item => this.statusKey(item.status) === 'UPLOADED').length;
+  }
+
+  get checklistNotStarted(): boolean {
+    return !this.statutoryInUse && (!this.checklistItems.length || this.checklistTemplate.length > 0);
+  }
+
+  /** The audit's stored mode wins over whatever the link said. */
+  private applyAuditMode(): void {
+    const stored = this.statutoryEntry?.session?.audit_mode;
+    this.auditMode = stored ? (stored === 'ONLINE' ? 'ONLINE' : 'OFFLINE') : this.urlMode;
+  }
+
   get statutoryPendingCount(): number {
     const entry = this.statutoryEntry;
     if (!entry?.session) return 0;
@@ -591,7 +622,7 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
       };
     }
 
-    if (!this.checklistItems.length || this.checklistSummary.pending || this.checklistError || this.checklistItems.some(item => item.automatedRemarks && !item.automationReviewed)) {
+    if (this.checklistNotStarted || this.checklistOutstanding || this.checklistError || this.checklistItems.some(item => item.automatedRemarks && !item.automationReviewed)) {
       return { title: 'Complete the audit checklist', detail: 'Record decisions and remarks, and verify generated suggestions for each checkpoint.', tab: 'checklist', button: 'Open checklist' };
     }
     if (this.statutoryPendingCount > 0) {
@@ -1481,7 +1512,7 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
   }
 
   get canSubmitReviewRound(): boolean {
-    return !this.loadingDocs && !this.documentsError && !this.loadingChecklist && !this.checklistError && this.checklistItems.length > 0 && !this.checklistTemplate.length && !(this.checklistSummary.pending || 0) && !this.checklistItems.some(item => item.automatedRemarks && !item.automationReviewed) && this.pendingReviewCount === 0 && this.unresolvedCorrectionCount === 0 && !this.statutoryLoading && !this.statutoryError && this.statutoryPendingCount === 0;
+    return !this.loadingDocs && !this.documentsError && !this.loadingChecklist && !this.checklistError && !this.checklistNotStarted && !this.checklistOutstanding && !this.checklistItems.some(item => item.automatedRemarks && !item.automationReviewed) && this.pendingReviewCount === 0 && this.unresolvedCorrectionCount === 0 && !this.statutoryLoading && !this.statutoryError && this.statutoryPendingCount === 0;
   }
 
   /**
@@ -1495,8 +1526,8 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
     if (this.checklistError) {
       out.push({ text: 'The audit checklist could not be loaded.', tab: 'checklist', button: 'Open checklist' });
     } else if (!this.loadingChecklist) {
-      const pending = Number(this.checklistSummary.pending || 0);
-      if (!this.checklistItems.length || this.checklistTemplate.length)
+      const pending = this.checklistOutstanding;
+      if (this.checklistNotStarted)
         out.push({ text: 'The audit checklist has not been started.', tab: 'checklist', button: 'Open checklist' });
       else if (pending > 0)
         out.push({ text: `${n(pending, 'checklist point still needs', 'checklist points still need')} a decision.`, tab: 'checklist', button: 'Open checklist' });
@@ -1524,7 +1555,7 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
 
   get submitReviewGuardMessage(): string | null {
     if (this.loadingChecklist || this.checklistError) return 'Load the audit checklist successfully before submitting.';
-    if (!this.checklistItems.length || this.checklistTemplate.length || this.checklistSummary.pending) return 'Complete every audit checkpoint before submitting.';
+    if (this.checklistNotStarted || this.checklistOutstanding) return this.statutoryInUse ? 'Review the evidence attached in Evidence & site inspection before submitting.' : 'Complete every audit checkpoint before submitting.';
     if (this.checklistItems.some(item => item.automatedRemarks && !item.automationReviewed)) return 'Cross-check and save all generated checklist remarks before submitting.';
     if (this.loadingDocs || this.documentsError) return 'Load the audit documents successfully before submitting.';
     if (this.pendingReviewCount > 0) {
@@ -1945,6 +1976,7 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
     this.documentsError = '';
     this.activeTab = 'checklist';
     this.statutoryEntry = null;
+    this.applyAuditMode();
     this.statutoryLoading = false;
     this.statutoryError = false;
     this.reportStatusLoaded = false;
@@ -2155,6 +2187,7 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
           // An empty reply is not proof that nothing is pending.
           if (!entry) { this.statutoryEntry = null; this.statutoryError = true; return; }
           this.statutoryEntry = { session: entry.session || null, items: entry.items || [], answers: entry.answers || [] };
+          this.applyAuditMode();
         },
         error: () => { this.statutoryEntry = null; this.statutoryError = true; },
       });

@@ -148,6 +148,7 @@ add('cco', {
   'approvals': ['General approval requests', 'Review the details and evidence for each request before recording a decision. Payroll, service packages and audit actions have dedicated approval pages.'],
   'service-package-approvals': ['Review client service access changes', 'Check requested service-package changes and their effect on client access before approving or rejecting the request.'],
   'audit-action-approvals': ['Approve audit cancellation or deletion requests', 'Review the requested action, reason and audit status. CCO approval is required before the requested audit schedule action takes effect.'],
+  'report-quality': ['Check a sample of published audit reports', 'Read each sampled report, score it and record a verdict. The auditor and CRM are told the outcome; the report itself is not changed.'],
   'payroll-approvals': ['Independent payroll review', 'Review submitted payroll results and supporting details before approval or return for correction. Publication follows the required approval workflow.'],
   'oversight': ['Client and team compliance oversight', 'Review compliance execution and outstanding issues across your scope. Open individual records to investigate delays or exceptions.'],
   'crms-under-me': ['Your CRM team and assignments', 'Review the CRM team reporting to you and their client assignments. Use CRM Performance to compare delivery and workload.'],

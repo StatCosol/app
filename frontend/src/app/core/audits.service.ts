@@ -104,6 +104,18 @@ export class AuditsService {
     return this.http.post(`${this.baseUrl}/api/v1/cco/audit-action-approvals/${id}/review`, {decision,note});
   }
 
+  ccoReportQaQueue(): Observable<any> {
+    return this.http.get(`${this.baseUrl}/api/v1/cco/report-qa`);
+  }
+
+  ccoReportQaDetail(reportId: string): Observable<any> {
+    return this.http.get(`${this.baseUrl}/api/v1/cco/report-qa/${reportId}`);
+  }
+
+  ccoReviewReport(reportId: string, review: Record<string, unknown>): Observable<any> {
+    return this.http.post(`${this.baseUrl}/api/v1/cco/report-qa/${reportId}`, review);
+  }
+
   // CRM: assign auditor / due date / notes update
   crmAssignAuditor(
     id: string,

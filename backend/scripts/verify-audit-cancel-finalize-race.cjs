@@ -25,6 +25,7 @@ const outcome=p=>p.then(value=>({ok:true,value}),error=>({ok:false,error}));
       CREATE TABLE audit_observations(id uuid PRIMARY KEY,audit_id uuid);
       CREATE TABLE audit_non_compliances(audit_id uuid REFERENCES audits(id),status text NOT NULL DEFAULT 'NC_RAISED',closed_at timestamptz,updated_at timestamptz);
       CREATE TABLE audit_checklist_items(audit_id uuid,status text,automated_remarks text,automation_reviewed boolean);
+      CREATE TABLE audit_entry_sessions(audit_id uuid PRIMARY KEY);
       CREATE TABLE audit_logs(entity_type text,entity_id uuid,action text,performed_by uuid,snapshot jsonb);`);
     await db.exec(fs.readFileSync(path.join(__dirname,'../migrations/20261024_cancelled_audit_guard.sql'),'utf8'));
     await db.exec(fs.readFileSync(path.join(__dirname,'../migrations/20261024b_audit_action_approvals.sql'),'utf8'));

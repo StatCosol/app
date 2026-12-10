@@ -1,0 +1,123 @@
+<section class="qa">
+  <ui-page-header title="Report Quality Review" subtitle="A sample of published audit reports to check after they have gone to the client. Your review is sent to the auditor and the CRM; it does not change the report." />
+
+  @if (rule) {
+    <p class="rule" data-testid="qa-rule">
+      Sampled: every report with a high or critical finding, every report with {{ rule.ncThreshold }} or more non-compliances,
+      each auditor's first {{ rule.newAuditorReports }} reports, and {{ rule.randomPercent }}% of the rest at random.
+      Reports published in the last {{ rule.windowDays }} days.
+    </p>
+  }
+
+  <div class="filters aligned-filter-controls">
+    <label>Show
+      <select [(ngModel)]="show" data-testid="qa-show">
+        <option value="TO_REVIEW">To review ({{ toReview }})</option>
+        <option value="REVIEWED">Reviewed ({{ reviewed }})</option>
+        <option value="ALL">All</option>
+      </select>
+    </label>
+    <label>Search<input [(ngModel)]="search" placeholder="Client, unit, auditor or audit reference"></label>
+    <ui-button variant="secondary" icon="refresh" [disabled]="loading || busy" (clicked)="load()">Refresh</ui-button>
+  </div>
+
+  @if (message) { <p role="status" class="ok">{{ message }}</p> }
+  @if (error) { <p role="alert" class="error">{{ error }}</p> }
+  @if (loading) { <ui-loading-spinner text="Loading reports..." /> }
+
+  @for (row of visibleRows; track row.reportId) {
+    <article [attr.data-testid]="'qa-row-' + row.reportId">
+      <header>
+        <div>
+          <h2>{{ row.auditCode || 'Audit' }} · {{ row.clientName || 'Client unavailable' }}</h2>
+          <p>{{ row.branchName || 'Unit unavailable' }} · {{ row.auditType }}@if (row.contractorName) { · {{ row.contractorName }} } · Period {{ row.periodCode || 'not set' }}</p>
+          <p>Auditor: {{ row.auditorName || 'Unavailable' }} · Published {{ row.publishedDate | date: 'mediumDate' }} · {{ row.ncCount }} non-compliance{{ row.ncCount === 1 ? '' : 's' }}</p>
+        </div>
+        <span class="chip" [class.risk]="row.sampleReason === 'HIGH_RISK'">{{ reason(row.sampleReason) }}</span>
+      </header>
+
+      @if (row.reviewId) {
+        <p class="verdict" [attr.data-verdict]="row.verdict">
+          <strong>{{ verdictLabel(row.verdict) }}</strong> · {{ row.reviewedByName || 'CCO' }} · {{ row.reviewedAt | date: 'medium' }}
+        </p>
+        <p>Scores (1 to 5): citations {{ row.citationAccuracy }}, evidence {{ row.evidenceClarity }}, wording {{ row.briefProfessionalism }}@if (row.aiOverrideAccuracy) {, AI overrides {{ row.aiOverrideAccuracy }}}</p>
+        @if (row.note) { <p class="note">{{ row.note }}</p> }
+      }
+
+      <div class="actions">
+        <ui-button variant="secondary" [disabled]="busy" (clicked)="toggle(row)">{{ openId === row.reportId ? 'Close' : (row.reviewId ? 'Read the report' : 'Read and review') }}</ui-button>
+      </div>
+
+      @if (openId === row.reportId) {
+        @if (detailLoading) { <ui-loading-spinner text="Opening the report..." /> }
+        @if (detailError) { <p role="alert" class="error">{{ detailError }}</p> }
+        @if (detail) {
+          <div class="report" data-testid="qa-report">
+            <h3>Report{{ detail.reportNumber ? ' ' + detail.reportNumber : '' }} · revision {{ detail.versionNo }}</h3>
+            @if (detail.score !== null && detail.score !== undefined) { <p>Score: {{ detail.score }}</p> }
+            @if (detail.executiveSummary) { <h4>Summary</h4><p class="text">{{ detail.executiveSummary }}</p> }
+            @if (detail.scope) { <h4>Scope</h4><p class="text">{{ detail.scope }}</p> }
+            @if (detail.findings) { <h4>Findings</h4><p class="text">{{ detail.findings }}</p> }
+            @if (detail.recommendations) { <h4>Recommendations</h4><p class="text">{{ detail.recommendations }}</p> }
+
+            <h4>Observations ({{ detail.observations.length }})</h4>
+            @for (o of detail.observations; track $index) {
+              <div class="finding">
+                <p><strong>{{ o.observation }}</strong>@if (o.risk) { <span class="chip" [class.risk]="o.risk === 'HIGH' || o.risk === 'CRITICAL'">{{ o.risk }}</span> }</p>
+                <p>Clause: {{ o.clause || 'none cited' }}</p>
+                @if (o.elaboration) { <p class="text">{{ o.elaboration }}</p> }
+                @if (o.recommendation) { <p class="text">Recommendation: {{ o.recommendation }}</p> }
+              </div>
+            } @empty { <p>No observations recorded.</p> }
+
+            <h4>Non-compliances ({{ detail.nonCompliances.length }})</h4>
+            @for (n of detail.nonCompliances; track $index) {
+              <div class="finding">
+                <p><strong>{{ n.documentName || 'Document' }}</strong> · {{ n.status }}@if (n.isRecurring) { · repeat }</p>
+                <p class="text">{{ n.remark || 'No remark written.' }}</p>
+              </div>
+            } @empty { <p>No non-compliances raised.</p> }
+          </div>
+
+          @if (!row.reviewId) {
+            <form class="card" data-testid="qa-scorecard" (ngSubmit)="save(row)">
+              <h3>Scorecard</h3>
+              <div class="grid">
+                <label>Statutory citations are correct
+                  <select name="citation" [(ngModel)]="card.citationAccuracy"><option [ngValue]="null">Rate 1 to 5</option>@for (n of ratings; track n) { <option [ngValue]="n">{{ n }}</option> }</select>
+                </label>
+                <label>Evidence is clear
+                  <select name="evidence" [(ngModel)]="card.evidenceClarity"><option [ngValue]="null">Rate 1 to 5</option>@for (n of ratings; track n) { <option [ngValue]="n">{{ n }}</option> }</select>
+                </label>
+                <label>Findings are well written
+                  <select name="brief" [(ngModel)]="card.briefProfessionalism"><option [ngValue]="null">Rate 1 to 5</option>@for (n of ratings; track n) { <option [ngValue]="n">{{ n }}</option> }</select>
+                </label>
+                <label>AI remarks were corrected where wrong
+                  <select name="ai" [(ngModel)]="card.aiOverrideAccuracy"><option [ngValue]="null">Not applicable</option>@for (n of ratings; track n) { <option [ngValue]="n">{{ n }}</option> }</select>
+                </label>
+              </div>
+              <fieldset>
+                <legend>Verdict</legend>
+                @for (v of verdicts; track v[0]) {
+                  <label class="radio"><input type="radio" name="verdict" [value]="v[0]" [(ngModel)]="card.verdict"> {{ v[1] }}</label>
+                }
+              </fieldset>
+              @if (card.verdict === 'RECALL_REQUESTED') {
+                <p class="hint">This asks the CRM to recall the report from the audit. The report stays published until they do.</p>
+              }
+              <label>Note to the auditor and CRM
+                <textarea name="note" rows="3" maxlength="4000" [(ngModel)]="card.note" placeholder="What was good, what to improve, or why the report should be recalled"></textarea>
+              </label>
+              @if (missing) { <p class="hint" data-testid="qa-missing">{{ missing }}</p> }
+              <div class="actions"><ui-button type="submit" icon="check-circle" [disabled]="busy || !!missing">Save review</ui-button></div>
+            </form>
+          }
+        }
+      }
+    </article>
+  } @empty {
+    @if (!loading && !error) {
+      <p data-testid="qa-empty">{{ rows.length ? 'No reports match these filters.' : 'No published reports are in your sample yet.' }}</p>
+    }
+  }
+</section>
