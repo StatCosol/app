@@ -37,6 +37,7 @@ export interface DashboardAudit {
 }
 /** What happened, in the words an auditor would use. */
 const KIND_LABELS: Record<string, string> = {
+  CRM_QUERY: 'CRM query',
   CORRECTION: 'Resubmitted',
   UPLOAD: 'Documents uploaded',
   RETURNED: 'Returned by CRM',
@@ -268,11 +269,13 @@ export class AuditorActionDashboardComponent implements OnInit, OnDestroy {
     return KIND_LABELS[kind] || this.label(kind);
   }
   actionRoute(a: DashboardAudit, action: DashboardAction) {
+    if (action.tab === 'crm-queries') return ['/auditor/audits', a.auditId, 'crm-queries'];
     return action.tab === 'statutory'
       ? ['/auditor/entry']
       : ['/auditor/audits', a.auditId, 'workspace'];
   }
   params(a: DashboardAudit, action: DashboardAction) {
+    if (action.tab === 'crm-queries') return {};
     if (action.tab === 'statutory') return { auditId: a.auditId };
     return {
       tab: action.tab,

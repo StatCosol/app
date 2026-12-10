@@ -58,6 +58,15 @@ async function main() {
     );
     await db.query(aiDrafts);
     await db.query(aiDrafts);
+    const fieldEvidence = fs.readFileSync(
+      path.join(
+        __dirname,
+        '../migrations/20261212_statutory_entry_field_evidence.sql',
+      ),
+      'utf8',
+    );
+    await db.query(fieldEvidence);
+    await db.query(fieldEvidence);
     const auditorRoleId = randomUUID();
     const clientRoleId = randomUUID();
     await db.query(

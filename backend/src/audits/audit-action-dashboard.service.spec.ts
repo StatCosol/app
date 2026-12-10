@@ -35,6 +35,31 @@ it('does not ask the auditor to start or scope an audit that is already submitte
 });
 
 describe('audit action dashboard', () => {
+  it('puts a CRM query on a statutory point first, even after the report is submitted', () => {
+    const actions = auditActions([item], [], {
+      crmQueries: 2,
+      reportStatus: 'SUBMITTED',
+      auditStatus: 'SUBMITTED',
+    });
+    expect(actions.map((a) => a.kind)).toEqual(['CRM_QUERY', 'REPORT']);
+    expect(actions[0]).toEqual(
+      expect.objectContaining({
+        tab: 'crm-queries',
+        button: 'Answer CRM queries',
+        text: expect.stringContaining('2 statutory points'),
+      }),
+    );
+    expect(auditRank(actions)).toBe(0);
+    expect(
+      auditActions([item], [], { crmQueries: 1, held: true })[0].text,
+    ).toContain('1 statutory point.');
+    expect(
+      auditActions([item], [], {
+        crmQueries: 0,
+        reportStatus: 'SUBMITTED',
+      }).map((a) => a.kind),
+    ).toEqual(['REPORT']);
+  });
   it('links resubmissions and uploads to their separate audit sections', () => {
     const actions = auditActions(
       [item],
@@ -334,8 +359,46 @@ describe('audit action dashboard', () => {
       'resubmitted',
       'early',
     ]);
-    // Batched: 1 audits query + 1 checklist query + 1 facts query = 3 total DB queries for 2 audits
-    expect(db.query).toHaveBeenCalledTimes(3);
+    // Batched: audits + checklist + facts + open CRM point queries = 4 DB queries for 2 audits
+    expect(db.query).toHaveBeenCalledTimes(4);
+  });
+  it('reads open CRM point queries per audit and survives that read failing', async () => {
+    const run = async (pointQueries: () => Promise<any[]>) => {
+      const db = {
+        query: jest.fn(async (sql: string) => {
+          if (sql.includes('FROM audits a'))
+            return [{ auditId: 'asked', clientId: 'c', branchId: 'b' }];
+          if (sql.includes('FROM audit_checklist_items i'))
+            return [{ ...item, auditId: 'asked' }];
+          if (sql.includes('AS resubmitted'))
+            return [{ auditId: 'asked', reportStatus: 'SUBMITTED' }];
+          if (sql.includes('FROM audit_entry_point_queries')) {
+            expect(sql).toContain("q.status = 'OPEN'");
+            return pointQueries();
+          }
+          return [];
+        }),
+      };
+      const documents = {
+        listDocumentsForAudit: jest
+          .fn()
+          .mockResolvedValue({ branchDocuments: [], contractorDocuments: [] }),
+      };
+      const result = await new AuditActionDashboardService(
+        db as any,
+        documents as any,
+      ).list({ roleCode: 'AUDITOR', userId: 'auditor' } as any);
+      return result.items[0].actions.map((a: any) => a.kind);
+    };
+    expect(await run(async () => [{ auditId: 'asked', open: 3 }])).toEqual([
+      'CRM_QUERY',
+      'REPORT',
+    ]);
+    expect(
+      await run(async () => {
+        throw new Error('relation "audit_entry_point_queries" does not exist');
+      }),
+    ).toEqual(['REPORT']);
   });
   it('requires an auditor before any query', async () => {
     const db = { query: jest.fn() };
