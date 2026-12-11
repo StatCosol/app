@@ -96,11 +96,11 @@ describe('Statutory audit entry', () => {
     );
   });
 
-  it('retains 1,293 unique points in 21 categories with valid weights', () => {
+  it('retains 1,645 unique points in 22 categories with valid weights', () => {
     const items = ENTRY_CATEGORIES.flatMap((c) => c.items);
-    expect(ENTRY_CATEGORIES).toHaveLength(21);
-    expect(items).toHaveLength(1293);
-    expect(new Set(items.map((i) => i.id)).size).toBe(1293);
+    expect(ENTRY_CATEGORIES).toHaveLength(22);
+    expect(items).toHaveLength(1645);
+    expect(new Set(items.map((i) => i.id)).size).toBe(1645);
     expect(
       items.every(
         (i) => Number.isFinite(i.maxMarks) && i.maxMarks >= 0 && i.description,
@@ -243,7 +243,7 @@ describe('Statutory audit entry', () => {
       'Labour Laws',
     ]);
     expect(written('CONTRACTOR')).toEqual(['Contractor']);
-    expect(written('FACTORY')).toHaveLength(17);
+    expect(written('FACTORY')).toHaveLength(18);
     expect(ENTRY_CATEGORIES.every((c) => c.unitTypes?.length)).toBe(true);
     // The catalogue tells the screen which type each category was written for.
     expect(

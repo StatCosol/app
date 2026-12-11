@@ -19,7 +19,7 @@ Implemented in the existing auditor, client, branch and contractor portals. The 
 
 The 22 workbooks contain 17 unique Factory categories with 1,121 unique points. The five duplicate exports are not imported twice. Original descriptions, legal references, parameters, forms, due dates, risk labels and maximum marks are retained. Where workbook answer choices were absent, the UI uses a free-text observed result and an explicit compliance status rather than inventing options.
 
-Four Factory categories are absent from the workbook master: Telangana Factory Part A, Arms Act, Dangerous Machine and Telangana Fire Force. The earlier Part A browser capture is retained as reference; it is not a complete scored workbook source. Factory Vendor, Shops & Establishments, Shops Vendor, Warehouse and Warehouse Vendor remain visibly unavailable until their complete masters are supplied. Partial vendor captures are not treated as complete checklists.
+Telangana Factory Part A (352 points) was added on 2026-12-11 from the complete export supplied on 2026-12-04, bringing the checklist to 18 categories and 1,473 points. The checklist version label is unchanged because no existing point was altered, so audits already in progress keep working. Three Factory categories are still absent from the workbook master: Arms Act, Dangerous Machine and Telangana Fire Force. Factory Vendor, Shops & Establishments, Shops Vendor, Warehouse and Warehouse Vendor remain visibly unavailable until their complete masters are supplied. Partial vendor captures are not treated as complete checklists.
 
 The scope acknowledgement makes exclusions explicit. These are imported reference points, not independently verified current statutory guidance. Category names preserve the supplied 2018 labels.
 

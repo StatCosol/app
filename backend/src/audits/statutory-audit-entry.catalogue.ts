@@ -27,7 +27,6 @@ export const ENTRY_CATEGORIES: EntryCategory[] = [
   ...ESTABLISHMENT_CATEGORIES,
 ];
 export const MISSING_FACTORY_CATEGORIES = [
-  'Telangana Factory_Part A_2018',
   'Arms Act 2018',
   'Dangerous Machine 2018',
   'Telengana_Fire Force_2018',
