@@ -166,6 +166,19 @@ describe('audit action dashboard', () => {
     expect(actions.some((a) => a.kind === 'UPLOAD')).toBe(false);
     expect(actions.some((a) => a.kind === 'MISSING')).toBe(true);
   });
+  it.each(['SUBMITTED', 'APPROVED', 'PUBLISHED'])(
+    'says that an internal report (%s) does not reach the client',
+    (reportStatus) => {
+      const text = (reportVersion?: string) =>
+        auditActions([], [], { reportStatus, reportVersion })[0].text;
+      expect(text('INTERNAL')).toContain(
+        'internal version: the client will not receive it',
+      );
+      expect(text('CLIENT')).not.toContain('internal version');
+      // Facts read before the version was added say nothing either way.
+      expect(text()).not.toContain('internal version');
+    },
+  );
   it('keeps resubmissions visible while an issued report is fixed', () => {
     expect(
       auditActions([item], [], {

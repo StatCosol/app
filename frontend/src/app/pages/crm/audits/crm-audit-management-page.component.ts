@@ -104,6 +104,7 @@ interface ReadinessResponse {
 interface ReportStatusResponse {
   stage?: 'NOT_STARTED' | 'DRAFT' | 'FINAL';
   status?: string | null;
+  version?: 'INTERNAL' | 'CLIENT';
   updatedAt?: string | null;
   held?: boolean;
   holdRemarks?: string | null;
@@ -1114,6 +1115,12 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
     return Number.isNaN(value) ? Number.MAX_SAFE_INTEGER : value;
   }
 
+  /** The client and branch only ever receive a report saved as the Client version. */
+  get internalReport(): boolean {
+    return this.latestReportStatus?.version === 'INTERNAL' && !!this.latestReportStatus?.status
+      && this.latestReportStatus.status !== 'DRAFT';
+  }
+
   approveReport(): Promise<void> {
     return this.reviewReport('approve');
   }
@@ -1129,7 +1136,9 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
     this.governanceBusy = true;
     const result = await this.dialog.prompt(
       action === 'approve' ? 'Approve report' : 'Publish report',
-      'Review remarks (optional, up to 2000 characters). These will be saved with this report decision.',
+      (this.internalReport
+        ? 'This is the internal version. The client and branch will not receive it, even after it is published. To issue their report, send this one back and ask the auditor for the Client version.\n\n'
+        : '') + 'Review remarks (optional, up to 2000 characters). These will be saved with this report decision.',
       {
         placeholder: 'Review remarks',
         confirmText: action === 'approve' ? 'Approve' : 'Publish',
@@ -1150,12 +1159,14 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
       this.cdr.markForCheck();
       return;
     }
+    const internal = this.internalReport;
     const request = action === 'approve'
       ? this.auditsService.crmApproveReport(id, remarks)
       : this.auditsService.crmPublishReport(id, remarks);
     request.pipe(takeUntil(this.destroy$)).subscribe({
       next: () => {
-        this.toast.success(action === 'approve' ? 'Report approved' : 'Report published');
+        if (action === 'publish' && internal) this.toast.warning('Internal report published. The client has not received a report.');
+        else this.toast.success(action === 'approve' ? 'Report approved' : 'Report published');
         this.reviewRemarksDraft = null;
         this.governanceBusy = false;
         if (this.currentAudit?.id === id) this.loadAuditInsights(id);

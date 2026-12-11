@@ -99,6 +99,11 @@ export class AuditReportService {
       auditId: audit.id,
       stage,
       status,
+      // Only a CLIENT version is ever released to the client and branch.
+      version:
+        String(latestReport.report_type || '').toUpperCase() === 'CLIENT'
+          ? 'CLIENT'
+          : 'INTERNAL',
       held: !!latestReport.held_at,
       holdRemarks: latestReport.hold_remarks || null,
       heldAt: latestReport.held_at || null,
@@ -872,6 +877,7 @@ export class AuditReportService {
     id?: string;
     status?: string;
     held_at?: string | null;
+    report_type?: string | null;
     hold_remarks?: string | null;
     updated_at?: string | null;
     finalized_at?: string | null;

@@ -412,6 +412,15 @@
           <p class="mt-2"><a class="underline" [routerLink]="['/crm/audits', audit.id, 'points']" data-testid="statutory-points-link">Check statutory points and query the auditor</a></p>
         }
 
+        @if (internalReport) {
+          <p class="mt-2 text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded px-3 py-2" role="note" data-testid="internal-report-note">
+            @if (latestReportStatus?.status === 'PUBLISHED') {
+              Internal version. The client and branch have not received this report: only a Client version is released to them.
+            } @else {
+              Internal version. The client and branch will not receive this report, even after it is published. To issue their report, send it back and ask the auditor for the Client version.
+            }
+          </p>
+        }
         @if (latestReportStatus?.status) {
 <div class="flex flex-wrap gap-2 mt-3">
           @if (latestReportStatus?.status === 'SUBMITTED') {
