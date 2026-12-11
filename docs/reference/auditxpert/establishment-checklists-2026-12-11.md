@@ -32,3 +32,7 @@ The Acts are cited under their existing names, as the Factory checklists do. Whe
 ## Changing the points later
 
 Point ids are `<category>-<serial>` and are stored against saved answers. Add points at the end of a list. Do not reorder or delete rows; reword a point only when its meaning is unchanged. The checklist version label is unchanged by additions, so audits in progress keep opening.
+
+## Where a contractor uploads documents for an online audit
+
+A contractor audit run in online mode asks the contractor for a document against each checklist point. The contractor uploads them at `/contractor/audit-checklist-documents` (the same screen the branch and client portals have at `audit-documents`). The contractor's own `Audit Documents` page is their workboard and has no place for point-wise uploads, so the workboard shows a notice linking each such audit to the upload screen. The notice appears only while the contractor has an online audit with a checklist that is not closed or cancelled.

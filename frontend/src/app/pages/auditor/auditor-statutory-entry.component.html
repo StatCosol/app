@@ -124,7 +124,7 @@
             {{ categories.length }} categories are available, {{ cataloguePoints | number }} points
             in all. After starting you can add categories, or remove ones you have not yet recorded anything in, until the entry is submitted.
           </p>
-          @if (missing.length) {
+          @if (missing.length && unitType === 'FACTORY') {
             <p class="notice">
               Not available here yet: {{ missingLabels }}. These are left out of this audit.
             </p>
