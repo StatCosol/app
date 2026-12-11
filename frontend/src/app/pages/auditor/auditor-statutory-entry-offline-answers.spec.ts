@@ -24,7 +24,7 @@ function memory(): CaptureStore & { rows: Map<string, QueuedCapture> } {
     },
   };
 }
-function page(http: { put?: any; post?: any }, store = memory(), overrides: Record<string, unknown> = {}) {
+function page(http: { put?: any; post?: any; get?: any }, store = memory(), overrides: Record<string, unknown> = {}) {
   const queue = new FieldCaptureQueue(store, 'u1');
   const c: any = {
     session: { audit_mode: 'PHYSICAL' }, readonly: false, busy: false, error: '', message: '', base: '/x', auditId: 'audit-1',
@@ -34,7 +34,7 @@ function page(http: { put?: any; post?: any }, store = memory(), overrides: Reco
     http, fail: proto.fail, captureQueue: () => queue,
     ...overrides,
   };
-  for (const name of ['refreshQueued', 'keepForLater', 'showSent', 'sendQueued', 'discardQueued', 'queuedFor', 'briefUnsaved', 'queueIdle', 'supersedeQueued', 'sendHeldQueued', 'showWaitingAnswers', 'waitingAnswerText'])
+  for (const name of ['refreshQueued', 'keepForLater', 'showSent', 'sendQueued', 'discardQueued', 'queuedFor', 'briefUnsaved', 'queueIdle', 'supersedeQueued', 'sendHeldQueued', 'showWaitingAnswers', 'waitingAnswerText', 'restoreServerAnswers'])
     c[name] = proto[name];
   Object.defineProperty(c, 'physical', { get: () => Object.getOwnPropertyDescriptor(proto, 'physical')!.get!.call(c) });
   return { c, store, queue };
@@ -132,16 +132,101 @@ describe('Statutory audit entry: answers without a connection', () => {
     expect([...store.rows.values()][0].fields).toMatchObject({ remarks: 'Second thought', version: '2' });
   });
 
+  const conflict = () => throwError(() => ({ status: 409, error: { message: 'This point changed in another session. Reload before saving' } }));
+  const elsewhere = { item_id: 'p1', answer: 'No', status: 'COMPLIED', remarks: '', version: 5 };
+
+  it('puts the server answer back in the fields when a kept answer is refused, in the same sitting', async () => {
+    const put = vi.fn<(url: string, body: any) => any>(offline);
+    const get = vi.fn((_url: string) => of({ answers: [elsewhere] }));
+    const { c, store } = page({ put, get });
+    await proto.save.call(c, point);
+    put.mockImplementation(conflict);
+    await proto.sendQueued.call(c);
+    expect(get).toHaveBeenCalledWith('/x/audit-1');
+    expect(c.drafts.p1).toEqual({ answer: 'No', status: 'COMPLIED', remarks: '', version: 5 });
+    expect(c.saved.p1).toEqual({ answer: 'No', status: 'COMPLIED', remarks: '', version: 5 });
+    expect(c.dirty.has('p1')).toBe(false);
+    // The refused text is still readable beside the point.
+    const [entry] = [...store.rows.values()];
+    expect(c.waitingAnswerText(entry)).toBe('Yes · non complied · Register not kept');
+    // The next save goes against the point as it is now, and discarding leaves it clean.
+    c.drafts.p1.remarks = 'Agreed';
+    c.dirty.add('p1');
+    put.mockImplementation(() => of(savedRow({ answer: 'No', status: 'COMPLIED', remarks: 'Agreed', version: 6 })));
+    await proto.save.call(c, point);
+    expect(put.mock.calls.at(-1)![1]).toMatchObject({ answer: 'No', version: 5 });
+    expect(c.message).toBe('Point 4 saved.');
+  });
+
+  it('puts the server answer back after a reload showed the kept answer and the automatic send was refused', async () => {
+    const put = vi.fn<(url: string, body: any) => any>(offline);
+    const get = vi.fn((_url: string) => of({ answers: [elsewhere] }));
+    const { c } = page({ put, get });
+    await proto.save.call(c, point);
+    // Reload: the server's answer is loaded, then the kept one is shown over it.
+    c.drafts.p1 = { answer: 'No', status: 'COMPLIED', remarks: '', version: 5 };
+    c.saved.p1 = { ...c.drafts.p1 };
+    await proto.refreshQueued.call(c);
+    expect(c.drafts.p1.answer).toBe('Yes');
+    put.mockImplementation(conflict);
+    await proto.sendQueued.call(c);
+    expect(c.drafts.p1).toEqual({ answer: 'No', status: 'COMPLIED', remarks: '', version: 5 });
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    await proto.discardQueued.call(c, c.queuedFor('p1', 'answer'));
+    expect(c.dirty.has('p1')).toBe(false);
+    expect(c.drafts.p1.answer).toBe('No');
+  });
+
+  it('leaves newer typing alone on refusal, clears a point nobody has answered, and survives a failed reload of the answer', async () => {
+    const put = vi.fn<(url: string, body: any) => any>(offline);
+    const typedSince = page({ put, get: vi.fn(() => of({ answers: [elsewhere] })) });
+    await proto.save.call(typedSince.c, point);
+    typedSince.c.drafts.p1.remarks = 'Typed after';
+    typedSince.c.dirty.add('p1');
+    put.mockImplementation(conflict);
+    await proto.sendQueued.call(typedSince.c);
+    expect(typedSince.c.drafts.p1.remarks).toBe('Typed after');
+
+    const put2 = vi.fn<(url: string, body: any) => any>(offline);
+    const unanswered = page({ put: put2, get: vi.fn(() => of({ answers: [] })) }, memory(), { saved: { p1: typed() } });
+    await proto.save.call(unanswered.c, point);
+    put2.mockImplementation(conflict);
+    await proto.sendQueued.call(unanswered.c);
+    expect(unanswered.c.drafts.p1).toEqual({ answer: '', status: '', remarks: '', version: 0 });
+    expect(unanswered.c.saved.p1).toBeUndefined();
+
+    const put3 = vi.fn<(url: string, body: any) => any>(offline);
+    const noReload = page({ put: put3, get: vi.fn(offline) });
+    await proto.save.call(noReload.c, point);
+    put3.mockImplementation(conflict);
+    await proto.sendQueued.call(noReload.c, true);
+    expect(noReload.c.error).toContain('not accepted by the server');
+    expect(noReload.c.sendingQueued).toBe(false);
+  });
+
+  it('does not touch the audit on screen when the refused answer belongs to another audit', async () => {
+    const put = vi.fn<(url: string, body: any) => any>(offline);
+    const get = vi.fn((_url: string) => of({ answers: [elsewhere] }));
+    const { c } = page({ put, get });
+    await proto.save.call(c, point);
+    c.auditId = 'audit-2';
+    c.drafts.p1 = { answer: 'Other audit', status: 'COMPLIED', remarks: '', version: 1 };
+    put.mockImplementation(conflict);
+    await proto.sendQueued.call(c);
+    expect(get).not.toHaveBeenCalled();
+    expect(c.drafts.p1.answer).toBe('Other audit');
+  });
+
   it('keeps an answer the server refuses because the point changed elsewhere, and shows what it said', async () => {
     const put = vi.fn<(url: string, body: any) => any>(offline);
-    const { c, store } = page({ put });
+    const { c, store } = page({ put, get: vi.fn(() => of({ answers: [elsewhere] })) });
     await proto.save.call(c, point);
     put.mockImplementation(() => throwError(() => ({ status: 409, error: { message: 'This point changed in another session. Reload before saving' } })));
     await proto.sendQueued.call(c, true);
     const [entry] = [...store.rows.values()];
     expect(entry.problem).toBe('This point changed in another session. Reload before saving');
     expect(c.error).toBe('1 answer was not accepted by the server. The reason is shown on the point.');
-    expect(c.saved.p1).toBeUndefined();
+    expect(c.saved.p1.answer).toBe('No');
     expect(c.waitingAnswerText(entry)).toBe('Yes · non complied · Register not kept');
     // After a reload the server's answer is on screen; the refused one is not written over it.
     c.drafts.p1 = { answer: 'No', status: 'COMPLIED', remarks: '', version: 5 };

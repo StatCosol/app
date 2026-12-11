@@ -130,6 +130,38 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
     }
   }
   readonly trailingStop = /[.\s]+$/;
+  /**
+   * A kept answer the server refused must not stay in the editable fields: it
+   * sits on a version of the point that no longer exists. The point is put
+   * back to what the server holds now, unless the auditor has typed since.
+   * The refused text stays readable in the note beside the point.
+   */
+  private async restoreServerAnswers(auditId: string, itemIds: string[]) {
+    let data: any;
+    try {
+      data = await firstValueFrom(this.http.get<any>(`${this.base}/${auditId}`));
+    } catch {
+      // Without the server's answer nothing better can be shown; a reload will.
+      return;
+    }
+    if (auditId !== this.auditId) return;
+    for (const id of itemIds) {
+      if (!this.drafts?.[id] || this.dirty.has(id)) continue;
+      const row = (data?.answers || []).find((a: any) => a.item_id === id);
+      if (!row) {
+        delete this.saved[id];
+        this.drafts[id] = { answer: '', status: '', remarks: '', version: 0 };
+        continue;
+      }
+      const answer = { answer: row.answer, status: row.status, remarks: row.remarks, version: row.version };
+      this.drafts[id] = { ...answer };
+      if (row.stale) {
+        delete this.saved[id];
+        this.dirty.add(id);
+      } else this.saved[id] = answer;
+    }
+    this.cdr?.markForCheck();
+  }
   /** What a waiting answer says, for the note beside its point. */
   waitingAnswerText(entry: QueuedCapture): string {
     const a = answerOf(entry);
@@ -199,13 +231,21 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
     if (this.sendingQueued || !queue.available || !(await queue.list()).length) return;
     this.sendingQueued = true;
     this.cdr?.markForCheck();
+    // Points of the audit on screen whose kept answer the server has just refused.
+    const refusedPoints: string[] = [];
+    const auditOnScreen = this.auditId;
     try {
       const result = await queue.flush(async (entry) => {
         if (entry.kind === 'answer') {
-          const saved = await firstValueFrom(
-            this.http.put<any>(`${this.base}/${entry.auditId}/points/${encodeURIComponent(entry.itemId)}`, answerOf(entry)),
-          );
-          this.showSent(entry, saved);
+          try {
+            const saved = await firstValueFrom(
+              this.http.put<any>(`${this.base}/${entry.auditId}/points/${encodeURIComponent(entry.itemId)}`, answerOf(entry)),
+            );
+            this.showSent(entry, saved);
+          } catch (e) {
+            if (!neverReachedServer(e) && entry.auditId === auditOnScreen) refusedPoints.push(entry.itemId);
+            throw e;
+          }
           return;
         }
         const form = new FormData();
@@ -226,6 +266,7 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
           (result.waiting ? ` ${result.waiting} still waiting for a connection.` : '');
       if (result.refused.length && retryRefused)
         this.error = `${result.refused.length} ${queuedNoun(result.refused)}${result.refused.length === 1 ? ' was' : 's were'} not accepted by the server. The reason is shown on the point.`;
+      if (refusedPoints.length) await this.restoreServerAnswers?.(auditOnScreen, refusedPoints);
     } finally {
       this.sendingQueued = false;
       await this.refreshQueued();
