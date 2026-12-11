@@ -91,6 +91,21 @@ test('service worker never intercepts API, upload or device traffic', () => {
   assert.match(fetchHandler, /request\.mode === 'navigate'[\s\S]*fetch\(request\)\.catch\(\(\) => caches\.match\(OFFLINE_URL\)\)/, 'pages are network-only with the offline fallback');
 });
 
+test('only the auditor checklist page may open from the kept app page, and only when the network is down', () => {
+  const sw = fs.readFileSync(path.join(__dirname, 'public/sw.js'), 'utf8');
+  const opens = new RegExp(sw.match(/const OPENS_OFFLINE = \/(.+)\/;/)[1]);
+  assert.ok(opens.test('auditor/entry'));
+  assert.ok(opens.test('auditor/entry/'));
+  for (const p of ['', 'login', 'auditor/dashboard', 'auditor/entry/x', 'ess/payslips', 'client/dashboard', 'api/v1/auditor/entry'])
+    assert.ok(!opens.test(p), p);
+  const fetchHandler = sw.slice(sw.indexOf("addEventListener('fetch'"));
+  const exception = fetchHandler.slice(fetchHandler.indexOf('if (opensOffline(url))'), fetchHandler.indexOf('// Network only'));
+  assert.match(exception, /fetch\(request\)[\s\S]*\.catch\(\(\) => shellOrOfflinePage\(\)\)/, 'the network is tried first');
+  assert.ok(fetchHandler.indexOf('NEVER_CACHE.test') < fetchHandler.indexOf('opensOffline(url)'), 'API traffic is excluded before the exception');
+  assert.match(sw, /k !== CACHE_NAME && k !== SHELL_CACHE/, 'activation keeps the kept page');
+  assert.match(sw, /if \(files\.length && cached\.every\(Boolean\)\) return shell;/, 'the kept page is used only with its files');
+});
+
 test('manifest, icons and offline page ship under the /app/ base path', () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, 'public/manifest.webmanifest'), 'utf8'));
   assert.equal(manifest.scope, './');

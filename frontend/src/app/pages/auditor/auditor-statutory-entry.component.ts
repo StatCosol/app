@@ -9,6 +9,7 @@ import { environment } from '../../../environments/environment';
 import { ProtectedFileService } from '../../shared/files/services/protected-file.service';
 import { AuthService } from '../../core/auth.service';
 import { CaptureKind, FieldCaptureQueue, QueuedCapture, fieldCaptureQueue, neverReachedServer } from './field-offline-queue';
+import { AuditOfflineCopies, LISTS, auditCopyName, auditOfflineCopies, fromServerOrKept } from './audit-offline-copy';
 import {
   CaptureFacts,
   VOICE_NOTE_MAX_BYTES,
@@ -100,7 +101,44 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
   /** Onsite captures of this audit kept on this device until the connection returns. */
   queuedCaptures: QueuedCapture[] = [];
   sendingQueued = false;
-  private readonly onOnline = () => void this.sendQueued();
+  /** The connection is back: a page showing the device's copy loads the server's, unless that would drop typing. */
+  private readonly onOnline = () => this.connectionBack();
+  connectionBack() {
+    if (this.offlineCopyAt && this.auditId && !this.busy && !this.hasUnsavedWork) void this.load();
+    else void this.sendQueued();
+  }
+  private copies: AuditOfflineCopies | null = null;
+  private offlineCopies(): AuditOfflineCopies {
+    this.copies ??= auditOfflineCopies(this.auth?.getUser()?.id);
+    return this.copies;
+  }
+  /** Set when the page shows the copy kept on this device because the server could not be reached: when it was kept. */
+  offlineCopyAt = '';
+  /** What the server last sent for the audit on screen, kept in step with what is saved since. */
+  private keptAudit: any = null;
+  /** Only an open physical audit is kept for offline use; anything else is removed from the device. */
+  private rememberAudit(auditId: string, data: any) {
+    const keep = data?.session?.audit_mode === 'PHYSICAL' && !data?.session?.submitted_at;
+    this.keptAudit = keep ? data : null;
+    if (keep) void this.offlineCopies().keep(auditCopyName(auditId), data);
+    else void this.offlineCopies().drop(auditCopyName(auditId));
+  }
+  /** Something was saved on the server: the device's copy must show it too if the connection is lost next. */
+  private patchKept(list: 'answers' | 'evidence' | 'voiceNotes', itemId: string, row: any) {
+    if (!this.keptAudit || this.offlineCopyAt || !row) return;
+    const rows: any[] = (this.keptAudit[list] ||= []);
+    const next = { ...row, item_id: itemId };
+    const at = rows.findIndex((r) => r.item_id === itemId);
+    if (at < 0) rows.push(next);
+    else rows[at] = next;
+    void this.offlineCopies().keep(auditCopyName(this.auditId), this.keptAudit);
+  }
+  /** Asked for from the offline notice: try the server again. */
+  async refreshFromServer() {
+    if (this.busy || !this.auditId || !this.canLeave()) return;
+    await this.load();
+    if (this.offlineCopyAt) this.error = 'There is still no connection. The copy kept on this device is shown.';
+  }
   private captureQueue(): FieldCaptureQueue {
     this.queue ??= fieldCaptureQueue(this.auth?.getUser()?.id);
     return this.queue;
@@ -182,6 +220,7 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
     if (entry.auditId !== this.auditId || !saved) return;
     if (entry.kind === 'answer') {
       const answer = { answer: saved.answer, status: saved.status, remarks: saved.remarks, version: saved.version };
+      this.patchKept?.('answers', entry.itemId, saved);
       this.saved[entry.itemId] = answer;
       // Text typed since is the auditor's newer answer: keep it, on the point's new version.
       if (this.dirty.has(entry.itemId) && this.drafts[entry.itemId]) this.drafts[entry.itemId].version = answer.version;
@@ -190,8 +229,10 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
     }
     if (entry.kind === 'voice') {
       this.voiceNotes[entry.itemId] = saved;
+      this.patchKept?.('voiceNotes', entry.itemId, saved);
       return;
     }
+    this.patchKept?.('evidence', entry.itemId, saved);
     this.documentsChanged++;
     this.evidence[entry.itemId] = saved.filename;
     this.evidenceFacts[entry.itemId] = saved;
@@ -692,6 +733,7 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
           ),
         );
         await this.supersedeQueued?.(point, 'voice');
+        this.patchKept?.('voiceNotes', point.id, this.voiceNotes[point.id]);
         this.message = 'Voice note saved.';
       } catch (e) {
         if (
@@ -954,10 +996,18 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
   async ngOnInit() {
     if (typeof window !== 'undefined') window.addEventListener('online', this.onOnline);
     try {
-      const [catalogue, assignments] = await Promise.all([
-        firstValueFrom(this.http.get<any>(`${this.base}/catalogue`)),
-        firstValueFrom(this.http.get<Assignment[]>(`${this.base}/assignments`)),
-      ]);
+      // With no connection the lists kept on this device at the last visit are used.
+      const copies = this.offlineCopies?.();
+      const lists = await fromServerOrKept(copies, LISTS, async () => {
+        const [catalogue, assignments] = await Promise.all([
+          firstValueFrom(this.http.get<any>(`${this.base}/catalogue`)),
+          firstValueFrom(this.http.get<Assignment[]>(`${this.base}/assignments`)),
+        ]);
+        return { catalogue, assignments };
+      });
+      if (lists.keptAt) this.offlineCopyAt = lists.keptAt;
+      else void copies?.keep(LISTS, lists.data);
+      const { catalogue, assignments } = lists.data;
       this.categories = catalogue.categories;
       this.types = catalogue.types;
       this.missing = catalogue.missingCategories;
@@ -1058,7 +1108,14 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
   async load() {
     this.busy = true;
     try {
-      const data = await firstValueFrom(this.http.get<any>(`${this.base}/${this.auditId}`));
+      const auditId = this.auditId;
+      const got = await fromServerOrKept(this.offlineCopies?.(), auditCopyName(auditId), () =>
+        firstValueFrom(this.http.get<any>(`${this.base}/${auditId}`)),
+      );
+      const data = got.data;
+      this.offlineCopyAt = got.keptAt;
+      if (got.keptAt) this.keptAudit = data;
+      else this.rememberAudit?.(auditId, data);
       this.session = data.session;
       this.items = data.items;
       this.saved = {};
@@ -1151,6 +1208,7 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
       );
       // The answer that was waiting for this point is older; it must never be sent over this one.
       await this.supersedeQueued?.(point, 'answer');
+      this.patchKept?.('answers', point.id, result);
       this.saved[point.id] = {
         answer: result.answer,
         status: result.status,
@@ -1230,6 +1288,7 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
         ),
       );
       await this.supersedeQueued?.(point, 'evidence');
+      this.patchKept?.('evidence', point.id, result);
       this.documentsChanged++;
       this.evidence[point.id] = result.filename;
       this.evidenceFacts[point.id] = result;

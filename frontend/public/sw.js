@@ -5,9 +5,14 @@
  *  - NEVER cache API responses or uploaded files: /api/, /uploads/ and /iclock
  *    requests are not intercepted at all. Payslips, Aadhaar, bank details and
  *    every other piece of personal data only ever come from /api/.
- *  - Page navigations always go to the network, so index.html is never served
- *    from a cache and a new deployment is picked up on the next page load.
- *    When the network is down, the offline page is shown instead.
+ *  - Page navigations always go to the network first, so a new deployment is
+ *    picked up on the next page load. When the network is down, the offline
+ *    page is shown instead.
+ *  - One exception, for auditors at a site with no coverage: the pages in
+ *    OPENS_OFFLINE fall back to the app page as it was last served for them,
+ *    when the network is down and its scripts are still in the cache. That
+ *    copy of index.html holds no user data. The page's own data never passes
+ *    through this worker (it is /api/); the page keeps what it needs itself.
  *  - Hashed build files (main-AB12CD34.js) are immutable: cache-first.
  *    Other static files (icons, images): stale-while-revalidate.
  *  - Bump CACHE_VERSION to drop every cached file on the next activation.
@@ -21,6 +26,11 @@ const PRECACHE = ['offline.html', 'manifest.webmanifest', 'icons/icon-192.png', 
   (path) => new URL(path, SCOPE).href,
 );
 const MAX_ENTRIES = 250;
+// Kept apart from the static cache so trimming never removes it.
+const SHELL_CACHE = `statco-shell-${CACHE_VERSION}`;
+const SHELL_KEY = new URL('__offline-shell', SCOPE).href;
+// Paths under the scope that may open with no connection.
+const OPENS_OFFLINE = /^auditor\/entry\/?$/;
 
 const NEVER_CACHE = /(^|\/)(api|uploads|iclock)(\/|$)/;
 const STATIC_FILE = /\.(?:js|mjs|css|woff2?|ttf|otf|png|jpe?g|gif|svg|webp|ico|webmanifest)$/i;
@@ -39,7 +49,11 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((k) => k.startsWith('statco-') && k !== CACHE_NAME).map((k) => caches.delete(k))))
+      .then((keys) =>
+        Promise.all(
+          keys.filter((k) => k.startsWith('statco-') && k !== CACHE_NAME && k !== SHELL_CACHE).map((k) => caches.delete(k)),
+        ),
+      )
       .then(() => self.clients.claim()),
   );
 });
@@ -88,6 +102,49 @@ async function staleWhileRevalidate(request, event) {
   return network;
 }
 
+function opensOffline(url) {
+  return url.pathname.startsWith(SCOPE_PATH) && OPENS_OFFLINE.test(url.pathname.slice(SCOPE_PATH.length));
+}
+
+/** The files the app page loads at once: its scripts, preloaded modules and stylesheets. */
+function shellFiles(html) {
+  const files = [];
+  for (const m of html.matchAll(/<(?:script|link)\b[^>]*>/g)) {
+    const tag = m[0];
+    if (tag.startsWith('<link') && !/rel="(?:stylesheet|modulepreload)"/.test(tag)) continue;
+    const ref = /(?:src|href)="([^"]+)"/.exec(tag);
+    if (!ref) continue;
+    const url = new URL(ref[1], SCOPE);
+    if (isCacheableStatic(url)) files.push(url.href);
+  }
+  return files;
+}
+
+/** Keeps the app page just served, and makes sure the files it starts with are cached. */
+async function keepShell(response) {
+  if (!response.ok || response.type !== 'basic') return;
+  if (!(response.headers.get('Content-Type') || '').includes('text/html')) return;
+  const html = await response.clone().text();
+  const cache = await caches.open(CACHE_NAME);
+  for (const file of shellFiles(html)) {
+    if (await cache.match(file)) continue;
+    const got = await fetch(file).catch(() => null);
+    if (got && got.ok && got.type === 'basic') await cache.put(file, got);
+  }
+  await (await caches.open(SHELL_CACHE)).put(SHELL_KEY, response);
+}
+
+/** The kept app page when every file it starts with is still cached; otherwise the offline page. */
+async function shellOrOfflinePage() {
+  const shell = await (await caches.open(SHELL_CACHE)).match(SHELL_KEY);
+  if (shell) {
+    const files = shellFiles(await shell.clone().text());
+    const cached = await Promise.all(files.map((file) => caches.match(file)));
+    if (files.length && cached.every(Boolean)) return shell;
+  }
+  return caches.match(OFFLINE_URL);
+}
+
 self.addEventListener('fetch', (event) => {
   const request = event.request;
   if (request.method !== 'GET') return;
@@ -96,7 +153,19 @@ self.addEventListener('fetch', (event) => {
   if (NEVER_CACHE.test(url.pathname)) return; // straight to the network, never stored
 
   if (request.mode === 'navigate') {
-    // Network only — the app shell is never cached, so deployments roll out at once.
+    if (opensOffline(url)) {
+      // Network first here too; the kept page is used only when the network is down.
+      event.respondWith(
+        fetch(request)
+          .then((response) => {
+            event.waitUntil(keepShell(response.clone()).catch(() => undefined));
+            return response;
+          })
+          .catch(() => shellOrOfflinePage()),
+      );
+      return;
+    }
+    // Network only — the app page is never served from a cache, so deployments roll out at once.
     event.respondWith(fetch(request).catch(() => caches.match(OFFLINE_URL)));
     return;
   }
