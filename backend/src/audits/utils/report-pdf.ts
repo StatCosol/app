@@ -45,6 +45,8 @@ export type AuditReportPdfInput = {
     remarks: string;
     evidence: string;
   }>;
+  /** The auditor's site check-ins, one line each, printed above the audit points. */
+  siteVisits?: string[];
   /** Printed in red across the top of every page, e.g. for a reconstructed copy. */
   notice?: string | null;
 };
@@ -228,6 +230,9 @@ export async function generateAuditReportPdfBuffer(
       });
       const reference = input.auditCode || input.auditId;
       const kind = input.documentKind || 'FINAL';
+      const hasFieldRecord = !!(
+        input.fieldwork?.length || input.siteVisits?.length
+      );
       const title =
         kind === 'PRELIMINARY'
           ? 'Preliminary Findings'
@@ -475,7 +480,7 @@ export async function generateAuditReportPdfBuffer(
           doc.y += 6;
         });
       }
-      if (input.fieldwork?.length) {
+      if (hasFieldRecord) {
         continuation = 'Audit evidence & site inspection';
         doc.addPage();
         heading(
@@ -483,7 +488,34 @@ export async function generateAuditReportPdfBuffer(
           kind === 'FINAL' ? '07' : '03',
           'Audit evidence & site inspection record',
         );
-        input.fieldwork.forEach((point, index) => {
+        if (input.siteVisits?.length) {
+          doc
+            .font('ReportBold')
+            .fontSize(11)
+            .fillColor(INK)
+            .text('Site visits recorded by the auditor', 44, doc.y, {
+              width: 507,
+            });
+          doc.y += 6;
+          body(
+            doc,
+            input.siteVisits
+              .map((line, index) => `${index + 1}. ${line}`)
+              .join('\n'),
+          );
+          doc
+            .font('ReportRegular')
+            .fontSize(8)
+            .fillColor(MUTED)
+            .text(
+              "Each visit is a check-in made by the auditor at the unit. The time is the system's; the position is the one reported by the auditor's device.",
+              44,
+              doc.y,
+              { width: 507 },
+            );
+          doc.y += 14;
+        }
+        (input.fieldwork || []).forEach((point, index) => {
           continuation = `Audit point ${index + 1}`;
           ensureSpace(doc, 90);
           doc
@@ -514,9 +546,10 @@ export async function generateAuditReportPdfBuffer(
       continuation = 'Attachment index';
       heading(
         doc,
-        String(
-          (kind === 'FINAL' ? 7 : 3) + (input.fieldwork?.length ? 1 : 0),
-        ).padStart(2, '0'),
+        String((kind === 'FINAL' ? 7 : 3) + (hasFieldRecord ? 1 : 0)).padStart(
+          2,
+          '0',
+        ),
         'Attachment index',
       );
       body(

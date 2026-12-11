@@ -1,5 +1,8 @@
 import { readIssuedReport } from '../../audits/issued-report';
-import { fieldworkAppendix } from '../../audits/audit-fieldwork-report';
+import {
+  fieldworkAppendix,
+  siteVisitLines,
+} from '../../audits/audit-fieldwork-report';
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, DataSource, EntityManager } from 'typeorm';
@@ -153,8 +156,13 @@ export class AuditOutputEngineService {
         manager ?? this.dataSource,
         auditId,
       );
+      const siteVisits = await siteVisitLines(
+        manager ?? this.dataSource,
+        auditId,
+      );
       pdfBuffer = await generateAuditReportPdfBuffer({
         fieldwork,
+        siteVisits,
         auditId,
         auditCode: audit.auditCode || audit.id,
         clientName: audit.client?.clientName || null,

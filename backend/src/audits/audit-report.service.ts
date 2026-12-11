@@ -1,6 +1,7 @@
 import { readIssuedReport } from './issued-report';
 import {
   fieldworkAppendix,
+  siteVisitLines,
   assertFieldworkReviewed,
 } from './audit-fieldwork-report';
 import {
@@ -718,8 +719,10 @@ export class AuditReportService {
     const version = report.version === 'CLIENT' ? 'CLIENT' : 'INTERNAL';
 
     const fieldwork = await fieldworkAppendix(this.dataSource, auditId);
+    const siteVisits = await siteVisitLines(this.dataSource, auditId);
     return generateAuditReportPdfBuffer({
       fieldwork,
+      siteVisits,
       auditId: report.auditId,
       auditCode: audit.auditCode || audit.id,
       clientName: audit.client?.clientName || null,
