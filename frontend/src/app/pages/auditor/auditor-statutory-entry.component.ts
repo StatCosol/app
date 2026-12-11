@@ -62,6 +62,25 @@ interface Answer {
 }
 /** The most documents the bulk-accept endpoint takes in one request. */
 const BULK_ACCEPT_BATCH = 100;
+/** The answer held in a waiting entry, as the server takes it. */
+function answerOf(entry: QueuedCapture): Answer {
+  const f = entry.fields;
+  return {
+    answer: f['answer'] || '',
+    status: f['status'] || '',
+    remarks: f['remarks'] || '',
+    version: Number(f['version']) || 0,
+  } as Answer;
+}
+/** What a set of waiting entries is called in a message: answers, captures, or both. */
+function queuedNoun(entries: QueuedCapture[]): string {
+  const answers = entries.filter((e) => e.kind === 'answer').length;
+  return answers === entries.length ? 'answer' : answers ? 'item' : 'capture';
+}
+function queuedVerb(entries: QueuedCapture[]): string {
+  const answers = entries.filter((e) => e.kind === 'answer').length;
+  return answers === entries.length ? 'saved' : answers ? 'sent' : 'uploaded';
+}
 
 @Component({
   standalone: true,
@@ -92,11 +111,64 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
   async refreshQueued() {
     const auditId = this.auditId;
     const list = auditId ? await this.captureQueue().list(auditId) : [];
-    if (auditId === this.auditId) this.queuedCaptures = list;
+    if (auditId === this.auditId) {
+      this.queuedCaptures = list;
+      this.showWaitingAnswers?.();
+    }
     this.cdr?.markForCheck();
   }
+  /**
+   * An answer still waiting on this device is what the auditor last saved:
+   * after a reload it is put back on screen, unless they have typed since.
+   * One the server refused is not: it is shown beside the point instead.
+   */
+  private showWaitingAnswers() {
+    for (const entry of this.queuedCaptures) {
+      if (entry.kind !== 'answer' || entry.problem) continue;
+      if (!this.drafts?.[entry.itemId] || this.dirty.has(entry.itemId)) continue;
+      this.drafts[entry.itemId] = answerOf(entry);
+    }
+  }
+  readonly trailingStop = /[.\s]+$/;
+  /**
+   * A kept answer the server refused must not stay in the editable fields: it
+   * sits on a version of the point that no longer exists. The point is put
+   * back to what the server holds now, unless the auditor has typed since.
+   * The refused text stays readable in the note beside the point.
+   */
+  private async restoreServerAnswers(auditId: string, itemIds: string[]) {
+    let data: any;
+    try {
+      data = await firstValueFrom(this.http.get<any>(`${this.base}/${auditId}`));
+    } catch {
+      // Without the server's answer nothing better can be shown; a reload will.
+      return;
+    }
+    if (auditId !== this.auditId) return;
+    for (const id of itemIds) {
+      if (!this.drafts?.[id] || this.dirty.has(id)) continue;
+      const row = (data?.answers || []).find((a: any) => a.item_id === id);
+      if (!row) {
+        delete this.saved[id];
+        this.drafts[id] = { answer: '', status: '', remarks: '', version: 0 };
+        continue;
+      }
+      const answer = { answer: row.answer, status: row.status, remarks: row.remarks, version: row.version };
+      this.drafts[id] = { ...answer };
+      if (row.stale) {
+        delete this.saved[id];
+        this.dirty.add(id);
+      } else this.saved[id] = answer;
+    }
+    this.cdr?.markForCheck();
+  }
+  /** What a waiting answer says, for the note beside its point. */
+  waitingAnswerText(entry: QueuedCapture): string {
+    const a = answerOf(entry);
+    return [a.answer, a.status.replace(/_/g, ' ').toLowerCase(), a.remarks].filter(Boolean).join(' · ');
+  }
   /** Keeps a capture on this device. False when this browser cannot, so the caller reports the failure. */
-  private async keepForLater(point: Point, kind: CaptureKind, file: Blob, filename: string, fields: Record<string, string>) {
+  private async keepForLater(point: Point, kind: CaptureKind, file: Blob | undefined, filename: string, fields: Record<string, string>) {
     try {
       await this.captureQueue().add({ auditId: this.auditId, itemId: point.id, kind, file, filename, fields });
       await this.refreshQueued();
@@ -108,6 +180,14 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
   /** Shows a capture that has now reached the server, if its audit is the one on screen. */
   private showSent(entry: QueuedCapture, saved: any) {
     if (entry.auditId !== this.auditId || !saved) return;
+    if (entry.kind === 'answer') {
+      const answer = { answer: saved.answer, status: saved.status, remarks: saved.remarks, version: saved.version };
+      this.saved[entry.itemId] = answer;
+      // Text typed since is the auditor's newer answer: keep it, on the point's new version.
+      if (this.dirty.has(entry.itemId) && this.drafts[entry.itemId]) this.drafts[entry.itemId].version = answer.version;
+      else this.drafts[entry.itemId] = { ...answer };
+      return;
+    }
     if (entry.kind === 'voice') {
       this.voiceNotes[entry.itemId] = saved;
       return;
@@ -151,10 +231,25 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
     if (this.sendingQueued || !queue.available || !(await queue.list()).length) return;
     this.sendingQueued = true;
     this.cdr?.markForCheck();
+    // Points of the audit on screen whose kept answer the server has just refused.
+    const refusedPoints: string[] = [];
+    const auditOnScreen = this.auditId;
     try {
       const result = await queue.flush(async (entry) => {
+        if (entry.kind === 'answer') {
+          try {
+            const saved = await firstValueFrom(
+              this.http.put<any>(`${this.base}/${entry.auditId}/points/${encodeURIComponent(entry.itemId)}`, answerOf(entry)),
+            );
+            this.showSent(entry, saved);
+          } catch (e) {
+            if (!neverReachedServer(e) && entry.auditId === auditOnScreen) refusedPoints.push(entry.itemId);
+            throw e;
+          }
+          return;
+        }
         const form = new FormData();
-        form.append('file', entry.file, entry.filename);
+        form.append('file', entry.file as Blob, entry.filename);
         for (const [name, value] of Object.entries(entry.fields)) form.append(name, value);
         const saved = await firstValueFrom(
           this.http.post<any>(
@@ -167,18 +262,29 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
       const sent = result.sent.length;
       if (sent)
         this.message =
-          `${sent} capture${sent === 1 ? '' : 's'} kept on this device ${sent === 1 ? 'was' : 'were'} uploaded.` +
+          `${sent} ${queuedNoun(result.sent)}${sent === 1 ? '' : 's'} kept on this device ${sent === 1 ? 'was' : 'were'} ${queuedVerb(result.sent)}.` +
           (result.waiting ? ` ${result.waiting} still waiting for a connection.` : '');
       if (result.refused.length && retryRefused)
-        this.error = `${result.refused.length} capture${result.refused.length === 1 ? ' was' : 's were'} not accepted by the server. The reason is shown on the point.`;
+        this.error = `${result.refused.length} ${queuedNoun(result.refused)}${result.refused.length === 1 ? ' was' : 's were'} not accepted by the server. The reason is shown on the point.`;
+      if (refusedPoints.length) await this.restoreServerAnswers?.(auditOnScreen, refusedPoints);
     } finally {
       this.sendingQueued = false;
       await this.refreshQueued();
     }
   }
   async discardQueued(entry: QueuedCapture) {
-    if (!window.confirm(`Discard ${entry.filename}? It was never uploaded and cannot be recovered.`)) return;
+    if (
+      !window.confirm(
+        entry.kind === 'answer'
+          ? `Discard ${entry.filename}? It was never saved on the server.`
+          : `Discard ${entry.filename}? It was never uploaded and cannot be recovered.`,
+      )
+    )
+      return;
     await this.captureQueue().discard(entry.key);
+    // What is on screen for that point is now saved nowhere.
+    if (entry.kind === 'answer' && entry.auditId === this.auditId && !entry.problem && this.drafts?.[entry.itemId])
+      this.dirty.add(entry.itemId);
     await this.refreshQueued();
   }
   /** When and where each onsite artifact was captured, as the auditor's device reported it. */
@@ -1031,13 +1137,20 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
   async save(point: Point) {
     this.busy = true;
     this.error = '';
+    // The answer as pressed: kept for later if the request is lost.
+    let sent: Answer | null = null;
     try {
+      // A waiting answer being sent right now must land first: this one is newer.
+      await this.queueIdle?.();
+      sent = { ...this.drafts[point.id] };
       const result = await firstValueFrom(
         this.http.put<any>(
           `${this.base}/${this.auditId}/points/${encodeURIComponent(point.id)}`,
-          this.drafts[point.id],
+          sent,
         ),
       );
+      // The answer that was waiting for this point is older; it must never be sent over this one.
+      await this.supersedeQueued?.(point, 'answer');
       this.saved[point.id] = {
         answer: result.answer,
         status: result.status,
@@ -1048,9 +1161,23 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
       this.dirty.delete(point.id);
       this.message = `Point ${point.serial} saved.`;
     } catch (e) {
-      this.fail(e);
+      if (
+        sent &&
+        this.physical &&
+        neverReachedServer(e) &&
+        (await this.keepForLater?.(point, 'answer', undefined, `the answer to point ${point.serial}`, {
+          answer: sent.answer,
+          status: sent.status,
+          remarks: sent.remarks,
+          version: String(sent.version),
+        }))
+      ) {
+        this.dirty.delete(point.id);
+        this.message = `No connection: point ${point.serial} is kept on this device and will be saved when the connection returns.`;
+      } else this.fail(e);
     } finally {
       this.busy = false;
+      this.sendHeldQueued?.();
     }
   }
   async upload(point: Point, event: Event) {
