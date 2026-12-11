@@ -84,6 +84,36 @@ describe('LegitX and BranchDesk payroll downloads', () => {
     expect(payroll.fnfDocumentUrl).toHaveBeenCalledWith('fnf-a', 'SETTLEMENT_STATEMENT');
     expect(payroll.fnfDocumentUrl).toHaveBeenCalledWith('fnf-a', 'RELIEVING_LETTER');
   });
+  it.each(['/client/payroll', '/branch/payroll'])('keeps documents directly below the selected employee: %s', (path) => {
+    const { fixture, component, payroll, files } = setup(path);
+    const second = { ...row, employeeId: 'employee-b', employeeCode: 'B2', employeeName: 'Bob', runId: 'run-b', fnfId: 'fnf-b' };
+    payroll.listEmployeeRecords.mockReturnValueOnce(of({ records: [row, second], bulkPayslipAvailable: true }));
+    component.loadEmployeeRecords();
+    fixture.detectChanges();
+    const body = fixture.nativeElement.querySelector('tbody') as HTMLTableSectionElement;
+    const firstRow = body.rows[0];
+    const secondRow = body.rows[1];
+    firstRow.querySelector('button')!.click();
+    fixture.detectChanges();
+    expect(firstRow.nextElementSibling?.classList.contains('employee-document-row')).toBe(true);
+    expect(firstRow.nextElementSibling?.nextElementSibling).toBe(secondRow);
+    expect(firstRow.nextElementSibling?.textContent).toContain('Alice');
+    expect(firstRow.nextElementSibling?.textContent).toContain(component.periodLabel(component.filters));
+    expect(body.querySelectorAll('.record-panel')).toHaveLength(1);
+    secondRow.querySelector('button')!.click();
+    fixture.detectChanges();
+    expect(firstRow.nextElementSibling).toBe(secondRow);
+    expect(secondRow.nextElementSibling?.textContent).toContain('Bob');
+    expect(body.querySelectorAll('.record-panel')).toHaveLength(1);
+    (body.querySelector('.record-panel button[aria-label="Download payslip"]') as HTMLButtonElement).click();
+    expect(payroll.payslipFileUrl).toHaveBeenLastCalledWith('run-b', 'B2');
+    expect(files.download).toHaveBeenLastCalledWith('/published-payslip', 'payslip_B2.pdf');
+    secondRow.querySelector('button')!.click();
+    fixture.detectChanges();
+    expect(body.querySelector('.record-panel')).toBeNull();
+    expect(body.rows).toHaveLength(2);
+  });
+
   it('blocks duplicate requests, reports failures and restores the download controls', () => {
     const { component, files, toast } = setup();
     const pending = new Subject<undefined>();

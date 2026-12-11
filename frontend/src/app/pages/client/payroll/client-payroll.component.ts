@@ -373,7 +373,7 @@ export class ClientPayrollComponent implements OnInit, OnDestroy {
   }
 
   selectEmployeeRecord(row: EmployeePayrollRecord): void {
-    this.selectedEmployeeRecord = row;
+    this.selectedEmployeeRecord = this.selectedEmployeeRecord === row ? null : row;
     this.cdr.markForCheck();
   }
 
