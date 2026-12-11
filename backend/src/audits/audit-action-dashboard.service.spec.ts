@@ -35,6 +35,37 @@ it('does not ask the auditor to start or scope an audit that is already submitte
 });
 
 describe('audit action dashboard', () => {
+  describe('a checklist audit whose corrections are all verified', () => {
+    const facts = {
+      templateCount: 45,
+      factoryCatalogue: true,
+      entryConfigured: true,
+      entrySubmitted: true,
+      auditStatus: 'IN_PROGRESS',
+    };
+    const lines = (f: any) =>
+      auditActions([], [], f).map((a: any) => [a.kind, a.button, a.tab]);
+    it('asks for the final submit, not for the audit to be started', () => {
+      expect(lines(facts)).toEqual([['REPORT', 'Finish audit', 'submit']]);
+    });
+    it('still asks when the report was sent to CRM first', () => {
+      expect(lines({ ...facts, reportStatus: 'SUBMITTED' })).toEqual([
+        ['REPORT', 'Finish audit', 'submit'],
+        ['REPORT', 'View report status', 'submit'],
+      ]);
+    });
+    it.each([
+      ['a correction still awaits upload', { waiting: 1 }],
+      ['a corrected file awaits verification', { resubmitted: 1 }],
+      ['the checklist is not submitted yet', { entrySubmitted: false }],
+      ['the audit is in correction', { auditStatus: 'CORRECTION_PENDING' }],
+      ['the audit is submitted', { auditStatus: 'SUBMITTED' }],
+    ])('does not ask while %s', (_label, change) => {
+      expect(
+        lines({ ...facts, ...change }).map(([, button]) => button),
+      ).not.toContain('Finish audit');
+    });
+  });
   it('puts a CRM query on a statutory point first, even after the report is submitted', () => {
     const actions = auditActions([item], [], {
       crmQueries: 2,

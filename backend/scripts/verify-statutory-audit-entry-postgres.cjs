@@ -118,7 +118,7 @@ async function main() {
       findOne: async (_entity, options) =>
         (
           await db.query(
-            `SELECT id,client_id AS "clientId",branch_id AS "branchId",assigned_auditor_id AS "assignedAuditorId",contractor_user_id AS "contractorUserId",audit_type AS "auditType",status FROM audits WHERE id=$1${options.lock ? ' FOR UPDATE' : ''}`,
+            `SELECT id,client_id AS "clientId",branch_id AS "branchId",assigned_auditor_id AS "assignedAuditorId",contractor_user_id AS "contractorUserId",audit_type AS "auditType",status,score,submitted_at AS "submittedAt" FROM audits WHERE id=$1${options.lock ? ' FOR UPDATE' : ''}`,
             [options.where.id],
           )
         ).rows[0],
@@ -302,6 +302,33 @@ async function main() {
           1,
         );
         assert.equal((await service.auditeeRead(auditee, id)).readonly, true);
+        // Corrections verified: accepting the last one hands the audit back as
+        // IN_PROGRESS, and the final submit moves it on without touching the result.
+        await db.query(
+          "UPDATE audit_non_compliances SET status='ACCEPTED' WHERE audit_id=$1",
+          [id],
+        );
+        await db.query("UPDATE audits SET status='IN_PROGRESS' WHERE id=$1", [
+          id,
+        ]);
+        const finished = await service.submit(auditor, id);
+        assert.equal(finished.status, 'SUBMITTED');
+        assert.equal(finished.score, 0);
+        assert.equal(
+          (await db.query('SELECT status FROM audits WHERE id=$1', [id]))
+            .rows[0].status,
+          'SUBMITTED',
+        );
+        assert.equal(
+          (
+            await db.query(
+              'SELECT count(*)::int AS n FROM audit_non_compliances WHERE audit_id=$1',
+              [id],
+            )
+          ).rows[0].n,
+          1,
+        );
+        await assert.rejects(() => service.submit(auditor, id), /read-only/);
       }
       console.log(
         `${mode}: scope, saves, submission and immutable results passed`,

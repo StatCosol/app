@@ -150,6 +150,20 @@ export function auditActions(
       'Answer CRM queries',
     );
 
+  // Corrections verified on a checklist audit: the checklist is locked, and the
+  // one thing left is the final submit that lets CRM take the report.
+  const finishDue =
+    facts.auditStatus === 'IN_PROGRESS' &&
+    !!facts.entrySubmitted &&
+    !+facts.resubmitted &&
+    !+facts.waiting;
+  if (finishDue)
+    add(
+      'REPORT',
+      'Corrections verified. Submit the audit to finish it, so CRM can review its report.',
+      'submit',
+      'Finish audit',
+    );
   if (facts.held) {
     add(
       'REPORT',
@@ -188,7 +202,7 @@ export function auditActions(
   const editable =
     !facts.auditStatus ||
     ['PLANNED', 'ASSIGNED', 'IN_PROGRESS'].includes(facts.auditStatus);
-  if (editable && facts.templateCount && !items.length)
+  if (editable && facts.templateCount && !items.length && !finishDue)
     add(
       'CHECKLIST',
       `Audit not started. ${facts.templateCount} checklist points are already available for this audit type.`,
@@ -411,6 +425,7 @@ export class AuditActionDashboardService {
            COALESCE(lr.returned, FALSE) AS returned,
            lr.status AS "reportStatus",
            (es.audit_id IS NOT NULL) AS "entryConfigured",
+           (es.submitted_at IS NOT NULL) AS "entrySubmitted",
            COALESCE(lr.held, FALSE) AS held,
            COALESCE(nc.resubmitted, 0) AS resubmitted,
            COALESCE(nc.waiting, 0) AS waiting,
@@ -434,9 +449,10 @@ export class AuditActionDashboardService {
            ORDER BY r.audit_id, r.updated_at DESC, r.created_at DESC
          ) lr ON lr.audit_id = ids.audit_id
          LEFT JOIN (
-           SELECT DISTINCT audit_id
+           SELECT audit_id, MAX(submitted_at) AS submitted_at
            FROM audit_entry_sessions
            WHERE audit_id = ANY($1::uuid[])
+           GROUP BY audit_id
          ) es ON es.audit_id = ids.audit_id
          LEFT JOIN (
            SELECT

@@ -397,6 +397,127 @@ describe('Statutory audit entry', () => {
       ),
     ).toBe(true);
   });
+  describe('final submit after corrections', () => {
+    // The checklist was submitted with NCs, every correction has been verified,
+    // and accepting the last one put the audit back to IN_PROGRESS.
+    let openNcs: number, report: any;
+    beforeEach(() => {
+      openNcs = 0;
+      report = undefined;
+      session.submitted_at = new Date();
+      audit.submittedAt = new Date();
+      audit.score = '87.18';
+      answers = category.items.map((i) => ({
+        item_id: i.id,
+        status: 'COMPLIED',
+      }));
+      const original = em.query.getMockImplementation();
+      em.query.mockImplementation((sql: string, params: any[]) => {
+        if (sql.includes('FROM audit_non_compliances'))
+          return Promise.resolve([{ count: openNcs }]);
+        if (sql.startsWith('SELECT status,held_at FROM audit_reports'))
+          return Promise.resolve(report ? [report] : []);
+        if (sql.includes('FROM audit_entry_answers WHERE audit_id=$1'))
+          return Promise.resolve([{ count: answers.length }]);
+        return original(sql, params);
+      });
+    });
+    const writes = () =>
+      em.query.mock.calls
+        .map(([sql]: [string]) => sql)
+        .filter((sql: string) => /^(INSERT|UPDATE|DELETE)/.test(sql));
+
+    it('moves the audit to SUBMITTED and leaves the checklist and its score alone', async () => {
+      const result = await service.submit(auditor, 'audit', '  Closed out  ');
+      expect(result).toEqual({
+        auditId: 'audit',
+        status: 'SUBMITTED',
+        score: 87.18,
+        completed: category.items.length,
+        total: category.items.length,
+      });
+      expect(em.update).toHaveBeenCalledTimes(1);
+      expect(em.update.mock.calls[0][2]).toEqual({
+        status: 'SUBMITTED',
+        finalRemark: 'Closed out',
+      });
+      // No answer, NC or session row is written a second time.
+      expect(writes()).toEqual([]);
+      expect(em.findOne.mock.calls[0][1].lock.mode).toBe('pessimistic_write');
+    });
+    it('keeps an earlier final remark when none is given', async () => {
+      await service.submit(auditor, 'audit');
+      expect(em.update.mock.calls[0][2]).toEqual({ status: 'SUBMITTED' });
+    });
+    it('goes through while the report is already with CRM for review', async () => {
+      report = { status: 'SUBMITTED', held_at: null };
+      await expect(service.submit(auditor, 'audit')).resolves.toMatchObject({
+        status: 'SUBMITTED',
+      });
+    });
+    it.each([
+      { status: 'SUBMITTED', held_at: new Date() },
+      { status: 'APPROVED', held_at: null },
+      { status: 'PUBLISHED', held_at: null },
+    ])('is refused while the report is $status / held', async (row) => {
+      report = row;
+      await expect(service.submit(auditor, 'audit')).rejects.toThrow(
+        'locked for review',
+      );
+      expect(em.update).not.toHaveBeenCalled();
+    });
+    it('stays in correction when a non-compliance is still open', async () => {
+      openNcs = 1;
+      await expect(service.submit(auditor, 'audit')).resolves.toMatchObject({
+        status: 'CORRECTION_PENDING',
+      });
+    });
+    it('is refused while corrections are pending', async () => {
+      audit.status = 'CORRECTION_PENDING';
+      await expect(service.submit(auditor, 'audit')).rejects.toThrow(
+        'read-only after submission',
+      );
+      expect(em.update).not.toHaveBeenCalled();
+    });
+    it.each(['SUBMITTED', 'COMPLETED', 'CLOSED', 'CANCELLED'])(
+      'is refused once the audit is %s',
+      async (status) => {
+        audit.status = status;
+        await expect(service.submit(auditor, 'audit')).rejects.toThrow(
+          'read-only after submission',
+        );
+        expect(em.update).not.toHaveBeenCalled();
+      },
+    );
+    it('is refused for an audit reopened for re-audit, which has no saved submission', async () => {
+      audit.submittedAt = null;
+      await expect(service.submit(auditor, 'audit')).rejects.toThrow(
+        'Audit entry already submitted',
+      );
+    });
+    it('is refused for another auditor and for other roles', async () => {
+      await expect(
+        service.submit({ ...auditor, userId: 'other' }, 'audit'),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(service.submit(auditee, 'audit')).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
+      expect(em.update).not.toHaveBeenCalled();
+    });
+    it('still asks for evidence attached in the workspace checklist to be reviewed', async () => {
+      const original = em.query.getMockImplementation();
+      em.query.mockImplementation((sql: string, params: any[]) =>
+        sql.startsWith('SELECT 1 FROM audit_checklist_items') &&
+        !sql.includes("status='NON_COMPLIED' LIMIT 1")
+          ? Promise.resolve([{}])
+          : original(sql, params),
+      );
+      await expect(service.submit(auditor, 'audit')).rejects.toThrow(
+        'workspace checklist',
+      );
+      expect(em.update).not.toHaveBeenCalled();
+    });
+  });
   it.each([undefined, 'PENDING', 'REJECTED'])(
     'blocks online compliance with document state %s',
     async (review_status) => {
