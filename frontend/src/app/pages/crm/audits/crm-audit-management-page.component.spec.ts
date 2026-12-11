@@ -41,6 +41,28 @@ describe('CRM report holds', () => {
     expect(action==='approve'?api.crmApproveReport:api.crmPublishReport).toHaveBeenCalledWith('sample-audit','Evidence reviewed');
     expect(component.latestReportStatus?.reviewHistory).toEqual([saved]);
   });
+  it('warns before and after publishing an internal version, which the client never receives', async () => {
+    const {component,api,toast,dialog}=setup();
+    (toast as any).warning=vi.fn();
+    component.latestReportStatus={status:'APPROVED',held:false,version:'INTERNAL'};
+    expect(component.internalReport).toBe(true);
+    await component.publishReport();
+    expect(dialog.prompt.mock.calls[0][1]).toContain('internal version');
+    expect(api.crmPublishReport).toHaveBeenCalled();
+    expect((toast as any).warning).toHaveBeenCalledWith('Internal report published. The client has not received a report.');
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+  it.each([
+    {status:'APPROVED',held:false,version:'CLIENT'},
+    {status:'APPROVED',held:false},
+    {status:'DRAFT',held:false,version:'INTERNAL'},
+  ] as any[])('gives no internal-version warning for %o', async status => {
+    const {component,dialog}=setup();
+    component.latestReportStatus=status;
+    expect(component.internalReport).toBe(false);
+    await component.publishReport();
+    if (dialog.prompt.mock.calls.length) expect(dialog.prompt.mock.calls[0][1]).not.toContain('internal version');
+  });
   it('preserves failed remarks for retry without offering them on another audit', async () => {
     const {component,api,dialog}=setup();
     component.latestReportStatus={status:'SUBMITTED',held:false};

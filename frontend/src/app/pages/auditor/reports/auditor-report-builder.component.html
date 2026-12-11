@@ -93,6 +93,13 @@
             Client Version
           </button>
         </div>
+        <p class="version-note" data-testid="report-version-note">
+          @if (model.version === 'CLIENT') {
+            Client version: once CRM publishes it, the client and branch can open this report.
+          } @else {
+            Internal version: kept within StatCo. The client and branch will not see it, even after it is published. Choose Client Version for the report they are to receive.
+          }
+        </p>
 
         <label class="field">
           Executive Summary

@@ -175,13 +175,19 @@ export function auditActions(
   }
 
   if (facts.reportStatus && facts.reportStatus !== 'DRAFT') {
+    // The client and branch are only ever given a CLIENT version. An internal
+    // one can be approved and published and still leave them with nothing.
+    const internal =
+      !!facts.reportVersion && facts.reportVersion !== 'CLIENT'
+        ? ' This is the internal version: the client will not receive it.'
+        : '';
     add(
       'REPORT',
-      facts.reportStatus === 'SUBMITTED'
+      (facts.reportStatus === 'SUBMITTED'
         ? 'Report submitted - awaiting CRM review.'
         : facts.reportStatus === 'PUBLISHED'
           ? 'Report published.'
-          : 'CRM approved the report - publication pending.',
+          : 'CRM approved the report - publication pending.') + internal,
       'submit',
       'View report status',
     );
@@ -424,6 +430,7 @@ export class AuditActionDashboardService {
            ids.audit_id AS "auditId",
            COALESCE(lr.returned, FALSE) AS returned,
            lr.status AS "reportStatus",
+           lr.report_type AS "reportVersion",
            (es.audit_id IS NOT NULL) AS "entryConfigured",
            (es.submitted_at IS NOT NULL) AS "entrySubmitted",
            COALESCE(lr.held, FALSE) AS held,
@@ -436,6 +443,7 @@ export class AuditActionDashboardService {
            SELECT DISTINCT ON (r.audit_id)
              r.audit_id,
              r.status,
+             r.report_type,
              (r.held_at IS NOT NULL) AS held,
              EXISTS(
                SELECT 1 FROM audit_logs l

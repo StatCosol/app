@@ -82,6 +82,23 @@ describe('Audit report closure and holds', () => {
     }
   });
 
+  it.each([
+    ['CLIENT', 'CLIENT'],
+    ['INTERNAL', 'INTERNAL'],
+    [null, 'INTERNAL'],
+  ])(
+    'tells both audiences which version the report is (%s)',
+    async (stored, shown) => {
+      const t = setup();
+      (t.report as any).report_type = stored;
+      for (const status of [
+        await t.service.getReportStatusForCrm(crm, 'audit'),
+        await t.service.getReportStatusForAuditor(auditor, 'audit'),
+      ])
+        expect(status).toMatchObject({ version: shown });
+    },
+  );
+
   it('blocks approval publication and author reopen while held', async () => {
     const t = setup();
     t.report.held_at = new Date();
