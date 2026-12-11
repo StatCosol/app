@@ -10,6 +10,7 @@ import { ProtectedFileService } from '../../shared/files/services/protected-file
 import { AuthService } from '../../core/auth.service';
 import { CaptureKind, FieldCaptureQueue, QueuedCapture, fieldCaptureQueue, neverReachedServer } from './field-offline-queue';
 import { AuditOfflineCopies, LISTS, auditCopyName, auditOfflineCopies, fromServerOrKept } from './audit-offline-copy';
+import { keepAppPageForOffline } from '../../core/pwa/pwa';
 import {
   CaptureFacts,
   VOICE_NOTE_MAX_BYTES,
@@ -125,13 +126,18 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
   }
   /** Something was saved on the server: the device's copy must show it too if the connection is lost next. */
   private patchKept(list: 'answers' | 'evidence' | 'voiceNotes', itemId: string, row: any) {
-    if (!this.keptAudit || this.offlineCopyAt || !row) return;
+    if (!this.keptAudit || !row) return;
     const rows: any[] = (this.keptAudit[list] ||= []);
     const next = { ...row, item_id: itemId };
     const at = rows.findIndex((r) => r.item_id === itemId);
     if (at < 0) rows.push(next);
     else rows[at] = next;
-    void this.offlineCopies().keep(auditCopyName(this.auditId), this.keptAudit);
+    // While the device's copy is what is shown, it keeps the time it was loaded from the server.
+    void this.offlineCopies().keep(auditCopyName(this.auditId), this.keptAudit, this.offlineCopyAt || undefined);
+  }
+  /** Kept as a method so the page never depends on a service worker being there. */
+  keepAppPage() {
+    keepAppPageForOffline();
   }
   /** Asked for from the offline notice: try the server again. */
   async refreshFromServer() {
@@ -1006,7 +1012,11 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
         return { catalogue, assignments };
       });
       if (lists.keptAt) this.offlineCopyAt = lists.keptAt;
-      else void copies?.keep(LISTS, lists.data);
+      else {
+        void copies?.keep(LISTS, lists.data);
+        // Reached through the app's own menus, the browser never asked the server for this page.
+        this.keepAppPage?.();
+      }
       const { catalogue, assignments } = lists.data;
       this.categories = catalogue.categories;
       this.types = catalogue.types;

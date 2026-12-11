@@ -106,18 +106,22 @@ function opensOffline(url) {
   return url.pathname.startsWith(SCOPE_PATH) && OPENS_OFFLINE.test(url.pathname.slice(SCOPE_PATH.length));
 }
 
-/** The files the app page loads at once: its scripts, preloaded modules and stylesheets. */
+/**
+ * The script and style files the app page refers to. This only lists files to
+ * cache: it reads every src/href value and keeps the app's own .js and .css.
+ */
 function shellFiles(html) {
-  const files = [];
-  for (const m of html.matchAll(/<(?:script|link)\b[^>]*>/g)) {
-    const tag = m[0];
-    if (tag.startsWith('<link') && !/rel="(?:stylesheet|modulepreload)"/.test(tag)) continue;
-    const ref = /(?:src|href)="([^"]+)"/.exec(tag);
-    if (!ref) continue;
-    const url = new URL(ref[1], SCOPE);
-    if (isCacheableStatic(url)) files.push(url.href);
+  const files = new Set();
+  for (const m of html.matchAll(/\b(?:src|href)\s*=\s*"([^"]+)"/gi)) {
+    let url;
+    try {
+      url = new URL(m[1], SCOPE);
+    } catch {
+      continue;
+    }
+    if (/\.(?:js|mjs|css)$/i.test(url.pathname) && isCacheableStatic(url)) files.add(url.href);
   }
-  return files;
+  return [...files];
 }
 
 /** Keeps the app page just served, and makes sure the files it starts with are cached. */
@@ -144,6 +148,22 @@ async function shellOrOfflinePage() {
   }
   return caches.match(OFFLINE_URL);
 }
+
+// The app moves between its pages without asking the server for a page, so an
+// auditor who reaches the checklist from the dashboard never makes the request
+// above. The checklist page asks for the app page to be kept instead.
+const KEEP_APP_PAGE = 'statco-keep-app-page';
+self.addEventListener('message', (event) => {
+  if (event.data?.type !== KEEP_APP_PAGE) return;
+  if (!event.source || new URL(event.source.url).origin !== self.location.origin) return;
+  // Always this worker's own page address: nothing from the message is fetched.
+  const page = new URL('auditor/entry', SCOPE).href;
+  event.waitUntil(
+    fetch(page, { cache: 'no-store', credentials: 'same-origin' })
+      .then((response) => keepShell(response))
+      .catch(() => undefined),
+  );
+});
 
 self.addEventListener('fetch', (event) => {
   const request = event.request;

@@ -24,6 +24,22 @@ export function isStandalone(): boolean {
 }
 
 /**
+ * Asks the service worker to keep the app page, so a page that works without
+ * a connection can also be opened without one. Does nothing where there is no
+ * worker (development, older browsers).
+ */
+export function keepAppPageForOffline(): void {
+  try {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+    void navigator.serviceWorker.ready
+      .then((registration) => registration.active?.postMessage({ type: 'statco-keep-app-page' }))
+      .catch(() => undefined);
+  } catch {
+    // No worker: the page simply will not open offline.
+  }
+}
+
+/**
  * Capture the install prompt early (it fires once, before ESS may have loaded)
  * and register the static-asset service worker. Called from main.ts.
  */

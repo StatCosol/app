@@ -104,6 +104,23 @@ test('only the auditor checklist page may open from the kept app page, and only 
   assert.ok(fetchHandler.indexOf('NEVER_CACHE.test') < fetchHandler.indexOf('opensOffline(url)'), 'API traffic is excluded before the exception');
   assert.match(sw, /k !== CACHE_NAME && k !== SHELL_CACHE/, 'activation keeps the kept page');
   assert.match(sw, /if \(files\.length && cached\.every\(Boolean\)\) return shell;/, 'the kept page is used only with its files');
+  // Opening the checklist from inside the app keeps the page too, and only that fixed page.
+  const message = sw.slice(sw.indexOf("addEventListener('message'"), sw.indexOf("addEventListener('fetch'"));
+  assert.match(message, /event\.data\?\.type !== KEEP_APP_PAGE\) return;/);
+  assert.match(message, /new URL\('auditor\/entry', SCOPE\)\.href/);
+  assert.ok(!/event\.data\.(?!type)/.test(message) && !/event\.data\?\.(?!type)/.test(message), 'nothing but the message type is read');
+  const pwa = fs.readFileSync(path.join(__dirname, 'src/app/core/pwa/pwa.ts'), 'utf8');
+  assert.match(pwa, /postMessage\(\{ type: 'statco-keep-app-page' \}\)/);
+  assert.match(sw, /const KEEP_APP_PAGE = 'statco-keep-app-page';/);
+  // The list of files to cache is read case-insensitively and holds only the app's own scripts and styles.
+  const shellFiles = new Function('SCOPE', 'isCacheableStatic', sw.slice(sw.indexOf('function shellFiles'), sw.indexOf('/** Keeps the app page just served')) + '; return shellFiles;')(
+    'https://x.test/app/',
+    (url) => url.origin === 'https://x.test' && url.pathname.startsWith('/app/') && !url.search,
+  );
+  assert.deepEqual(
+    shellFiles('<LINK REL="stylesheet" HREF="styles-A1.css"><link rel="icon" href="favicon.png"><SCRIPT SRC="main-B2.js" type="module"></SCRIPT><script src="main-B2.js"></script><script src="https://cdn.test/x.js"></script><link rel="modulepreload" href="chunk-c3.js"><a href="api/v1/x.js?token=1">x</a>'),
+    ['https://x.test/app/styles-A1.css', 'https://x.test/app/main-B2.js', 'https://x.test/app/chunk-c3.js'],
+  );
 });
 
 test('manifest, icons and offline page ship under the /app/ base path', () => {

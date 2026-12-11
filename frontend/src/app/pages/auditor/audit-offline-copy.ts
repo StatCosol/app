@@ -95,7 +95,8 @@ export class AuditOfflineCopies {
     return `${this.userId}|${name}`;
   }
 
-  async keep(name: string, data: unknown): Promise<void> {
+  /** `keptAt` is given only to update a copy without making it look freshly loaded from the server. */
+  async keep(name: string, data: unknown, keptAt?: string): Promise<void> {
     if (!this.store || !this.userId) return;
     try {
       await this.store.put({
@@ -103,7 +104,7 @@ export class AuditOfflineCopies {
         userId: this.userId,
         name,
         data,
-        keptAt: new Date(this.now()).toISOString(),
+        keptAt: keptAt || new Date(this.now()).toISOString(),
       });
       if (!name.startsWith('audit:')) return;
       const audits = (await this.store.all())

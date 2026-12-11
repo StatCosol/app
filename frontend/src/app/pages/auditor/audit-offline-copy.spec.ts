@@ -35,7 +35,9 @@ describe('Checklist copies kept on the device', () => {
     expect(await mine.read(auditCopyName('a1'))).toEqual({ data: { items: [1] }, keptAt: '2026-12-11T04:00:00.000Z' });
     expect(await new AuditOfflineCopies(store, 'u2', () => now).read(auditCopyName('a1'))).toBeNull();
     expect(await mine.read(auditCopyName('other'))).toBeNull();
-    now += MAX_COPY_AGE_MS + 1;
+    await mine.keep(auditCopyName('a1'), { items: [1, 2] }, '2026-12-10T00:00:00.000Z');
+    expect(await mine.read(auditCopyName('a1'))).toEqual({ data: { items: [1, 2] }, keptAt: '2026-12-10T00:00:00.000Z' });
+    now = Date.parse('2026-12-10T00:00:00Z') + MAX_COPY_AGE_MS + 1;
     expect(await mine.read(auditCopyName('a1'))).toBeNull();
     expect(store.rows.size).toBe(0);
   });
@@ -182,19 +184,54 @@ describe('Statutory audit entry: opening with no connection', () => {
     expect(kept.voiceNotes).toEqual([{ duration_s: 12, item_id: 'p1' }]);
   });
 
-  it('never rewrites the kept copy while that copy is what the page is showing', async () => {
+  it('records what the server confirmed while the device copy is on screen, without making the copy look freshly loaded', async () => {
     const get = vi.fn((_url: string) => of(audit()));
     const { c, copies } = page(get);
     await proto.load.call(c);
     await settle();
     const first = (await copies.read(auditCopyName('audit-1')))!.keptAt;
     get.mockImplementation(() => throwError(() => ({ status: 0 })));
+    await new Promise((r) => setTimeout(r, 5));
     await proto.load.call(c);
-    c.patchKept('answers', 'p2', { answer: 'No' });
+    expect(c.offlineCopyAt).toBe(first);
+    // The connection came back while the auditor was typing: a waiting answer was saved, the page was not reloaded.
+    c.patchKept('answers', 'p2', { item_id: 'p2', answer: 'No', status: 'NON_COMPLIED', remarks: 'Missing', version: 1 });
+    c.patchKept('answers', 'p1', { item_id: 'p1', answer: 'Yes', status: 'COMPLIED', remarks: 'Seen', version: 2 });
     await settle();
     const kept = await copies.read(auditCopyName('audit-1'));
     expect(kept!.keptAt).toBe(first);
-    expect(kept!.data.answers.length).toBe(1);
+    expect(kept!.data.answers.map((a: any) => [a.item_id, a.version])).toEqual([['p1', 2], ['p2', 1]]);
+    // The connection drops again and the page is reopened: the confirmed answers and their versions are there.
+    c.saved = {};
+    c.drafts = {};
+    await proto.load.call(c);
+    expect(c.saved.p1).toEqual({ answer: 'Yes', status: 'COMPLIED', remarks: 'Seen', version: 2 });
+    expect(c.saved.p2.version).toBe(1);
+    expect(c.offlineCopyAt).toBe(first);
+  });
+
+  it('asks for the app page to be kept when the lists come from the server, not when they come from the device', async () => {
+    const lists = { categories: [], types: [], missingCategories: [] };
+    const get = vi.fn((url: string) => of(url.endsWith('/catalogue') ? lists : []));
+    const make = () => {
+      const made = page(get);
+      Object.assign(made.c, { keepAppPage: vi.fn(), route: { snapshot: { queryParamMap: { get: () => null } } }, loading: true, onOnline: () => undefined });
+      return made;
+    };
+    const online = make();
+    await proto.ngOnInit.call(online.c);
+    await settle();
+    expect(online.c.keepAppPage).toHaveBeenCalledTimes(1);
+    expect(online.c.offlineCopyAt).toBe('');
+    expect(online.c.loading).toBe(false);
+
+    get.mockImplementation(() => throwError(() => ({ status: 0 })));
+    const offline = make();
+    await offline.copies.keep('lists', { catalogue: lists, assignments: [] });
+    await proto.ngOnInit.call(offline.c);
+    expect(offline.c.keepAppPage).not.toHaveBeenCalled();
+    expect(offline.c.offlineCopyAt).not.toBe('');
+    expect(offline.c.error).toBe('');
   });
 
   it('loads from the server when the connection returns, unless that would drop typing', async () => {
