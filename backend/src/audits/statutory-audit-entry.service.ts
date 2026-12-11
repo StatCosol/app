@@ -1184,8 +1184,88 @@ export class StatutoryAuditEntryService {
     return !!(await this.session(id));
   }
 
+  /**
+   * The final submit of an audit whose checklist was submitted earlier and
+   * whose corrections have all been verified since. Accepting the last
+   * correction puts the audit back to IN_PROGRESS for this step. The checklist
+   * stays locked and the score saved at the first submission stands: only the
+   * audit moves on, so that CRM can approve and publish its report.
+   */
+  private async finishAfterCorrections(
+    user: ReqUser,
+    id: string,
+    em: EntityManager,
+    session: any,
+    finalRemark?: string,
+  ) {
+    if (user.roleCode !== 'AUDITOR')
+      throw new ForbiddenException('Auditor access only');
+    const audit = await em.findOne(AuditEntity, {
+      where: { id },
+      lock: { mode: 'pessimistic_write' as const },
+    });
+    if (!audit) throw new NotFoundException('Audit not found');
+    if (audit.assignedAuditorId !== user.userId)
+      throw new ForbiddenException('Not your audit');
+    // Anything but an audit handed back for its final submit is refused in the
+    // words it always was: submitted, in correction, completed or cancelled.
+    if (audit.status !== 'IN_PROGRESS')
+      throw new ConflictException('This audit is read-only after submission');
+    // An audit reopened for re-audit has no saved submission: that is a
+    // different case and keeps its existing refusal.
+    if (!audit.submittedAt)
+      throw new ConflictException('Audit entry already submitted');
+    // A report already sent for CRM review does not hold the audit back, since
+    // nothing in the checklist changes here. A held, approved or published one does.
+    const [report] = await em.query(
+      'SELECT status,held_at FROM audit_reports WHERE audit_id=$1 ORDER BY updated_at DESC LIMIT 1',
+      [id],
+    );
+    if (
+      report &&
+      (report.held_at || !['DRAFT', 'SUBMITTED'].includes(report.status))
+    )
+      throw new ConflictException(
+        'The audit report is locked for review; contact the audit manager',
+      );
+    if (await fieldworkBlocksSubmission(em, id))
+      throw new BadRequestException(
+        'Review the evidence attached in the workspace checklist, and verify its generated remarks, before submitting this audit',
+      );
+    const [nc] = await em.query(
+      `SELECT count(*)::int AS count FROM audit_non_compliances WHERE audit_id=$1 AND status NOT IN ('ACCEPTED','CLOSED')`,
+      [id],
+    );
+    const workspaceNcs = await em.query(
+      "SELECT 1 FROM audit_checklist_items WHERE audit_id=$1 AND status='NON_COMPLIED' LIMIT 1",
+      [id],
+    );
+    const status =
+      nc.count > 0 || workspaceNcs.length > 0
+        ? 'CORRECTION_PENDING'
+        : 'SUBMITTED';
+    await em.update(AuditEntity, id, {
+      status,
+      ...(finalRemark?.trim() ? { finalRemark: finalRemark.trim() } : {}),
+    });
+    const [answered] = await em.query(
+      'SELECT count(*)::int AS count FROM audit_entry_answers WHERE audit_id=$1',
+      [id],
+    );
+    return {
+      auditId: id,
+      status,
+      score: audit.score === null ? null : Number(audit.score),
+      completed: answered.count,
+      total: this.items(session).length,
+    };
+  }
+
   async submit(user: ReqUser, id: string, finalRemark?: string) {
     return this.ds.transaction(async (em) => {
+      const earlier = await this.session(id, em);
+      if (earlier?.submitted_at)
+        return this.finishAfterCorrections(user, id, em, earlier, finalRemark);
       const { session } = await this.editable(user, id, em);
       const audit = await em.findOneByOrFail(AuditEntity, { id });
       const items = this.items(session);
