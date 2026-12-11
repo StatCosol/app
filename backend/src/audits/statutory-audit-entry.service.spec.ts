@@ -94,11 +94,11 @@ describe('Statutory audit entry', () => {
     );
   });
 
-  it('retains 1,121 unique points in 17 categories with valid weights', () => {
+  it('retains 1,473 unique points in 18 categories with valid weights', () => {
     const items = ENTRY_CATEGORIES.flatMap((c) => c.items);
-    expect(ENTRY_CATEGORIES).toHaveLength(17);
-    expect(items).toHaveLength(1121);
-    expect(new Set(items.map((i) => i.id)).size).toBe(1121);
+    expect(ENTRY_CATEGORIES).toHaveLength(18);
+    expect(items).toHaveLength(1473);
+    expect(new Set(items.map((i) => i.id)).size).toBe(1473);
     expect(
       items.every(
         (i) => Number.isFinite(i.maxMarks) && i.maxMarks >= 0 && i.description,
