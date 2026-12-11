@@ -80,7 +80,7 @@
       >
         <option value="">Select audit</option>
         @for (a of audits; track a.id) {
-          <option [value]="a.id">{{ a.auditCode || a.id }} · {{ a.periodCode }}</option>
+          <option [value]="a.id">{{ auditOption(a) }}</option>
         }
       </select></label
     >
@@ -119,7 +119,8 @@
         <section class="scope">
           <h2>Choose the audit scope</h2>
           <p>
-            Tick only the categories this audit covers.
+            Tick only the categories this audit covers. Those written for a
+            {{ unitTypeLabel }} audit are listed first.
             {{ categories.length }} categories are available, {{ cataloguePoints | number }} points
             in all. After starting you can add categories, or remove ones you have not yet recorded anything in, until the entry is submitted.
           </p>
@@ -161,13 +162,15 @@
               >
             </p>
             <div class="category-grid">
-              @for (c of categories; track c.name) {
+              @for (c of scopeCategories; track c.name) {
                 <label class="check"
                   ><input
                     type="checkbox"
                     [checked]="scope.includes(c.name)"
                     (change)="toggleScope(c.name, $any($event.target).checked)"
-                  />{{ categoryLabel(c.name) }} <span>{{ c.count }}</span></label
+                  />{{ categoryLabel(c.name) }}
+                  @if (suitsType(c)) { <em data-testid="suits-type">(for this audit type)</em> }
+                  <span>{{ c.count }}</span></label
                 >
               }
             </div>
@@ -276,7 +279,7 @@
               >
             </p>
             <div class="category-grid">
-              @for (c of categories; track c.name) {
+              @for (c of scopeCategories; track c.name) {
                 <label class="check"
                   ><input
                     type="checkbox"

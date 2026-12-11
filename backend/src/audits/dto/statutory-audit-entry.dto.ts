@@ -17,7 +17,8 @@ import { Type } from 'class-transformer';
 
 export class ConfigureAuditEntryDto {
   @IsIn(['PHYSICAL', 'ONLINE']) auditMode: string;
-  @Equals('FACTORY') unitType: string;
+  @IsIn(['FACTORY', 'SHOPS_ESTABLISHMENT', 'WAREHOUSE', 'CONTRACTOR'])
+  unitType: string;
   @IsString() @MaxLength(200) auditeeName: string;
   @IsArray()
   @ArrayNotEmpty()

@@ -67,6 +67,30 @@ async function main() {
     );
     await db.query(fieldEvidence);
     await db.query(fieldEvidence);
+    const contractorType = fs.readFileSync(
+      path.join(
+        __dirname,
+        '../migrations/20261211b_statutory_entry_contractor_unit_type.sql',
+      ),
+      'utf8',
+    );
+    await db.query(contractorType);
+    await db.query(contractorType);
+    const [{ allowed }] = (
+      await db.query(
+        "SELECT pg_get_constraintdef(oid) AS allowed FROM pg_constraint WHERE conname='audit_entry_sessions_unit_type_check' AND conrelid='audit_entry_sessions'::regclass",
+      )
+    ).rows;
+    for (const type of [
+      'FACTORY',
+      'SHOPS_ESTABLISHMENT',
+      'WAREHOUSE',
+      'CONTRACTOR',
+    ])
+      assert(
+        allowed.includes(`'${type}'`),
+        `${type} must be an allowed unit type`,
+      );
     const auditorRoleId = randomUUID();
     const clientRoleId = randomUUID();
     await db.query(

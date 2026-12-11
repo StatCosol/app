@@ -7,7 +7,9 @@ import { StatutoryAuditEntryService } from './statutory-audit-entry.service';
 import {
   CATALOGUE_VERSION,
   ENTRY_CATEGORIES,
+  ENTRY_TYPES,
   entryScore,
+  entryTypeOf,
 } from './statutory-audit-entry.catalogue';
 
 jest.mock('../ai/document-reading/document-content', () => ({
@@ -94,11 +96,11 @@ describe('Statutory audit entry', () => {
     );
   });
 
-  it('retains 1,121 unique points in 17 categories with valid weights', () => {
+  it('retains 1,293 unique points in 21 categories with valid weights', () => {
     const items = ENTRY_CATEGORIES.flatMap((c) => c.items);
-    expect(ENTRY_CATEGORIES).toHaveLength(17);
-    expect(items).toHaveLength(1121);
-    expect(new Set(items.map((i) => i.id)).size).toBe(1121);
+    expect(ENTRY_CATEGORIES).toHaveLength(21);
+    expect(items).toHaveLength(1293);
+    expect(new Set(items.map((i) => i.id)).size).toBe(1293);
     expect(
       items.every(
         (i) => Number.isFinite(i.maxMarks) && i.maxMarks >= 0 && i.description,
@@ -216,6 +218,122 @@ describe('Statutory audit entry', () => {
         auditMode: 'PHYSICAL',
         auditeeName: 'Name',
         categories: [category.name],
+        scopeAcknowledged: true,
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+  it('gives every checklist type its own categories and keeps the factory ones first', () => {
+    expect(ENTRY_TYPES.map((t) => [t.value, t.available])).toEqual([
+      ['FACTORY', true],
+      ['SHOPS_ESTABLISHMENT', true],
+      ['WAREHOUSE', true],
+      ['CONTRACTOR', true],
+    ]);
+    const written = (type: string) =>
+      ENTRY_CATEGORIES.filter((c) => c.unitTypes?.includes(type)).map(
+        (c) => c.name,
+      );
+    expect(written('SHOPS_ESTABLISHMENT')).toEqual([
+      'Shops & Establishments',
+      'Labour Laws',
+    ]);
+    expect(written('WAREHOUSE')).toEqual([
+      'Shops & Establishments',
+      'Warehouse',
+      'Labour Laws',
+    ]);
+    expect(written('CONTRACTOR')).toEqual(['Contractor']);
+    expect(written('FACTORY')).toHaveLength(17);
+    expect(ENTRY_CATEGORIES.every((c) => c.unitTypes?.length)).toBe(true);
+    // The catalogue tells the screen which type each category was written for.
+    expect(
+      service.catalogue().categories.find((c) => c.name === 'Contractor'),
+    ).toEqual({ name: 'Contractor', count: 53, unitTypes: ['CONTRACTOR'] });
+  });
+  it('numbers the drafted points 1..n with ids that follow the serial', () => {
+    for (const c of ENTRY_CATEGORIES.slice(-4)) {
+      c.items.forEach((item, i) => {
+        expect(item.serial).toBe(i + 1);
+        expect(item.id.endsWith(`-${i + 1}`)).toBe(true);
+        expect([1, 2, 3]).toContain(item.maxMarks);
+        expect(item.riskType).toBe(
+          { 1: 'LOW RISK', 2: 'MEDIUM RISK', 3: 'HIGH RISK' }[item.maxMarks],
+        );
+        expect(item.head && item.statute && item.auditParameter).toBeTruthy();
+      });
+    }
+  });
+  it('reads the checklist type from the audit', () => {
+    expect(entryTypeOf({ auditType: 'FACTORY' })).toBe('FACTORY');
+    expect(entryTypeOf({ auditType: 'SHOPS_ESTABLISHMENT' })).toBe(
+      'SHOPS_ESTABLISHMENT',
+    );
+    expect(entryTypeOf({ auditType: 'WAREHOUSE' })).toBe('WAREHOUSE');
+    expect(entryTypeOf({ auditType: 'CONTRACTOR' })).toBe('CONTRACTOR');
+    // An audit of a contractor, whatever unit it was raised under.
+    expect(
+      entryTypeOf({ auditType: 'FACTORY', contractorUserId: 'vendor' }),
+    ).toBe('CONTRACTOR');
+    expect(entryTypeOf({ auditType: 'PAYROLL' })).toBeNull();
+    expect(entryTypeOf({ auditType: null })).toBeNull();
+  });
+  it.each([
+    [
+      'SHOPS_ESTABLISHMENT',
+      null,
+      'SHOPS_ESTABLISHMENT',
+      'Shops & Establishments',
+    ],
+    ['WAREHOUSE', null, 'WAREHOUSE', 'Warehouse'],
+    ['CONTRACTOR', 'vendor', 'CONTRACTOR', 'Contractor'],
+    ['FACTORY', 'vendor', 'CONTRACTOR', 'Contractor'],
+  ])(
+    'starts a %s audit (contractor %s) as %s',
+    async (auditType, contractorUserId, unitType, name) => {
+      audit.auditType = auditType;
+      audit.contractorUserId = contractorUserId;
+      session = null;
+      await expect(
+        service.configure(auditor, 'audit', {
+          unitType,
+          auditMode: 'PHYSICAL',
+          auditeeName: 'Name',
+          categories: [name],
+          scopeAcknowledged: true,
+        }),
+      ).resolves.toEqual({ configured: true });
+      const insert = em.query.mock.calls.find(([sql]: [string]) =>
+        sql.startsWith('INSERT INTO audit_entry_sessions'),
+      );
+      expect(insert[1].slice(2, 5)).toEqual([
+        unitType,
+        'Name',
+        JSON.stringify([name]),
+      ]);
+    },
+  );
+  it('refuses a scope for an audit type that has no statutory checklist', async () => {
+    audit.auditType = 'PAYROLL';
+    session = null;
+    await expect(
+      service.configure(auditor, 'audit', {
+        unitType: 'FACTORY',
+        auditMode: 'PHYSICAL',
+        auditeeName: 'Name',
+        categories: [category.name],
+        scopeAcknowledged: true,
+      }),
+    ).rejects.toThrow('There is no statutory checklist for this type of audit');
+  });
+  it('refuses a unit type that is not the type of the audit', async () => {
+    audit.auditType = 'WAREHOUSE';
+    session = null;
+    await expect(
+      service.configure(auditor, 'audit', {
+        unitType: 'SHOPS_ESTABLISHMENT',
+        auditMode: 'PHYSICAL',
+        auditeeName: 'Name',
+        categories: ['Warehouse'],
         scopeAcknowledged: true,
       }),
     ).rejects.toBeInstanceOf(BadRequestException);
