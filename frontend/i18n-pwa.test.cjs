@@ -91,6 +91,38 @@ test('service worker never intercepts API, upload or device traffic', () => {
   assert.match(fetchHandler, /request\.mode === 'navigate'[\s\S]*fetch\(request\)\.catch\(\(\) => caches\.match\(OFFLINE_URL\)\)/, 'pages are network-only with the offline fallback');
 });
 
+test('only the auditor checklist page may open from the kept app page, and only when the network is down', () => {
+  const sw = fs.readFileSync(path.join(__dirname, 'public/sw.js'), 'utf8');
+  const opens = new RegExp(sw.match(/const OPENS_OFFLINE = \/(.+)\/;/)[1]);
+  assert.ok(opens.test('auditor/entry'));
+  assert.ok(opens.test('auditor/entry/'));
+  for (const p of ['', 'login', 'auditor/dashboard', 'auditor/entry/x', 'ess/payslips', 'client/dashboard', 'api/v1/auditor/entry'])
+    assert.ok(!opens.test(p), p);
+  const fetchHandler = sw.slice(sw.indexOf("addEventListener('fetch'"));
+  const exception = fetchHandler.slice(fetchHandler.indexOf('if (opensOffline(url))'), fetchHandler.indexOf('// Network only'));
+  assert.match(exception, /fetch\(request\)[\s\S]*\.catch\(\(\) => shellOrOfflinePage\(\)\)/, 'the network is tried first');
+  assert.ok(fetchHandler.indexOf('NEVER_CACHE.test') < fetchHandler.indexOf('opensOffline(url)'), 'API traffic is excluded before the exception');
+  assert.match(sw, /k !== CACHE_NAME && k !== SHELL_CACHE/, 'activation keeps the kept page');
+  assert.match(sw, /if \(files\.length && cached\.every\(Boolean\)\) return shell;/, 'the kept page is used only with its files');
+  // Opening the checklist from inside the app keeps the page too, and only that fixed page.
+  const message = sw.slice(sw.indexOf("addEventListener('message'"), sw.indexOf("addEventListener('fetch'"));
+  assert.match(message, /event\.data\?\.type !== KEEP_APP_PAGE\) return;/);
+  assert.match(message, /new URL\('auditor\/entry', SCOPE\)\.href/);
+  assert.ok(!/event\.data\.(?!type)/.test(message) && !/event\.data\?\.(?!type)/.test(message), 'nothing but the message type is read');
+  const pwa = fs.readFileSync(path.join(__dirname, 'src/app/core/pwa/pwa.ts'), 'utf8');
+  assert.match(pwa, /postMessage\(\{ type: 'statco-keep-app-page' \}\)/);
+  assert.match(sw, /const KEEP_APP_PAGE = 'statco-keep-app-page';/);
+  // The list of files to cache is read case-insensitively and holds only the app's own scripts and styles.
+  const shellFiles = new Function('SCOPE', 'isCacheableStatic', sw.slice(sw.indexOf('function shellFiles'), sw.indexOf('/** Keeps the app page just served')) + '; return shellFiles;')(
+    'https://x.test/app/',
+    (url) => url.origin === 'https://x.test' && url.pathname.startsWith('/app/') && !url.search,
+  );
+  assert.deepEqual(
+    shellFiles('<LINK REL="stylesheet" HREF="styles-A1.css"><link rel="icon" href="favicon.png"><SCRIPT SRC="main-B2.js" type="module"></SCRIPT><script src="main-B2.js"></script><script src="https://cdn.test/x.js"></script><link rel="modulepreload" href="chunk-c3.js"><a href="api/v1/x.js?token=1">x</a>'),
+    ['https://x.test/app/styles-A1.css', 'https://x.test/app/main-B2.js', 'https://x.test/app/chunk-c3.js'],
+  );
+});
+
 test('manifest, icons and offline page ship under the /app/ base path', () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, 'public/manifest.webmanifest'), 'utf8'));
   assert.equal(manifest.scope, './');

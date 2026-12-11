@@ -19,6 +19,21 @@
   @if (message) {
     <p class="success" role="status">{{ message }}</p>
   }
+  @if (offlineCopyAt) {
+    <section class="offline-copy" role="status" data-testid="offline-copy">
+      <div>
+        <strong>No connection: this is the checklist as kept on this device</strong>
+        <p>
+          It was last loaded on {{ offlineCopyAt | date: 'd MMM y, h:mm a' }}. Answers, artifacts and voice notes
+          you save now are kept on this device and sent when the connection returns. Site check-in, AI checks,
+          document review and submitting the audit need a connection.
+        </p>
+      </div>
+      <button type="button" data-testid="offline-refresh" (click)="refreshFromServer()" [disabled]="busy">
+        Try the connection
+      </button>
+    </section>
+  }
   <section class="filters" aria-label="Audit selection">
     <label
       >Company<select
