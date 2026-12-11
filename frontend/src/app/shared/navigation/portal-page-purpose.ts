@@ -24,6 +24,7 @@ for (const role of ['client']) {
   });
 }
 add('contractor', {
+  'audit-checklist-documents': ['Documents for online audit checklists', 'Select the online audit, upload the document requested for each checklist point and follow the auditor’s feedback when a replacement is needed.'],
   'audit-documents': ['Documents for your assigned audits', 'Select the assigned branch and audit period, upload supporting documents and follow the auditor’s correction requests. Test audits are kept in a separate view.'],
 });
 add('auditor', {

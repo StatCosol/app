@@ -4,6 +4,7 @@
     [description]="typeFilter === 'AUDIT' ? 'Select an assigned audit, confirm its branch and period, then upload evidence or correct a rejected file. Monthly statutory uploads are under Tasks.' : 'Upload monthly statutory documents by branch and month. Use Audit Documents for evidence requested for an assigned audit.'"
     icon="clipboard-list">
   </ui-page-header>
+  <app-checklist-audits-notice />
   @if (typeFilter === 'AUDIT') {
     <div class="task-center-card filter-panel">
       <label class="filter-field"><span>Audit records</span><select aria-label="Audit records" [ngModel]="auditRecordScope" (ngModelChange)="changeAuditScope($event)" [disabled]="loading || actionBusy || auditDocUploading">
