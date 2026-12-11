@@ -1,14 +1,17 @@
 /**
- * Onsite captures that could not reach the server because the device had no
- * connection. They are kept on this device (IndexedDB) and sent when the
- * connection returns. One waiting capture per point and kind: a newer one
- * replaces it, as it would on the server.
+ * Onsite work that could not reach the server because the device had no
+ * connection: artifacts, voice notes and saved answers. It is kept on this
+ * device (IndexedDB) and sent when the connection returns. One waiting entry
+ * per point and kind: a newer one replaces it, as it would on the server.
  *
- * Only captures are queued. A site check-in is not: the server records its
- * time on arrival, and a visit stamped hours late would mislead.
+ * An answer carries the version of the point it was written against, so the
+ * server still refuses it when somebody else changed the point meanwhile.
+ *
+ * A site check-in is not queued: the server records its time on arrival, and
+ * a visit stamped hours late would mislead.
  */
 
-export type CaptureKind = 'evidence' | 'voice';
+export type CaptureKind = 'evidence' | 'voice' | 'answer';
 
 export interface QueuedCapture {
   key: string;
@@ -19,9 +22,11 @@ export interface QueuedCapture {
   auditId: string;
   itemId: string;
   kind: CaptureKind;
-  file: Blob;
+  /** The captured file. An answer has none. */
+  file?: Blob;
+  /** The file's name; for an answer, how the page names it ("the answer to point 4"). */
   filename: string;
-  /** The other form fields of the upload, exactly as they would have been sent. */
+  /** The other fields of the request, exactly as they would have been sent, as text. */
   fields: Record<string, string>;
   queuedAt: string;
   /** Why the server refused it, once it did. A refused capture is never retried by itself. */

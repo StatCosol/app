@@ -221,16 +221,17 @@
         <section class="queued-captures" role="status" data-testid="queued-captures">
           <div>
             <strong>
-              {{ queuedCaptures.length }} capture{{ queuedCaptures.length === 1 ? '' : 's' }} kept on this device
+              {{ queuedCaptures.length }} {{ queuedCaptures.length === 1 ? 'item' : 'items' }} kept on this device
             </strong>
             <p>
-              There was no connection, so {{ queuedCaptures.length === 1 ? 'it was' : 'they were' }} not uploaded.
-              Uploading resumes by itself when the connection returns. Keep using this browser and do not clear
-              its data until then. The audit cannot be submitted while a capture is waiting.
+              There was no connection, so {{ queuedCaptures.length === 1 ? 'it was' : 'they were' }} not sent.
+              Answers, artifacts and voice notes are sent by themselves when the connection returns. Keep using
+              this browser and do not clear its data until then. The audit cannot be submitted while anything is
+              waiting.
             </p>
           </div>
           <button type="button" data-testid="queued-send" (click)="sendQueued(true)" [disabled]="sendingQueued || busy">
-            {{ sendingQueued ? 'Uploading…' : 'Upload now' }}
+            {{ sendingQueued ? 'Sending…' : 'Send now' }}
           </button>
         </section>
       }
@@ -680,9 +681,28 @@
               </button>
             </section>
           }
+          @if (queuedFor(p.id, 'answer'); as waiting) {
+            <p class="queued-capture" [class.refused]="!!waiting.problem" data-testid="queued-answer">
+              @if (waiting.problem) {
+                The answer kept on this device was not accepted: {{ waiting.problem.replace(trailingStop, '') }}. It read:
+                {{ waitingAnswerText(waiting) }}
+              } @else {
+                This answer is kept on this device, waiting for a connection.
+              }
+              <button type="button" (click)="discardQueued(waiting)" [disabled]="sendingQueued">Discard</button>
+            </p>
+          }
           <footer>
             <span>{{
-              dirty.has(p.id) ? 'Unsaved changes' : saved[p.id] ? 'Saved' : 'Not yet saved'
+              dirty.has(p.id)
+                ? 'Unsaved changes'
+                : queuedFor(p.id, 'answer')?.problem
+                  ? 'Not accepted by the server'
+                  : queuedFor(p.id, 'answer')
+                    ? 'Kept on this device'
+                    : saved[p.id]
+                      ? 'Saved'
+                      : 'Not yet saved'
             }}</span
             ><button
               type="button"
