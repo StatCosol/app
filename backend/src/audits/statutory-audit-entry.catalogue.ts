@@ -21,7 +21,6 @@ export interface EntryCategory {
 export const CATALOGUE_VERSION = 'factory-exports-2026-11-04-v1';
 export const ENTRY_CATEGORIES: EntryCategory[] = FACTORY_CATEGORIES;
 export const MISSING_FACTORY_CATEGORIES = [
-  'Telangana Factory_Part A_2018',
   'Arms Act 2018',
   'Dangerous Machine 2018',
   'Telengana_Fire Force_2018',
