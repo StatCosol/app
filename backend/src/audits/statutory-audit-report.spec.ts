@@ -1,8 +1,10 @@
 import {
   captureNote,
   fieldworkAppendix,
+  siteVisitLines,
   voiceNoteLine,
 } from './audit-fieldwork-report';
+import { generateAuditReportPdfBuffer } from './utils/report-pdf';
 import { ENTRY_CATEGORIES } from './statutory-audit-entry.catalogue';
 
 describe('Statutory report appendix', () => {
@@ -108,5 +110,81 @@ describe('Statutory report appendix', () => {
     const query = jest.fn(async () => []);
     await fieldworkAppendix({ query }, 'audit');
     expect(query).toHaveBeenCalledTimes(2);
+  });
+  describe('site visits', () => {
+    const visits = [
+      {
+        checked_in_at: '2026-12-11T04:00:00.000Z',
+        latitude: 17.385,
+        longitude: '78.4866',
+        accuracy_m: 20,
+        auditor_name: 'Vikram Auditor',
+      },
+      {
+        checked_in_at: '2026-12-12T05:15:00.000Z',
+        latitude: 17.3851,
+        longitude: 78.4867,
+        accuracy_m: null,
+        auditor_name: null,
+      },
+    ];
+    it('prints each check-in with its time, the auditor and the reported position', async () => {
+      const query = jest.fn(async () => visits);
+      expect(await siteVisitLines({ query }, 'audit')).toEqual([
+        '11 Dec 2026, 09:30 IST - Vikram Auditor - at 17.38500, 78.48660 (within 20 m)',
+        '12 Dec 2026, 10:45 IST - at 17.38510, 78.48670',
+      ]);
+      expect(query.mock.calls[0]).toEqual([
+        expect.stringContaining('ORDER BY c.checked_in_at'),
+        ['audit'],
+      ]);
+    });
+    it('gives no lines for an audit with no check-in', async () => {
+      expect(await siteVisitLines({ query: async () => [] }, 'a')).toEqual([]);
+      expect(
+        await siteVisitLines({ query: async () => undefined }, 'a'),
+      ).toEqual([]);
+    });
+    const report = (over: object) =>
+      generateAuditReportPdfBuffer({
+        auditId: 'audit',
+        auditCode: 'TEST-2099',
+        clientName: 'TEST Client',
+        branchName: null,
+        contractorName: null,
+        auditType: 'FACTORY',
+        periodCode: '2099-12',
+        version: 'INTERNAL',
+        stage: 'FINAL',
+        executiveSummary: 'TEST summary',
+        scope: '',
+        methodology: '',
+        findings: '',
+        recommendations: '',
+        observations: [],
+        ...over,
+      } as any);
+    // pdf-parse cannot run inside jest, so the printed text is checked by
+    // scripts outside it; here the section must render in each shape.
+    it('renders the section with visits and points, with visits only, and without either', async () => {
+      const lines = await siteVisitLines({ query: async () => visits }, 'a');
+      const point = {
+        label: 'TEST point one',
+        status: 'COMPLIED',
+        remarks: 'Seen',
+        evidence: 'register.jpg',
+      };
+      const plain = await report({});
+      const pointsOnly = await report({ fieldwork: [point] });
+      const both = await report({ siteVisits: lines, fieldwork: [point] });
+      const visitsOnly = await report({ siteVisits: lines });
+      const empty = await report({ siteVisits: [] });
+      for (const pdf of [plain, pointsOnly, both, visitsOnly, empty])
+        expect(pdf.subarray(0, 5).toString()).toBe('%PDF-');
+      expect(both.length).toBeGreaterThan(pointsOnly.length);
+      expect(visitsOnly.length).toBeGreaterThan(plain.length);
+      // No visits: the report is the same size as one that was given none.
+      expect(Math.abs(empty.length - plain.length)).toBeLessThan(64);
+    }, 30000);
   });
 });

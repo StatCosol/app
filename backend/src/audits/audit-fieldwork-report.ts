@@ -49,6 +49,36 @@ export function voiceNoteLine(row: any): string | null {
   const seconds = finite(row.duration_s);
   return `Auditor's voice note recorded onsite${seconds ? ` (${seconds} s)` : ''}`;
 }
+/**
+ * The auditor's site check-ins of a physical audit, one printed line each:
+ * "11 Dec 2026, 09:30 IST - Vikram Auditor - at 17.38500, 78.48660 (within 20 m)".
+ * The time is the server's; the position is what the auditor's device reported.
+ */
+export async function siteVisitLines(
+  db: Db,
+  auditId: string,
+): Promise<string[]> {
+  const rows: any[] =
+    (await db.query(
+      'SELECT c.checked_in_at, c.latitude, c.longitude, c.accuracy_m, u.name AS auditor_name FROM audit_entry_site_checkins c LEFT JOIN users u ON u.id=c.user_id WHERE c.audit_id=$1 ORDER BY c.checked_in_at',
+      [auditId],
+    )) || [];
+  return rows.map((row) => {
+    const at = row.checked_in_at ? new Date(row.checked_in_at) : null;
+    const lat = finite(row.latitude);
+    const lng = finite(row.longitude);
+    const accuracy = finite(row.accuracy_m);
+    return [
+      at && !Number.isNaN(at.getTime()) ? `${IST.format(at)} IST` : null,
+      row.auditor_name || null,
+      lat !== null && lng !== null
+        ? `at ${lat.toFixed(5)}, ${lng.toFixed(5)}${accuracy === null ? '' : ` (within ${accuracy} m)`}`
+        : null,
+    ]
+      .filter(Boolean)
+      .join(' - ');
+  });
+}
 export async function fieldworkAppendix(
   db: Db,
   auditId: string,
