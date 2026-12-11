@@ -96,11 +96,11 @@ describe('Statutory audit entry', () => {
     );
   });
 
-  it('retains 1,645 unique points in 22 categories with valid weights', () => {
+  it('retains 1,658 unique points in 22 categories with valid weights', () => {
     const items = ENTRY_CATEGORIES.flatMap((c) => c.items);
     expect(ENTRY_CATEGORIES).toHaveLength(22);
-    expect(items).toHaveLength(1645);
-    expect(new Set(items.map((i) => i.id)).size).toBe(1645);
+    expect(items).toHaveLength(1658);
+    expect(new Set(items.map((i) => i.id)).size).toBe(1658);
     expect(
       items.every(
         (i) => Number.isFinite(i.maxMarks) && i.maxMarks >= 0 && i.description,
@@ -248,7 +248,7 @@ describe('Statutory audit entry', () => {
     // The catalogue tells the screen which type each category was written for.
     expect(
       service.catalogue().categories.find((c) => c.name === 'Contractor'),
-    ).toEqual({ name: 'Contractor', count: 53, unitTypes: ['CONTRACTOR'] });
+    ).toEqual({ name: 'Contractor', count: 66, unitTypes: ['CONTRACTOR'] });
   });
   it('numbers the drafted points 1..n with ids that follow the serial', () => {
     for (const c of ENTRY_CATEGORIES.slice(-4)) {
