@@ -21,6 +21,8 @@ The 22 workbooks contain 17 unique Factory categories with 1,121 unique points. 
 
 Telangana Factory Part A (352 points) was added on 2026-12-11 from the complete export supplied on 2026-12-04, bringing the checklist to 18 categories and 1,473 points. The checklist version label is unchanged because no existing point was altered, so audits already in progress keep working. Three Factory categories are still absent from the workbook master: Arms Act, Dangerous Machine and Telangana Fire Force. Factory Vendor, Shops & Establishments, Shops Vendor, Warehouse and Warehouse Vendor remain visibly unavailable until their complete masters are supplied. Partial vendor captures are not treated as complete checklists.
 
+Update 2026-12-12: the three absent Factory categories (Arms Act, Dangerous Machine, Telangana Fire Force) were drafted in-house, 64 points, see `factory-drafted-checklists-2026-12-12.md`; the Shops, Warehouse, Labour Laws and Contractor checklists were drafted on 2026-12-11, see `establishment-checklists-2026-12-11.md`. The catalogue is now 25 categories and 1,722 points, and no category is listed as missing.
+
 The scope acknowledgement makes exclusions explicit. These are imported reference points, not independently verified current statutory guidance. Category names preserve the supplied 2018 labels.
 
 ## Database rollout

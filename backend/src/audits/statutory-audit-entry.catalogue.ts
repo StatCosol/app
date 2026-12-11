@@ -1,5 +1,6 @@
 import { ESTABLISHMENT_CATEGORIES } from './data/establishment-checklists';
 import { FACTORY_CATEGORIES } from './data/factory-checklist';
+import { FACTORY_DRAFTED_CATEGORIES } from './data/factory-drafted-checklists';
 
 export interface EntryItem {
   id: string;
@@ -24,13 +25,11 @@ export interface EntryCategory {
 export const CATALOGUE_VERSION = 'factory-exports-2026-11-04-v1';
 export const ENTRY_CATEGORIES: EntryCategory[] = [
   ...FACTORY_CATEGORIES.map((c) => ({ ...c, unitTypes: ['FACTORY'] })),
+  ...FACTORY_DRAFTED_CATEGORIES,
   ...ESTABLISHMENT_CATEGORIES,
 ];
-export const MISSING_FACTORY_CATEGORIES = [
-  'Arms Act 2018',
-  'Dangerous Machine 2018',
-  'Telengana_Fire Force_2018',
-];
+/** Factory categories named in the supplied index with no checklist yet. None remain. */
+export const MISSING_FACTORY_CATEGORIES: string[] = [];
 export const ENTRY_TYPES = [
   { value: 'FACTORY', label: 'Factory', available: true },
   {
