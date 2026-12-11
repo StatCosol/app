@@ -96,16 +96,42 @@ describe('Statutory audit entry', () => {
     );
   });
 
-  it('retains 1,658 unique points in 22 categories with valid weights', () => {
+  it('retains 1,722 unique points in 25 categories with valid weights', () => {
     const items = ENTRY_CATEGORIES.flatMap((c) => c.items);
-    expect(ENTRY_CATEGORIES).toHaveLength(22);
-    expect(items).toHaveLength(1658);
-    expect(new Set(items.map((i) => i.id)).size).toBe(1658);
+    expect(ENTRY_CATEGORIES).toHaveLength(25);
+    expect(items).toHaveLength(1722);
+    expect(new Set(items.map((i) => i.id)).size).toBe(1722);
     expect(
       items.every(
         (i) => Number.isFinite(i.maxMarks) && i.maxMarks >= 0 && i.description,
       ),
     ).toBe(true);
+  });
+  it('has the three Factory categories that were once listed as missing', () => {
+    const drafted = [
+      ['Arms Act 2018', 'factory-arms-act-2018', 23],
+      ['Dangerous Machine 2018', 'factory-dangerous-machine-2018', 16],
+      ['Telengana_Fire Force_2018', 'factory-telengana-fire-force-2018', 25],
+    ] as const;
+    for (const [name, slug, count] of drafted) {
+      const found = ENTRY_CATEGORIES.find((c) => c.name === name)!;
+      expect(found.unitTypes).toEqual(['FACTORY']);
+      expect(found.items).toHaveLength(count);
+      // Ids are stored against saved answers: serial order must never change.
+      expect(found.items.map((i) => i.id)).toEqual(
+        found.items.map((_, i) => `${slug}-${i + 1}`),
+      );
+      expect(found.items.every((i) => [1, 2, 3].includes(i.maxMarks))).toBe(
+        true,
+      );
+    }
+    expect(service.catalogue().missingCategories).toEqual([]);
+    // Each opens with a point that lets a factory the law does not reach say so.
+    expect(
+      ['Arms Act 2018', 'Dangerous Machine 2018'].map(
+        (name) => ENTRY_CATEGORIES.find((c) => c.name === name)!.items[0].head,
+      ),
+    ).toEqual(['Applicability', 'Applicability']);
   });
   it('scores applicable answered points using their weights, excluding N/A', () => {
     const items = [2, 3, 8].map((maxMarks, i) => ({
@@ -243,7 +269,7 @@ describe('Statutory audit entry', () => {
       'Labour Laws',
     ]);
     expect(written('CONTRACTOR')).toEqual(['Contractor']);
-    expect(written('FACTORY')).toHaveLength(18);
+    expect(written('FACTORY')).toHaveLength(21);
     expect(ENTRY_CATEGORIES.every((c) => c.unitTypes?.length)).toBe(true);
     // The catalogue tells the screen which type each category was written for.
     expect(

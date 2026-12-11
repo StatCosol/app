@@ -11,7 +11,7 @@ import type {
 } from '../statutory-audit-entry.catalogue';
 
 /** head, statute, legal provision, audit parameter, description, form/record, due date, marks */
-type Row = [
+export type Row = [
   head: string,
   statute: string,
   legalProvision: string | null,
@@ -24,7 +24,7 @@ type Row = [
 
 const RISK = { 3: 'HIGH RISK', 2: 'MEDIUM RISK', 1: 'LOW RISK' } as const;
 
-function category(
+export function category(
   name: string,
   slug: string,
   unitTypes: string[],
