@@ -40,6 +40,12 @@ interface Assignment {
 interface Category {
   name: string;
   count: number;
+  /** Audit types the category was written for; any category can still be ticked. */
+  unitTypes?: string[];
+}
+/** An audit of a contractor uses the Contractor checklist whatever unit it was raised under. */
+export function entryTypeOf(a: { auditType: string; contractorId?: string | null }): string {
+  return a.contractorId ? 'CONTRACTOR' : a.auditType;
 }
 interface Point {
   id: string;
@@ -423,7 +429,7 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
   }
   get typeAssignments() {
     return this.assignments.filter(
-      (a) => a.clientId === this.clientId && a.auditType === this.unitType && !a.contractorId,
+      (a) => a.clientId === this.clientId && entryTypeOf(a) === this.unitType,
     );
   }
   get units() {
@@ -448,8 +454,8 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
   get otherClientAuditTypes(): string[] {
     if (!this.clientId) return [];
     const others = this.assignments
-      .filter((a) => a.clientId === this.clientId && (a.auditType !== this.unitType || !!a.contractorId))
-      .map((a) => this.label(a.auditType));
+      .filter((a) => a.clientId === this.clientId && entryTypeOf(a) !== this.unitType)
+      .map((a) => this.label(entryTypeOf(a)));
     return [...new Set(others)].sort();
   }
   get supported() {
@@ -977,6 +983,21 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
       this.busy = false;
     }
   }
+  /** Written for this audit's type. */
+  suitsType(c: Category): boolean {
+    return !!c.unitTypes?.includes(this.unitType);
+  }
+  /** Every category, with the ones written for this audit's type listed first. */
+  get scopeCategories(): Category[] {
+    return [
+      ...this.categories.filter((c) => this.suitsType(c)),
+      ...this.categories.filter((c) => !this.suitsType(c)),
+    ];
+  }
+  /** Contractor audits are told apart by the contractor's name. */
+  auditOption(a: Assignment): string {
+    return [a.auditCode || a.id, a.periodCode, a.contractorName].filter(Boolean).join(' · ');
+  }
   selectAllScope(on: boolean) {
     this.scope = on ? this.categories.map((c) => c.name) : [];
   }
@@ -1027,7 +1048,7 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
       const selected = this.assignments.find((a) => a.id === requested);
       if (selected) {
         this.clientId = selected.clientId;
-        this.unitType = selected.auditType;
+        this.unitType = entryTypeOf(selected);
         this.branchId = selected.branchId || 'company';
         await this.selectAudit(selected.id);
       }

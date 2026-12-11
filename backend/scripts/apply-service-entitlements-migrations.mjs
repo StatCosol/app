@@ -158,6 +158,8 @@ const serviceMigrationFiles = new Set([
   '20261210c_audit_report_qa_reviews.sql',
   // Physical audits: capture time/position on artifacts, site check-ins, voice notes.
   '20261212_statutory_entry_field_evidence.sql',
+  // Contractor audits use the statutory checklist: widens the unit-type check.
+  '20261211b_statutory_entry_contractor_unit_type.sql',
 ]);
 
 const config = {

@@ -1,6 +1,5 @@
 import { createHash } from 'crypto';
 import { operationalDate } from '../common/operational-date';
-import { AuditType } from '../common/enums';
 import {
   BadRequestException,
   ConflictException,
@@ -36,6 +35,7 @@ import {
   CATALOGUE_VERSION,
   ENTRY_CATEGORIES,
   ENTRY_TYPES,
+  entryTypeOf,
   MISSING_FACTORY_CATEGORIES,
   EntryItem,
   entryScore,
@@ -104,6 +104,7 @@ export class StatutoryAuditEntryService {
       categories: ENTRY_CATEGORIES.map((c) => ({
         name: c.name,
         count: c.items.length,
+        unitTypes: c.unitTypes || [],
       })),
       missingCategories: MISSING_FACTORY_CATEGORIES,
     };
@@ -194,12 +195,15 @@ export class StatutoryAuditEntryService {
   async configure(user: ReqUser, id: string, dto: ConfigureAuditEntryDto) {
     return this.ds.transaction(async (em) => {
       const audit = await this.audit(user, id, em, true);
-      if (audit.auditType !== AuditType.FACTORY || audit.contractorUserId)
-        throw new BadRequestException('This master is for Factory audits only');
+      const entryType = entryTypeOf(audit);
+      if (!entryType)
+        throw new BadRequestException(
+          'There is no statutory checklist for this type of audit',
+        );
       if (!['PHYSICAL', 'ONLINE'].includes(dto.auditMode))
         throw new BadRequestException('Choose Physical or Online/Virtual');
       if (
-        dto.unitType !== 'FACTORY' ||
+        dto.unitType !== entryType ||
         dto.scopeAcknowledged !== true ||
         !dto.auditeeName?.trim() ||
         !dto.categories?.length ||

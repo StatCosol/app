@@ -1,5 +1,8 @@
 import { auditChecklistEntries } from './audit-checklist-template.helpers';
-import { ENTRY_CATEGORIES } from './statutory-audit-entry.catalogue';
+import {
+  ENTRY_CATEGORIES,
+  entryTypeOf,
+} from './statutory-audit-entry.catalogue';
 import { Injectable, ForbiddenException } from '@nestjs/common';
 
 import { DataSource } from 'typeorm';
@@ -372,7 +375,7 @@ export class AuditActionDashboardService {
 
     const auditIds = rows.map((a: any) => a.auditId);
     const factoryAuditIds = rows
-      .filter((a: any) => a.auditType === 'FACTORY' && !a.contractorUserId)
+      .filter((a: any) => !!entryTypeOf(a))
       .map((a: any) => a.auditId);
 
     // Batch set-based reads across all assigned audits instead of N×8 per-audit queries.
@@ -576,8 +579,7 @@ export class AuditActionDashboardService {
       results.push(
         ...(await Promise.all(
           rows.slice(offset, offset + 6).map(async (a: any) => {
-            const factoryCatalogue =
-              a.auditType === 'FACTORY' && !a.contractorUserId;
+            const factoryCatalogue = !!entryTypeOf(a);
             const [listed, entries] = await Promise.all([
               this.documents.listDocumentsForAudit(user, a.auditId),
               getEntries(a),

@@ -408,7 +408,7 @@
         <div class="text-xs text-gray-500">
           Report tracking is synced from audit report status API.
         </div>
-        @if (audit.auditType === 'FACTORY') {
+        @if (hasStatutoryPoints(audit)) {
           <p class="mt-2"><a class="underline" [routerLink]="['/crm/audits', audit.id, 'points']" data-testid="statutory-points-link">Check statutory points and query the auditor</a></p>
         }
 

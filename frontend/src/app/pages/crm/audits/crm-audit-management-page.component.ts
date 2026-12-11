@@ -245,6 +245,13 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
     { value: 'YEARLY', label: 'Yearly' },
   ];
 
+  /** Audits recorded point by point: factory, shops, warehouse and any audit of a contractor. */
+  hasStatutoryPoints(audit: { auditType: string; contractorUserId?: string | null }): boolean {
+    return (
+      !!audit.contractorUserId ||
+      ['FACTORY', 'SHOPS_ESTABLISHMENT', 'WAREHOUSE', 'CONTRACTOR'].includes(audit.auditType)
+    );
+  }
   readonly auditTypes = [
     { value: 'CONTRACTOR', label: 'Contractor Audit' },
     { value: 'FACTORY', label: 'Factory Audit' },
