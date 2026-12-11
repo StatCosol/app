@@ -81,7 +81,19 @@ export class StatutoryAuditEntryService {
       relations: ['client', 'branch', 'contractorUser', 'assignedAuditor'],
       order: { createdAt: 'DESC' },
     });
+    const schedules = audits.length
+      ? await this.ds.manager.query(
+          `SELECT m.audit_id, p.id, p.title FROM audit_programme_members m
+       JOIN audits a ON a.id=m.audit_id
+       JOIN audit_programmes p ON p.id=m.programme_id AND p.client_id=a.client_id
+       WHERE a.assigned_auditor_id=$1 AND a.id=ANY($2::uuid[])`,
+          [user.userId, audits.map((a) => a.id)],
+        )
+      : [];
+    const byAudit = new Map(schedules.map((s: any) => [s.audit_id, s]));
     return audits.map((a) => ({
+      scheduleId: (byAudit.get(a.id) as any)?.id || null,
+      scheduleTitle: (byAudit.get(a.id) as any)?.title || null,
       id: a.id,
       auditCode: a.auditCode,
       clientId: a.clientId,
@@ -105,6 +117,7 @@ export class StatutoryAuditEntryService {
         name: c.name,
         count: c.items.length,
         unitTypes: c.unitTypes || [],
+        provenance: c.provenance,
       })),
       missingCategories: MISSING_FACTORY_CATEGORIES,
     };

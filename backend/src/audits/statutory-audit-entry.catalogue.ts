@@ -20,13 +20,24 @@ export interface EntryCategory {
   name: string;
   /** Audit types this category was written for. Every category stays selectable for any audit. */
   unitTypes?: string[];
+  provenance?: 'SUPPLIED' | 'INTERNAL_DRAFT';
   items: EntryItem[];
 }
 export const CATALOGUE_VERSION = 'factory-exports-2026-11-04-v1';
 export const ENTRY_CATEGORIES: EntryCategory[] = [
-  ...FACTORY_CATEGORIES.map((c) => ({ ...c, unitTypes: ['FACTORY'] })),
-  ...FACTORY_DRAFTED_CATEGORIES,
-  ...ESTABLISHMENT_CATEGORIES,
+  ...FACTORY_CATEGORIES.map((c) => ({
+    ...c,
+    unitTypes: ['FACTORY'],
+    provenance: 'SUPPLIED' as const,
+  })),
+  ...FACTORY_DRAFTED_CATEGORIES.map((c) => ({
+    ...c,
+    provenance: 'INTERNAL_DRAFT' as const,
+  })),
+  ...ESTABLISHMENT_CATEGORIES.map((c) => ({
+    ...c,
+    provenance: 'INTERNAL_DRAFT' as const,
+  })),
 ];
 /** Factory categories named in the supplied index with no checklist yet. None remain. */
 export const MISSING_FACTORY_CATEGORIES: string[] = [];

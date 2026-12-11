@@ -35,57 +35,37 @@
     </section>
   }
   <section class="filters" aria-label="Audit selection">
-    <label
-      >Company<select
-        [ngModel]="clientId"
-        (ngModelChange)="changeContext('clientId', $event)"
-        [disabled]="busy || loading"
-      >
-        <option value="">Select company</option>
-        @for (c of clients; track c.id) {
-          <option [value]="c.id">{{ c.name }}</option>
-        }
-      </select></label
-    >
-    <label
-      >Unit type<select
-        [ngModel]="unitType"
-        (ngModelChange)="changeContext('unitType', $event)"
-        [disabled]="busy || loading"
-      >
-        @for (t of types; track t.value) {
-          <option [value]="t.value">{{ t.label }}</option>
-        }
-      </select></label
-    >
-    <label
-      >Unit<select
-        [ngModel]="branchId"
-        (ngModelChange)="changeContext('branchId', $event)"
-        [disabled]="busy || !clientId || !units.length"
-      >
-        <option value="">
-          {{ clientId && supported && !units.length ? 'No ' + unitTypeLabel.toLowerCase() + ' units assigned' : 'Select unit' }}
-        </option>
-        @for (u of units; track u.id) {
-          <option [value]="u.id">{{ u.name }}</option>
-        }
-      </select></label
-    >
-    <label
-      >Audit<select
-        [ngModel]="auditId"
-        (ngModelChange)="selectAudit($event)"
-        [disabled]="busy || !branchId || !audits.length"
-      >
-        <option value="">Select audit</option>
-        @for (a of audits; track a.id) {
-          <option [value]="a.id">{{ auditOption(a) }}</option>
-        }
-      </select></label
-    >
+    <label>1. Client<select [ngModel]="clientId" (ngModelChange)="changeContext('clientId', $event)" [disabled]="busy || loading">
+      <option value="">Select client</option>
+      @for (c of clients; track c.id) { <option [value]="c.id">{{ c.name }}</option> }
+    </select></label>
+    <label>2. Schedule<select [ngModel]="scheduleId" (ngModelChange)="changeContext('scheduleId', $event)" [disabled]="busy || loading || !clientId">
+      <option value="">Select schedule</option>
+      @for (s of schedules; track s.id) { <option [value]="s.id">{{ s.name }}</option> }
+    </select></label>
+    <label>3. Branch<select [ngModel]="branchId" (ngModelChange)="changeContext('branchId', $event)" [disabled]="busy || loading || !scheduleId">
+      <option value="">Select branch</option>
+      @for (u of units; track u.id) { <option [value]="u.id">{{ u.name }}</option> }
+    </select></label>
+    <label>4. Audit type<select [ngModel]="unitType" (ngModelChange)="changeContext('unitType', $event)" [disabled]="busy || loading || !branchId">
+      <option value="">Select audit type</option>
+      @for (t of availableTypes; track t.value) { <option [value]="t.value">{{ t.label }}</option> }
+    </select></label>
+    <label>5. Audit / contractor<select [ngModel]="auditId" (ngModelChange)="selectAudit($event)" [disabled]="busy || loading || !unitType || !audits.length">
+      <option value="">Select audit</option>
+      @for (a of audits; track a.id) { <option [value]="a.id">{{ auditOption(a) }}</option> }
+    </select></label>
   </section>
-  @if (!supported && !loading) {
+  @if (scheduleId === 'UNASSIGNED') {
+    <p class="notice">These existing audits have no confirmed parent schedule. CRM must allocate them; their saved work remains available.</p>
+  }
+  @if (draftScopeCategories.length) {
+    <p class="notice" role="status"><strong>Draft checklist content:</strong>
+      @for (c of draftScopeCategories; track c.name) { <span>{{ categoryLabel(c.name) }}; </span> }
+      These categories were drafted internally and require compliance-team review. They are not verified statutory masters.
+    </p>
+  }
+  @if (unitType && !supported && !loading) {
     <section class="notice">
       <h2>Checklist source pending</h2>
       <p>
@@ -169,6 +149,7 @@
                     [checked]="scope.includes(c.name)"
                     (change)="toggleScope(c.name, $any($event.target).checked)"
                   />{{ categoryLabel(c.name) }}
+                  <small class="checklist-source">{{ categoryProvenance(c.name) }}</small>
                   @if (suitsType(c)) { <em data-testid="suits-type">(for this audit type)</em> }
                   <span>{{ c.count }}</span></label
                 >
@@ -287,6 +268,7 @@
                     [disabled]="busy || categoriesWithWork.has(c.name)"
                     (change)="toggleScopeEdit(c.name, $any($event.target).checked)"
                   />{{ categoryLabel(c.name) }}
+                  <small class="checklist-source">{{ categoryProvenance(c.name) }}</small>
                   @if (categoriesWithWork.has(c.name)) { <em>(work recorded)</em> }
                   <span>{{ c.count }}</span></label
                 >
@@ -414,6 +396,7 @@
             <div>
               <p class="eyebrow">{{ categoryLabel(p.category) }} · POINT {{ p.serial }}</p>
               <h2>{{ p.description }}</h2>
+            <small class="checklist-source">{{ categoryProvenance(p.category) }}</small>
             </div>
             <span class="risk">{{ p.riskType }} · {{ p.maxMarks }} marks</span>
           </header>

@@ -32,7 +32,8 @@ describe('Statutory audit entry by audit type', () => {
     audit('p1', 'PAYROLL'),
   ];
   const context = (unitType: string) => {
-    const c: any = { assignments, clientId: 'client', unitType, branchId: 'branch', label: (v: string) => v };
+    const c: any = { assignments, scheduleId: 'UNASSIGNED', clientId: 'client', unitType, branchId: 'branch', label: (v: string) => v };
+    Object.defineProperty(c, 'scheduleAssignments', { get: () => get(c, 'scheduleAssignments') });
     Object.defineProperty(c, 'typeAssignments', { get: () => get(c, 'typeAssignments') });
     return c;
   };
