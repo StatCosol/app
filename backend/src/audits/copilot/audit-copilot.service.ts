@@ -155,7 +155,7 @@ export class AuditCopilotService {
     const end = periodEnd(audit.periodCode, audit.periodYear);
     let rows = open.map((item) => ruleSuggestion(item, docs, end));
     let model = 'rules';
-    let source = 'RULES';
+    const aiModels = new Map<string, string>();
     // AI is switched on but gave nothing back: the auditor is told, instead
     // of reading "AI is not configured" over rule-only suggestions.
     let aiFailed = false;
@@ -191,11 +191,12 @@ export class AuditCopilotService {
         docs,
         input,
         contents,
+        aiModels,
       );
       if (refined) {
         rows = refined.rows;
         model = refined.model;
-        source = 'AI';
+        aiFailed = aiModels.size !== rows.length;
       } else {
         aiFailed = true;
       }
@@ -229,7 +230,7 @@ export class AuditCopilotService {
                     : r.documents,
                 itemLabel: r.itemLabel,
                 mode: input.mode || 'ONLINE',
-                aiFailed,
+                aiFailed: aiFailed && !aiModels.has(r.itemId),
                 mappedEvidenceToken:
                   input.mode === 'OFFLINE'
                     ? ''
@@ -246,8 +247,8 @@ export class AuditCopilotService {
                     .map((id) => [id, contents.get(id)!.hash]),
                 ),
               },
-              model,
-              source,
+              model: aiModels.get(r.itemId) ?? 'rules',
+              source: aiModels.has(r.itemId) ? 'AI' : 'RULES',
               evidenceRevision: byId.get(r.itemId)?.evidenceRevision ?? 0,
               outcome: 'PENDING',
               createdBy,
@@ -258,12 +259,13 @@ export class AuditCopilotService {
     return {
       auditId,
       model,
-      aiEnabled: source === 'AI',
+      aiEnabled: aiModels.size > 0,
       aiFailed,
       skippedDecided: items.length - open.length,
       suggestions: saved.map((s) => ({
         id: s.id,
         itemId: s.itemId,
+        source: s.source,
         itemLabel: s.suggestion.itemLabel,
         verdict: s.verdict,
         reason: s.suggestion.reason,
@@ -362,7 +364,8 @@ export class AuditCopilotService {
     rows: ChecklistSuggestion[],
     docs: CopilotDocument[],
     input: CopilotChecklistDto = {},
-    contents = new Map<string, ReadAuditEvidence>(),
+    contents: Map<string, ReadAuditEvidence>,
+    aiModels: Map<string, string>,
   ): Promise<{ rows: ChecklistSuggestion[]; model: string } | null> {
     const out = new Map(rows.map((r) => [r.itemId, r]));
     let model: string | null = null;
@@ -443,13 +446,18 @@ export class AuditCopilotService {
           { images },
         )
         .catch(() => null);
-      if (!result) return model ? { rows: [...out.values()], model } : null;
-      model = result.model;
+      if (!result) break;
       try {
         const parsed = JSON.parse(result.content);
         for (const row of Array.isArray(parsed?.items) ? parsed.items : []) {
-          const current = out.get(String(row?.itemId));
-          if (!current) continue;
+          const current = batch.find((r) => r.itemId === row?.itemId);
+          if (
+            !current ||
+            aiModels.has(current.itemId) ||
+            typeof row.reason !== 'string' ||
+            !row.reason.trim()
+          )
+            continue;
           const verdict = String(row.verdict || '').toUpperCase();
           if (!COPILOT_VERDICTS.includes(verdict as CopilotVerdict)) continue;
           // With nothing on file, or only files nobody has reviewed, the
@@ -469,6 +477,8 @@ export class AuditCopilotService {
           const reason = String(row.reason || '')
             .trim()
             .slice(0, 300);
+          model = result.model;
+          aiModels.set(current.itemId, result.model);
           out.set(current.itemId, {
             ...current,
             verdict: verdict as CopilotVerdict,

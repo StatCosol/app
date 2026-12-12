@@ -68,6 +68,9 @@ interface Row extends CopilotChecklistSuggestion {
                 <label class="copilot__pick"><input type="checkbox" [(ngModel)]="row.selected" [attr.aria-label]="'Select ' + row.itemLabel" /> <strong>{{ row.itemLabel }}</strong></label>
                 <span class="copilot__badge" [attr.data-verdict]="row.verdict">Suggested: {{ label(row.verdict) }}</span>
               </div>
+              @if (row.source) {
+                <small>{{ row.source === 'AI' ? 'AI draft' : 'Rule-based suggestion' }}</small>
+              }
               <p class="copilot__reason">{{ row.reason }}</p>
               <p class="copilot__docs">
                 Relied on:
@@ -156,9 +159,10 @@ export class AuditCopilotPanelComponent implements OnChanges, OnDestroy {
   get metaLine(): string {
     const m = this.meta;
     if (!m) return '';
+    if (m.aiEnabled && m.aiFailed) return 'Some points have rule-based suggestions because AI did not return a usable draft. Check each source before accepting.';
     if (m.aiEnabled) return 'Model: ' + m.model;
     return m.aiFailed
-      ? 'The AI service did not answer, so these suggestions come from the fixed rules only. Try Refresh later.'
+      ? 'AI returned no usable drafts. These suggestions use rules only. Review the evidence or refresh to retry.'
       : 'AI is not configured — rule-based suggestions from document metadata.';
   }
 

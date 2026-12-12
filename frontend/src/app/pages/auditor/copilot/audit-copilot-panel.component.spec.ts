@@ -8,6 +8,10 @@ function setup() {
   c.auditId='test-audit';return {c,api,request};
 }
 describe('AI draft scope and human review',()=>{
+  it('discloses a partial fallback when only some points have AI drafts',()=>{
+    const t=setup();t.c.meta={model:'test',aiEnabled:true,aiFailed:true,skippedDecided:0};
+    expect(t.c.metaLine).toContain('rule-based');
+  });
   it('passes the offline brief and does not save decisions when generating',()=>{
     const t=setup();t.c.mode='OFFLINE';t.c.brief='Emergency exit inspected';t.c.suggest();
     expect(t.api.suggestChecklist).toHaveBeenCalledWith('test-audit',{mode:'OFFLINE',brief:'Emergency exit inspected'});
