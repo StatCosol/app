@@ -1,3 +1,4 @@
+import { actualAuditSql } from '../common/actual-records';
 import {
   BadRequestException,
   ConflictException,
@@ -24,6 +25,8 @@ export const QA_VERDICTS = [
 export type QaVerdict = (typeof QA_VERDICTS)[number];
 
 export interface QaReviewInput {
+  versionNo?: number;
+  expectedStatus?: string;
   citationAccuracy: number;
   evidenceClarity: number;
   briefProfessionalism: number;
@@ -32,20 +35,11 @@ export interface QaReviewInput {
   note?: string;
 }
 
-/**
- * Published reports of the given clients, each with the reason it is in the
- * CCO's sample and the review already recorded for it, if any. A report is
- * sampled when its audit has a high or critical observation, raised several
- * non-compliances, is among its auditor's first reports, or falls in the
- * random share. The random share is taken from the report id, so the same
- * report is in or out every time the queue is read.
- */
-export function reportQaQueue(db: Db, clientIds: string[]) {
-  if (!clientIds.length) return Promise.resolve([]);
-  return db.query(
-    `WITH published AS (
+// One sampling rule for queue, scorecard and both release paths. A targeted
+// lookup never depends on queue pagination or the published-history window.
+const sampleSql = `WITH published AS (
        SELECT r.id AS report_id, r.audit_id, COALESCE(r.version_no, 1) AS version_no,
-              r.published_date, r.blended_score,
+              r.published_date, r.approved_date, r.status, r.held_at,
               a.audit_code, a.audit_type, a.period_code, a.client_id, a.branch_id,
               a.assigned_auditor_id, a.contractor_user_id,
               row_number() OVER (
@@ -54,47 +48,82 @@ export function reportQaQueue(db: Db, clientIds: string[]) {
               ) AS auditor_report_no
          FROM audit_reports r
          JOIN audits a ON a.id = r.audit_id
-        WHERE r.status = 'PUBLISHED'
+        WHERE r.status IN ('APPROVED','PUBLISHED') AND ${actualAuditSql('a')}
      ), scored AS (
        SELECT p.*,
               (SELECT count(*)::int FROM audit_non_compliances nc WHERE nc.audit_id = p.audit_id) AS nc_count,
               EXISTS (SELECT 1 FROM audit_observations o WHERE o.audit_id = p.audit_id AND upper(o.risk) IN ('HIGH','CRITICAL')) AS high_risk,
-              (abs(hashtext(p.report_id::text)) % 100) < $2 AS random_pick
+              (abs(hashtext(p.report_id::text)::bigint) % 100) < $2 AS random_pick
          FROM published p
-        WHERE p.client_id = ANY($1::uuid[])
-          AND p.published_date >= (CURRENT_DATE - $5::int)
-     )
+        WHERE ($1::uuid[] IS NULL OR p.client_id = ANY($1::uuid[])) AND ($6::uuid IS NULL OR p.report_id=$6)
+          AND (p.status='APPROVED' OR p.published_date >= (CURRENT_DATE - $5::int))
+     ),
+ candidates AS (
+ SELECT s.*, q.id AS review_id, q.verdict, q.note,
+ COALESCE(q.sample_reason, CASE
+ WHEN EXISTS (SELECT 1 FROM audit_report_qa_reviews prior_review
+              WHERE prior_review.report_id=s.report_id AND prior_review.version_no<s.version_no
+                AND prior_review.verdict='RECALL_REQUESTED') THEN 'CORRECTION'
+ WHEN s.high_risk THEN 'HIGH_RISK'
+ WHEN s.nc_count >= $3 THEN 'MANY_NCS'
+ WHEN (s.status='PUBLISHED' AND s.auditor_report_no <= $4) OR
+ (s.status='APPROVED' AND (SELECT count(*) FROM published prior WHERE prior.assigned_auditor_id=s.assigned_auditor_id AND prior.status='PUBLISHED' AND prior.published_date < COALESCE(s.approved_date,CURRENT_DATE)) < $4) THEN 'NEW_AUDITOR'
+ WHEN s.random_pick THEN 'RANDOM' END) AS reason
+ FROM scored s LEFT JOIN audit_report_qa_reviews q
+ ON q.report_id=s.report_id AND q.version_no=s.version_no
+ )`;
+const sampleArgs = (ids: string[] | null, reportId: string | null) => [
+  ids,
+  QA_RANDOM_PERCENT,
+  QA_NC_THRESHOLD,
+  QA_NEW_AUDITOR_REPORTS,
+  QA_WINDOW_DAYS,
+  reportId,
+];
+
+export async function publicationQa(db: Db, reportId: string) {
+  const [row] = await db.query(
+    `${sampleSql} SELECT reason, verdict, note FROM candidates WHERE status='APPROVED' AND reason IS NOT NULL`,
+    sampleArgs(null, reportId),
+  );
+  if (!row?.reason) return null;
+  return {
+    reason: row.reason,
+    verdict: row.verdict,
+    note: row.note,
+    blocked: !['BENCHMARK', 'COACHING_NOTE'].includes(row.verdict),
+  };
+}
+
+export function reportQaQueue(
+  db: Db,
+  clientIds: string[],
+  reportId: string | null = null,
+) {
+  if (!clientIds.length) return Promise.resolve([]);
+  return db.query(
+    `${sampleSql}
      SELECT s.report_id AS "reportId", s.audit_id AS "auditId", s.version_no AS "versionNo",
-            s.published_date AS "publishedDate", s.blended_score AS "score",
+            s.published_date AS "publishedDate", r.blended_score AS "score",
             s.audit_code AS "auditCode", s.audit_type AS "auditType", s.period_code AS "periodCode",
             s.client_id AS "clientId", c.client_name AS "clientName", b.branchname AS "branchName",
             au.name AS "auditorName", v.name AS "contractorName",
             s.nc_count AS "ncCount", s.high_risk AS "highRisk",
-            CASE WHEN s.high_risk THEN 'HIGH_RISK'
-                 WHEN s.nc_count >= $3 THEN 'MANY_NCS'
-                 WHEN s.auditor_report_no <= $4 THEN 'NEW_AUDITOR'
-                 ELSE 'RANDOM' END AS "sampleReason",
+            s.reason AS "sampleReason", s.status, s.approved_date AS "approvedDate", s.held_at AS "heldAt",
             q.id AS "reviewId", q.verdict, q.note, q.reviewed_at AS "reviewedAt",
             q.citation_accuracy AS "citationAccuracy", q.evidence_clarity AS "evidenceClarity",
             q.brief_professionalism AS "briefProfessionalism", q.ai_override_accuracy AS "aiOverrideAccuracy",
             rv.name AS "reviewedByName"
-       FROM scored s
+       FROM candidates s JOIN audit_reports r ON r.id=s.report_id
        LEFT JOIN clients c ON c.id = s.client_id
        LEFT JOIN client_branches b ON b.id = s.branch_id
        LEFT JOIN users au ON au.id = s.assigned_auditor_id
        LEFT JOIN users v ON v.id = s.contractor_user_id
        LEFT JOIN audit_report_qa_reviews q ON q.report_id = s.report_id AND q.version_no = s.version_no
        LEFT JOIN users rv ON rv.id = q.reviewed_by
-      WHERE s.high_risk OR s.nc_count >= $3 OR s.auditor_report_no <= $4 OR s.random_pick OR q.id IS NOT NULL
-      ORDER BY (q.id IS NULL) DESC, s.high_risk DESC, s.published_date DESC, s.report_id
-      LIMIT 500`,
-    [
-      clientIds,
-      QA_RANDOM_PERCENT,
-      QA_NC_THRESHOLD,
-      QA_NEW_AUDITOR_REPORTS,
-      QA_WINDOW_DAYS,
-    ],
+      WHERE s.reason IS NOT NULL
+      ORDER BY (s.status='APPROVED' AND q.id IS NULL) DESC, (q.id IS NULL) DESC, s.high_risk DESC, s.published_date DESC, s.report_id`,
+    sampleArgs(clientIds, reportId),
   );
 }
 
@@ -108,7 +137,7 @@ const rating = (value: unknown, label: string): number => {
   return value as number;
 };
 
-/** Validate and store a CCO's review of one published report. */
+/** Validate and store a CCO's review of one approved or published report. */
 export async function recordReportQa(
   db: Db,
   reviewer: { userId: string; roleCode: string },
@@ -141,22 +170,32 @@ export async function recordReportQa(
       'Explain what to improve or why the report should be recalled (at least 10 characters)',
     );
   const [report] = await db.query(
-    `SELECT r.id, r.audit_id, r.status, COALESCE(r.version_no, 1) AS version_no,
+    `SELECT r.id, r.audit_id, r.status, r.held_at, COALESCE(r.version_no, 1) AS version_no,
             a.client_id, a.branch_id, a.audit_code, a.assigned_auditor_id,
             c.assigned_crm_id
        FROM audit_reports r
        JOIN audits a ON a.id = r.audit_id
        LEFT JOIN clients c ON c.id = a.client_id
-      WHERE r.id = $1`,
+      WHERE r.id = $1 FOR UPDATE OF r`,
     [reportId],
   );
   if (!report) throw new NotFoundException('Report not found');
   if (!allowedClientIds.includes(report.client_id))
     throw new ForbiddenException('Client not in CCO scope');
-  if (report.status !== 'PUBLISHED')
-    throw new BadRequestException('Only a published report can be reviewed');
-  const queue = await reportQaQueue(db, [report.client_id]);
-  const queued = queue.find((row: any) => row.reportId === report.id);
+  if (!['APPROVED', 'PUBLISHED'].includes(report.status) || report.held_at)
+    throw new BadRequestException(
+      'Release the hold or reload the approved or published report.',
+    );
+  if (
+    (report.status === 'APPROVED' && input.expectedStatus !== 'APPROVED') ||
+    (input.expectedStatus && input.expectedStatus !== report.status) ||
+    ((report.status === 'APPROVED' || input.versionNo !== undefined) &&
+      input.versionNo !== report.version_no)
+  )
+    throw new ConflictException('Report changed. Reload before reviewing.');
+  const [queued] = await reportQaQueue(db, [report.client_id], report.id);
+  if (!queued)
+    throw new ConflictException('This report is outside the review sample.');
   const inserted = await db.query(
     `INSERT INTO audit_report_qa_reviews(report_id,audit_id,client_id,version_no,citation_accuracy,evidence_clarity,brief_professionalism,ai_override_accuracy,verdict,note,sample_reason,reviewed_by)
      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
@@ -187,6 +226,7 @@ export async function recordReportQa(
     note,
     scores: { citation, evidence, brief, aiOverride },
     report: {
+      beforePublication: report.status === 'APPROVED',
       id: report.id as string,
       auditId: report.audit_id as string,
       auditCode: (report.audit_code as string) || null,
@@ -203,19 +243,26 @@ export function qaNotice(result: Awaited<ReturnType<typeof recordReportQa>>) {
   const ref = result.report.auditCode
     ? `audit ${result.report.auditCode}`
     : 'an audit';
+  const pre = result.report.beforePublication;
   const heading =
     result.verdict === 'BENCHMARK'
       ? `Report for ${ref} marked as a benchmark`
       : result.verdict === 'COACHING_NOTE'
         ? `Coaching note on the report for ${ref}`
-        : `Recall requested for the report for ${ref}`;
+        : pre
+          ? `Correction required before publishing ${ref}`
+          : `Recall requested for the report for ${ref}`;
   const s = result.scores;
   const lines = [
-    result.verdict === 'BENCHMARK'
-      ? 'The CCO reviewed this published report and marked it as a good example.'
-      : result.verdict === 'COACHING_NOTE'
-        ? 'The CCO reviewed this published report and left a note. The report stays published.'
-        : 'The CCO reviewed this published report and asks for it to be recalled and corrected. CRM: recall the report from the audit, then return it to the auditor.',
+    pre
+      ? result.verdict === 'RECALL_REQUESTED'
+        ? 'Publication blocked. CRM must return the report for correction and submit the revision for review.'
+        : 'CCO verification complete. CRM can now publish the report.'
+      : result.verdict === 'BENCHMARK'
+        ? 'The CCO reviewed this published report and marked it as a good example.'
+        : result.verdict === 'COACHING_NOTE'
+          ? 'The CCO reviewed this published report and left a note. The report stays published.'
+          : 'The CCO reviewed this published report and asks for it to be recalled and corrected. CRM: recall the report from the audit, then return it to the auditor.',
     `Scores (1 to 5): statutory citations ${s.citation}, evidence clarity ${s.evidence}, wording of findings ${s.brief}` +
       (s.aiOverride == null ? '.' : `, AI overrides ${s.aiOverride}.`),
     result.note ? `Note: ${result.note}` : '',
@@ -245,6 +292,10 @@ export async function reportQaDetail(
   if (!row) throw new NotFoundException('Report not found');
   if (!allowedClientIds.includes(row.clientId))
     throw new ForbiddenException('Client not in CCO scope');
+  if (!['APPROVED', 'PUBLISHED'].includes(row.status))
+    throw new BadRequestException('Report is no longer ready for review.');
+  if (row.status === 'APPROVED' && !(await publicationQa(db, reportId)))
+    throw new ForbiddenException('Outside the CCO sample');
   // The published report prints only the observations the auditor selected
   // (all of them when none were picked). The CCO judges that same list, so
   // the rule here is the one issued-report.ts renders with.

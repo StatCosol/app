@@ -82,10 +82,10 @@ describe('CCO report quality review', () => {
     await expect(
       recordReportQa(db, cco, 'report-1', input, ['other-client']),
     ).rejects.toBeInstanceOf(ForbiddenException);
-    report.status = 'APPROVED';
+    report.status = 'SUBMITTED';
     await expect(
       recordReportQa(db, cco, 'report-1', input, ['client-1']),
-    ).rejects.toThrow('Only a published report');
+    ).rejects.toThrow('Release the hold');
     report.status = 'PUBLISHED';
     inserted = [];
     await expect(
@@ -100,6 +100,26 @@ describe('CCO report quality review', () => {
         ['client-1'],
       ),
     ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+  it('binds a pre-release correction to the approved revision', async () => {
+    report.status = 'APPROVED';
+    const save = (versionNo: number) =>
+      recordReportQa(
+        db,
+        cco,
+        report.id,
+        {
+          ...input,
+          versionNo,
+          expectedStatus: 'APPROVED',
+          verdict: 'RECALL_REQUESTED',
+        },
+        ['client-1'],
+      );
+    await expect(save(1)).rejects.toThrow('Report changed');
+    expect(qaNotice(await save(2)).message).toContain('Publication blocked');
+    report.held_at = 'held';
+    await expect(save(2)).rejects.toThrow('Release the hold');
   });
   it('needs every rating, and a reason for anything but a benchmark', async () => {
     const attempt = (change: any) =>
@@ -148,6 +168,7 @@ describe('CCO report quality review', () => {
                 reportId: 'report-1',
                 auditId: 'audit-1',
                 clientId: 'client-1',
+                status: 'PUBLISHED',
                 selectedObservationIds: selected,
               },
             ]

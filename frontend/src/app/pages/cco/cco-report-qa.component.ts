@@ -18,6 +18,7 @@ interface Scorecard {
 }
 
 const REASONS: Record<string, string> = {
+  CORRECTION: 'Recheck after requested corrections',
   HIGH_RISK: 'High or critical finding',
   MANY_NCS: 'Several non-compliances',
   NEW_AUDITOR: "One of this auditor's first reports",
@@ -89,7 +90,12 @@ export class CcoReportQaComponent implements OnInit, OnDestroy {
     this.card = this.blank();
     this.detailLoading = true;
     this.api.ccoReportQaDetail(row.reportId).pipe(takeUntil(this.destroy$), finalize(() => { this.detailLoading = false; this.cdr.markForCheck(); })).subscribe({
-      next: (detail) => { if (this.openId === row.reportId) this.detail = detail; },
+      next: (detail) => { if (this.openId !== row.reportId) return;
+        if (row.status && (row.status !== detail.status || row.versionNo !== detail.versionNo)) {
+          this.detailError = 'Report changed. Reload the queue before reviewing.';
+          return;
+        }
+        this.detail = detail; },
       error: (e) => { this.detailError = describeApiError(e, 'Unable to open this report.'); },
     });
   }
@@ -104,12 +110,13 @@ export class CcoReportQaComponent implements OnInit, OnDestroy {
   }
 
   save(row: any) {
-    if (this.busy || row.reviewId || this.missing) return;
+    if (this.busy || row.reviewId || row.heldAt || this.missing) return;
     this.busy = true;
     this.error = '';
     this.message = '';
     const c = this.card;
     this.api.ccoReviewReport(row.reportId, {
+      versionNo: this.detail?.versionNo ?? row.versionNo, expectedStatus: this.detail?.status ?? row.status,
       citationAccuracy: c.citationAccuracy, evidenceClarity: c.evidenceClarity, briefProfessionalism: c.briefProfessionalism,
       aiOverrideAccuracy: c.aiOverrideAccuracy, verdict: c.verdict, note: c.note.trim(),
     }).pipe(takeUntil(this.destroy$), finalize(() => { this.busy = false; this.cdr.markForCheck(); })).subscribe({

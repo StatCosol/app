@@ -431,10 +431,16 @@
             (click)="approveReport()" title="Approve" aria-label="Approve" data-action-label="Approve" data-action-icon="check-circle"><ui-icon name="check-circle" [size]="20" /></button>
 }
           @if (latestReportStatus?.status === 'APPROVED') {
+@if (latestReportStatus?.publicationQa; as qa) {
+  <div class="break-words" role="status">
+    <strong>{{ qa.blocked ? (qa.verdict ? 'CCO requested corrections. Send back to the auditor.' : 'Awaiting CCO sample review before publication.') : 'CCO review complete.' }}</strong>
+    @if (qa.note) { <p class="whitespace-pre-wrap">{{ qa.note }}</p> }
+  </div>
+}
 <button type="button"
             class="compact-action status-action-btn status-action-btn--primary"
            
-            [disabled]="governanceBusy || latestReportStatus?.held"
+            [disabled]="governanceBusy || latestReportStatus?.held || latestReportStatus?.publicationQa?.blocked"
             (click)="publishReport()" title="Publish" aria-label="Publish" data-action-label="Publish" data-action-icon="send"><ui-icon name="send" [size]="20" /></button>
 }
           @if (!['COMPLETED','CLOSED','CANCELLED'].includes(audit.status) && (latestReportStatus?.status === 'SUBMITTED' || latestReportStatus?.status === 'APPROVED')) {

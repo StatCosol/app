@@ -54,6 +54,19 @@ describe('CCO report quality review', () => {
     expect(t.c.missing).toBe('');
   });
 
+  it('shows the approved stage and binds a correction to its revision',()=>{
+    const t=setup();
+    const row={...pending,status:'APPROVED',versionNo:3,approvedDate:'2099-11-19'};
+    t.c.rows=[row];
+    t.api.ccoReportQaDetail.mockReturnValueOnce(of({...detail,status:'APPROVED',versionNo:3}));
+    t.c.toggle(row);
+    t.fixture.detectChanges();
+    expect(t.el.textContent).toContain('Awaiting CCO verification');
+    expect(t.el.textContent).toContain('Request corrections');
+    Object.assign(t.c.card,{citationAccuracy:3,evidenceClarity:4,briefProfessionalism:4,verdict:'RECALL_REQUESTED',note:'Correct the cited law.'});
+    t.c.save(row);
+    expect(t.api.ccoReviewReport).toHaveBeenCalledWith('r1',expect.objectContaining({expectedStatus:'APPROVED',versionNo:3}));
+  });
   it('saves once, says who was told and reloads', () => {
     const t = setup();
     t.c.toggle(pending);
@@ -63,7 +76,7 @@ describe('CCO report quality review', () => {
     t.c.save(pending);
     t.c.save(pending);
     expect(t.api.ccoReviewReport).toHaveBeenCalledTimes(1);
-    expect(t.api.ccoReviewReport).toHaveBeenCalledWith('r1', { citationAccuracy: 3, evidenceClarity: 4, briefProfessionalism: 4, aiOverrideAccuracy: null, verdict: 'COACHING_NOTE', note: 'TEST ONLY cite the rule.' });
+    expect(t.api.ccoReviewReport).toHaveBeenCalledWith('r1', { expectedStatus:undefined,versionNo:1,citationAccuracy: 3, evidenceClarity: 4, briefProfessionalism: 4, aiOverrideAccuracy: null, verdict: 'COACHING_NOTE', note: 'TEST ONLY cite the rule.' });
     wait.next({ notified: 2 });
     wait.complete();
     expect(t.c.message).toContain('auditor and CRM have been told');

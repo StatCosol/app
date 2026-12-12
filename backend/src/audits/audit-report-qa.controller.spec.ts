@@ -38,7 +38,11 @@ describe('CCO report review notices', () => {
       }),
     };
     const scope = { getCcoClientIds: jest.fn(async () => ['client-1']) };
-    controller = new (AuditReportQaController as any)({}, scope, notifications);
+    controller = new (AuditReportQaController as any)(
+      { transaction: (fn: any) => fn({}) },
+      scope,
+      notifications,
+    );
     (controller as any).logger = { warn: jest.fn() };
   });
   afterEach(() => jest.restoreAllMocks());
