@@ -11,6 +11,7 @@ export interface CopilotDocumentRef {
 }
 
 export interface CopilotChecklistSuggestion {
+  source?: 'AI' | 'RULES';
   id: string;
   itemId: string;
   itemLabel: string;
@@ -24,7 +25,7 @@ export interface CopilotChecklistResult {
   auditId: string;
   model: string;
   aiEnabled: boolean;
-  /** AI is switched on but did not answer; the suggestions are rules only. */
+  /** At least one point fell back to rules during AI scrutiny. */
   aiFailed?: boolean;
   skippedDecided: number;
   suggestions: CopilotChecklistSuggestion[];

@@ -528,6 +528,56 @@ describe('AuditCopilotService checklist pre-fill', () => {
     expect(res.suggestions).toHaveLength(2);
   });
 
+  it.each(['ONLINE', 'OFFLINE'] as const)(
+    'keeps malformed %s responses out of AI results',
+    async (mode) => {
+      const t = setup({}, true);
+      t.aiCore.completeWithTracking.mockResolvedValue({
+        model: 'test',
+        content: 'malformed',
+      });
+      const res = await t.service.suggestChecklist(AUDITOR, AUDIT_ID, {
+        mode,
+        brief: 'Site visit',
+      });
+      expect(res).toMatchObject({
+        aiEnabled: false,
+        aiFailed: true,
+        model: 'rules',
+      });
+      expect(t.repo.rows[0].source).toBe('RULES');
+      expect(t.fieldwork.review).not.toHaveBeenCalled();
+    },
+  );
+
+  it('keeps AI decisions within the batch and identifies each fallback', async () => {
+    const t = setup(
+      { items: Array.from({ length: 61 }, (_, i) => itemRow({ id: 'p' + i })) },
+      true,
+    );
+    const answer = { verdict: 'NON_COMPLIED', reason: 'Missing entry' };
+    t.aiCore.completeWithTracking
+      .mockResolvedValueOnce({
+        model: 'test',
+        content: JSON.stringify({
+          items: [
+            { ...answer, itemId: 'p0' },
+            { ...answer, itemId: 'p60' },
+          ],
+        }),
+      })
+      .mockResolvedValueOnce(null);
+    const res = await t.service.suggestChecklist(AUDITOR, AUDIT_ID);
+    expect(res).toMatchObject({ aiEnabled: true, aiFailed: true });
+    expect(res.suggestions[0]).toMatchObject({
+      source: 'AI',
+      reason: 'Missing entry',
+    });
+    expect(res.suggestions[60]).toMatchObject({ source: 'RULES' });
+    expect(res.suggestions[60].reason).not.toBe('Missing entry');
+    expect(t.repo.rows[60]).toMatchObject({ source: 'RULES', model: 'rules' });
+  });
+
   it('falls back to rules when AI is configured but the call fails', async () => {
     const { service, aiCore } = setup({}, true);
     aiCore.completeWithTracking.mockResolvedValue(null);
@@ -561,7 +611,7 @@ describe('AuditCopilotService checklist pre-fill', () => {
       }),
     });
     const res = await service.suggestChecklist(AUDITOR, AUDIT_ID);
-    expect(res.aiEnabled).toBe(true);
+    expect(res).toMatchObject({ aiEnabled: false, aiFailed: true });
     expect(res.suggestions[0].verdict).toBe('NEEDS_EVIDENCE');
   });
 

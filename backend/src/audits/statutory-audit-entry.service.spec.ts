@@ -796,6 +796,33 @@ describe('Statutory audit entry', () => {
     };
     beforeEach(() => readContent.mockReset());
 
+    it.each(['ONLINE', 'PHYSICAL'])(
+      'rejects missing or invalid verdicts in %s remarks',
+      async (mode) => {
+        session.audit_mode = mode;
+        readContent.mockResolvedValue({
+          mode: 'TEXT',
+          text: 'Local sample licence',
+        });
+        const { svc, stored } = withAi(
+          JSON.stringify({
+            suggestedRemarks: 'Needs checking',
+            suggestedStatus: mode === 'ONLINE' ? 'UNKNOWN' : undefined,
+          }),
+          (sql) =>
+            sql.startsWith('SELECT id, filename') ? [document] : undefined,
+        );
+        await expect(
+          svc.scrutinizePoint(auditor, 'audit', point.id, {
+            remarks: 'Verify licence',
+          }),
+        ).rejects.toThrow('no usable draft');
+        expect(stored()[0]).toEqual(
+          expect.arrayContaining(['FAILED', 'MANUAL', 'NO_DRAFT']),
+        );
+      },
+    );
+
     it('scrutinises the document as soon as the auditee uploads it', async () => {
       session.audit_mode = 'ONLINE';
       readContent.mockResolvedValue({ mode: 'TEXT', text: 'Licence valid' });
