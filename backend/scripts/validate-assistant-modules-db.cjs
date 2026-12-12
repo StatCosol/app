@@ -210,6 +210,7 @@ async function main() {
     await db.query(integrityFixture[1].replace(/CREATE TABLE (clients|client_branches|users|audits)\([^;]+;/g, ''));
 
     await db.query(fs.readFileSync(path.join(__dirname, '../migrations/20261128_audit_report_publications.sql'), 'utf8'));
+    await db.query(fs.readFileSync(path.join(__dirname, '../migrations/20261210c_audit_report_qa_reviews.sql'), 'utf8'));
     const auditId = randomUUID(), reportId = randomUUID();
     await fixture(db, Audit, { id: auditId, clientId: client.id, branchId: branch, auditCode: 'TEST-ACTION-PDF', auditType: 'FACTORY', periodCode: '2026-11', periodYear: 2026, status: 'SUBMITTED', score: 62, notes: 'TEST ONLY assistant fixture', assignedAuditorId: actors.AUDITOR.userId, createdByUserId: actors.CRM.userId });
     const assignInput = { auditId, assignedAuditorId: actors.AUDITOR.userId, recordScope: 'TEST' };
