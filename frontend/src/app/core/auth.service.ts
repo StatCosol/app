@@ -50,6 +50,9 @@ export class AuthService {
       .post<any>(`${environment.apiBaseUrl}/api/v1/auth/login`, { email, password })
       .pipe(
         tap((res) => {
+          // A successful login starts a fresh idle window in every portal.
+          // A timestamp left by an older session must not expire this login.
+          sessionStorage.setItem('idle_last_activity', String(Date.now()));
           this.sessionReset$.next();
           this.syncNativeSession(true);
           const user = res?.user || {};
@@ -88,6 +91,9 @@ export class AuthService {
       })
       .pipe(
         tap((res) => {
+          // A successful login starts a fresh idle window in every portal.
+          // A timestamp left by an older session must not expire this login.
+          sessionStorage.setItem('idle_last_activity', String(Date.now()));
           this.sessionReset$.next();
           const accessToken = res?.accessToken ?? res?.access_token ?? '';
           const refreshToken = res?.refreshToken ?? res?.refresh_token ?? '';
