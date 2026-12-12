@@ -5,7 +5,7 @@ import { CommonModule } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import { ChangeDetectorRef, Component, NgZone, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { EMPTY, Observable, of, Subject } from 'rxjs';
 import { catchError, expand, finalize, map, reduce, retry, switchMap, takeUntil, timeout } from 'rxjs/operators';
 
@@ -25,7 +25,7 @@ interface LoadResult {
 @Component({
   standalone: true,
   selector: 'app-contractor-payroll-computation-page',
-  imports: [IconComponent, ContractorAttendanceApprovalComponent, ContractorPayrollWorkflowComponent, CommonModule, FormsModule],
+  imports: [RouterLink, IconComponent, ContractorAttendanceApprovalComponent, ContractorPayrollWorkflowComponent, CommonModule, FormsModule],
   template: `
     <div class="page">
       <header class="hero">
@@ -66,9 +66,15 @@ interface LoadResult {
         <button type="button" class="standard-action btn secondary" (click)="load()" [disabled]="loading" title="Refresh" aria-label="Refresh" data-action-label="Refresh" data-action-icon="refresh"><ui-icon name="refresh" [size]="20" /> Refresh</button>
       </section>
 
-      <app-contractor-attendance-approval [clientId]="clientId" [periodMonth]="periodMonth" />
+      @if (portal === 'contractor') {
+        <a class="standard-action" routerLink="/contractor/tasks" [queryParams]="{month:periodMonth,branchId:invoiceBranch}">Monthly documents</a>
+        <a class="standard-action" routerLink="/contractor/tasks" [queryParams]="{month:periodMonth,branchId:invoiceBranch,group:'billing'}">Invoice and payment proof</a>
+        @if(invoiceBranch){<button type="button" class="standard-action" (click)="invoiceBranch='';load()">Show payroll versions for all branches</button>}
+        <p>Use the monthly muster workbook once. Branch approval generates payroll. Check the invoice wage amount against the matching branch version below.</p>
+      }
+      <app-contractor-attendance-approval [deploymentFilter]="invoiceBranch" [clientId]="clientId" [periodMonth]="periodMonth" />
       @if (!needsClientFilter || (clientId && !clientOptionsLoading)) {
-        <app-contractor-payroll-workflow [clientId]="clientId" [periodMonth]="periodMonth" />
+        <app-contractor-payroll-workflow [branchId]="invoiceBranch" [clientId]="clientId" [periodMonth]="periodMonth" />
       }
 
       @if (needsClientFilter && clientOptionsError) {
@@ -215,9 +221,15 @@ export class ContractorPayrollComputationPageComponent implements OnInit, OnDest
     private readonly cdr: ChangeDetectorRef,
   ) {}
 
+  invoiceBranch = '';
   ngOnInit(): void {
     this.portal = (this.route.snapshot.data['portal'] || 'client') as Portal;
     this.clientId = this.route.snapshot.queryParamMap.get('clientId') || '';
+    if(this.portal==='contractor'){
+      const month=this.route.snapshot.queryParamMap.get('month')||'';
+      if(/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) this.periodMonth=month;
+      this.invoiceBranch=this.route.snapshot.queryParamMap.get('branchId')||'';
+    }
     this.loadRequests$
       .pipe(
         switchMap(() => this.loadRows()),
@@ -262,7 +274,7 @@ export class ContractorPayrollComputationPageComponent implements OnInit, OnDest
   }
 
   get title(): string {
-    if (this.portal === 'contractor') return 'My Payment Cross-check';
+    if (this.portal === 'contractor') return 'Invoice check & payroll';
     if (this.portal === 'branch') return 'Contractor Payment Review';
     if (this.portal === 'auditor') return 'Contractor Payment Audit Review';
     return 'Contractor Payment Cross-check';
@@ -285,6 +297,7 @@ export class ContractorPayrollComputationPageComponent implements OnInit, OnDest
       return of({ rows: [] });
     const params: Record<string, string> = {};
     if (this.periodMonth) params['periodMonth'] = this.periodMonth;
+    if (this.invoiceBranch) params['branchId'] = this.invoiceBranch;
     if (this.matchStatus) params['matchStatus'] = this.matchStatus;
     if (this.clientId.trim()) params['clientId'] = this.clientId.trim();
 

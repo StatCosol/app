@@ -35,6 +35,22 @@ import { Subscription } from 'rxjs';
             {{ item.employeeCount }} employees · Gross {{ item.grossWage | number: '1.2-2' }} · Net
             {{ item.netSalary | number: '1.2-2' }} · {{ item.exceptions }} exceptions
           </p>
+          <details>
+            <summary>Invoice check · {{ item.evidence?.length || 0 }} supporting files</summary>
+            @for (doc of item.evidence; track $index) {
+              <p>{{ doc.type.replaceAll('_',' ') }} · {{ doc.fileName }} · {{ doc.status.replaceAll('_',' ') }}
+              @if(doc.comparison){ · Payroll comparison {{ doc.comparison.replaceAll('_',' ') }} }</p>
+            } @empty { <p>No matching monthly evidence for this branch and period.</p> }
+            <label>Invoice gross wages only (₹)
+              <input type="number" min="0" step="0.01" [(ngModel)]="invoiceWages[item.id]" />
+            </label>
+            <p>Exclude taxes, employer contributions and service charges. This comparison does not approve an invoice or change payroll.</p>
+            @if(invoiceWages[item.id] != null){
+              @if(invoiceDifference(invoiceWages[item.id],item.grossWage); as result){
+                <p role="status">{{ result }}</p>
+              }
+            }
+          </details>
           @if (item.allowedActions.length) {
             <label
               >Review reason / evidence reference
@@ -158,6 +174,14 @@ export class ContractorPayrollWorkflowComponent implements OnChanges, OnDestroy 
   private request?: Subscription;
   private readonly base = '/api/v1/contractor-payroll/versions';
   constructor(private readonly http: HttpClient) {}
+  invoiceWages: Record<string,number> = {};
+  invoiceDifference(amount:number,gross:number):string {
+    if (!Number.isFinite(amount) || amount<0 || !Number.isFinite(gross) || gross<0 ||
+        !Number.isSafeInteger(Math.round(amount*100)) || Math.abs(amount*100-Math.round(amount*100))>0.00001)
+      return 'Check the wage amount and use at most two decimal places.';
+    const difference=Math.round(amount*100)-Math.round(gross*100);
+    return difference===0?'Gross wages match.':('Invoice wages are ₹'+(Math.abs(difference)/100).toFixed(2)+(difference>0?' above payroll.':' below payroll.'));
+  }
   ngOnChanges(): void {
     this.notes = {};
     this.load();
@@ -168,6 +192,7 @@ export class ContractorPayrollWorkflowComponent implements OnChanges, OnDestroy 
   load(append = false): void {
     this.request?.unsubscribe();
     if (!append) {
+      this.invoiceWages = {};
       this.versions.set([]);
       this.history.set([]);
       this.hasMore.set(false);

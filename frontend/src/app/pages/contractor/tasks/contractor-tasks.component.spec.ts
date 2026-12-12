@@ -216,4 +216,28 @@ describe('Contractor task links', () => {
     expect(component.checklistUploadFile).toBe(file);
     component.ngOnDestroy();
   });
+
+  it('uses the stored attendance id without submitting another file or crossing months',()=>{
+    const {component,uploadAttendanceForPayroll}=setup();
+    const row={id:'r',docType:'MUSTER_ROLL',branchId:'a',uploaded:true,isRequired:true,uploadedDocs:[{id:'docA',fileName:'muster.xlsx',branchId:'a',uploadedAt:'today',status:'APPROVED'}]};
+    component.checklistYear=2026;component.checklistMonth=8;
+    component.monthlyChecklist={month:'2026-08',items:[row],additional:[{...row,id:'bill',isRequired:false,docType:'CONTRACTOR_BILL'}]};
+    expect(component.monthlyChecklistUploadedCount).toBe(1);
+    component.useWorkbook(row);
+    expect(uploadAttendanceForPayroll).toHaveBeenCalledExactlyOnceWith({periodMonth:'2026-08',branchId:'a',uploadId:'docA',reuseOnly:true});
+    component.documentGroup='BILLING';
+    expect(component.monthlyRows.map(i=>i.id)).toEqual(['bill']);
+    component.monthlyChecklist=null;
+    component.useWorkbook(row);
+    expect(uploadAttendanceForPayroll).toHaveBeenCalledTimes(1);
+    expect(component.canUseWorkbook({...row,branchId:'b'})).toBe(false);
+    row.uploadedDocs[0].status='REJECTED';
+    expect(component.canUseWorkbook(row)).toBe(false);
+  });
+  it('counts monthly muster evidence on the audit card',()=>{
+    const {component}=setup();
+    component.auditUploadedDocs=[{id:'one',docType:'MUSTER_ROLL',title:'Monthly',status:'PENDING_REVIEW',uploadedAt:'today'}];
+    expect(component.auditDocIsUploaded('MUSTER_ROLL_REGISTER')).toBe(true);
+    expect(component.auditDocStatus('MUSTER_ROLL_REGISTER')).toBe('PENDING_REVIEW');
+  });
 });

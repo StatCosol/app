@@ -1,6 +1,8 @@
+import { AuditType } from '../common/enums';
 import { operationalDate } from '../common/operational-date';
 import { assertContractorAuditScope } from '../audits/contractor-audit-scope';
 import {
+  actualContractorDocumentSql,
   isTestAudit,
   isTestContractorDocument,
 } from '../common/actual-records';
@@ -351,8 +353,32 @@ export class ContractorDocumentsService {
       qb.andWhere('d.branch_id = :branchId', { branchId: q.branchId });
     if (q?.branchIds && Array.isArray(q.branchIds) && q.branchIds.length)
       qb.andWhere('d.branch_id IN (:...branchIds)', { branchIds: q.branchIds });
-    if (q?.auditId)
-      qb.andWhere('d.audit_id = :auditId', { auditId: q.auditId });
+    if (q?.auditId) {
+      const audit = await this.auditRepo.findOne({
+        where: {
+          id: q.auditId,
+          clientId: user.clientId,
+          contractorUserId: user.id,
+        },
+      });
+      const period = /^(\d{4})-(0?[1-9]|1[0-2])$/.exec(audit?.periodCode || '');
+      if (
+        audit &&
+        audit.auditType === AuditType.CONTRACTOR &&
+        audit.branchId &&
+        period &&
+        !isTestAudit(audit)
+      ) {
+        qb.andWhere(
+          `(d.audit_id = :auditId OR (d.audit_id IS NULL AND d.observation_id IS NULL AND d.branch_id = :deployment AND d.doc_month = :auditMonth AND ${actualContractorDocumentSql('d')}))`,
+          {
+            auditId: q.auditId,
+            deployment: audit.branchId,
+            auditMonth: period[1] + '-' + period[2].padStart(2, '0'),
+          },
+        );
+      } else qb.andWhere('d.audit_id = :auditId', { auditId: q.auditId });
+    }
     if (q?.observationId)
       qb.andWhere('d.observation_id = :observationId', {
         observationId: q.observationId,

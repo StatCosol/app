@@ -47,12 +47,12 @@
     <div class="panel-head">
       <div>
         <h3>Monthly Compliance Documents</h3>
-        <p class="panel-head__sub">Upload statutory documents for the selected month &amp; branch</p>
+        <p class="panel-head__sub">Upload once per branch and month. Matching audits and payroll checks use these files. Only required documents count towards progress.</p>
       </div>
       @if (monthlyChecklist) {
 <span class="checklist-progress-badge"
             [class.checklist-progress-badge--done]="monthlyChecklistUploadedCount === monthlyChecklist.items.length">
-        {{ monthlyChecklistUploadedCount }}/{{ monthlyChecklist.items.length }} uploaded
+        {{ monthlyChecklistUploadedCount }}/{{ monthlyChecklist.items.length }} required uploaded
       </span>
 }
     </div>
@@ -144,7 +144,7 @@
       <svg xmlns="http://www.w3.org/2000/svg" class="icon" fill="none" viewBox="0 0 24 24" stroke="currentColor">
         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v4m0 4h.01M12 3a9 9 0 100 18A9 9 0 0012 3z"/>
       </svg>
-      <strong>{{ rejectedChecklistItems.length }} document(s) rejected by CRM</strong> — scroll down to re-upload them.
+      <strong>{{ rejectedChecklistItems.length }} document(s) returned for correction</strong> — scroll down to re-upload them.
     </div>
 }
 
@@ -157,7 +157,20 @@
     }
     @if (!checklistLoading && !checklistError) {
 <div class="checklist-items">
-      @for (item of monthlyChecklist?.items; track item) {
+      <div class="flex flex-wrap gap-3 items-center py-3">
+        <label>Show documents
+          <select class="form-control" [(ngModel)]="documentGroup">
+            <option value="ALL">All documents</option>
+            <option value="REQUIRED">Required only</option>
+            <option value="MISSING">Missing required</option>
+            <option value="BILLING">Invoice and payment proof</option>
+          </select>
+        </label>
+        <label>Search documents<input type="search" class="form-control" [(ngModel)]="documentSearch" placeholder="Name, type or file" /></label>
+        <a class="standard-action" routerLink="/contractor/payroll-computation" [queryParams]="{month:checklistMonthParam,branchId:checklistBranchId}">Invoice check &amp; payroll</a>
+      </div>
+      @if (monthlyChecklist && !monthlyRows.length) { <p>No matching documents. Try All documents or clear the search.</p> }
+      @for (item of monthlyRows; track item.id) {
 <div
 
         class="checklist-row"
@@ -186,7 +199,11 @@
 }
         </div>
         <div class="checklist-row__info">
-          <span class="checklist-row__name">{{ monthlyDocLabel(item.docType) }}</span>
+          <span class="checklist-row__name">{{ item.label || monthlyDocLabel(item.docType) }}</span>
+          @if (!item.isRequired) { <small>Only if applicable</small> }
+          @for (doc of item.uploadedDocs.slice(1); track doc.id) {
+            <small class="block">{{ doc.fileName }} · {{ doc.status | titlecase }}</small>
+          }
           @if (item.branchId && !checklistBranchId) {
             <span>{{ branchName(item.branchId) }}</span>
           }
@@ -196,13 +213,16 @@
                 [class.checklist-badge--review]="item.uploadedDocs[0]?.status === 'PENDING'"
                 [class.checklist-badge--rejected]="item.uploadedDocs[0]?.status === 'REJECTED'"
                 [class.checklist-badge--missing]="!item.uploaded">
-            {{ item.uploaded ? ($safeNavigationMigration(item.uploadedDocs[0]?.status) | titlecase) : 'Pending upload' }}
+            {{ item.uploaded ? ($safeNavigationMigration(item.uploadedDocs[0]?.status) | titlecase) : (item.isRequired ? 'Pending upload' : 'Optional') }}
           </span>
           @if (item.uploaded && item.uploadedDocs[0]) {
 <span class="checklist-row__filename">
             {{ item.uploadedDocs[0].fileName }}
           </span>
 }
+          @if (canUseWorkbook(item)) {
+            <button type="button" class="standard-action" [disabled]="sendingSaved || checklistUploading" (click)="useWorkbook(item)">Use saved attendance for branch approval</button>
+          }
           <!-- Rejection reason from CRM -->
           @if (item.uploadedDocs[0]?.status === 'REJECTED') {
 <div class="checklist-row__rejection">
@@ -210,9 +230,9 @@
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M12 3a9 9 0 100 18A9 9 0 0012 3z"/>
             </svg>
             @if (item.uploadedDocs[0]?.reviewNotes) {
-              <span>Rejected by CRM: "{{ item.uploadedDocs[0]?.reviewNotes }}" — please re-upload a corrected file.</span>
+              <span>Returned for correction: "{{ item.uploadedDocs[0]?.reviewNotes }}" — please re-upload a corrected file.</span>
             } @else {
-              <span>Rejected by CRM — please re-upload a corrected file.</span>
+              <span>Returned for correction — please re-upload a corrected file.</span>
             }
           </div>
 }
@@ -265,7 +285,7 @@
         </label>
       </div>
       <p class="checklist-upload-form__note">
-        CRM reviews uploaded documents. Excel attendance uploads are sent to the branch for approval before payroll is calculated. After branch approval, review the draft in Generated Payroll and submit it to CRM; an auditor verifies and locks approved payroll. Use employee_code and days_worked columns. Wage rates, overtime amounts and deductions must not be entered in the attendance upload.
+        CRM reviews uploaded documents. Excel attendance uploads are sent to the branch for approval before payroll is calculated. After branch approval, review the draft in Invoice check &amp; payroll and submit it to CRM; an auditor verifies and locks approved payroll. Use employee_code and days_worked columns. Wage rates, overtime amounts and deductions must not be entered in the attendance upload.
       </p>
       @if (aiChecking === 'CHECKLIST') {
         <p class="ai-checking" role="status"><span class="spinner-xs"></span> AI is reading the document…</p>
@@ -722,6 +742,10 @@
               <h5>Upload Audit Documents</h5>
               <p class="wizard-header__sub">Pick a document type from the quick-list, fill in details, then upload.</p>
             </div>
+            @if (auditRecordScope === 'ACTUAL' && selectedRow?.branchId && selectedRow?.auditType === 'CONTRACTOR' && selectedRow?.periodCode?.length === 7) {
+              <p>Monthly uploads for this branch and period appear here automatically. Use the full list for other documents and invoice checks.</p>
+              <a class="standard-action" routerLink="/contractor/tasks" [queryParams]="{month:selectedRow?.periodCode,branchId:selectedRow?.branchId}">Open monthly documents</a>
+            }
             <!-- Progress summary -->
             @if (!auditUploadedDocsLoading) {
 <div class="wizard-progress">

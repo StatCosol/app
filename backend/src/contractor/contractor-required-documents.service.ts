@@ -1,4 +1,8 @@
-import { actualContractorDocumentSql } from '../common/actual-records';
+import { AUDIT_CHECKLIST_TEMPLATES } from '../audits/audit-checklist-templates';
+import {
+  actualAuditSql,
+  actualContractorDocumentSql,
+} from '../common/actual-records';
 import { Injectable, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, IsNull } from 'typeorm';
@@ -197,12 +201,21 @@ export class ContractorRequiredDocumentsService {
     clientId: string,
     month?: string,
     branchId?: string,
+    includeLibrary = false,
   ) {
     const now = new Date();
     const resolvedMonth =
       month?.trim() ||
       `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
 
+    if (
+      includeLibrary &&
+      branchId &&
+      !(await this.branchContractorRepo.findOne({
+        where: { contractorUserId, clientId, branchId },
+      }))
+    )
+      throw new BadRequestException('Select an assigned branch');
     const [y, m] = resolvedMonth.split('-').map(Number);
     if (!y || !m || m < 1 || m > 12) {
       throw new BadRequestException('Invalid month format, expected YYYY-MM');
@@ -255,6 +268,7 @@ export class ContractorRequiredDocumentsService {
         ...ContractorRequiredDocumentsService.STANDARD_MONTHLY_DOC_TYPES,
         ...requirements.map((r) => r.docType),
       ]);
+      if (includeLibrary) types.delete('MUSTER_ROLL_REGISTER');
       for (const docType of types) {
         const requirement =
           requirements.find(
@@ -331,14 +345,57 @@ export class ContractorRequiredDocumentsService {
 
     const uploadedMap = new Map<string, (typeof uploaded)[number][]>();
     for (const doc of uploaded) {
-      const key = JSON.stringify([doc.doc_type, doc.branch_id]);
+      const key = JSON.stringify([
+        includeLibrary && doc.doc_type === 'MUSTER_ROLL_REGISTER'
+          ? 'MUSTER_ROLL'
+          : doc.doc_type,
+        doc.branch_id,
+      ]);
       if (!uploadedMap.has(key)) uploadedMap.set(key, []);
       uploadedMap.get(key)!.push(doc);
     }
 
-    const items = allDocTypes.map((entry) => {
+    // Keep optional evidence out of the compliance denominator and smart-upload obligations.
+    const labels = new Map<string, string>();
+    if (includeLibrary) {
+      for (const [label, type, kind] of AUDIT_CHECKLIST_TEMPLATES.CONTRACTOR) {
+        if (type && kind !== 'SITE_INSPECTION') labels.set(type, label);
+      }
+      for (const code of [
+        'CONTRACTOR_BILL',
+        'BANK_PAYMENT_PROOF',
+        'REGISTER_OF_ADVANCES',
+        'FORM_6A',
+        'MINIMUM_WAGES_RETURNS',
+        'WEEKLY_OFF_RECORD',
+        'PF_ALLOTMENT_CODE',
+        'PF_INDIVIDUAL_NUMBERS',
+        'PF_NOMINATION',
+        'ESI_CODE',
+        'ESI_EMPLOYEE_CARDS',
+        'ESI_FORM7',
+        'ACCIDENT_REGISTER',
+        'ESI_CARDS_SIGNED',
+        'BONUS_FORM_D',
+        'FULL_FINAL_SETTLEMENT',
+        'WORK_ORDER',
+        'PF_ECR',
+        'ESI_CONTRIBUTION',
+        'CREDIT_NOTE',
+        'DEBIT_NOTE',
+      ])
+        labels.set(code, '');
+    }
+    const canonical = (code: string) =>
+      code === 'MUSTER_ROLL_REGISTER' ? 'MUSTER_ROLL' : code;
+    const makeItem = (entry: (typeof allDocTypes)[number]) => {
       const docs =
-        uploadedMap.get(JSON.stringify([entry.docType, entry.branchId])) ?? [];
+        uploadedMap.get(
+          JSON.stringify([
+            includeLibrary ? canonical(entry.docType) : entry.docType,
+            entry.branchId,
+          ]),
+        ) ?? [];
       const approvedOrPending = docs.filter(
         (d) => d.status !== 'REJECTED' && d.status !== 'EXPIRED',
       );
@@ -357,8 +414,63 @@ export class ContractorRequiredDocumentsService {
           reviewNotes: d.review_notes,
         })),
       };
-    });
+    };
+    const items = allDocTypes.map(makeItem);
 
-    return { month: resolvedMonth, items };
+    if (!includeLibrary) return { month: resolvedMonth, items };
+    // A locally configured point may be absent from the standard catalogue.
+    const scheduled: Array<{
+      branch_id: string;
+      doc_type: string;
+      item_label: string;
+    }> = await this.repo.manager.query(
+      `SELECT DISTINCT a.branch_id,i.doc_type,i.item_label FROM audits a JOIN audit_checklist_items i ON i.audit_id=a.id
+       WHERE a.contractor_user_id=$1 AND a.client_id=$2 AND a.branch_id=ANY($3::uuid[])
+       AND a.audit_type='CONTRACTOR' AND a.period_code IN ($4,$5)
+       AND a.status::text NOT IN ('COMPLETED','CLOSED','CANCELLED') AND ${actualAuditSql('a')}
+       AND i.evidence_kind='DOCUMENT' AND i.status <> 'NOT_APPLICABLE' AND i.doc_type IS NOT NULL
+       ORDER BY a.branch_id,i.doc_type,i.item_label`,
+      [
+        contractorUserId,
+        clientId,
+        branches.filter(Boolean),
+        resolvedMonth,
+        `${y}-${m}`,
+      ],
+    );
+    const additional: typeof allDocTypes = [];
+    for (const branch of branches) {
+      if (!branch) continue;
+      const required = items.filter((i) => i.branchId === branch);
+      const codes = new Set(required.map((i) => canonical(i.docType)));
+      const available = [
+        ...scheduled
+          .filter((row) => row.branch_id === branch)
+          .map((row) => row.doc_type),
+        ...labels.keys(),
+        ...uploaded
+          .filter((d) => d.branch_id === branch)
+          .map((d) => d.doc_type),
+      ];
+      for (const docType of available) {
+        if (!docType || codes.has(canonical(docType))) continue;
+        codes.add(canonical(docType));
+        additional.push({ docType, branchId: branch, dbId: null });
+      }
+    }
+    return {
+      month: resolvedMonth,
+      items,
+      additional: additional.map((entry) => ({
+        ...makeItem(entry),
+        isRequired: false,
+        label:
+          scheduled.find(
+            (row) =>
+              row.branch_id === entry.branchId &&
+              row.doc_type === entry.docType,
+          )?.item_label || labels.get(entry.docType),
+      })),
+    };
   }
 }

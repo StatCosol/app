@@ -1,3 +1,4 @@
+import { actualContractorDocumentSql } from '../common/actual-records';
 import {
   BadRequestException,
   ConflictException,
@@ -21,6 +22,12 @@ export interface PayrollVersion {
   version: number;
   is_current: boolean;
   status: string;
+  evidence?: {
+    type: string;
+    fileName: string;
+    status: string;
+    comparison: string | null;
+  }[];
   rows_snapshot: ContractorMcdComputationEntity[];
   branch_name?: string;
   contractor_name?: string;
@@ -227,7 +234,13 @@ export class ContractorPayrollWorkflowService {
       throw new BadRequestException('Invalid page offset');
     params.push(offset);
     const versions: PayrollVersion[] = await this.repo.manager.query(
-      `SELECT v.*, (SELECT branchname FROM client_branches WHERE id=v.branch_id) AS branch_name, (SELECT name FROM users WHERE id=v.contractor_user_id) AS contractor_name FROM contractor_payroll_versions v WHERE ${where.join(' AND ')} ORDER BY period_month DESC, created_at DESC, id DESC LIMIT 101 OFFSET $${params.length}`,
+      `SELECT v.*, (SELECT branchname FROM client_branches WHERE id=v.branch_id) AS branch_name, (SELECT name FROM users WHERE id=v.contractor_user_id) AS contractor_name,
+        (SELECT json_agg(json_build_object('type',d.doc_type,'fileName',d.file_name,'status',d.status,
+        'comparison',(SELECT pc.result->>'status' FROM payroll_document_checks pc WHERE pc.document_id=d.id AND pc.file_path=d.file_path AND pc.payroll_version_id=v.id ORDER BY pc.created_at DESC LIMIT 1)) ORDER BY d.created_at DESC)
+        FROM contractor_documents d WHERE d.client_id=v.client_id AND d.contractor_user_id=v.contractor_user_id
+        AND d.branch_id=v.branch_id AND d.doc_month=v.period_month AND ${actualContractorDocumentSql('d')}
+        AND d.doc_type IN ('CONTRACTOR_BILL','INVOICE','CONTRACTOR_INVOICE','BANK_PAYMENT_PROOF','PAYMENT_PROOF','PF_ECR','PF_CHALLAN','ESI_CHALLAN','PT_CHALLAN','ESI_CONTRIBUTION','WAGE_REGISTER','MUSTER_ROLL','MUSTER_ROLL_REGISTER','OT_REGISTER','CREDIT_NOTE','DEBIT_NOTE')) AS evidence
+        FROM contractor_payroll_versions v WHERE ${where.join(' AND ')} ORDER BY period_month DESC, created_at DESC, id DESC LIMIT 101 OFFSET $${params.length}`,
       params,
     );
     return {
@@ -438,6 +451,7 @@ export class ContractorPayrollWorkflowService {
       periodMonth: version.period_month,
       version: version.version,
       status: version.status,
+      evidence: version.evidence ?? [],
       employeeCount: rows.length,
       grossWage: total('grossWage'),
       netSalary: total('netSalary'),
