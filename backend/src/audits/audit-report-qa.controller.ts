@@ -69,12 +69,14 @@ export class AuditReportQaController {
     @Body() body: QaReviewInput,
   ) {
     const ids = await this.scope.getCcoClientIds(user.userId);
-    const result = await recordReportQa(
-      this.db,
-      { userId: user.userId, roleCode: user.roleCode },
-      reportId,
-      body,
-      ids,
+    const result = await this.db.transaction((manager) =>
+      recordReportQa(
+        manager,
+        { userId: user.userId, roleCode: user.roleCode },
+        reportId,
+        body,
+        ids,
+      ),
     );
     // The review is saved. A notice that fails to send must not undo it or
     // invite a second submission.

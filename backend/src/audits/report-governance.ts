@@ -1,3 +1,4 @@
+import { publicationQa } from './audit-report-qa';
 import { archiveIssuedReport } from './issued-report';
 import { BadRequestException } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
@@ -45,6 +46,19 @@ export async function transitionGovernedReport(
     );
     if (!locked) throw new BadRequestException('Report not found');
     await assertNoPointQueriesPending(manager, identity.audit_id);
+    if (
+      action !== 'approve' &&
+      locked.status === 'APPROVED' &&
+      !locked.held_at
+    ) {
+      const qa = await publicationQa(manager, report.id);
+      if (qa?.blocked)
+        throw new BadRequestException(
+          qa.verdict === 'RECALL_REQUESTED'
+            ? 'CCO requested corrections. Return the report to the auditor.'
+            : 'CCO sample review is required before publication.',
+        );
+    }
     await transitionReportState(manager, locked, action, actorId);
     if (action !== 'approve')
       await archiveIssuedReport(manager, report.id, actorId);

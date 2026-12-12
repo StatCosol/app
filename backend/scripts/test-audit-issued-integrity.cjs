@@ -21,13 +21,14 @@ async function main() {
   db = new DataSource({type:'postgres',url:url.href,entities:[],extra:{max:4,options:'-c search_path='+schema}});
   await db.initialize();
   await db.query(`
-    CREATE TABLE clients(id uuid PRIMARY KEY,client_name text,is_deleted boolean DEFAULT false);
+    CREATE TABLE clients(id uuid PRIMARY KEY,assigned_crm_id uuid,client_name text,is_deleted boolean DEFAULT false);
     CREATE TABLE client_branches(id uuid PRIMARY KEY,branchname text);
     CREATE TABLE users(id uuid PRIMARY KEY,name text);
-    CREATE TABLE audits(id uuid PRIMARY KEY,client_id uuid,branch_id uuid,contractor_user_id uuid,audit_code text,audit_type text,period_code text,status text,score numeric,score_calculated_at timestamptz,submitted_at timestamptz,assigned_auditor_id uuid,schedule_id uuid,updated_at timestamptz DEFAULT now());
+    CREATE TABLE audit_non_compliances(id uuid PRIMARY KEY,audit_id uuid,status text);
+    CREATE TABLE audits(id uuid PRIMARY KEY,notes text,client_id uuid,branch_id uuid,contractor_user_id uuid,audit_code text,audit_type text,period_code text,status text,score numeric,score_calculated_at timestamptz,submitted_at timestamptz,assigned_auditor_id uuid,schedule_id uuid,updated_at timestamptz DEFAULT now());
     CREATE TABLE audit_schedules(id uuid PRIMARY KEY,status text,updated_at timestamptz);
     CREATE TABLE audit_logs(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),entity_type text,entity_id uuid,action text,performed_by uuid,snapshot jsonb,created_at timestamptz DEFAULT now());
-    CREATE TABLE audit_reports(id uuid PRIMARY KEY,audit_id uuid,status text,held_at timestamptz,report_type text,version_no int,executive_summary text,scope text,methodology text,findings text,recommendations text,selected_observation_ids jsonb,finalized_at timestamptz,approved_by_user_id uuid,approved_date date,published_date date,created_at timestamptz DEFAULT now(),updated_at timestamptz DEFAULT now());
+    CREATE TABLE audit_reports(id uuid PRIMARY KEY,held_by_user_id uuid,hold_remarks text,blended_score numeric,audit_id uuid,status text,held_at timestamptz,report_type text,version_no int,executive_summary text,scope text,methodology text,findings text,recommendations text,selected_observation_ids jsonb,finalized_at timestamptz,approved_by_user_id uuid,approved_date date,published_date date,created_at timestamptz DEFAULT now(),updated_at timestamptz DEFAULT now());
     CREATE TABLE audit_observation_categories(id uuid PRIMARY KEY,name text);
     CREATE TABLE audit_observations(id uuid PRIMARY KEY,audit_id uuid,category_id uuid,sequence_number int,observation text,clause text,risk text,status text,recommendation text,consequences text,compliance_requirements text,elaboration text,evidence_file_paths text,created_at timestamptz DEFAULT now());
     CREATE TABLE audit_checklist_items(id uuid PRIMARY KEY,audit_id uuid,item_label text,status text,remarks text,sort_order int,created_at timestamptz DEFAULT now());
@@ -39,6 +40,8 @@ async function main() {
     CREATE TABLE audit_entry_site_checkins(audit_id uuid,user_id uuid,latitude double precision,longitude double precision,accuracy_m integer,checked_in_at timestamptz);
     CREATE TABLE audit_entry_documents(audit_id uuid,item_id text,filename text,revision int,review_status text);
   `);
+  await db.query(fs.readFileSync(path.join(__dirname,'../migrations/20261210c_audit_report_qa_reviews.sql'),'utf8'));
+  const {recordReportQa,reportQaQueue,publicationQa}=require('../dist/src/audits/audit-report-qa');
   const migration = fs.readFileSync(path.join(__dirname,'../migrations/20261128_audit_report_publications.sql'),'utf8');
   await db.query(migration); await db.query(migration);
   const client = randomUUID(), audit = randomUUID(), report = randomUUID(), observation = randomUUID();
@@ -67,6 +70,16 @@ async function main() {
   assert.equal((await db.query('SELECT status FROM audit_reports WHERE id=$1',[report]))[0].status,'SUBMITTED');
   await db.query('ALTER TABLE audit_logs DROP CONSTRAINT simulated_review_failure');
   await reportService.approveReportForCrm(crm,audit,'  Evidence checked\nApproved for publication  ');
+  const cco={roleCode:'CCO',userId:randomUUID()};
+  const review=(id,versionNo,verdict='BENCHMARK')=>db.transaction(manager=>recordReportQa(manager,cco,id,{expectedStatus:'APPROVED',versionNo,citationAccuracy:5,evidenceClarity:4,briefProfessionalism:4,verdict,note:'Verify the supporting register'},[client]));
+  assert.equal((await reportQaQueue(db,[client]))[0].sampleReason,'HIGH_RISK');
+  assert.equal((await reportQaQueue(db,[randomUUID()])).length,0);
+  assert.equal((await reportService.getReportStatusForCrm(crm,audit)).publicationQa.blocked,true);
+  await assert.rejects(reportService.publishReportForCrm(crm,audit),/CCO sample/);
+  await assert.rejects(review(report,2),/Report changed/);
+  await review(report,1,'COACHING_NOTE');
+  await assert.rejects(review(report,1),/already been reviewed/);
+  assert.equal((await publicationQa(db,report)).blocked,false);
   await db.query("ALTER TABLE audit_logs ADD CONSTRAINT simulated_publish_log_failure CHECK(snapshot->>'decision' IS DISTINCT FROM 'PUBLISHED')");
   await assert.rejects(reportService.publishReportForCrm(crm,audit,'Publication must roll back'),/simulated_publish_log_failure/);
   assert.equal((await db.query('SELECT status FROM audit_reports WHERE id=$1',[report]))[0].status,'APPROVED');
@@ -110,6 +123,20 @@ async function main() {
   // A failure while archiving must roll back publication itself.
   await db.query("UPDATE audit_reports SET status='APPROVED' WHERE id=$1",[revision]);
   await db.query(`ALTER TABLE audit_report_publications ADD CONSTRAINT simulated_storage_failure CHECK (report_id <> '${revision}'::uuid)`);
+  const version=Number((await db.query('SELECT version_no FROM audit_reports WHERE id=$1',[revision]))[0].version_no);
+  await assert.rejects(transitionGovernedReport(db,{id:revision,status:'APPROVED'},'publishAdmin'),/CCO sample/);
+  await review(revision,version,'RECALL_REQUESTED');
+  await assert.rejects(transitionGovernedReport(db,{id:revision,status:'APPROVED'},'publishAdmin'),/CCO requested corrections/);
+  await reportService.sendBackReportForCrm(crm,audit,'Correct the register reference');
+  const returned=(await db.query('SELECT version_no,status FROM audit_reports WHERE id=$1',[revision]))[0];
+  assert.equal(returned.status,'DRAFT');
+  assert.equal(returned.version_no,version+1);
+  await db.query("UPDATE audit_reports SET status='SUBMITTED' WHERE id=$1",[revision]);
+  await reportService.approveReportForCrm(crm,audit,'Rechecked');
+  assert.equal((await publicationQa(db,revision)).reason,'CORRECTION');
+  assert.equal((await publicationQa(db,revision)).blocked,true);
+  await review(revision,version+1);
+  console.log('PASS: CRM and Admin release gates, sample scope, correction hold, stale and duplicate reviews, revised clearance');
   await assert.rejects(transitionGovernedReport(db,{id:revision,status:'APPROVED'},'publishAdmin'),/simulated_storage_failure/);
   assert.equal((await db.query('SELECT status FROM audit_reports WHERE id=$1',[revision]))[0].status,'APPROVED');
   assert.equal((await db.query('SELECT * FROM audit_report_publications WHERE report_id=$1',[revision])).length,0);
@@ -118,6 +145,16 @@ async function main() {
   assert.notDeepEqual(await readIssuedReport(db,revision),original);
   assert.deepEqual(await readIssuedReport(db,report),original);
   await assert.rejects(readIssuedReport(db,randomUUID()),/Report is not published/);
+  // Experienced auditor, clean low-risk report outside the deterministic random sample.
+  const clean=randomUUID();
+  const [pick]=await db.query('SELECT id FROM (SELECT gen_random_uuid() AS id FROM generate_series(1,100)) t WHERE abs(hashtext(id::text)::bigint)%100>=15 LIMIT 1');
+  await db.query("INSERT INTO audits(id,client_id,assigned_auditor_id,status) VALUES($1,$2,$3,'SUBMITTED')",[clean,client,auditor]);
+  await db.query("INSERT INTO audit_reports(id,audit_id,status,published_date) SELECT gen_random_uuid(),$1,'PUBLISHED',CURRENT_DATE-1 FROM generate_series(1,5)",[clean]);
+  await db.query("INSERT INTO audit_reports(id,audit_id,status,approved_date,version_no,report_type) VALUES($1,$2,'APPROVED',CURRENT_DATE,6,'CLIENT')",[pick.id,clean]);
+  assert.equal(await publicationQa(db,pick.id),null);
+  await transitionGovernedReport(db,{id:pick.id,status:'APPROVED'},'publishCrm',reviewer);
+  assert.equal((await db.query('SELECT status FROM audit_reports WHERE id=$1',[pick.id]))[0].status,'PUBLISHED');
+  console.log('PASS: unsampled report can publish without CCO');
   await verifyLegacyReconstruction(client);
   await db.query("UPDATE audits SET status='SUBMITTED',score=62,submitted_at=now() WHERE id=$1",[audit]);
   await db.query("UPDATE audits SET status='CLOSED',score=100 WHERE id=$1",[audit]);
@@ -176,7 +213,7 @@ async function verifyLegacyReconstruction(client) {
     fs.writeFileSync(path.join(process.env.AUDIT_TEST_ARTIFACT_DIR,'legacy-reconstruction.pdf'),pdf);
   }
   // Exercise the real durable NC_ACCEPTED job, refresh and PDF read on one transaction.
-  await db.query(`CREATE TABLE audit_non_compliances(id uuid PRIMARY KEY,audit_id uuid,status text);
+  await db.query(`
     CREATE TABLE audit_resubmissions(id uuid PRIMARY KEY,non_compliance_id uuid,final_mark text,resubmitted_at timestamptz DEFAULT now(),created_at timestamptz DEFAULT now());
     CREATE TABLE audit_follow_up_jobs(id uuid PRIMARY KEY,audit_id uuid,nc_id uuid,resubmission_id uuid,event text,payload jsonb,status text,attempts int DEFAULT 0,next_attempt_at timestamptz DEFAULT now(),last_error text,completed_at timestamptz,updated_at timestamptz DEFAULT now());`);
   await db.query("INSERT INTO audit_non_compliances VALUES($1,$2,'ACCEPTED')",[nc,audit]);

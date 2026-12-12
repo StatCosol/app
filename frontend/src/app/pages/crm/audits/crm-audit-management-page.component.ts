@@ -102,6 +102,7 @@ interface ReadinessResponse {
 }
 
 interface ReportStatusResponse {
+  publicationQa?: { blocked: boolean; verdict: string | null; note: string | null } | null;
   stage?: 'NOT_STARTED' | 'DRAFT' | 'FINAL';
   status?: string | null;
   version?: 'INTERNAL' | 'CLIENT';
@@ -358,6 +359,7 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
     const stage = this.latestReportStatus?.stage;
     if (this.latestReportStatus?.held) return 'On hold';
     if (this.latestReportStatus?.status === 'PUBLISHED') return 'Published';
+    if (this.latestReportStatus?.publicationQa?.blocked) return this.latestReportStatus.publicationQa.verdict ? 'CCO requested corrections' : 'Awaiting CCO sample review';
     if (this.latestReportStatus?.status === 'APPROVED') return 'Approved — ready to publish';
     if (stage === 'FINAL') return 'Submitted for review';
     if (stage === 'DRAFT') return 'Draft in progress';

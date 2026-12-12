@@ -1,3 +1,4 @@
+import { publicationQa } from './audit-report-qa';
 import { readIssuedReport } from './issued-report';
 import {
   fieldworkAppendix,
@@ -97,6 +98,10 @@ export class AuditReportService {
           : 'NOT_STARTED';
     return {
       auditId: audit.id,
+      publicationQa:
+        status === 'APPROVED' && latestReport.id
+          ? await publicationQa(this.dataSource, latestReport.id)
+          : null,
       stage,
       status,
       // Only a CLIENT version is ever released to the client and branch.
@@ -227,7 +232,7 @@ export class AuditReportService {
            AND status IN ('SUBMITTED', 'APPROVED') FOR UPDATE
        ), changed AS (
          UPDATE audit_reports ar
-         SET ${draftSet}, held_at = NULL, held_by_user_id = NULL, hold_remarks = NULL,
+         SET ${draftSet}, version_no=COALESCE(p.version_no,1)+1, held_at = NULL, held_by_user_id = NULL, hold_remarks = NULL,
              approved_by_user_id = NULL, approved_date = NULL, published_date = NULL
          FROM previous p WHERE ar.id = p.id
          RETURNING ar.id, to_jsonb(p) AS prior_report
