@@ -22,7 +22,9 @@ export interface PayrollVersion {
   version: number;
   is_current: boolean;
   status: string;
+  invoice_review?: string;
   evidence?: {
+    proof: string;
     type: string;
     fileName: string;
     status: string;
@@ -235,11 +237,12 @@ export class ContractorPayrollWorkflowService {
     params.push(offset);
     const versions: PayrollVersion[] = await this.repo.manager.query(
       `SELECT v.*, (SELECT branchname FROM client_branches WHERE id=v.branch_id) AS branch_name, (SELECT name FROM users WHERE id=v.contractor_user_id) AS contractor_name,
-        (SELECT json_agg(json_build_object('type',d.doc_type,'fileName',d.file_name,'status',d.status,
-        'comparison',(SELECT pc.result->>'status' FROM payroll_document_checks pc WHERE pc.document_id=d.id AND pc.file_path=d.file_path AND pc.payroll_version_id=v.id ORDER BY pc.created_at DESC LIMIT 1)) ORDER BY d.created_at DESC)
+        (SELECT reason FROM contractor_payroll_events WHERE version_id=v.id AND action='INVOICE_CHECK' ORDER BY created_at DESC LIMIT 1) AS invoice_review,
+        (SELECT json_agg(json_build_object('proof',md5(d.id::text || ':' || d.file_path),'type',d.doc_type,'fileName',d.file_name,'status',d.status,
+        'comparison',(SELECT pc.result->>'status' FROM payroll_document_checks pc WHERE pc.document_id=d.id AND pc.file_path=d.file_path AND pc.payroll_version_id=v.id ORDER BY pc.created_at DESC LIMIT 1)) ORDER BY d.created_at DESC,d.id DESC)
         FROM contractor_documents d WHERE d.client_id=v.client_id AND d.contractor_user_id=v.contractor_user_id
-        AND d.branch_id=v.branch_id AND d.doc_month=v.period_month AND ${actualContractorDocumentSql('d')}
-        AND d.doc_type IN ('CONTRACTOR_BILL','INVOICE','CONTRACTOR_INVOICE','BANK_PAYMENT_PROOF','PAYMENT_PROOF','PF_ECR','PF_CHALLAN','ESI_CHALLAN','PT_CHALLAN','ESI_CONTRIBUTION','WAGE_REGISTER','MUSTER_ROLL','MUSTER_ROLL_REGISTER','OT_REGISTER','CREDIT_NOTE','DEBIT_NOTE')) AS evidence
+        AND d.uploaded_by_user_id=v.contractor_user_id AND d.branch_id=v.branch_id AND d.doc_month=v.period_month AND ${actualContractorDocumentSql('d')}
+        AND d.doc_type IN ('CONTRACTOR_BILL','INVOICE','CONTRACTOR_INVOICE','BANK_PAYMENT_PROOF','PAYMENT_PROOF','PF_ECR','PF_CHALLAN','ESI_CHALLAN','PT_CHALLAN','ESI_CONTRIBUTION','WAGE_REGISTER','MUSTER_ROLL','MUSTER_ROLL_REGISTER','ATTENDANCE','ATTENDANCE_REGISTER','WAGE_CUM_MUSTER','OT_REGISTER','CREDIT_NOTE','DEBIT_NOTE')) AS evidence
         FROM contractor_payroll_versions v WHERE ${where.join(' AND ')} ORDER BY period_month DESC, created_at DESC, id DESC LIMIT 101 OFFSET $${params.length}`,
       params,
     );
@@ -305,7 +308,115 @@ export class ContractorPayrollWorkflowService {
     return actions;
   }
 
-  async transition(user: ReqUser, id: string, action: string, reason: string) {
+  // Independent of the audit calendar. Never calculate, approve or pay from invoice values.
+  private async monthlyCheck(
+    manager: EntityManager,
+    version: PayrollVersion,
+    action: string,
+    check?: { invoice?: string; wages?: number },
+  ) {
+    const scope = [
+      version.client_id,
+      version.contractor_user_id,
+      version.branch_id,
+      version.period_month,
+    ];
+    const [batch] = await manager.query(
+      'SELECT id,status,source,source_document_id FROM contractor_attendance_batches WHERE client_id=$1 AND contractor_user_id=$2 AND branch_id=$3 AND period_month=$4 AND is_current FOR SHARE',
+      scope,
+    );
+    if (batch?.status !== 'APPROVED')
+      throw new ConflictException(
+        'Branch-approved attendance is required before submitting payroll',
+      );
+    const docs: Array<{
+      id: string;
+      proof: string;
+      bill: boolean;
+      status: string;
+      file_name: string;
+    }> = await manager.query(
+      `SELECT d.id,d.status,d.file_name,md5(d.id::text || ':' || d.file_path) AS proof,
+       d.doc_type IN ('CONTRACTOR_BILL','INVOICE','CONTRACTOR_INVOICE') AS bill
+       FROM contractor_documents d WHERE d.client_id=$1 AND d.contractor_user_id=$2 AND d.uploaded_by_user_id=$2
+       AND d.branch_id=$3 AND d.doc_month=$4 AND ${actualContractorDocumentSql('d')}
+       AND d.doc_type IN ('CONTRACTOR_BILL','INVOICE','CONTRACTOR_INVOICE','MUSTER_ROLL','MUSTER_ROLL_REGISTER','ATTENDANCE','ATTENDANCE_REGISTER','WAGE_CUM_MUSTER')
+       ORDER BY d.created_at DESC,d.id DESC FOR SHARE`,
+      scope,
+    );
+    const attendance = docs.find(
+      (d) =>
+        !d.bill &&
+        (batch.source === 'SYSTEM' || batch.source_document_id === d.id),
+    );
+    const invoice = docs.find((d) => d.bill);
+    const usable = (d: { status: string; proof: string }) =>
+      !!d.proof &&
+      ['APPROVED', 'PENDING_REVIEW', 'UPLOADED', 'PENDING'].includes(d.status);
+    if (!attendance || !usable(attendance))
+      throw new ConflictException(
+        'Upload the contractor attendance register for this branch and month. Excel attendance must use the branch-approved workbook.',
+      );
+    if (!invoice || !usable(invoice))
+      throw new ConflictException(
+        'Upload or correct the monthly contractor invoice before continuing.',
+      );
+    const identity = `Invoice ${invoice.proof} / Attendance ${attendance.proof} / Batch ${batch.id}`;
+    if (action !== 'submit') {
+      const [event] = await manager.query(
+        "SELECT reason FROM contractor_payroll_events WHERE version_id=$1 AND action='INVOICE_CHECK' ORDER BY created_at DESC LIMIT 1",
+        [version.id],
+      );
+      if (!event?.reason?.startsWith(identity + ' | '))
+        throw new ConflictException(
+          'Invoice check missing or evidence changed. Return for a fresh monthly check.',
+        );
+      return;
+    }
+    if (check?.invoice !== invoice.proof)
+      throw new ConflictException(
+        'Review the latest invoice for this branch and month before submitting.',
+      );
+    const amount = check.wages;
+    if (
+      typeof amount !== 'number' ||
+      amount < 0 ||
+      !Number.isSafeInteger(Math.round(amount * 100)) ||
+      Math.abs(amount * 100 - Math.round(amount * 100)) > 0.00001
+    )
+      throw new BadRequestException(
+        'Enter the invoice gross wage component with up to two decimal places.',
+      );
+    const gross =
+      Math.round(
+        version.rows_snapshot.reduce(
+          (total, row) => total + Number(row.grossWage ?? 0),
+          0,
+        ) * 100,
+      ) / 100;
+    const delta = Math.round(amount * 100) - Math.round(gross * 100);
+    if (!Number.isSafeInteger(delta))
+      throw new ConflictException('Check the payroll wage total.');
+    return (
+      identity +
+      ' | ' +
+      invoice.file_name +
+      ' | Invoice wages INR ' +
+      amount.toFixed(2) +
+      ' | Payroll gross INR ' +
+      gross.toFixed(2) +
+      ' | Difference INR ' +
+      (delta / 100).toFixed(2)
+    );
+  }
+
+  async transition(
+    user: ReqUser,
+    id: string,
+    action: string,
+    reason: string,
+    check?: { invoice?: string; wages?: number },
+  ) {
     if (
       typeof reason !== 'string' ||
       reason.trim().length < 10 ||
@@ -352,20 +463,10 @@ export class ContractorPayrollWorkflowService {
           user,
         );
       }
-      if (action === 'submit') {
-        const [attendance] = await manager.query(
-          'SELECT status FROM contractor_attendance_batches WHERE client_id=$1 AND contractor_user_id=$2 AND branch_id=$3 AND period_month=$4 AND is_current',
-          [
-            version.client_id,
-            version.contractor_user_id,
-            version.branch_id,
-            version.period_month,
-          ],
-        );
-        if (attendance?.status !== 'APPROVED')
-          throw new ConflictException(
-            'Branch-approved attendance is required before submitting payroll',
-          );
+      if (['submit', 'approve', 'verify'].includes(action)) {
+        const record = await this.monthlyCheck(manager, version, action, check);
+        if (record)
+          await this.event(manager, id, user, 'INVOICE_CHECK', record);
       }
       const status = {
         submit: 'SUBMITTED',
@@ -451,6 +552,7 @@ export class ContractorPayrollWorkflowService {
       periodMonth: version.period_month,
       version: version.version,
       status: version.status,
+      invoiceReview: version.invoice_review?.split(' | ').slice(1).join(' | '),
       evidence: version.evidence ?? [],
       employeeCount: rows.length,
       grossWage: total('grossWage'),

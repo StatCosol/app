@@ -241,7 +241,7 @@ describe('Contractor assigned audit documents', () => {
     fixture.detectChanges();
     await fixture.whenStable();
     const host = fixture.nativeElement as HTMLElement;
-    expect(host.textContent).toContain('Monthly statutory uploads are under Tasks');
+    expect(host.textContent).toContain('Use Monthly uploads for attendance, invoices and inspection records');
     expect(host.querySelector('.audit-destination')?.textContent).toContain('Test vendor');
     expect(host.querySelector('.wizard-form')?.textContent).toContain('Upload destination');
     expect(host.querySelector('[name="auditDocBranch"]')).toBeNull();

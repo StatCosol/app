@@ -226,7 +226,7 @@ describe('Contractor task links', () => {
     component.useWorkbook(row);
     expect(uploadAttendanceForPayroll).toHaveBeenCalledExactlyOnceWith({periodMonth:'2026-08',branchId:'a',uploadId:'docA',reuseOnly:true});
     component.documentGroup='BILLING';
-    expect(component.monthlyRows.map(i=>i.id)).toEqual(['bill']);
+    expect(component.monthlyRows.map(i=>i.id)).toEqual(['r','bill']);
     component.monthlyChecklist=null;
     component.useWorkbook(row);
     expect(uploadAttendanceForPayroll).toHaveBeenCalledTimes(1);

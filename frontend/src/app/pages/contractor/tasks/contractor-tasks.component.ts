@@ -1,3 +1,4 @@
+import { ProtectedFileService } from '../../../shared/files/services/protected-file.service';
 import { SmartUploadComponent } from '../../../shared/smart-upload/smart-upload.component';
 import { ContractorEvidenceCorrectionsComponent } from './contractor-evidence-corrections.component';
 import { ChecklistAuditsNoticeComponent } from '../../../shared/statutory-audit-entry/checklist-audits-notice.component';
@@ -99,13 +100,15 @@ interface AuditDocTemplate {
 }
 
 interface ChecklistItem {
+  monthly?: boolean;
+  auditCodes?: string[];
   label?: string;
   id: string;
   docType: string;
   branchId: string | null;
   isRequired: boolean;
   uploaded: boolean;
-  uploadedDocs: { id: string; fileName: string; status: string; uploadedAt: string; branchId: string | null; reviewNotes?: string | null }[];
+  uploadedDocs: { id: string; filePath?: string; fileName: string; status: string; uploadedAt: string; branchId: string | null; reviewNotes?: string | null }[];
 }
 
 interface MonthlyChecklist {
@@ -1548,6 +1551,12 @@ export class ContractorTasksComponent implements OnInit, OnDestroy {
     return now.toLocaleString('default', { month: 'long', year: 'numeric' });
   }
 
+  downloadEvidence(doc: ChecklistItem['uploadedDocs'][number]): void {
+    if(!doc.filePath || !this.injector) return;
+    this.injector.get(ProtectedFileService).download(doc.filePath,doc.fileName)
+      .pipe(takeUntil(this.destroy$)).subscribe({error:()=>this.toast.error('Download failed','Refresh the document list and try again.')});
+  }
+
   sendingSaved = false;
   canUseWorkbook(item:ChecklistItem):boolean {
     const doc=item.uploadedDocs[0];
@@ -1561,17 +1570,20 @@ export class ContractorTasksComponent implements OnInit, OnDestroy {
     this.sendingSaved=true;
     this.contractorProfileApi.uploadAttendanceForPayroll({branchId:item.branchId,periodMonth,uploadId:item.uploadedDocs[0].id,reuseOnly:true})
       .pipe(takeUntil(this.destroy$),finalize(()=>{this.sendingSaved=false;this.cdr.markForCheck();}))
-      .subscribe({next:result=>this.toast.success(result.reused?'Attendance already linked':'Attendance sent for branch approval',periodMonth+' · '+result.total+' rows'),
+      .subscribe({next:result=>this.toast.success(result.retainedDevice?'Register saved. Device attendance retained':result.reused?'Attendance already linked':'Attendance sent for branch approval',periodMonth+' · '+result.total+' rows'),
         error:err=>this.toast.error('Attendance not submitted',err?.error?.message || 'Check the workbook and current payroll status.')});
   }
 
   documentSearch = '';
   documentGroup = 'ALL';
-  readonly billingCodes = new Set(['CONTRACTOR_BILL','INVOICE','CONTRACTOR_INVOICE','BANK_PAYMENT_PROOF','PAYMENT_PROOF','CREDIT_NOTE','DEBIT_NOTE']);
+  readonly billingCodes = new Set(['MUSTER_ROLL','CONTRACTOR_BILL','INVOICE','CONTRACTOR_INVOICE','BANK_PAYMENT_PROOF','PAYMENT_PROOF','CREDIT_NOTE','DEBIT_NOTE']);
   get monthlyRows(): ChecklistItem[] {
     if (!this.monthlyChecklist) return [];
     const query=this.documentSearch.trim().toLowerCase();
     return [...this.monthlyChecklist.items,...(this.monthlyChecklist.additional ?? [])].filter(i=>{
+      if(this.documentGroup==='AUDIT' && !i.auditCodes?.length) return false;
+      if(this.documentGroup==='REPOSITORY' && !i.uploadedDocs.length) return false;
+      if(this.documentGroup==='MONTHLY' && !i.monthly) return false;
       if(this.documentGroup==='REQUIRED' && !i.isRequired) return false;
       if(this.documentGroup==='BILLING' && !this.billingCodes.has(i.docType)) return false;
       if(this.documentGroup==='MISSING' && (!i.isRequired || i.uploaded)) return false;
@@ -1685,8 +1697,8 @@ export class ContractorTasksComponent implements OnInit, OnDestroy {
               .subscribe({
                 next: (calc: any) =>
                   this.toast.success(
-                    'Attendance sent for branch approval',
-                    `${calc?.total ?? 0} attendance rows submitted. The branch user must approve them before payroll is calculated.`,
+                    calc?.retainedDevice ? 'Register saved. Device attendance retained' : calc?.reused ? 'Attendance already linked' : 'Attendance sent for branch approval',
+                    calc?.reused ? 'Existing attendance is unchanged.' : `${calc?.total ?? 0} attendance rows submitted. Branch approval is required before payroll calculation.`,
                   ),
                 error: (err: any) =>
                   this.toast.error(

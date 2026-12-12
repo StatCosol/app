@@ -424,7 +424,7 @@ export class ContractorComputationService {
           'Contractor, branch and month are required',
         );
       const [doc] = await this.computationRepo.manager.query(
-        `SELECT file_path FROM contractor_documents WHERE id=$1 AND client_id=$2 AND contractor_user_id=$3
+        `SELECT file_path FROM contractor_documents WHERE id=$1 AND client_id=$2 AND contractor_user_id=$3 AND uploaded_by_user_id=$3
          AND branch_id=$4 AND doc_month=$5 AND doc_type IN ('MUSTER_ROLL','MUSTER_ROLL_REGISTER','WAGE_CUM_MUSTER','ATTENDANCE','ATTENDANCE_REGISTER')
          AND status NOT IN ('REJECTED','EXPIRED') AND lower(file_name) LIKE '%.xlsx' AND ${actualContractorDocumentSql()}`,
         [dto.uploadId, user.clientId, user.id, dto.branchId, dto.periodMonth],
@@ -1165,6 +1165,12 @@ export class ContractorComputationService {
           ],
         );
         if (existing) return { ...existing, reused: true };
+        // Monthly inspection copies must not replace a device batch or its payroll.
+        const [device] = await manager.query(
+          "SELECT id,status,jsonb_array_length(rows_snapshot) AS total FROM contractor_attendance_batches WHERE client_id=$1 AND contractor_user_id=$2 AND branch_id=$3 AND period_month=$4 AND is_current AND source='SYSTEM' AND status IN ('PENDING','APPROVED')",
+          [clientId, contractorUserId, input.branchId, input.periodMonth],
+        );
+        if (device) return { ...device, reused: true, retainedDevice: true };
         if (input.reuseOnly) {
           const [active] = await manager.query(
             "SELECT id FROM contractor_attendance_batches WHERE client_id=$1 AND contractor_user_id=$2 AND branch_id=$3 AND period_month=$4 AND is_current AND status IN ('PENDING','APPROVED')",

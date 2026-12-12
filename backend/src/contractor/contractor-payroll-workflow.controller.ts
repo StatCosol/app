@@ -105,9 +105,12 @@ export class ContractorPayrollWorkflowController {
     @CurrentUser() user: ReqUser,
     @Param('id', ParseUUIDPipe) id: string,
     @Param('action') action: string,
-    @Body() body: { reason?: string },
+    @Body() body: { reason?: string; invoice?: string; wages?: number },
   ) {
-    return this.workflow.transition(user, id, action, body?.reason || '');
+    return this.workflow.transition(user, id, action, body?.reason || '', {
+      invoice: body?.invoice,
+      wages: body?.wages,
+    });
   }
 
   @Get(':id/history')

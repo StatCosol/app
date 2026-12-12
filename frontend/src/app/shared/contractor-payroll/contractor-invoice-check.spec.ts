@@ -17,3 +17,17 @@ it('sends a saved document reference instead of the workbook bytes',()=>{
   expect(sent?.get('uploadId')).toBe('saved');
   expect(sent?.has('file')).toBe(false);
 });
+
+it('requires a contractor register, current invoice and wage amount for submission without a scheduled audit',()=>{
+  const page=new ContractorPayrollWorkflowComponent({} as any);
+  const item={id:'v',evidence:[{type:'INVOICE',proof:'current',status:'APPROVED'}]};
+  page.invoiceWages['v']=100;
+  expect(page.canCheck(item)).toBe(false);
+  item.evidence.push({type:'MUSTER_ROLL',proof:'workbook',status:'PENDING_REVIEW'});
+  expect(page.canCheck(item)).toBe(true);
+  item.evidence[0].status='REJECTED';
+  expect(page.canCheck(item)).toBe(false);
+  item.evidence[0].status='APPROVED';
+  delete page.invoiceWages['v'];
+  expect(page.canCheck(item)).toBe(false);
+});

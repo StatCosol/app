@@ -1,7 +1,7 @@
 <div class="max-w-7xl mx-auto px-4 sm:px-6 py-6">
   <ui-page-header
     [title]="typeFilter === 'AUDIT' ? 'Audit Documents' : 'My Workboard'"
-    [description]="typeFilter === 'AUDIT' ? 'Select an assigned audit, confirm its branch and period, then upload evidence or correct a rejected file. Monthly statutory uploads are under Tasks.' : 'Upload monthly statutory documents by branch and month. Use Audit Documents for evidence requested for an assigned audit.'"
+    [description]="typeFilter === 'AUDIT' ? 'Select an assigned audit, confirm its branch and period, then upload evidence or correct a rejected file. Use Monthly uploads for attendance, invoices and inspection records.' : 'Select a branch and month to check invoice requirements, audit documents and inspection records.'"
     icon="clipboard-list">
   </ui-page-header>
   <app-checklist-audits-notice />
@@ -46,8 +46,8 @@
 <div class="task-center-card monthly-checklist">
     <div class="panel-head">
       <div>
-        <h3>Monthly Compliance Documents</h3>
-        <p class="panel-head__sub">Upload once per branch and month. Matching audits and payroll checks use these files. Only required documents count towards progress.</p>
+        <h3>Monthly documents &amp; inspection records</h3>
+        <p class="panel-head__sub">Every month, upload attendance and the invoice and complete the invoice check, even without an audit. Keep the required records here for inspection. Scheduled audits add their own document requirements.</p>
       </div>
       @if (monthlyChecklist) {
 <span class="checklist-progress-badge"
@@ -161,12 +161,16 @@
         <label>Show documents
           <select class="form-control" [(ngModel)]="documentGroup">
             <option value="ALL">All documents</option>
+            <option value="MONTHLY">Monthly requirements</option>
+            <option value="AUDIT">Scheduled audit checklist</option>
+            <option value="REPOSITORY">Inspection repository</option>
             <option value="REQUIRED">Required only</option>
             <option value="MISSING">Missing required</option>
-            <option value="BILLING">Invoice and payment proof</option>
+            <option value="BILLING">Attendance, invoice and payment proof</option>
           </select>
         </label>
         <label>Search documents<input type="search" class="form-control" [(ngModel)]="documentSearch" placeholder="Name, type or file" /></label>
+        <small>Upload progress excludes the separate invoice review.</small>
         <a class="standard-action" routerLink="/contractor/payroll-computation" [queryParams]="{month:checklistMonthParam,branchId:checklistBranchId}">Invoice check &amp; payroll</a>
       </div>
       @if (monthlyChecklist && !monthlyRows.length) { <p>No matching documents. Try All documents or clear the search.</p> }
@@ -200,9 +204,16 @@
         </div>
         <div class="checklist-row__info">
           <span class="checklist-row__name">{{ item.label || monthlyDocLabel(item.docType) }}</span>
+          @if (item.monthly) { <small>Monthly requirement</small> }
+          @if (item.auditCodes?.length) { <small class="block">Required for audit · {{ item.auditCodes?.join(', ') }}</small> }
           @if (!item.isRequired) { <small>Only if applicable</small> }
-          @for (doc of item.uploadedDocs.slice(1); track doc.id) {
-            <small class="block">{{ doc.fileName }} · {{ doc.status | titlecase }}</small>
+          @for (doc of item.uploadedDocs; track doc.id) {
+            <div class="flex items-center flex-wrap gap-2">
+              @if(doc.filePath) {
+                <button type="button" class="underline" (click)="downloadEvidence(doc)" [attr.aria-label]="'Download ' + doc.fileName">Download {{ doc.fileName }}</button>
+              } @else { <span>{{ doc.fileName }}</span> }
+              <small>{{ doc.status | titlecase }} · {{ doc.uploadedAt | date:'dd MMM yyyy' }}</small>
+            </div>
           }
           @if (item.branchId && !checklistBranchId) {
             <span>{{ branchName(item.branchId) }}</span>
@@ -213,13 +224,8 @@
                 [class.checklist-badge--review]="item.uploadedDocs[0]?.status === 'PENDING'"
                 [class.checklist-badge--rejected]="item.uploadedDocs[0]?.status === 'REJECTED'"
                 [class.checklist-badge--missing]="!item.uploaded">
-            {{ item.uploaded ? ($safeNavigationMigration(item.uploadedDocs[0]?.status) | titlecase) : (item.isRequired ? 'Pending upload' : 'Optional') }}
+            {{ item.uploadedDocs.length ? (item.uploadedDocs[0].status | titlecase) : (item.isRequired ? 'Pending upload' : 'Optional') }}
           </span>
-          @if (item.uploaded && item.uploadedDocs[0]) {
-<span class="checklist-row__filename">
-            {{ item.uploadedDocs[0].fileName }}
-          </span>
-}
           @if (canUseWorkbook(item)) {
             <button type="button" class="standard-action" [disabled]="sendingSaved || checklistUploading" (click)="useWorkbook(item)">Use saved attendance for branch approval</button>
           }

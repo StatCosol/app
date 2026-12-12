@@ -70,7 +70,7 @@ interface LoadResult {
         <a class="standard-action" routerLink="/contractor/tasks" [queryParams]="{month:periodMonth,branchId:invoiceBranch}">Monthly documents</a>
         <a class="standard-action" routerLink="/contractor/tasks" [queryParams]="{month:periodMonth,branchId:invoiceBranch,group:'billing'}">Invoice and payment proof</a>
         @if(invoiceBranch){<button type="button" class="standard-action" (click)="invoiceBranch='';load()">Show payroll versions for all branches</button>}
-        <p>Use the monthly muster workbook once. Branch approval generates payroll. Check the invoice wage amount against the matching branch version below.</p>
+        <p>Every month requires a contractor attendance upload and invoice check, whether or not an audit is scheduled. Branch approval generates payroll. Submit the comparison to CRM below.</p>
       }
       <app-contractor-attendance-approval [deploymentFilter]="invoiceBranch" [clientId]="clientId" [periodMonth]="periodMonth" />
       @if (!needsClientFilter || (clientId && !clientOptionsLoading)) {

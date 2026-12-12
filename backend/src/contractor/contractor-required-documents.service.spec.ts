@@ -90,7 +90,7 @@ describe('Contractor monthly checklist branch scope', () => {
     );
   });
 
-  it('lists invoice and scheduled evidence without adding monthly obligations or crossing branches', async () => {
+  it('requires invoices without audits and adds scheduled evidence only for its branch', async () => {
     const { service, query } = setup();
     query
       .mockResolvedValueOnce([
@@ -104,6 +104,8 @@ describe('Contractor monthly checklist branch scope', () => {
       .mockResolvedValueOnce([
         {
           branch_id: 'b',
+          audit_code: 'A-1',
+          empty: false,
           doc_type: 'CUSTOM_PROOF',
           item_label: 'Specific proof',
         },
@@ -115,22 +117,21 @@ describe('Contractor monthly checklist branch scope', () => {
       undefined,
       true,
     );
-    expect(result.items).toHaveLength(16);
+    expect(result.items).toHaveLength(19);
     expect(
       result.items.find(
         (i) => i.branchId === 'a' && i.docType === 'MUSTER_ROLL',
       )?.uploaded,
     ).toBe(true);
     expect(
-      result.additional?.filter((i) => i.docType === 'CONTRACTOR_BILL'),
+      result.items.filter((i) => i.docType === 'CONTRACTOR_BILL'),
     ).toHaveLength(2);
-    expect(
-      result.additional?.filter((i) => i.docType === 'CUSTOM_PROOF'),
-    ).toEqual([
+    expect(result.items.filter((i) => i.docType === 'CUSTOM_PROOF')).toEqual([
       expect.objectContaining({
         branchId: 'b',
         label: 'Specific proof',
-        isRequired: false,
+        isRequired: true,
+        auditCodes: ['A-1'],
       }),
     ]);
     expect(
