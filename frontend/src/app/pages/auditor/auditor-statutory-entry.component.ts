@@ -24,6 +24,8 @@ import {
 } from './field-capture';
 
 interface Assignment {
+  scheduleId?: string | null;
+  scheduleTitle?: string | null;
   id: string;
   clientId: string;
   clientName: string;
@@ -38,6 +40,7 @@ interface Assignment {
   auditorName: string;
 }
 interface Category {
+  provenance?: 'SUPPLIED' | 'INTERNAL_DRAFT';
   name: string;
   count: number;
   /** Audit types the category was written for; any category can still be ticked. */
@@ -361,7 +364,8 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
   types: { value: string; label: string; available: boolean }[] = [];
   missing: string[] = [];
   clientId = '';
-  unitType = 'FACTORY';
+  scheduleId = '';
+  unitType = '';
   branchId = '';
   auditId = '';
   category = '';
@@ -427,23 +431,40 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
       ).values(),
     ];
   }
+  get schedules() {
+    const rows = this.assignments.filter((a) => a.clientId === this.clientId);
+    return [...new Map(rows.map((a) => [a.scheduleId || 'UNASSIGNED', {
+      id: a.scheduleId || 'UNASSIGNED',
+      name: a.scheduleId ? (a.scheduleTitle || 'Scheduled audit') + ' · ' + a.periodCode : 'Awaiting schedule allocation',
+    }])).values()];
+  }
+  get scheduleAssignments() {
+    return this.assignments.filter((a) => a.clientId === this.clientId &&
+      (a.scheduleId || 'UNASSIGNED') === this.scheduleId);
+  }
   get typeAssignments() {
-    return this.assignments.filter(
-      (a) => a.clientId === this.clientId && entryTypeOf(a) === this.unitType,
-    );
+    return this.scheduleAssignments.filter((a) => entryTypeOf(a) === this.unitType);
   }
   get units() {
-    return [
-      ...new Map(
-        this.typeAssignments.map((a) => [
-          a.branchId || 'company',
-          { id: a.branchId || 'company', name: a.branchName || 'Company-wide' },
-        ]),
-      ).values(),
-    ];
+    return [...new Map(this.scheduleAssignments.map((a) => [a.branchId || 'company', {
+      id: a.branchId || 'company', name: a.branchName || 'Company-wide',
+    }])).values()];
+  }
+  get availableTypes() {
+    const assigned = new Set(this.scheduleAssignments.filter((a) => (a.branchId || 'company') === this.branchId).map(entryTypeOf));
+    return this.types.filter((t) => assigned.has(t.value));
   }
   get audits() {
     return this.typeAssignments.filter((a) => (a.branchId || 'company') === this.branchId);
+  }
+  categoryProvenance(name: string): string {
+    const source = this.categories.find((c) => c.name === name)?.provenance;
+    return source === 'INTERNAL_DRAFT' ? 'Internal draft — compliance review pending' :
+      source === 'SUPPLIED' ? 'Supplied checklist — confirm current applicability' : 'Source status unavailable — refresh online';
+  }
+  get draftScopeCategories() {
+    const selected = this.session?.categories || this.scope;
+    return this.categories.filter((c) => c.provenance === 'INTERNAL_DRAFT' && selected.includes(c.name));
   }
   get selectedClientName(): string {
     return this.clients.find((c) => c.id === this.clientId)?.name || 'this company';
@@ -1048,6 +1069,7 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
       const selected = this.assignments.find((a) => a.id === requested);
       if (selected) {
         this.clientId = selected.clientId;
+        this.scheduleId = selected.scheduleId || 'UNASSIGNED';
         this.unitType = entryTypeOf(selected);
         this.branchId = selected.branchId || 'company';
         await this.selectAudit(selected.id);
@@ -1081,10 +1103,12 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
       e.returnValue = '';
     }
   }
-  changeContext(field: 'clientId' | 'unitType' | 'branchId', value: string) {
+  changeContext(field: 'clientId' | 'scheduleId' | 'unitType' | 'branchId', value: string) {
     if (!this.canLeave()) return;
     this[field] = value;
-    if (field !== 'branchId') this.branchId = '';
+    if (field === 'clientId') this.scheduleId = '';
+    if (field === 'clientId' || field === 'scheduleId') this.branchId = '';
+    if (field !== 'unitType') this.unitType = '';
     this.auditId = '';
     this.audit = null;
     this.session = null;
@@ -1100,15 +1124,11 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
     this.error = '';
     this.message = '';
     this.showSubmit = false;
-    if (this.clientId && this.supported) {
-      if (field !== 'branchId' && this.units.length === 1) {
-        this.branchId = this.units[0].id;
-      }
-      if (this.branchId && this.audits.length === 1) {
-        void this.selectAudit(this.audits[0].id);
-      }
+    if (field === 'unitType' && this.branchId && this.audits.length === 1) {
+      void this.selectAudit(this.audits[0].id);
     }
   }
+
   async selectAudit(id: string) {
     if (!this.canLeave()) return;
     this.auditId = id;

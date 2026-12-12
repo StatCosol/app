@@ -40,6 +40,35 @@ describe('Statutory audit entry', () => {
     answers: any[],
     em: any,
     access: any;
+  it('exposes draft provenance without calling supplied categories legally verified', () => {
+    const categories = service.catalogue().categories;
+    expect(
+      categories.filter((c) => c.provenance === 'INTERNAL_DRAFT'),
+    ).toHaveLength(7);
+    expect(categories.filter((c) => c.provenance === 'SUPPLIED')).toHaveLength(
+      18,
+    );
+    expect(service.catalogue().version).toBe(CATALOGUE_VERSION);
+  });
+  it('returns confirmed schedule membership only for assigned audits', async () => {
+    em.find = jest.fn().mockResolvedValue([audit]);
+    em.query.mockResolvedValue([
+      { audit_id: 'audit', id: 'programme', title: 'November audit' },
+    ]);
+    const rows = await service.assignments(auditor);
+    expect(rows[0]).toMatchObject({
+      scheduleId: 'programme',
+      scheduleTitle: 'November audit',
+    });
+    expect(em.find).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ where: { assignedAuditorId: 'auditor' } }),
+    );
+    expect(em.query).toHaveBeenCalledWith(
+      expect.stringContaining('p.client_id=a.client_id'),
+      ['auditor', ['audit']],
+    );
+  });
   beforeEach(() => {
     audit = {
       id: 'audit',
@@ -274,7 +303,12 @@ describe('Statutory audit entry', () => {
     // The catalogue tells the screen which type each category was written for.
     expect(
       service.catalogue().categories.find((c) => c.name === 'Contractor'),
-    ).toEqual({ name: 'Contractor', count: 66, unitTypes: ['CONTRACTOR'] });
+    ).toEqual({
+      name: 'Contractor',
+      count: 66,
+      unitTypes: ['CONTRACTOR'],
+      provenance: 'INTERNAL_DRAFT',
+    });
   });
   it('numbers the drafted points 1..n with ids that follow the serial', () => {
     for (const c of ENTRY_CATEGORIES.slice(-4)) {

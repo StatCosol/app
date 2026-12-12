@@ -48,3 +48,9 @@ Catalogue IDs and version are stored against each scope. Preserve released catal
 - The actual auditor component rendered with synthetic data in the local browser preview. Screenshot capture became unavailable in the browser integration, so no screenshot-based visual acceptance is claimed.
 
 Reproduce database smoke checks with an isolated local PostgreSQL instance and `AUDIT_ENTRY_TEST_URL`, then run `node scripts/verify-statutory-audit-entry-postgres.cjs` from `backend`. The script creates and removes its own schema and does not load the application's `.env` file. It exercises service SQL using minimal parent-table fixtures; it does not replace a deployment smoke test against the full application schema.
+
+## Schedule-first entry and checklist provenance
+
+Statutory entry follows Client -> Schedule -> Branch -> Audit type -> Audit/contractor, then the existing online/physical mode and scope. Confirmed schedule membership comes from audit_programme_members; older audits remain available under Awaiting schedule allocation. This display does not create or reassign schedules. Audit-ID links restore the matching selection; upstream changes clear downstream context only after unsaved-work confirmation.
+
+Scope selection, scope editing and individual points distinguish supplied exports from the seven internally drafted categories. Internal drafts remain available for existing work with a compliance-review-pending warning. Supplied exports require confirmation of current applicability and are not described as legally verified. Older offline copies without provenance show source status unavailable until online refresh. Checklist IDs, catalogue version, answers, scoring and published PDFs are unchanged.
