@@ -589,6 +589,7 @@ export class CrmSidebarComponent implements OnChanges, OnDestroy {
         expanded: false,
         items: [
           { label: 'Minimum Wages', route: '/crm/minimum-wages', icon: this.svg('M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z') },
+          { label: 'Invoice Verification', route: '/crm/invoice-verification', icon: this.svg('M9 7h6m-6 4h6m-6 4h3m5 5H7a2 2 0 01-2-2V5a2 2 0 012-2h7l5 5v10a2 2 0 01-2 2z') },
           { label: 'Contractor Computation', route: '/crm/contractor-computation', icon: this.svg('M9 7h6m-6 4h6m-6 4h3m5 5H7a2 2 0 01-2-2V5a2 2 0 012-2h7l5 5v10a2 2 0 01-2 2z') },
           { label: 'Quotation Comparison', route: '/crm/quotation-comparison', icon: this.svg('M3 6h18M3 12h18M3 18h18M8 6v12m8-12v12') },
         ],

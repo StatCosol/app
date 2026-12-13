@@ -171,7 +171,8 @@
         </label>
         <label>Search documents<input type="search" class="form-control" [(ngModel)]="documentSearch" placeholder="Name, type or file" /></label>
         <small>Upload progress excludes the separate invoice review.</small>
-        <a class="standard-action" routerLink="/contractor/payroll-computation" [queryParams]="{month:checklistMonthParam,branchId:checklistBranchId}">Invoice check &amp; payroll</a>
+        <a class="standard-action" routerLink="/contractor/invoice-verification" [queryParams]="{month:checklistMonthParam,branchId:checklistBranchId}">Invoice Verification</a>
+        <a class="standard-action" routerLink="/contractor/payroll-computation" [queryParams]="{month:checklistMonthParam,branchId:checklistBranchId}">Payroll computation</a>
       </div>
       @if (monthlyChecklist && !monthlyRows.length) { <p>No matching documents. Try All documents or clear the search.</p> }
       @for (item of monthlyRows; track item.id) {

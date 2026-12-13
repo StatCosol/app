@@ -23,6 +23,7 @@ export interface PayrollVersion {
   is_current: boolean;
   status: string;
   invoice_review?: string;
+  declared_bill?: { proof: string; wages: number };
   evidence?: {
     proof: string;
     type: string;
@@ -238,6 +239,7 @@ export class ContractorPayrollWorkflowService {
     const versions: PayrollVersion[] = await this.repo.manager.query(
       `SELECT v.*, (SELECT branchname FROM client_branches WHERE id=v.branch_id) AS branch_name, (SELECT name FROM users WHERE id=v.contractor_user_id) AS contractor_name,
         (SELECT reason FROM contractor_payroll_events WHERE version_id=v.id AND action='INVOICE_CHECK' ORDER BY created_at DESC LIMIT 1) AS invoice_review,
+        (SELECT CASE WHEN action <> 'BILL_RETURNED' THEN json_build_object('proof',reason::jsonb->>'billProof','wages',reason::jsonb->'wages') END FROM contractor_payroll_events WHERE version_id=v.id AND action IN ('BILL_SUBMITTED','BILL_RETURNED','BILL_APPROVED') ORDER BY created_at DESC,id DESC LIMIT 1) AS declared_bill,
         (SELECT json_agg(json_build_object('proof',md5(d.id::text || ':' || d.file_path),'type',d.doc_type,'fileName',d.file_name,'status',d.status,
         'comparison',(SELECT pc.result->>'status' FROM payroll_document_checks pc WHERE pc.document_id=d.id AND pc.file_path=d.file_path AND pc.payroll_version_id=v.id ORDER BY pc.created_at DESC LIMIT 1)) ORDER BY d.created_at DESC,d.id DESC)
         FROM contractor_documents d WHERE d.client_id=v.client_id AND d.contractor_user_id=v.contractor_user_id
@@ -503,7 +505,7 @@ export class ContractorPayrollWorkflowService {
     )
       throw new ForbiddenException('Payroll has not been approved');
     return this.repo.manager.query(
-      `SELECT e.action, e.actor_role AS "actorRole", e.reason, e.created_at AS "createdAt", v.version FROM contractor_payroll_events e JOIN contractor_payroll_versions v ON v.id=e.version_id WHERE v.client_id=$1 AND v.contractor_user_id=$2 AND v.branch_id IS NOT DISTINCT FROM $3::uuid AND v.period_month=$4 AND v.version <= $5 ORDER BY v.version, e.created_at, e.id`,
+      `SELECT e.action, e.actor_role AS "actorRole", e.reason, e.created_at AS "createdAt", v.version FROM contractor_payroll_events e JOIN contractor_payroll_versions v ON v.id=e.version_id WHERE v.client_id=$1 AND v.contractor_user_id=$2 AND v.branch_id IS NOT DISTINCT FROM $3::uuid AND v.period_month=$4 AND v.version <= $5 AND e.action NOT IN ('BILL_SUBMITTED','BILL_RETURNED','BILL_APPROVED') ORDER BY v.version, e.created_at, e.id`,
       [
         version.client_id,
         version.contractor_user_id,
@@ -552,6 +554,7 @@ export class ContractorPayrollWorkflowService {
       periodMonth: version.period_month,
       version: version.version,
       status: version.status,
+      declaredBill: version.declared_bill,
       invoiceReview: version.invoice_review?.split(' | ').slice(1).join(' | '),
       evidence: version.evidence ?? [],
       employeeCount: rows.length,

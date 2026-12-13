@@ -165,6 +165,7 @@ export const CRM_ROUTES: Routes = [
       { path: 'branch-docs-review', loadComponent: CrmBranchDocsReviewComponent },
       { path: 'notices', loadComponent: CrmNoticesComponent },
       { path: 'minimum-wages', loadComponent: CrmMinimumWagesComponent },
+      { path: 'invoice-verification', loadComponent: () => import('../../shared/contractor-payroll/invoice-verification.component').then(m => m.InvoiceVerificationComponent) },
       { path: 'contractor-computation', loadComponent: CrmContractorComputationComponent },
       { path: 'quotation-comparison', loadComponent: CrmQuotationComparisonComponent },
       { path: 'news', loadComponent: NewsDetailComponent },

@@ -225,6 +225,12 @@ export class ContractorPayrollWorkflowComponent implements OnChanges, OnDestroy 
     this.request = this.http.get<any>(this.base, { params }).subscribe({
       next: (res) => {
         this.versions.set(append ? [...this.versions(), ...(res.data || [])] : res.data || []);
+        for (const item of res.data || []) {
+          const saved = item.declaredBill;
+          if (saved?.proof && saved.proof === this.currentBill(item)?.proof && typeof saved.wages === 'number') {
+            this.invoiceWages[item.id] = saved.wages;
+          }
+        }
         this.hasMore.set(!!res.hasMore);
         this.busy.set(false);
       },
