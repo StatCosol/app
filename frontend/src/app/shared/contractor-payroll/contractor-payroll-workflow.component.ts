@@ -51,7 +51,7 @@ import { Subscription } from 'rxjs';
               <input type="number" min="0" step="0.01" [(ngModel)]="invoiceWages[item.id]" />
             </label>
             <p>Exclude taxes, employer contributions and service charges. Submission records this comparison for CRM. Explain any difference in the review reason.</p>
-            @if(invoiceWages[item.id] != null){
+            @if(invoiceWages[item.id] !== null && invoiceWages[item.id] !== undefined){
               @if(invoiceDifference(invoiceWages[item.id],item.grossWage); as result){
                 <p role="status">{{ result }}</p>
               }

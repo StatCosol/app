@@ -32,7 +32,7 @@ async function main() {
     await ds.query('CREATE TABLE clients(id uuid PRIMARY KEY, assigned_crm_id uuid, is_deleted boolean DEFAULT false)');
     await ds.query("INSERT INTO users(id,name,owner_cco_id) VALUES ($1,'Managed CRM',$2),($3,'Other CRM',$4)",[id(4),id(6),id(10),id(11)]);
     await ds.query('INSERT INTO clients(id,assigned_crm_id) VALUES ($1,$2),($3,$4)',[id(1),id(4),id(9),id(10)]);
-    await ds.query('CREATE TABLE contractor_documents(id uuid PRIMARY KEY)');
+    await ds.query('CREATE TABLE contractor_documents(id uuid PRIMARY KEY,client_id uuid,contractor_user_id uuid,uploaded_by_user_id uuid,branch_id uuid,doc_month text,doc_type text,status text,file_name text,file_path text,title text,review_notes text,created_at timestamptz DEFAULT now())');
     await ds.query("INSERT INTO users(id,name) VALUES ($1,'Branch reviewer')",[id(8)]);
     const attendanceMigration=fs.readFileSync(path.join(__dirname,'../migrations/20260915_contractor_attendance_approval.sql'),'utf8');
     await ds.query(attendanceMigration); await ds.query(attendanceMigration);
@@ -40,6 +40,11 @@ async function main() {
       VALUES($1,$2,$3,'2026-09','[]',$3,'APPROVED',$4,now())`,[id(1),id(2),id(3),id(8)]);
     for(const file of ['20260916_contractor_rate_cards.sql','20260917_payroll_document_checks.sql','20260918_payroll_document_check_profiles.sql','20260926_contractor_comp_off.sql']) {const sql=fs.readFileSync(path.join(__dirname,'../migrations',file),'utf8');await ds.query(sql);await ds.query(sql);}
     await ds.query("INSERT INTO contractor_documents(id) VALUES ($1)",[id(999)]);
+    await ds.query(`INSERT INTO contractor_documents(id,client_id,contractor_user_id,uploaded_by_user_id,branch_id,doc_month,doc_type,status,file_name,file_path)
+      VALUES ($1,$3,$4,$4,$5,'2026-09','MUSTER_ROLL','APPROVED','attendance.xlsx','attendance.xlsx'),
+             ($2,$3,$4,$4,$5,'2026-09','CONTRACTOR_BILL','PENDING_REVIEW','bill.pdf','bill.pdf')`,[id(997),id(998),id(1),id(3),id(2)]);
+    await ds.query('UPDATE contractor_attendance_batches SET source_document_id=$1 WHERE period_month=$2',[id(997),'2026-09']);
+    const invoiceCheck={invoice:require('node:crypto').createHash('md5').update(id(998)+':bill.pdf').digest('hex'),wages:10000};
     for (const profile of ['tables-v2','ocr-v1']) await ds.query("INSERT INTO payroll_document_checks(document_id,file_path,file_hash,status,result,check_profile) VALUES($1,'sample.pdf','hash','NEEDS_REVIEW','{}',$2) ON CONFLICT DO NOTHING",[id(999),profile]);
     assert.equal((await ds.query('SELECT * FROM payroll_document_checks')).length,2);
     await ds.query('CREATE TABLE audits(client_id uuid,branch_id uuid,contractor_user_id uuid,assigned_auditor_id uuid)');
@@ -105,7 +110,7 @@ async function main() {
     await assert.rejects(workflow.saveDraft(contractor,key,async()=>{throw Error('Invalid employee');}),/Invalid employee/);
     await assert.rejects(workflow.saveDraft(contractor,key,async()=>{const rows=await calculate();rows[0].employeeName=null;return rows;}), /null value/);
     assert.equal(await repo.count(),1); assert.equal((await workflow.list(contractor,{})).data[0].version,1);
-    await workflow.transition(contractor,firstId,'submit','Attendance confirmed for review');
+    await workflow.transition(contractor,firstId,'submit','Attendance confirmed for review',invoiceCheck);
     await assert.rejects(workflow.saveDraft(contractor,key,calculate),/under review/);
     await workflow.transition(crm,firstId,'approve','Attendance and wage rates checked');
     assert.equal((await workflow.list(user('CLIENT',7),{})).data.length,1);
@@ -132,18 +137,18 @@ async function main() {
     const history=await ds.query('SELECT * FROM contractor_payroll_versions ORDER BY version');
     assert.equal(history.length,2); assert.equal(history[0].rows_snapshot[0].netSalary,9900); assert.equal(history[0].is_current,false);
     // Concurrent submissions: exactly one valid transition, one recorded event.
-    const submissions=await Promise.allSettled([workflow.transition(contractor,second.version.id,'submit','Attendance ready for review'),workflow.transition(contractor,second.version.id,'submit','Attendance ready for review')]);
+    const submissions=await Promise.allSettled([workflow.transition(contractor,second.version.id,'submit','Attendance ready for review',invoiceCheck),workflow.transition(contractor,second.version.id,'submit','Attendance ready for review',invoiceCheck)]);
     assert.equal(submissions.filter((r)=>r.status==='fulfilled').length,1);
     assert.equal(Number((await ds.query("SELECT count(*) FROM contractor_payroll_events WHERE version_id=$1 AND action='SUBMIT'",[second.version.id]))[0].count),1);
     await workflow.transition(crm,second.version.id,'return','Correct attendance before resubmission');
     await assert.rejects(workflow.transition(contractor,second.version.id,'submit','No correction made'),/not available/);
     const third=await workflow.saveDraft(contractor,key,calculate); assert.equal(third.version.version,3);
-    await workflow.transition(contractor,third.version.id,'submit','Corrected attendance submitted');
+    await workflow.transition(contractor,third.version.id,'submit','Corrected attendance submitted',invoiceCheck);
     await workflow.transition(crm,third.version.id,'approve','Corrected attendance reviewed');
     await workflow.transition(auditor,third.version.id,'return','Correct the reviewed payroll evidence');
     await assert.rejects(workflow.transition(contractor,third.version.id,'submit','Resubmit unchanged snapshot'),/not available/);
     const fourth=await workflow.saveDraft(contractor,key,calculate); assert.equal(fourth.version.version,4);
-    await workflow.transition(contractor,fourth.version.id,'submit','Recalculated payroll submitted');
+    await workflow.transition(contractor,fourth.version.id,'submit','Recalculated payroll submitted',invoiceCheck);
     const [pending] = await ds.query(`INSERT INTO contractor_attendance_batches(client_id,branch_id,contractor_user_id,period_month,rows_snapshot,submitted_by)
       VALUES($1,$2,$3,'2026-10',$4::jsonb,$3) RETURNING id`,[id(1),id(2),id(3),JSON.stringify([{employee_code:'E001',days_worked:20}])]);
     computation.computeOne=async()=>{throw new Error('Invalid employee deployment');};

@@ -354,8 +354,8 @@ export function invoiceCsv(client: string, x: Invoice) {
                     class="primary"
                     [disabled]="
                       !reference.trim() ||
-                      subtotal == null ||
-                      wages == null ||
+                      subtotal === null ||
+                      wages === null ||
                       subtotal < 0 ||
                       wages < 0
                     "
