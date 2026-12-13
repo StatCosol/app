@@ -208,6 +208,7 @@ export class ContractorController {
       profile.clientId,
       month,
       branchId,
+      true,
     );
   }
 

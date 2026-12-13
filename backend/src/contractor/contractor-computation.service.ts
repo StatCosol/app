@@ -1,3 +1,6 @@
+import { readFile, realpath, stat } from 'node:fs/promises';
+import { resolve, sep } from 'node:path';
+import { actualContractorDocumentSql } from '../common/actual-records';
 import { GENERIC_WAGE_CLASSIFICATION_SQL } from '../common/minimum-wage-classification';
 import { operationalDate } from '../common/operational-date';
 import { PayrollDocumentReconciliationService } from '../payroll-reconciliation/payroll-document-reconciliation.service';
@@ -404,14 +407,47 @@ export class ContractorComputationService {
       branchId?: string;
       periodMonth?: string;
       uploadId?: string;
+      reuseOnly?: string;
     },
     file: Express.Multer.File,
   ) {
-    if (!file?.buffer) throw new BadRequestException('Excel file is required');
+    let buffer = file?.buffer;
+    let savedPath: string | undefined;
+    if (dto.uploadId) {
+      if (
+        user.roleCode !== 'CONTRACTOR' ||
+        !user.clientId ||
+        !dto.branchId ||
+        !dto.periodMonth
+      )
+        throw new BadRequestException(
+          'Contractor, branch and month are required',
+        );
+      const [doc] = await this.computationRepo.manager.query(
+        `SELECT file_path FROM contractor_documents WHERE id=$1 AND client_id=$2 AND contractor_user_id=$3 AND uploaded_by_user_id=$3
+         AND branch_id=$4 AND doc_month=$5 AND doc_type IN ('MUSTER_ROLL','MUSTER_ROLL_REGISTER','WAGE_CUM_MUSTER','ATTENDANCE','ATTENDANCE_REGISTER')
+         AND status NOT IN ('REJECTED','EXPIRED') AND lower(file_name) LIKE '%.xlsx' AND ${actualContractorDocumentSql()}`,
+        [dto.uploadId, user.clientId, user.id, dto.branchId, dto.periodMonth],
+      );
+      if (!doc?.file_path)
+        throw new BadRequestException(
+          'No eligible attendance workbook for this branch and month',
+        );
+      const root = await realpath(resolve(process.cwd(), 'uploads'));
+      const source = await realpath(resolve(root, doc.file_path));
+      if (
+        !source.startsWith(root + sep) ||
+        (await stat(source)).size > 10 * 1024 * 1024
+      )
+        throw new BadRequestException('Invalid attendance workbook');
+      savedPath = doc.file_path;
+      buffer = await readFile(source);
+    }
+    if (!buffer) throw new BadRequestException('Excel file is required');
     if (!dto.periodMonth || !/^\d{4}-\d{2}$/.test(dto.periodMonth)) {
       throw new BadRequestException('periodMonth is required as YYYY-MM');
     }
-    const sheet = await this.firstSheet(file.buffer);
+    const sheet = await this.firstSheet(buffer);
     const headers = this.headers(sheet);
     const rows: AttendanceComputeRow[] = [];
     for (let rowNumber = 2; rowNumber <= sheet.rowCount; rowNumber++) {
@@ -506,6 +542,7 @@ export class ContractorComputationService {
       branchId: dto.branchId ?? null,
       periodMonth: dto.periodMonth,
       uploadId: dto.uploadId ?? null,
+      ...(savedPath ? { savedPath, reuseOnly: dto.reuseOnly === 'true' } : {}),
       rows: submittedRows,
     });
   }
@@ -711,6 +748,8 @@ export class ContractorComputationService {
       branchId?: string | null;
       periodMonth: string;
       uploadId?: string | null;
+      savedPath?: string;
+      reuseOnly?: boolean;
       rows: AttendanceComputeRow[];
     },
   ) {
@@ -879,6 +918,8 @@ export class ContractorComputationService {
       branchId?: string | null;
       periodMonth: string;
       uploadId?: string | null;
+      savedPath?: string;
+      reuseOnly?: boolean;
       rows: Array<AttendanceComputeRow>;
     },
     source: 'EXCEL' | 'SYSTEM' = 'EXCEL',
@@ -1097,6 +1138,50 @@ export class ContractorComputationService {
     };
     return this.computationRepo.manager.transaction(async (manager) => {
       await this.workflow.lock(manager, key);
+      if (input.uploadId && input.savedPath) {
+        const [current] = await manager.query(
+          `SELECT id FROM contractor_documents WHERE id=$1 AND client_id=$2 AND contractor_user_id=$3 AND branch_id=$4 AND doc_month=$5 AND file_path=$6 AND status NOT IN ('REJECTED','EXPIRED') FOR SHARE`,
+          [
+            input.uploadId,
+            clientId,
+            contractorUserId,
+            input.branchId,
+            input.periodMonth,
+            input.savedPath,
+          ],
+        );
+        if (!current)
+          throw new ConflictException(
+            'Attendance changed. Refresh the monthly checklist.',
+          );
+        const [existing] = await manager.query(
+          `SELECT id,status,jsonb_array_length(rows_snapshot::jsonb) AS total FROM contractor_attendance_batches WHERE client_id=$1 AND contractor_user_id=$2 AND branch_id=$3 AND period_month=$4 AND source_document_id=$5 AND is_current AND status <> 'RETURNED'`,
+          [
+            clientId,
+            contractorUserId,
+            input.branchId,
+            input.periodMonth,
+            input.uploadId,
+          ],
+        );
+        if (existing) return { ...existing, reused: true };
+        // Monthly inspection copies must not replace a device batch or its payroll.
+        const [device] = await manager.query(
+          "SELECT id,status,jsonb_array_length(rows_snapshot) AS total FROM contractor_attendance_batches WHERE client_id=$1 AND contractor_user_id=$2 AND branch_id=$3 AND period_month=$4 AND is_current AND source='SYSTEM' AND status IN ('PENDING','APPROVED')",
+          [clientId, contractorUserId, input.branchId, input.periodMonth],
+        );
+        if (device) return { ...device, reused: true, retainedDevice: true };
+        if (input.reuseOnly) {
+          const [active] = await manager.query(
+            "SELECT id FROM contractor_attendance_batches WHERE client_id=$1 AND contractor_user_id=$2 AND branch_id=$3 AND period_month=$4 AND is_current AND status IN ('PENDING','APPROVED')",
+            [clientId, contractorUserId, input.branchId, input.periodMonth],
+          );
+          if (active)
+            throw new ConflictException(
+              'Attendance is already pending or approved. Review it in payroll before changing the source.',
+            );
+        }
+      }
       const [previous] = await manager.query(
         'SELECT status FROM contractor_payroll_versions WHERE client_id=$1 AND contractor_user_id=$2 AND branch_id=$3 AND period_month=$4 AND is_current',
         [clientId, contractorUserId, input.branchId, input.periodMonth],
@@ -1281,6 +1366,10 @@ export class ContractorComputationService {
     } else {
       params.push(user.branchIds || []);
       where.push('a.branch_id=ANY($' + params.length + '::uuid[])');
+    }
+    if (query.branchId) {
+      params.push(query.branchId);
+      where.push('a.branch_id=$' + params.length);
     }
     if (query.periodMonth) {
       params.push(query.periodMonth);

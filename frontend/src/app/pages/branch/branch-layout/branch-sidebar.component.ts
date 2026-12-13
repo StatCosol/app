@@ -594,10 +594,10 @@ export class BranchSidebarComponent implements OnInit, OnDestroy {
         this.navItems = this.navItems
           .map(item => {
             if (!item.children) return item;
-            const children = item.children.filter(child => child.route !== '/branch/contractor-payroll');
+            const children = item.children.filter(child => child.route !== '/branch/contractor-payroll' && child.route !== '/branch/invoice-verification');
             return { ...item, children };
           })
-          .filter(item => item.children ? item.children.length > 0 && item.label !== 'Payroll' : item.route !== '/branch/contractor-payroll');
+          .filter(item => item.children ? item.children.length > 0 && item.label !== 'Payroll' : item.route !== '/branch/contractor-payroll' && item.route !== '/branch/invoice-verification');
         this.menuRegistry?.publish(this.navItems);
       }
     });
@@ -623,6 +623,7 @@ export class BranchSidebarComponent implements OnInit, OnDestroy {
   private moduleForRoute(route: string): string[] | null {
     if (route === '/branch/dashboard' || route.startsWith('/branch/notifications') || route.startsWith('/branch/helpdesk')) return null;
     if (route.startsWith('/branch/reports')) return ['EMPLOYEE_COMPLIANCE', 'CONTRACTOR_AUDIT', 'CONTRACTOR_DOCUMENTS'];
+    if (route.startsWith('/branch/invoice-verification')) return ['CONTRACTOR_AUDIT', 'CONTRACTOR_DOCUMENTS', 'PAYROLL'];
     if (route.startsWith('/branch/contractor-payroll')) return ['CONTRACTOR_AUDIT', 'CONTRACTOR_DOCUMENTS', 'PAYROLL'];
     if (route.startsWith('/branch/contractors')) return ['CONTRACTOR_AUDIT', 'CONTRACTOR_DOCUMENTS'];
     if (route.startsWith('/branch/audits') || route.startsWith('/branch/audit-non-compliances') || route.startsWith('/branch/audit-documents')) return ['CONTRACTOR_AUDIT'];
@@ -760,6 +761,7 @@ export class BranchSidebarComponent implements OnInit, OnDestroy {
           { label: 'FaceDesk Enrollment', route: '/branch/facedesk-enrollment', icon: this.svg('M9 12a3 3 0 100-6 3 3 0 000 6zm-7 9a7 7 0 1114 0H2zm15-3l2 2 4-4') },
           { label: 'Face Failures',     route: '/branch/face-failures',     icon: this.svg('M12 9v2m0 4h.01M4.93 19h14.14c1.54 0 2.5-1.67 1.73-3L13.73 4a2 2 0 00-3.46 0L3.2 16c-.77 1.33.19 3 1.73 3z') },
           { label: 'Contractors',       route: '/branch/contractors',        icon: this.svg('M10 6H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V8a2 2 0 00-2-2h-5m-4 0V5a2 2 0 114 0v1m-4 0a2 2 0 104 0m-5 8a2 2 0 100-4 2 2 0 000 4zm0 0c1.306 0 2.417.835 2.83 2M9 14a3.001 3.001 0 00-2.83 2M15 11h3m-3 4h2') },
+          { label: 'Invoice Verification', route: '/branch/invoice-verification', icon: this.svg('M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-2m0-6h2a2 2 0 012 2v4a2 2 0 01-2 2h-2') },
           { label: 'Contractor Payroll', route: '/branch/contractor-payroll', icon: this.svg('M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-2m0-6h2a2 2 0 012 2v4a2 2 0 01-2 2h-2') },
         ],
       },

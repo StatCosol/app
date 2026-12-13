@@ -64,6 +64,7 @@ export const CONTRACTOR_ROUTES: Routes = [
       { path: 'daily-punches', loadComponent: () => import('./daily-punches/contractor-daily-punches.component').then(m => m.ContractorDailyPunchesComponent) },
       { path: 'employees', loadComponent: ContractorEmployeesPageComponent },
       { path: 'clra', loadComponent: ContractorClraWorkspaceComponent },
+      { path: 'invoice-verification', loadComponent: () => import('../../shared/contractor-payroll/invoice-verification.component').then(m => m.InvoiceVerificationComponent), data: { portal: 'contractor' } },
       { path: 'payroll-computation', loadComponent: ContractorPayrollComputationPageComponent, data: { portal: 'contractor' } },
       { path: 'audits/:id/non-compliances', loadComponent: VendorAuditNcsComponent },
       { path: '', pathMatch: 'full', redirectTo: 'dashboard' },

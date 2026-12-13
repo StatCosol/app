@@ -35,6 +35,29 @@ import { Subscription } from 'rxjs';
             {{ item.employeeCount }} employees · Gross {{ item.grossWage | number: '1.2-2' }} · Net
             {{ item.netSalary | number: '1.2-2' }} · {{ item.exceptions }} exceptions
           </p>
+          @if(item.invoiceReview){<p><strong>Recorded invoice check</strong> · {{item.invoiceReview}}</p>}
+          <details [open]="item.allowedActions.includes('submit')">
+            <summary>Monthly invoice check · {{ item.evidence?.length || 0 }} supporting files</summary>
+            @for (doc of item.evidence; track $index) {
+              <p>{{ doc.type.replaceAll('_',' ') }} · {{ doc.fileName }} · {{ doc.status.replaceAll('_',' ') }}
+              @if(doc.comparison){ · Payroll comparison {{ doc.comparison.replaceAll('_',' ') }} }</p>
+            } @empty { <p>No matching monthly evidence for this branch and period.</p> }
+            @if(item.allowedActions.includes('submit')){
+              @if(currentBill(item); as bill){
+                <p>Check wages against {{bill.fileName}} for {{item.periodMonth}}.</p>
+              } @else { <p role="alert">Upload or correct the monthly invoice first.</p> }
+              @if(!hasAttendance(item)){ <p role="alert">Contractor attendance upload is required even if device attendance is available.</p> }
+            <label>Invoice gross wages only (₹) *
+              <input type="number" min="0" step="0.01" [(ngModel)]="invoiceWages[item.id]" />
+            </label>
+            <p>Exclude taxes, employer contributions and service charges. Submission records this comparison for CRM. Explain any difference in the review reason.</p>
+            @if(invoiceWages[item.id] !== null && invoiceWages[item.id] !== undefined){
+              @if(invoiceDifference(invoiceWages[item.id],item.grossWage); as result){
+                <p role="status">{{ result }}</p>
+              }
+            }
+            }
+          </details>
           @if (item.allowedActions.length) {
             <label
               >Review reason / evidence reference
@@ -48,7 +71,7 @@ import { Subscription } from 'rxjs';
               <button
                 type="button"
                 (click)="act(item, action)"
-                [disabled]="busy() || (notes[item.id] || '').trim().length < 10"
+                [disabled]="busy() || (notes[item.id] || '').trim().length < 10 || (action==='submit' && !canCheck(item))"
               >
                 {{ label(action) }}
               </button>
@@ -158,6 +181,26 @@ export class ContractorPayrollWorkflowComponent implements OnChanges, OnDestroy 
   private request?: Subscription;
   private readonly base = '/api/v1/contractor-payroll/versions';
   constructor(private readonly http: HttpClient) {}
+  currentBill(item:any){
+    const bill=item.evidence?.find((d:any)=>['CONTRACTOR_BILL','INVOICE','CONTRACTOR_INVOICE'].includes(d.type));
+    return bill?.proof && !['REJECTED','EXPIRED'].includes(bill.status) ? bill : null;
+  }
+  hasAttendance(item:any):boolean{
+    return !!item.evidence?.some((d:any)=>['MUSTER_ROLL','MUSTER_ROLL_REGISTER','ATTENDANCE','ATTENDANCE_REGISTER','WAGE_CUM_MUSTER'].includes(d.type) && !['REJECTED','EXPIRED'].includes(d.status));
+  }
+  canCheck(item:any):boolean{
+    const amount=this.invoiceWages[item.id];
+    return !!this.currentBill(item) && this.hasAttendance(item) && Number.isFinite(amount) && amount>=0 &&
+      Number.isSafeInteger(Math.round(amount*100)) && Math.abs(amount*100-Math.round(amount*100))<=0.00001;
+  }
+  invoiceWages: Record<string,number> = {};
+  invoiceDifference(amount:number,gross:number):string {
+    if (!Number.isFinite(amount) || amount<0 || !Number.isFinite(gross) || gross<0 ||
+        !Number.isSafeInteger(Math.round(amount*100)) || Math.abs(amount*100-Math.round(amount*100))>0.00001)
+      return 'Check the wage amount and use at most two decimal places.';
+    const difference=Math.round(amount*100)-Math.round(gross*100);
+    return difference===0?'Gross wages match.':('Invoice wages are ₹'+(Math.abs(difference)/100).toFixed(2)+(difference>0?' above payroll.':' below payroll.'));
+  }
   ngOnChanges(): void {
     this.notes = {};
     this.load();
@@ -168,6 +211,7 @@ export class ContractorPayrollWorkflowComponent implements OnChanges, OnDestroy 
   load(append = false): void {
     this.request?.unsubscribe();
     if (!append) {
+      this.invoiceWages = {};
       this.versions.set([]);
       this.history.set([]);
       this.hasMore.set(false);
@@ -181,6 +225,12 @@ export class ContractorPayrollWorkflowComponent implements OnChanges, OnDestroy 
     this.request = this.http.get<any>(this.base, { params }).subscribe({
       next: (res) => {
         this.versions.set(append ? [...this.versions(), ...(res.data || [])] : res.data || []);
+        for (const item of res.data || []) {
+          const saved = item.declaredBill;
+          if (saved?.proof && saved.proof === this.currentBill(item)?.proof && typeof saved.wages === 'number') {
+            this.invoiceWages[item.id] = saved.wages;
+          }
+        }
         this.hasMore.set(!!res.hasMore);
         this.busy.set(false);
       },
@@ -201,11 +251,12 @@ export class ContractorPayrollWorkflowComponent implements OnChanges, OnDestroy 
     );
   }
   act(item: any, action: string): void {
+    if(action==='submit' && !this.canCheck(item)) return;
     this.request?.unsubscribe();
     this.busy.set(true);
     this.error.set('');
     this.request = this.http
-      .post(`${this.base}/${item.id}/actions/${action}`, { reason: this.notes[item.id] })
+      .post(`${this.base}/${item.id}/actions/${action}`, { reason: this.notes[item.id], ...(action==='submit'? {invoice:this.currentBill(item).proof,wages:this.invoiceWages[item.id]} : {}) })
       .subscribe({
         next: () => this.load(),
         error: (err) => this.fail(err),

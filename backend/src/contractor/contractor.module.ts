@@ -1,3 +1,5 @@
+import { InvoiceVerificationController } from './invoice-verification.controller';
+import { InvoiceVerificationService } from './invoice-verification.service';
 import { ContractorDailyPunchesController } from './contractor-daily-punches.controller';
 import { ContractorDailyPunchesService } from './contractor-daily-punches.service';
 import { PayrollPrecheckModule } from '../payroll/precheck/payroll-precheck.module';
@@ -132,6 +134,7 @@ import { PayrollClientSetupEntity } from '../payroll/entities/payroll-client-set
   controllers: [
     ContractorDailyPunchesController,
     ContractorAttendanceController,
+    InvoiceVerificationController,
     ContractorPayrollWorkflowController,
     ContractorController,
     AdminContractorsController,
@@ -154,6 +157,7 @@ import { PayrollClientSetupEntity } from '../payroll/entities/payroll-client-set
   ],
   providers: [
     ContractorDailyPunchesService,
+    InvoiceVerificationService,
     ContractorPayrollWorkflowService,
     ContractorService,
     ContractorDocumentsService,

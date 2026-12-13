@@ -43,7 +43,7 @@ describe('Contractor monthly checklist branch scope', () => {
       {} as any,
       mappings as any,
     );
-    return { service, mappings };
+    return { service, mappings, query };
   }
 
   it('keeps standards and custom requirements separate for each mapped branch', async () => {
@@ -88,5 +88,61 @@ describe('Contractor monthly checklist branch scope', () => {
     expect(result.items.every((i) => i.branchId === 'b' && !i.uploaded)).toBe(
       true,
     );
+  });
+
+  it('requires invoices without audits and adds scheduled evidence only for its branch', async () => {
+    const { service, query } = setup();
+    query
+      .mockResolvedValueOnce([
+        {
+          doc_type: 'MUSTER_ROLL_REGISTER',
+          branch_id: 'a',
+          id: 'one',
+          status: 'APPROVED',
+        },
+      ])
+      .mockResolvedValueOnce([
+        {
+          branch_id: 'b',
+          audit_code: 'A-1',
+          empty: false,
+          doc_type: 'CUSTOM_PROOF',
+          item_label: 'Specific proof',
+        },
+      ]);
+    const result = await service.getContractorChecklist(
+      'contractor',
+      'client',
+      '2026-08',
+      undefined,
+      true,
+    );
+    expect(result.items).toHaveLength(19);
+    expect(
+      result.items.find(
+        (i) => i.branchId === 'a' && i.docType === 'MUSTER_ROLL',
+      )?.uploaded,
+    ).toBe(true);
+    expect(
+      result.items.filter((i) => i.docType === 'CONTRACTOR_BILL'),
+    ).toHaveLength(2);
+    expect(result.items.filter((i) => i.docType === 'CUSTOM_PROOF')).toEqual([
+      expect.objectContaining({
+        branchId: 'b',
+        label: 'Specific proof',
+        isRequired: true,
+        auditCodes: ['A-1'],
+      }),
+    ]);
+    expect(
+      result.additional?.some((i) => i.docType === 'MUSTER_ROLL_REGISTER'),
+    ).toBe(false);
+    expect(query.mock.calls[2][1]).toEqual([
+      'contractor',
+      'client',
+      ['a', 'b'],
+      '2026-08',
+      '2026-8',
+    ]);
   });
 });

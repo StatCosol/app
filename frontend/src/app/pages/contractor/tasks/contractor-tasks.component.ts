@@ -1,3 +1,4 @@
+import { ProtectedFileService } from '../../../shared/files/services/protected-file.service';
 import { SmartUploadComponent } from '../../../shared/smart-upload/smart-upload.component';
 import { ContractorEvidenceCorrectionsComponent } from './contractor-evidence-corrections.component';
 import { ChecklistAuditsNoticeComponent } from '../../../shared/statutory-audit-entry/checklist-audits-notice.component';
@@ -99,17 +100,21 @@ interface AuditDocTemplate {
 }
 
 interface ChecklistItem {
+  monthly?: boolean;
+  auditCodes?: string[];
+  label?: string;
   id: string;
   docType: string;
   branchId: string | null;
   isRequired: boolean;
   uploaded: boolean;
-  uploadedDocs: { id: string; fileName: string; status: string; uploadedAt: string; branchId: string | null; reviewNotes?: string | null }[];
+  uploadedDocs: { id: string; filePath?: string; fileName: string; status: string; uploadedAt: string; branchId: string | null; reviewNotes?: string | null }[];
 }
 
 interface MonthlyChecklist {
   month: string;
   items: ChecklistItem[];
+  additional?: ChecklistItem[];
 }
 
 @Component({
@@ -271,6 +276,10 @@ export class ContractorTasksComponent implements OnInit, OnDestroy {
   }
 
   private static readonly MONTHLY_DOC_META: Record<string, { label: string; desc: string }> = {
+    CONTRACTOR_BILL: { label: 'Contractor invoice / bill', desc: 'Upload the bill for this branch and month. Compare its wage component in Invoice check.' },
+    BANK_PAYMENT_PROOF: { label: 'Bank payment proof', desc: 'Salary payment confirmation for the selected month' },
+    PF_ECR: {label:'PF ECR',desc:'Employee contribution statement'},
+    ESI_CONTRIBUTION: {label:'ESI contribution statement',desc:'Employee contribution details'},
     WAGE_REGISTER:  { label: 'Wage Register',            desc: 'Monthly wage sheet for all contract workers' },
     MUSTER_ROLL:    { label: 'Muster Roll',              desc: 'Attendance register (Form XVI) for the month' },
     OT_REGISTER:    { label: 'Overtime (OT) Register',   desc: 'Record of overtime hours worked by contract employees' },
@@ -280,6 +289,7 @@ export class ContractorTasksComponent implements OnInit, OnDestroy {
   };
 
   readonly auditDocTemplates: AuditDocTemplate[] = [
+    {section: 'Monthly documents', label: 'Professional Tax Challan', docType: 'PT_CHALLAN', titleHint: 'Professional tax challan', helpText:'Payment evidence for the audit month.'},
     // Section I – License Details (always required)
     {
       section: 'I. Licence Details',
@@ -586,12 +596,18 @@ export class ContractorTasksComponent implements OnInit, OnDestroy {
 
   /** True if a docType has been uploaded (any status) for the current audit */
   auditDocIsUploaded(docType: string): boolean {
-    return this.auditUploadedDocs.some((d) => d.docType === docType);
+    return this.auditUploadedDocs.some((d) => this.sameDocumentType(d.docType,docType));
+  }
+
+  private sameDocumentType(a:string,b:string):boolean {
+    const normalize=(code:string)=>code==='MUSTER_ROLL_REGISTER'?'MUSTER_ROLL':code;
+    return normalize(a)===normalize(b);
+
   }
 
   /** Returns the latest status for a given docType ('PENDING_REVIEW' | 'APPROVED' | 'REJECTED' | null) */
   auditDocStatus(docType: string): string | null {
-    const docs = this.auditUploadedDocs.filter((d) => d.docType === docType);
+    const docs = this.auditUploadedDocs.filter((d) => this.sameDocumentType(d.docType,docType));
     if (!docs.length) return null;
     // Priority: REJECTED > PENDING_REVIEW > APPROVED (show worst state)
     if (docs.some((d) => d.status === 'REJECTED')) return 'REJECTED';
@@ -646,9 +662,13 @@ export class ContractorTasksComponent implements OnInit, OnDestroy {
     let initialQuery = true;
     this.route.queryParamMap.pipe(takeUntil(this.destroy$)).subscribe(() => {
       const previousMonth = this.checklistMonthParam;
+      const previousBranch = this.checklistBranchId;
+      this.checklistBranchId = this.route.snapshot.queryParamMap.get('branchId') || '';
+      this.documentGroup = this.route.snapshot.queryParamMap.get('group') === 'billing' ? 'BILLING' : 'ALL';
+      this.documentSearch = '';
       this.applyRouteDefaults();
       this.applyFilters();
-      if (!initialQuery && previousMonth !== this.checklistMonthParam) {
+      if (!initialQuery && (previousMonth !== this.checklistMonthParam || previousBranch !== this.checklistBranchId)) {
         this.reloadChecklist();
       }
       initialQuery = false;
@@ -1531,12 +1551,52 @@ export class ContractorTasksComponent implements OnInit, OnDestroy {
     return now.toLocaleString('default', { month: 'long', year: 'numeric' });
   }
 
+  downloadEvidence(doc: ChecklistItem['uploadedDocs'][number]): void {
+    if(!doc.filePath || !this.injector) return;
+    this.injector.get(ProtectedFileService).download(doc.filePath,doc.fileName)
+      .pipe(takeUntil(this.destroy$)).subscribe({error:()=>this.toast.error('Download failed','Refresh the document list and try again.')});
+  }
+
+  sendingSaved = false;
+  canUseWorkbook(item:ChecklistItem):boolean {
+    const doc=item.uploadedDocs[0];
+    return !!item.branchId && !!doc && doc.branchId === item.branchId &&
+      !['EXPIRED','REJECTED'].includes(doc.status) && this.shouldGeneratePayrollFromUpload(item.docType,{name:doc.fileName});
+  }
+
+  useWorkbook(item:ChecklistItem):void {
+    if(this.monthlyChecklist?.month !== this.checklistMonthParam || this.sendingSaved || this.checklistUploading || !this.canUseWorkbook(item) || !item.branchId || !this.monthlyRows.includes(item)) return;
+    const periodMonth=this.checklistMonthParam;
+    this.sendingSaved=true;
+    this.contractorProfileApi.uploadAttendanceForPayroll({branchId:item.branchId,periodMonth,uploadId:item.uploadedDocs[0].id,reuseOnly:true})
+      .pipe(takeUntil(this.destroy$),finalize(()=>{this.sendingSaved=false;this.cdr.markForCheck();}))
+      .subscribe({next:result=>this.toast.success(result.retainedDevice?'Register saved. Device attendance retained':result.reused?'Attendance already linked':'Attendance sent for branch approval',periodMonth+' · '+result.total+' rows'),
+        error:err=>this.toast.error('Attendance not submitted',err?.error?.message || 'Check the workbook and current payroll status.')});
+  }
+
+  documentSearch = '';
+  documentGroup = 'ALL';
+  readonly billingCodes = new Set(['MUSTER_ROLL','CONTRACTOR_BILL','INVOICE','CONTRACTOR_INVOICE','BANK_PAYMENT_PROOF','PAYMENT_PROOF','CREDIT_NOTE','DEBIT_NOTE']);
+  get monthlyRows(): ChecklistItem[] {
+    if (!this.monthlyChecklist) return [];
+    const query=this.documentSearch.trim().toLowerCase();
+    return [...this.monthlyChecklist.items,...(this.monthlyChecklist.additional ?? [])].filter(i=>{
+      if(this.documentGroup==='AUDIT' && !i.auditCodes?.length) return false;
+      if(this.documentGroup==='REPOSITORY' && !i.uploadedDocs.length) return false;
+      if(this.documentGroup==='MONTHLY' && !i.monthly) return false;
+      if(this.documentGroup==='REQUIRED' && !i.isRequired) return false;
+      if(this.documentGroup==='BILLING' && !this.billingCodes.has(i.docType)) return false;
+      if(this.documentGroup==='MISSING' && (!i.isRequired || i.uploaded)) return false;
+      return !query || [i.docType,i.label,this.monthlyDocLabel(i.docType),...i.uploadedDocs.map(d=>d.fileName)].join(' ').toLowerCase().includes(query);
+    });
+  }
+
   get monthlyChecklistUploadedCount(): number {
     return this.monthlyChecklist?.items.filter((i) => i.uploaded).length ?? 0;
   }
 
   monthlyDocLabel(docType: string): string {
-    return ContractorTasksComponent.MONTHLY_DOC_META[docType]?.label ?? this.formatDocType(docType);
+    return ContractorTasksComponent.MONTHLY_DOC_META[docType]?.label ?? this.auditDocTemplates.find(t=>t.docType===docType)?.label ?? this.formatDocType(docType);
   }
 
   monthlyDocDesc(docType: string): string {
@@ -1555,7 +1615,7 @@ export class ContractorTasksComponent implements OnInit, OnDestroy {
   }
 
   get rejectedChecklistItems(): ChecklistItem[] {
-    return (this.monthlyChecklist?.items ?? []).filter(
+    return [...(this.monthlyChecklist?.items ?? []),...(this.monthlyChecklist?.additional ?? [])].filter(
       (i) => i.uploadedDocs.some((d) => d.status === 'REJECTED'),
     );
   }
@@ -1637,8 +1697,8 @@ export class ContractorTasksComponent implements OnInit, OnDestroy {
               .subscribe({
                 next: (calc: any) =>
                   this.toast.success(
-                    'Attendance sent for branch approval',
-                    `${calc?.total ?? 0} attendance rows submitted. The branch user must approve them before payroll is calculated.`,
+                    calc?.retainedDevice ? 'Register saved. Device attendance retained' : calc?.reused ? 'Attendance already linked' : 'Attendance sent for branch approval',
+                    calc?.reused ? 'Existing attendance is unchanged.' : `${calc?.total ?? 0} attendance rows submitted. Branch approval is required before payroll calculation.`,
                   ),
                 error: (err: any) =>
                   this.toast.error(
@@ -1668,15 +1728,12 @@ export class ContractorTasksComponent implements OnInit, OnDestroy {
 
   private shouldGeneratePayrollFromUpload(
     docType: string | undefined,
-    file: File | null,
+    file: {name:string} | null,
   ): boolean {
     if (!docType || !file) return false;
     const type = docType.toUpperCase();
-    const isAttendance =
-      type.includes('MUSTER') ||
-      type.includes('ATTENDANCE') ||
-      type.includes('WAGE_CUM_MUSTER');
-    const isExcel = /\.(xlsx|xls)$/i.test(file.name);
+    const isAttendance = ['MUSTER_ROLL','MUSTER_ROLL_REGISTER','WAGE_CUM_MUSTER','ATTENDANCE','ATTENDANCE_REGISTER'].includes(type);
+    const isExcel = /\.xlsx$/i.test(file.name);
     return isAttendance && isExcel;
   }
 

@@ -27,11 +27,13 @@ const checks = [];
   try {
     await db.query('BEGIN');
     await db.query(
-      'CREATE TEMP TABLE contractor_documents(id text, client_id uuid, branch_id uuid, contractor_user_id uuid, file_name text, title text, status text, doc_type text, doc_month text, created_at timestamptz, review_notes text) ON COMMIT DROP',
+      'CREATE TEMP TABLE contractor_documents(id text, client_id uuid, branch_id uuid, contractor_user_id uuid, file_name text, title text, status text, doc_type text, doc_month text, created_at timestamptz, review_notes text, file_path text, uploaded_by_user_id uuid) ON COMMIT DROP',
     );
+    await db.query('CREATE TEMP TABLE audits(id uuid,client_id uuid,branch_id uuid,contractor_user_id uuid,period_code text,audit_type text,status text,notes text,audit_code text) ON COMMIT DROP');
+    await db.query('CREATE TEMP TABLE audit_checklist_items(audit_id uuid,doc_type text,item_label text,status text,evidence_kind text,is_required boolean) ON COMMIT DROP');
     const insert = async (id, file, title, branch = b, month = '2025-12') =>
       db.query(
-        "INSERT INTO contractor_documents VALUES($1,$2,$3,$4,$5,$6,'APPROVED','BANK_PAYMENT_PROOF',$7,'2025-12-15',NULL)",
+        "INSERT INTO contractor_documents VALUES($1,$2,$3,$4,$5,$6,'APPROVED','BANK_PAYMENT_PROOF',$7,'2025-12-15',NULL,$5,$4)",
         [id, c, branch, u, file, title, month],
       );
     await insert('real', 'bank-original.pdf', 'Actual bank proof');
@@ -141,7 +143,7 @@ const checks = [];
       CrmContractorDocumentsController,
     } = require('../dist/src/crm/crm-contractor-documents.controller');
     await db.query(
-      'ALTER TABLE contractor_documents ADD file_path text, ADD file_type text, ADD expiry_date date, ADD reviewed_at timestamptz, ADD reviewed_by_user_id uuid',
+      'ALTER TABLE contractor_documents ADD file_type text, ADD expiry_date date, ADD reviewed_at timestamptz, ADD reviewed_by_user_id uuid',
     );
     await db.query(
       "UPDATE contractor_documents SET file_path = 'contractor-documents/' || file_name",

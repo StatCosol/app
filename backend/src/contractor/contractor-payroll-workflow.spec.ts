@@ -317,3 +317,87 @@ describe('payroll review corrections', () => {
     ).rejects.toThrow('CCO scope');
   });
 });
+
+describe('monthly contractor invoice control', () => {
+  function monthly(source = 'SYSTEM', docs: any[] = []) {
+    const { service, query } = makeWorkflow(
+      version('DRAFT', { rows_snapshot: [{ grossWage: 100, netSalary: 90 }] }),
+    );
+    (query as jest.Mock).mockImplementation(async (sql: string) => {
+      if (sql.startsWith('SELECT *'))
+        return [
+          version('DRAFT', {
+            rows_snapshot: [{ grossWage: 100, netSalary: 90 }],
+          }),
+        ];
+      if (sql.includes('FROM contractor_attendance_batches'))
+        return [
+          {
+            id: 'batch',
+            status: 'APPROVED',
+            source,
+            source_document_id: 'register',
+          },
+        ];
+      if (sql.includes('FROM contractor_documents')) return docs;
+      return [];
+    });
+    return {
+      query,
+      submit: (wages?: number, invoice = 'invoice') =>
+        service.transition(
+          user('CONTRACTOR'),
+          'version',
+          'submit',
+          'Verified against invoice',
+          { wages, invoice },
+        ),
+    };
+  }
+  const bill = {
+    bill: true,
+    proof: 'invoice',
+    file_name: 'bill.pdf',
+    status: 'PENDING_REVIEW',
+  };
+  const attendance = {
+    id: 'register',
+    proof: 'register',
+    bill: false,
+    status: 'APPROVED',
+  };
+  it('requires contractor attendance even with approved device punches and no audit', async () => {
+    await expect(monthly('SYSTEM', [bill]).submit(100)).rejects.toThrow(
+      'attendance register',
+    );
+  });
+  it('rejects a different workbook or an expired monthly invoice', async () => {
+    await expect(
+      monthly('EXCEL', [{ ...attendance, id: 'different' }, bill]).submit(100),
+    ).rejects.toThrow('attendance register');
+    await expect(
+      monthly('EXCEL', [attendance, { ...bill, status: 'EXPIRED' }]).submit(
+        100,
+      ),
+    ).rejects.toThrow('monthly contractor invoice');
+  });
+  it('rejects an absent amount and a superseded invoice', async () => {
+    await expect(
+      monthly('SYSTEM', [bill, attendance]).submit(),
+    ).rejects.toThrow('gross wage');
+    await expect(
+      monthly('SYSTEM', [bill, attendance]).submit(100, 'old'),
+    ).rejects.toThrow('latest invoice');
+  });
+  it('records the actual comparison and flags a variance without altering wages', async () => {
+    const { query, submit } = monthly('EXCEL', [attendance, bill]);
+    await submit(100.25);
+    expect(query).toHaveBeenCalledWith(
+      expect.stringContaining('INSERT INTO contractor_payroll_events'),
+      expect.arrayContaining([
+        'INVOICE_CHECK',
+        expect.stringContaining('Difference INR 0.25'),
+      ]),
+    );
+  });
+});

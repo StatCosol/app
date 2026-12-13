@@ -6,6 +6,17 @@ const guides: Record<string, PagePurpose> = {};
 function add(role: string, entries: Record<string, [string, string]>): void {
   for (const [route, [title, purpose]] of Object.entries(entries)) guides[`/${role}/${route}`] = { title, purpose };
 }
+for (const role of ['client', 'branch']) {
+  add(role, {
+    'invoice-verification': ['Invoice verification', 'Select a month and branch to compare contractor charges with approved attendance and wages. Download the report to review differences and CRM decisions.'],
+  });
+}
+add('crm', {
+  'invoice-verification': ['Invoice verification', 'Check the invoice and attendance against calculated charges. Return discrepancies with a reason or approve a matching invoice after reviewing the files.'],
+});
+add('contractor', {
+  'invoice-verification': ['Invoice verification', 'Select a branch and month, check your uploaded files and submit the invoice amounts. Review CRM remarks here before resubmitting a correction.'],
+});
 for (const role of ['client', 'crm', 'auditor', 'contractor', 'payroll', 'cco']) {
   add(role, {
     'my-work': ['Your action queue', 'Find work assigned to you, check due dates and open the relevant record to complete the next action.'],

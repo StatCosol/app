@@ -38,7 +38,7 @@ import { AuthService } from '../../core/auth.service';
           <div class="field-action-group">
           <label class="action-field"
             >Deployment branch
-            <select [(ngModel)]="branchId">
+            <select [(ngModel)]="branchId" [disabled]="!!deploymentFilter">
               <option value="">Select branch</option>
               @for (branch of branches(); track branch.id) {
                 <option [value]="branch.id">
@@ -275,6 +275,7 @@ export class ContractorAttendanceApprovalComponent implements OnChanges, OnDestr
   readonly busy = signal(false);
   readonly error = signal('');
   notes: Record<string, string> = {};
+  @Input() deploymentFilter = '';
   branchId = '';
   readonly isContractor: boolean;
   readonly visible: boolean;
@@ -290,7 +291,7 @@ export class ContractorAttendanceApprovalComponent implements OnChanges, OnDestr
       (user?.roleCode === 'CLIENT' && user?.userType === 'BRANCH');
     if (this.isContractor)
       this.branchRequest = this.http.get<any>('/api/v1/contractor/branches').subscribe({
-        next: (data) => this.branches.set(Array.isArray(data) ? data : data.data || []),
+        next: (data) => this.branches.set(Array.isArray(data) ? data : data.branches || data.data || []),
         error: () =>
           this.error.set('Could not load deployment branches. Refresh this page to retry.'),
       });
@@ -304,6 +305,7 @@ export class ContractorAttendanceApprovalComponent implements OnChanges, OnDestr
         });
   }
   ngOnChanges() {
+    if (this.isContractor) this.branchId = this.deploymentFilter;
     this.load();
   }
   ngOnDestroy() {
@@ -325,6 +327,7 @@ export class ContractorAttendanceApprovalComponent implements OnChanges, OnDestr
         params: {
           clientId: this.clientId,
           periodMonth: this.periodMonth,
+          ...(this.deploymentFilter ? {branchId:this.deploymentFilter} : {}),
           offset: this.batches().length,
         },
       })
