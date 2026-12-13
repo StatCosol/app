@@ -1,4 +1,4 @@
-import { Component } from '@angular/core';
+import { Component, ViewEncapsulation } from '@angular/core';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
@@ -18,7 +18,9 @@ import { BRANCH_ROUTES } from '../branch.routes';
   selector: 'app-test-invoice-host',
   standalone: true,
   imports: [RouterOutlet],
-  template: '<router-outlet />',
+  template: '<div class="workspace-ui"><main><router-outlet /></main></div>',
+  styleUrls: ['../../../../styles/compact-actions.scss'],
+  encapsulation: ViewEncapsulation.None,
 })
 class Host {}
 @Component({ selector: 'app-test-invoice-dashboard', standalone: true, template: 'Dashboard' })
@@ -91,12 +93,12 @@ describe('BranchDesk invoice navigation', () => {
         .expectOne(
           (r) => r.url === '/api/v1/invoice-verification' && r.params.get('clientId') === 'test',
         )
-        .flush([
-          {
+        .flush(
+          Array.from({ length: 14 }, (_, index) => ({
             branchId: 'assigned',
             branch: 'Assigned unit',
-            contractorId: 'c',
-            contractor: 'Example services',
+            contractorId: 'c' + index,
+            contractor: 'Example facilities and security services private limited ' + (index + 1),
             month: new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Kolkata' })
               .format(new Date())
               .slice(0, 7),
@@ -110,8 +112,8 @@ describe('BranchDesk invoice navigation', () => {
             canApprove: false,
             canReturn: false,
             canSubmit: false,
-          },
-        ]);
+          })),
+        );
       host.detectChanges();
       await host.whenStable();
       const el = host.nativeElement as HTMLElement;
@@ -126,6 +128,19 @@ describe('BranchDesk invoice navigation', () => {
       const scroll = el.querySelector('.scroll') as HTMLElement;
       expect(scroll.scrollWidth).toBeLessThanOrEqual(scroll.clientWidth + 1);
       expect(el.querySelector('.amounts tbody')?.textContent).not.toContain('0.00');
+      const cards = Array.from(el.querySelectorAll<HTMLButtonElement>('aside button'));
+      expect(cards).toHaveLength(14);
+      for (const card of cards) {
+        expect(card.scrollHeight).toBeLessThanOrEqual(card.clientHeight + 1);
+        expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth + 1);
+        const bounds = card.getBoundingClientRect();
+        for (const label of Array.from(card.children)) {
+          expect(label.getBoundingClientRect().bottom).toBeLessThanOrEqual(bounds.bottom);
+        }
+      }
+      cards[1].click();
+      host.detectChanges();
+      expect(el.querySelector('article h2')?.textContent).toContain('limited 2');
       http.verify();
     });
   }

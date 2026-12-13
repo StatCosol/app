@@ -203,7 +203,13 @@ export function invoiceCsv(client: string, x: Invoice) {
         <aside>
           <h2>Monthly queue · {{ filtered().length }}</h2>
           @for (r of filtered(); track r.revision + r.branchId + r.contractorId) {
-            <button [class.active]="selected() === r" (click)="pick(r)">
+            <button
+              type="button"
+              class="invoice-queue-card"
+              [class.active]="selected() === r"
+              [attr.aria-pressed]="selected() === r"
+              (click)="pick(r)"
+            >
               <b>{{ r.contractor }}</b
               ><span>{{ r.branch }}</span
               ><span
@@ -515,6 +521,24 @@ export function invoiceCsv(client: string, x: Invoice) {
         width: 100%;
         text-align: left;
         margin-bottom: 8px;
+      }
+      aside .invoice-queue-card {
+        grid-template-columns: minmax(0, 1fr);
+        justify-items: start;
+        gap: 3px;
+        white-space: normal;
+        overflow-wrap: anywhere;
+        line-height: 1.4;
+        color: #142f42;
+        background: white;
+      }
+      aside .invoice-queue-card:hover {
+        background: #f3f9f6;
+      }
+      aside .invoice-queue-card.active {
+        background: #e6f6ee;
+        color: #095f4f;
+        box-shadow: inset 3px 0 #207861;
       }
       span {
         font-size: 13px;
