@@ -1,3 +1,5 @@
+import { ServiceEntitlementsService } from '../service-entitlements/service-entitlements.service';
+import { PayrollClientSettings } from '../payroll/entities/payroll-client-settings.entity';
 import {
   BadRequestException,
   ConflictException,
@@ -232,6 +234,7 @@ export class InvoiceVerificationService {
     private db: DataSource,
     private scope: AccessScopeService,
     private workflow: ContractorPayrollWorkflowService,
+    private entitlements: ServiceEntitlementsService,
   ) {}
   async list(
     user: ReqUser,
@@ -248,6 +251,20 @@ export class InvoiceVerificationService {
       throw new ForbiddenException();
     await this.scope.assertClientAllowed(user, clientId);
     const scope = await this.scope.getScope(user);
+    if (scope.level === 'branches') {
+      const allowed = await this.entitlements.hasAnyModule(clientId, [
+        'CONTRACTOR_AUDIT',
+        'CONTRACTOR_DOCUMENTS',
+      ]);
+      if (!allowed) {
+        await this.entitlements.assertModule(clientId, 'PAYROLL');
+        const row = await manager.findOneBy(PayrollClientSettings, {
+          clientId,
+        });
+        if (row?.settings?.allowBranchPayrollAccess !== true)
+          throw new ForbiddenException('Branch invoice access is not enabled');
+      }
+    }
     const branches = scope.level === 'branches' ? scope.branchIds || [] : null;
     const rows = await manager.query(sql, [
       clientId,

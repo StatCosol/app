@@ -86,7 +86,7 @@ export function invoiceCsv(client: string, x: Invoice) {
       x.expected,
       x.variance,
       x.history[0]?.details.wages,
-      x.gross,
+      x.workers.length ? x.gross : null,
       x.wageVariance,
     ],
     ['Checks', x.issues.length],
@@ -208,7 +208,7 @@ export function invoiceCsv(client: string, x: Invoice) {
               ><span>{{ r.branch }}</span
               ><span
                 >{{ r.status }} ·
-                {{ r.issues.length ? r.issues.length + ' issues' : 'Checks clear' }}</span
+                {{ r.issues.length ? r.issues.length + (r.issues.length === 1 ? ' issue' : ' issues') : 'Checks clear' }}</span
               >
             </button>
           } @empty {
@@ -225,7 +225,7 @@ export function invoiceCsv(client: string, x: Invoice) {
               <button (click)="download(x)">Download CSV</button>
             </header>
             <p>
-              <strong>{{ x.status }}</strong> · Attendance {{ x.attendance || 'missing' }} · Payroll
+              <strong>{{ x.status }}</strong> · Attendance batch {{ x.attendance || 'missing' }} · Payroll
               {{ x.version ? 'v' + x.version + ' ' + x.payroll : 'missing' }} ·
               {{ x.divisor }} working days
             </p>
@@ -233,7 +233,7 @@ export function invoiceCsv(client: string, x: Invoice) {
               <p>Invoice {{ last.details.reference }} · {{ last.details.note }}</p>
             }
             <div class="scroll">
-              <table>
+              <table class="amounts">
                 <thead>
                   <tr>
                     <th>Amount (₹)</th>
@@ -251,7 +251,7 @@ export function invoiceCsv(client: string, x: Invoice) {
                   </tr>
                   <tr>
                     <td>Gross wages</td>
-                    <td>{{ money(x.gross) }}</td>
+                    <td>{{ money(x.workers.length ? x.gross : null) }}</td>
                     <td>{{ money(x.history[0]?.details?.wages) }}</td>
                     <td>{{ money(x.wageVariance) }}</td>
                   </tr>
@@ -265,7 +265,7 @@ export function invoiceCsv(client: string, x: Invoice) {
             }
             @if (x.issues.length) {
               <div class="warn">
-                <b>{{ x.issues.length }} checks need attention</b>
+                <b>{{ x.issues.length }} {{ x.issues.length === 1 ? 'check needs' : 'checks need' }} attention</b>
                 <ul>
                   @for (i of x.issues; track $index) {
                     <li>{{ i }}</li>
@@ -570,6 +570,13 @@ export function invoiceCsv(client: string, x: Invoice) {
       }
       form button {
         margin: 10px 8px 10px 0;
+      }
+      @media (min-width: 520px) and (max-width: 840px) {
+        .iv > fieldset { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      }
+      @media (max-width: 520px) {
+        .amounts th, .amounts td { padding: 7px 2px; font-size: 12px; white-space: normal; text-transform: none; letter-spacing: 0; }
+        .amounts th:first-child, .amounts td:first-child { width: 20%; }
       }
       @media (max-width: 800px) {
         .layout {
