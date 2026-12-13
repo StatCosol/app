@@ -1,3 +1,4 @@
+import { hasContractorInvoices } from '../branch-invoice-access';
 import { MenuRegistry } from '../../../shared/navigation/menu-registry';
 import { loadOpenGroups, toggleRememberedGroup } from '../../../shared/navigation/nav-group-memory';
 import { branchNavigationUrl } from '../../../shared/navigation/detail-page-purpose';
@@ -591,13 +592,15 @@ export class BranchSidebarComponent implements OnInit, OnDestroy {
       catchError(() => of(null)),
     ).subscribe(settings => {
       if (!settings?.allowBranchPayrollAccess) {
+        const keep = (route: string) => route !== '/branch/contractor-payroll'
+          && (route !== '/branch/invoice-verification' || hasContractorInvoices(this.auth));
         this.navItems = this.navItems
           .map(item => {
             if (!item.children) return item;
-            const children = item.children.filter(child => child.route !== '/branch/contractor-payroll' && child.route !== '/branch/invoice-verification');
+            const children = item.children.filter(child => keep(child.route));
             return { ...item, children };
           })
-          .filter(item => item.children ? item.children.length > 0 && item.label !== 'Payroll' : item.route !== '/branch/contractor-payroll' && item.route !== '/branch/invoice-verification');
+          .filter(item => item.children ? item.children.length > 0 && item.label !== 'Payroll' : keep(item.route));
         this.menuRegistry?.publish(this.navItems);
       }
     });
@@ -606,6 +609,7 @@ export class BranchSidebarComponent implements OnInit, OnDestroy {
   private applyModuleAccess(): void {
     const hasServicePackage = !!this.auth.getServicePackage();
     const isAllowed = (route: string) => {
+      if (route === '/branch/invoice-verification') return hasContractorInvoices(this.auth) || this.auth.hasModule('PAYROLL');
       if (!hasServicePackage) return true;
       const module = this.moduleForRoute(route);
       return !module || this.auth.hasAnyModule(module);
@@ -623,7 +627,6 @@ export class BranchSidebarComponent implements OnInit, OnDestroy {
   private moduleForRoute(route: string): string[] | null {
     if (route === '/branch/dashboard' || route.startsWith('/branch/notifications') || route.startsWith('/branch/helpdesk')) return null;
     if (route.startsWith('/branch/reports')) return ['EMPLOYEE_COMPLIANCE', 'CONTRACTOR_AUDIT', 'CONTRACTOR_DOCUMENTS'];
-    if (route.startsWith('/branch/invoice-verification')) return ['CONTRACTOR_AUDIT', 'CONTRACTOR_DOCUMENTS', 'PAYROLL'];
     if (route.startsWith('/branch/contractor-payroll')) return ['CONTRACTOR_AUDIT', 'CONTRACTOR_DOCUMENTS', 'PAYROLL'];
     if (route.startsWith('/branch/contractors')) return ['CONTRACTOR_AUDIT', 'CONTRACTOR_DOCUMENTS'];
     if (route.startsWith('/branch/audits') || route.startsWith('/branch/audit-non-compliances') || route.startsWith('/branch/audit-documents')) return ['CONTRACTOR_AUDIT'];
