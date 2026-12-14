@@ -466,16 +466,22 @@ export class PayrollPrecheckService {
     const isIntern = String(run.payroll_category).toUpperCase() === 'INTERN';
 
     const emps: any[] = await this.ds.query(
-      `SELECT re.id, re.employee_id, re.employee_code, re.employee_name, re.branch_id,
+      `SELECT re.id, COALESCE(re.employee_id, e.id) AS employee_id, re.employee_code, re.employee_name, re.branch_id,
               re.state_code, re.uan AS run_uan, re.esic AS run_esic, re.total_days,
               re.lop_days, re.ot_hours, re.gross_earnings, re.net_pay,
               re.pf_employee, re.esi_employee,
-              e.bank_account, e.ifsc, e.uan, e.esic, e.skill_category,
+              e.bank_account, e.ifsc,
+              COALESCE(NULLIF(TRIM(e.uan), ''), NULLIF(TRIM(esd.pf_uan), '')) AS uan,
+              COALESCE(NULLIF(TRIM(e.esic), ''), NULLIF(TRIM(esd.esi_ip_number), '')) AS esic,
+              e.skill_category,
               e.date_of_joining::text AS doj, e.date_of_exit::text AS doe,
               e.pf_applicable, e.pf_registered, e.esi_applicable, e.esi_registered,
               b.statecode AS branch_state
          FROM payroll_run_employees re
-         LEFT JOIN employees e ON e.id = re.employee_id AND e.client_id = re.client_id
+         LEFT JOIN employees e ON e.client_id = re.client_id
+           AND (e.id = re.employee_id OR
+             (re.employee_id IS NULL AND e.employee_code = re.employee_code))
+         LEFT JOIN employee_statutory esd ON esd.employee_id = e.id AND esd.client_id = re.client_id
          LEFT JOIN client_branches b ON b.id = re.branch_id
         WHERE re.run_id = $1 AND re.client_id = $2
         ORDER BY re.employee_code`,
@@ -596,14 +602,14 @@ export class PayrollPrecheckService {
           employee: c.PF_EMP ?? c.PF ?? num(e.pf_employee),
           registered: e.pf_registered ?? null,
           applicable: e.pf_applicable ?? null,
-          uan: e.run_uan || e.uan || null,
+          uan: e.run_uan?.trim() || e.uan || null,
         },
         esi: {
           wage: isIntern ? null : numOrNull(c.ESI_WAGE ?? c.ESI_WAGES),
           employee: c.ESI_EMP ?? c.ESI ?? num(e.esi_employee),
           registered: e.esi_registered ?? null,
           applicable: e.esi_applicable ?? null,
-          number: e.run_esic || e.esic || null,
+          number: e.run_esic?.trim() || e.esic || null,
         },
         bankAccount: e.bank_account ?? null,
         ifsc: e.ifsc ?? null,

@@ -166,6 +166,13 @@ describe('PayrollPrecheckService — release gate', () => {
         .mockResolvedValue(null);
       jest.spyOn(svc as any, 'lookupMinWage').mockResolvedValue(null);
       const loaded = await (svc as any).loadEmployeeRun(RUN);
+      expect(ds.query.mock.calls[1][0]).toContain('e.client_id = re.client_id');
+      expect(ds.query.mock.calls[1][0]).toContain(
+        're.employee_id IS NULL AND e.employee_code = re.employee_code',
+      );
+      expect(ds.query.mock.calls[1][0]).toContain(
+        'esd.client_id = re.client_id',
+      );
       expect(loaded.rows[0].pf.employee).toBe(pf);
       expect(loaded.rows[0].esi.employee).toBe(pf === 0 ? 0 : 113);
       expect(loaded.rows[0].pf.wage).toBe(15000);

@@ -65,6 +65,15 @@ export function precheckBase(kind: PrecheckKind, runId: string): string {
     : `/api/v1/contractor-payroll/versions/${runId}/precheck`;
 }
 
+export function releaseBlockers(findings: Pick<PrecheckFinding, 'severity' | 'acknowledged' | 'ruleCode'>[]) {
+  const counts = new Map<string, number>();
+  for (const f of findings) {
+    if (f.severity !== 'HIGH' || f.acknowledged) continue;
+    counts.set(f.ruleCode, (counts.get(f.ruleCode) ?? 0) + 1);
+  }
+  return Array.from(counts, ([code, count]) => ({code, count})).sort((a,b) => b.count - a.count);
+}
+
 @Component({
   selector: 'app-payroll-precheck-panel',
   standalone: true,
@@ -156,6 +165,15 @@ export function precheckBase(kind: PrecheckKind, runId: string): string {
           }
         </div>
 
+        @if (r.summary.blockingHigh > 0) {
+          <div class="pc-blockers">
+            <strong>Blocking release</strong>
+            @for (reason of blockers(); track reason.code) {
+              <span>{{ ruleLabel(reason.code) }} ({{ reason.count }})</span>
+            }
+            <span>Medium and low findings are advisory.</span>
+          </div>
+        }
         @if (visible().length) {
           <div class="pc-table-wrap">
             <table class="pc-table">
@@ -232,6 +250,7 @@ export function precheckBase(kind: PrecheckKind, runId: string): string {
       .chip.active { background: #1f2937; color: #fff; border-color: #1f2937; }
       .chip.high { border-color: #d92d20; } .chip.medium { border-color: #b54708; } .chip.low { border-color: #667085; }
       .gate { margin-left: auto; font-size: 12.5px; font-weight: 600; color: #067647; }
+      .pc-blockers { display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 10px; margin: 0 0 10px; background: #fff7ed; color: #7c2d12; font-size: 13px; }
       .gate.blocked { color: #b42318; }
       .pc-table-wrap { overflow-x: auto; max-height: 460px; }
       .pc-table { width: 100%; border-collapse: collapse; font-size: 13px; }
@@ -253,7 +272,7 @@ export function precheckBase(kind: PrecheckKind, runId: string): string {
       .pc-settings input[type='checkbox'] { align-self: flex-start; }
       .pc-empty { font-size: 13px; color: #475467; }
       .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-      @media (prefers-color-scheme: dark) {
+      :host-context([data-theme="dark"]) {
         .precheck { background: transparent; }
         .pc-sub, .rule, .expl, .ack-meta, .ack-reason, .pc-empty, .open { color: #cbd5e1; }
         .pc-table th { background: #111827; }
@@ -316,6 +335,8 @@ export class PayrollPrecheckPanelComponent implements OnChanges, OnDestroy {
       error: (err) => this.fail(err),
     });
   }
+
+  readonly blockers = computed(() => releaseBlockers(this.report()?.findings ?? []));
 
   readonly visible = computed(() => {
     const r = this.report();

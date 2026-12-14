@@ -444,7 +444,7 @@ export function checkPf(
             row,
             'PF_NOT_DEDUCTED',
             'HIGH',
-            `${pf.registered ? 'PF member' : 'Marked PF-applicable'} but no PF deducted on PF wage ${inr(pf.wage)}.`,
+            `${pf.applicable === false ? 'PF applicability is No while PF registration is Yes' : pf.registered ? 'PF member' : 'Marked PF-applicable'} but no PF deducted on PF wage ${inr(pf.wage)}.`,
             {
               pfWage: pf.wage,
               registered: pf.registered,
@@ -453,7 +453,10 @@ export function checkPf(
             [pf.wage],
           ),
         );
-      } else if (pf.wage <= ceiling) {
+      } else if (
+        (ctx.kind !== 'EMPLOYEE_RUN' || pf.applicable !== false) &&
+        pf.wage <= ceiling
+      ) {
         out.push(
           finding(
             row,
@@ -529,6 +532,9 @@ export function checkEsi(
     const dailyAvg = row.paidDays > 0 ? wage / row.paidDays : wage;
     if (
       esi.employee <= 0 &&
+      (ctx.kind !== 'EMPLOYEE_RUN' ||
+        esi.applicable !== false ||
+        esi.registered === true) &&
       wage <= ceiling &&
       dailyAvg > ctx.settings.esiExemptDailyWage
     ) {
@@ -538,9 +544,11 @@ export function checkEsi(
           row,
           'ESI_NOT_DEDUCTED',
           covered ? 'HIGH' : 'MEDIUM',
-          covered
-            ? `ESI wage ${inr(wage)} is within the ${inr(ceiling)} ceiling and the person is ESI-${esi.registered ? 'registered' : 'applicable'}, but no ESI is deducted.`
-            : `ESI wage ${inr(wage)} is within the ${inr(ceiling)} ceiling but no ESI is deducted — confirm coverage.`,
+          esi.applicable === false && esi.registered
+            ? `ESI applicability is No while ESI registration is Yes. Verify coverage before release. No ESI deducted on ${inr(wage)}.`
+            : covered
+              ? `ESI wage ${inr(wage)} is within the ${inr(ceiling)} ceiling and the person is ESI-${esi.registered ? 'registered' : 'applicable'}, but no ESI is deducted.`
+              : `ESI wage ${inr(wage)} is within the ${inr(ceiling)} ceiling but no ESI is deducted — confirm coverage.`,
           {
             esiWage: wage,
             ceiling,

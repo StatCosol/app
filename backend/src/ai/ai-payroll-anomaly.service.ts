@@ -107,10 +107,11 @@ export class AiPayrollAnomalyService {
              b.id as branch_id
       FROM employees e
       ${salaryJoin}
-      LEFT JOIN employee_statutory esd ON esd.employee_id = e.id
+      LEFT JOIN employee_statutory esd ON esd.employee_id = e.id AND esd.client_id = e.client_id
       LEFT JOIN client_branches b ON b.id = e.branch_id
       WHERE e.client_id = $1 AND e.is_active = TRUE
         ${runScope}
+        AND e.pf_applicable IS NOT FALSE
         AND esd.pf_wages IS NOT NULL
         AND salary.basic_salary IS NOT NULL
         AND ABS(esd.pf_wages::numeric - salary.basic_salary::numeric) > 100
@@ -181,29 +182,36 @@ export class AiPayrollAnomalyService {
     const unregistered = await this.dataSource.query(
       `
       SELECT e.id as employee_id, e.name,
-             COALESCE(esd.pf_uan, esd.pf_member_id) AS pf_number,
-             esd.esi_ip_number AS esi_number,
+             e.pf_applicable, e.esi_applicable,
+             COALESCE(NULLIF(TRIM(esd.pf_uan), ''), NULLIF(TRIM(esd.pf_member_id), ''),
+                      NULLIF(TRIM(e.uan), ''), snapshot.uan) AS pf_number,
+             COALESCE(NULLIF(TRIM(esd.esi_ip_number), ''), NULLIF(TRIM(e.esic), ''),
+                      snapshot.esic) AS esi_number,
              e.date_of_joining, b.id as branch_id
       FROM employees e
-      LEFT JOIN employee_statutory esd ON esd.employee_id = e.id
+      LEFT JOIN LATERAL (
+        SELECT MAX(NULLIF(TRIM(pre.uan), '')) AS uan,
+               MAX(NULLIF(TRIM(pre.esic), '')) AS esic
+        FROM payroll_run_employees pre
+        WHERE pre.run_id = $2::uuid AND pre.client_id = e.client_id
+          AND (pre.employee_id = e.id OR
+            (pre.employee_id IS NULL AND pre.employee_code = e.employee_code))
+      ) snapshot ON true
+      LEFT JOIN employee_statutory esd ON esd.employee_id = e.id AND esd.client_id = e.client_id
       LEFT JOIN client_branches b ON b.id = e.branch_id
       WHERE e.client_id = $1 AND e.is_active = TRUE
         ${runScope}
         AND e.date_of_joining < NOW() - INTERVAL '30 days'
-        AND (
-          COALESCE(esd.pf_uan, esd.pf_member_id) IS NULL
-          OR COALESCE(esd.pf_uan, esd.pf_member_id) = ''
-          OR esd.esi_ip_number IS NULL
-          OR esd.esi_ip_number = ''
-        )
+        AND (e.pf_applicable IS NOT FALSE OR e.esi_applicable IS NOT FALSE)
     `,
       [clientId, runId],
     );
 
     for (const emp of unregistered) {
       const missing: string[] = [];
-      if (!emp.pf_number) missing.push('PF');
-      if (!emp.esi_number) missing.push('ESI');
+      if (emp.pf_applicable !== false && !emp.pf_number) missing.push('PF');
+      if (emp.esi_applicable !== false && !emp.esi_number) missing.push('ESI');
+      if (!missing.length) continue;
       anomalies.push({
         clientId,
         branchId: emp.branch_id,
@@ -216,7 +224,7 @@ export class AiPayrollAnomalyService {
           missingRegistrations: missing,
           dateOfJoining: emp.date_of_joining,
         },
-        recommendation: `Register employee for ${missing.join(' and ')} immediately. PF registration must be done within first month of joining under EPF Act.`,
+        recommendation: `Verify ${missing.join(' and ')} applicability and enter the missing registration details if covered.`,
       });
     }
 

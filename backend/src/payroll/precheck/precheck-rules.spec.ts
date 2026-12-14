@@ -154,6 +154,44 @@ describe('payroll pre-release rules', () => {
     );
   });
 
+  it.each([
+    [false, false, []],
+    [true, false, ['PF_NOT_DEDUCTED:HIGH']],
+    [false, true, ['ESI_NOT_DEDUCTED:HIGH']],
+    [null, null, ['PF_NOT_DEDUCTED:MEDIUM', 'ESI_NOT_DEDUCTED:MEDIUM']],
+  ] as const)('checks PF %s and ESI %s independently', (pf, esi, expected) => {
+    const result = codes(
+      row({
+        pf: { ...row().pf, applicable: pf, registered: false, employee: 0 },
+        esi: { ...row().esi, applicable: esi, registered: false, employee: 0 },
+      }),
+    );
+    expect(result.sort()).toEqual([...expected].sort());
+  });
+
+  it('keeps deduction and bank checks when both schemes are disabled', () => {
+    expect(
+      codes(
+        row({
+          bankAccount: null,
+          pf: { ...row().pf, applicable: false, registered: false, uan: null },
+          esi: {
+            ...row().esi,
+            applicable: false,
+            registered: false,
+            number: null,
+          },
+        }),
+      ),
+    ).toEqual(
+      expect.arrayContaining([
+        'PF_WITHOUT_UAN:MEDIUM',
+        'ESI_WITHOUT_NUMBER:MEDIUM',
+        expect.stringMatching(/BANK.*:HIGH/),
+      ]),
+    );
+  });
+
   it('flags PF over-deduction and a member with no PF deducted', () => {
     expect(
       codes(
