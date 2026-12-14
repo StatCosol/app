@@ -220,54 +220,54 @@ export class ClientBranchDocumentsController {
 
   /** GET /api/v1/client/branches/:id/registrations — branch registrations */
   @ApiOperation({ summary: 'List Registrations' })
+  @Roles('CLIENT', 'BRANCH_DESK')
   @Get(':id/registrations')
   async listRegistrations(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() user: ReqUser,
   ) {
-    await this.branchAccess.assertBranchAccess(user.userId, id);
+    await this.branchAccess.registrationScope(user, id);
     return this.regSvc.listByBranch(id, user.clientId!);
   }
 
   /** GET /api/v1/client/branches/:id/registration-summary — summary + compliance score */
   @ApiOperation({ summary: 'Registration Summary' })
+  @Roles('CLIENT', 'BRANCH_DESK')
   @Get(':id/registration-summary')
   async registrationSummary(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() user: ReqUser,
   ) {
-    await this.branchAccess.assertBranchAccess(user.userId, id);
+    await this.branchAccess.registrationScope(user, id);
     return this.regSvc.getRegistrationSummary(user.clientId!, id);
   }
 
   /** GET /api/v1/client/branches/registration-summary — client-wide summary */
   @ApiOperation({ summary: 'Client Registration Summary' })
+  @Roles('CLIENT', 'BRANCH_DESK')
   @Get('registration-summary')
   async clientRegistrationSummary(@CurrentUser() user: ReqUser) {
-    const branchIds =
-      user.userType === 'BRANCH'
-        ? await this.branchAccess.getUserBranchIds(user.userId)
-        : undefined;
-    return this.regSvc.getRegistrationSummary(user.clientId!, branchIds);
+    const scope = await this.branchAccess.registrationScope(user);
+    return this.regSvc.getRegistrationSummary(
+      user.clientId!,
+      scope === 'ALL' ? undefined : scope,
+    );
   }
 
   /** GET /api/v1/client/branches/registration-alerts — in-app alerts */
   @ApiOperation({ summary: 'Registration Alerts' })
+  @Roles('CLIENT', 'BRANCH_DESK')
   @Get('registration-alerts')
   async registrationAlerts(
     @CurrentUser() user: ReqUser,
     @Query('branchId') branchId?: string,
   ) {
-    if (branchId) {
-      await this.branchAccess.assertBranchAccess(user.userId, branchId);
-    }
-    const assigned = await this.branchAccess.getUserBranchIds(user.userId);
-    const restricted = user.userType === 'BRANCH' || assigned.length > 0;
+    const scope = await this.branchAccess.registrationScope(user, branchId);
     return this.regSvc.getAlerts(
       user.clientId!,
       branchId,
       50,
-      restricted ? assigned : undefined,
+      scope === 'ALL' ? undefined : scope,
     );
   }
 

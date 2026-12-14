@@ -1,3 +1,4 @@
+import type { ReqUser } from '../access/access-scope.service';
 import { Injectable, ForbiddenException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 
@@ -15,6 +16,26 @@ import { DataSource } from 'typeorm';
 @Injectable()
 export class BranchAccessService {
   constructor(private readonly ds: DataSource) {}
+
+  /** A revoked BranchDesk assignment must never imply master access. */
+  async registrationScope(
+    user: ReqUser,
+    requested?: string,
+  ): Promise<string[] | 'ALL'> {
+    if (!user.clientId) throw new ForbiddenException('Client required');
+    const ids = await this.getUserBranchIds(user.userId ?? user.id);
+    const restricted =
+      user.userType === 'BRANCH' ||
+      ['BRANCH_DESK', 'BRANCH_MANAGER', 'BRANCH_EXEC', 'BRANCH'].includes(
+        user.roleCode,
+      ) ||
+      ids.length > 0;
+    if (!restricted) return 'ALL';
+    if (requested && !ids.includes(requested)) {
+      throw new ForbiddenException('You do not have access to this branch');
+    }
+    return ids;
+  }
 
   /**
    * Returns the branch IDs this user is mapped to.
