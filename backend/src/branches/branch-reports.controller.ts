@@ -68,10 +68,7 @@ export class BranchReportsController {
       throw new ForbiddenException('Tenant context required');
     }
 
-    const allowed = await this.branchAccess.getAllowedBranchIds(
-      user.userId,
-      user.clientId,
-    );
+    const allowed = await this.branchAccess.registrationScope(user);
 
     if (suppliedBranchId) {
       // Validate the branch belongs to this client (prevents cross-tenant
