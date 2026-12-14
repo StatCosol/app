@@ -53,7 +53,8 @@ async function main() {
       CREATE TABLE client_branches(id uuid PRIMARY KEY, statecode text);
       CREATE TABLE employees(id uuid PRIMARY KEY, client_id uuid NOT NULL,
         branch_id uuid, employee_code varchar(50), name varchar(250),
-        is_active boolean DEFAULT true, date_of_joining date, monthly_gross numeric);
+        is_active boolean DEFAULT true, date_of_joining date, monthly_gross numeric,
+        pf_applicable boolean DEFAULT true, esi_applicable boolean DEFAULT true, uan text, esic text);
       CREATE TABLE payroll_run_component_values(run_id uuid,run_employee_id uuid,component_code text,amount numeric);
     `);
     const [a, b] = await ds.getRepository(ClientEntity).save([
@@ -112,6 +113,16 @@ async function main() {
     assert.equal(companyResults.length, 3); // No selected run: do not invent salary components.
     for (const row of companyResults) assert.equal(row.payrollRunId, null);
 
+    await db.query(`UPDATE employees SET pf_applicable=false, esi_applicable=false WHERE id=$1`, [employees[0]]);
+    await db.query(`UPDATE employees SET uan='  ', esic='123' WHERE id=$1`, [employees[1]]);
+    const flags = await service.detectAnomalies(a.id, run.id, { persist: false });
+    assert.deepEqual(flags.filter(r => r.anomalyType === 'MISSING_STATUTORY_REGISTRATION')
+      .map(r => [r.employeeId, r.details.missingRegistrations]), [[employees[1], ['PF']]]);
+    await db.query(`UPDATE payroll_run_employees SET uan='123456789012' WHERE run_id=$1 AND employee_code='E1'`, [run.id]);
+    const identified = await service.detectAnomalies(a.id, run.id, { persist: false });
+    assert.ok(!identified.some(r => r.anomalyType === 'MISSING_STATUTORY_REGISTRATION'));
+    await db.query(`UPDATE employees SET pf_applicable=true, esi_applicable=true, uan=NULL, esic=NULL`);
+    await db.query(`UPDATE payroll_run_employees SET uan=NULL WHERE run_id=$1`, [run.id]);
     const beforeRaces = await anomalyRepo.count();
     for (const selectedRun of [run.id, empty.id]) {
       const racing = new AiPayrollAnomalyService(anomalyRepo, afterScans(ds, async () => {
