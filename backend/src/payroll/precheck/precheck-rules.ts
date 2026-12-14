@@ -485,6 +485,24 @@ export function checkPf(
   return out;
 }
 
+// Match only the engine's April/October exclusion for this run. A later
+// master change must not suppress a finding for an earlier period.
+function currentEsiExclusion(
+  esi: PrecheckRow['esi'],
+  ctx: PrecheckContext,
+): boolean {
+  if (
+    ctx.kind !== 'EMPLOYEE_RUN' ||
+    esi.applicable !== false ||
+    !esi.ceilingExcludedOn
+  )
+    return false;
+  const { periodYear: year, periodMonth: month } = ctx;
+  const startYear = month < 4 ? year - 1 : year;
+  const startMonth = month >= 4 && month < 10 ? '04' : '10';
+  return esi.ceilingExcludedOn === `${startYear}-${startMonth}-01`;
+}
+
 /**
  * ESI: applicability is this month's wage test (≤ ceiling). A registered
  * person above the ceiling may legitimately continue to the end of the
@@ -532,6 +550,7 @@ export function checkEsi(
     const dailyAvg = row.paidDays > 0 ? wage / row.paidDays : wage;
     if (
       esi.employee <= 0 &&
+      !currentEsiExclusion(esi, ctx) &&
       (ctx.kind !== 'EMPLOYEE_RUN' ||
         esi.applicable !== false ||
         esi.registered === true) &&

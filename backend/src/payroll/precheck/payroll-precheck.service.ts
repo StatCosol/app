@@ -476,6 +476,7 @@ export class PayrollPrecheckService {
               e.skill_category,
               e.date_of_joining::text AS doj, e.date_of_exit::text AS doe,
               e.pf_applicable, e.pf_registered, e.esi_applicable, e.esi_registered,
+              e.esi_ceiling_excluded_on::text AS esi_ceiling_excluded_on,
               b.statecode AS branch_state
          FROM payroll_run_employees re
          LEFT JOIN employees e ON e.client_id = re.client_id
@@ -609,6 +610,7 @@ export class PayrollPrecheckService {
           employee: c.ESI_EMP ?? c.ESI ?? num(e.esi_employee),
           registered: e.esi_registered ?? null,
           applicable: e.esi_applicable ?? null,
+          ceilingExcludedOn: e.esi_ceiling_excluded_on ?? null,
           number: e.run_esic?.trim() || e.esic || null,
         },
         bankAccount: e.bank_account ?? null,

@@ -222,6 +222,46 @@ describe('payroll pre-release rules', () => {
     ).toContain('PF_NOT_DEDUCTED:HIGH');
   });
 
+  it.each([
+    [2026, 11, 9746, '2026-10-01', false, false],
+    [2026, 11, 19350, '2026-10-01', false, false],
+    [2027, 3, 19350, '2026-10-01', false, false],
+    [2027, 4, 19350, '2026-10-01', false, true],
+    [2026, 9, 9746, '2026-04-01', false, false],
+    [2026, 10, 9746, '2026-04-01', false, true],
+    [2026, 11, 9746, '2026-10-02', false, true],
+    [2026, 11, 9746, '2027-04-01', false, true],
+    [2026, 11, 9746, null, false, true],
+    [2026, 11, 9746, '2026-10-01', true, true],
+  ] as const)(
+    'checks ESI for %i/%i, wage %i, exclusion %s, applicability %s',
+    (periodYear, periodMonth, wage, ceilingExcludedOn, applicable, blocked) => {
+      const employee = row({
+        esi: { ...row().esi, employee: 0, wage, applicable, ceilingExcludedOn },
+      });
+      expect(
+        codes(employee, ctx({ periodYear, periodMonth })).includes(
+          'ESI_NOT_DEDUCTED:HIGH',
+        ),
+      ).toBe(blocked);
+    },
+  );
+
+  it('still checks amounts deducted while excluded', () => {
+    expect(
+      codes(
+        row({
+          esi: {
+            ...row().esi,
+            employee: 10,
+            applicable: false,
+            ceilingExcludedOn: '2026-10-01',
+          },
+        }),
+      ),
+    ).toContain('ESI_AMOUNT_MISMATCH:HIGH');
+  });
+
   it('ESI: wrong amount blocks; registered above ceiling only warns', () => {
     expect(
       codes(

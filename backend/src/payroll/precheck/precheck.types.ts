@@ -92,6 +92,8 @@ export interface PrecheckRow {
     employee: number;
     registered: boolean | null;
     applicable: boolean | null;
+    /** Engine-recorded start of the excluded contribution period. */
+    ceilingExcludedOn?: string | null;
     number: string | null;
   };
   bankAccount: string | null;

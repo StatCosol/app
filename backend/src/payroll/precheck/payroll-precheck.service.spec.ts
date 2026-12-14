@@ -120,6 +120,7 @@ describe('PayrollPrecheckService — release gate', () => {
               esi_employee: 999,
               pf_registered: true,
               esi_registered: true,
+              esi_ceiling_excluded_on: '2026-10-01',
             },
           ])
           .mockResolvedValueOnce([
@@ -173,6 +174,7 @@ describe('PayrollPrecheckService — release gate', () => {
       expect(ds.query.mock.calls[1][0]).toContain(
         'esd.client_id = re.client_id',
       );
+      expect(loaded.rows[0].esi.ceilingExcludedOn).toBe('2026-10-01');
       expect(loaded.rows[0].pf.employee).toBe(pf);
       expect(loaded.rows[0].esi.employee).toBe(pf === 0 ? 0 : 113);
       expect(loaded.rows[0].pf.wage).toBe(15000);
