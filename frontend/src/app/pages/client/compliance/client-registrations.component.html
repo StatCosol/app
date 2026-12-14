@@ -96,11 +96,15 @@
             <td>{{ row.issuedDate ? (row.issuedDate | date:'dd-MMM-yyyy') : '—' }}</td>
             <td>{{ row.expiryDate ? (row.expiryDate | date:'dd-MMM-yyyy') : '—' }} @if (row.renewalDueDate) { <div>Renew by {{ row.renewalDueDate | date:'dd-MMM-yyyy' }}</div> }</td>
             <td class="text-center">
-              <span [ngClass]="{
-                'days--ok': row.daysRemaining > 30,
-                'days--warn': row.daysRemaining > 0 && row.daysRemaining <= 30,
-                'days--bad': row.daysRemaining <= 0
-              }">{{ row.daysRemaining }}</span>
+              @if (row.expiryDate && row.daysRemaining !== null && row.daysRemaining !== undefined && row.daysRemaining !== 99999) {
+                <span [ngClass]="{
+                  'days--ok': row.daysRemaining > 30,
+                  'days--warn': row.daysRemaining > 0 && row.daysRemaining <= 30,
+                  'days--bad': row.daysRemaining <= 0
+                }">{{ row.daysRemaining }}</span>
+              } @else {
+                {{ row.expiryDate ? '—' : 'No expiry' }}
+              }
             </td>
             <td class="text-center">
               <span class="badge" [ngClass]="{
