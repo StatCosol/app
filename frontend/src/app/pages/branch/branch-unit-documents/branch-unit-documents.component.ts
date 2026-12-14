@@ -64,10 +64,10 @@ type ScopeFilter = '' | CrmDocumentScope;
           <label class="flex flex-col gap-1 text-sm">Branch
           <select aria-label="Branch" name="uploadBranch" [(ngModel)]="uploadBranchId" required>
             <option value="">Select branch</option>
-            @for (b of branches; track b.id) { <option [value]="b.id">{{ b.branchName || b.name || 'Branch' }}</option> }
+            @for (b of branches; track b.id) { <option [value]="b.id">{{ b.branchName }}</option> }
           </select></label>
           } @else if (branches.length === 1) {
-            <div class="flex flex-col gap-1 text-sm"><span>Branch</span><strong>{{ branches[0].branchName || branches[0].name }}</strong></div>
+            <div class="flex flex-col gap-1 text-sm"><span>Branch</span><strong>{{ branches[0].branchName }}</strong></div>
           }
           <label class="flex flex-col gap-1 text-sm">Law category
           <select aria-label="Law" name="uploadLaw" [(ngModel)]="uploadLaw" required>
@@ -168,7 +168,7 @@ type ScopeFilter = '' | CrmDocumentScope;
                     {{ doc.scope === 'COMPANY' ? 'Company' : 'Branch' }}
                   </span>
                 </td>
-                <td class="px-4 py-3 text-sm text-gray-600">{{ doc.scope === 'COMPANY' ? 'All branches' : 'This branch' }}</td>
+                <td class="px-4 py-3 text-sm text-gray-600 min-w-36 break-words">{{ documentAudience(doc) }}</td>
                 @if (hasRecordedMonth) { <td class="px-4 py-3 text-sm text-gray-600">{{ doc.month || '—' }}</td> }
                 <td class="px-4 py-3 text-sm">
                   <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-brand-100 text-brand-800">
@@ -231,7 +231,13 @@ export class BranchUnitDocumentsComponent implements OnInit, OnDestroy {
 
   registration = emptyRegistration();
   uploading = false;
-  branches: any[] = [];
+  branches: Array<{ id: string; branchName: string }> = [];
+  private readonly branchNames = new Map<string, string>();
+
+  documentAudience(doc: CrmUnitDocument): string {
+    if (doc.scope === 'COMPANY') return 'All branches';
+    return this.branchNames.get(doc.branchId ?? '') || 'Branch name unavailable';
+  }
   uploadBranchId = '';
   uploadLaw = 'OTHER';
   uploadType = 'Registration';
@@ -296,7 +302,18 @@ export class BranchUnitDocumentsComponent implements OnInit, OnDestroy {
   ngOnInit(): void {
     this.uploadBranchId = this.auth.getBranchIds()[0] || '';
     this.branchApi.list().pipe(takeUntil(this.destroy$)).subscribe({
-      next: rows => { this.branches = rows.filter(b => this.auth.getBranchIds().includes(b.id)); this.cdr.markForCheck(); },
+      next: rows => {
+        const assigned = new Set(this.auth.getBranchIds());
+        this.branches = rows
+          .filter(row => assigned.has(row.id))
+          .map(row => ({
+            id: row.id,
+            branchName: row.branchName?.trim() || row.branch_name?.trim() || row.name?.trim() || 'Branch name unavailable',
+          }));
+        this.branchNames.clear();
+        for (const branch of this.branches) this.branchNames.set(branch.id, branch.branchName);
+        this.cdr.markForCheck();
+      },
       error: () => this.toast.error('Unable to load branch names.'),
     });
     this.loadDocuments();
