@@ -232,10 +232,10 @@ export async function generatePayslipPdfBuffer(
       }
 
       // ── Attendance / Leave Summary ──
-      const workedDays = cv['WORKED_DAYS'] ?? 0;
-      const payableDays = cv['PAYABLE_DAYS'] ?? 0;
-      const lopDays = cv['LOP_DAYS'] ?? 0;
-      const holidays = cv['HOLIDAYS'] ?? 0;
+      const workedDays = cv['WORKED_DAYS'] ?? 'Unavailable';
+      const payableDays = cv['PAYABLE_DAYS'] ?? 'Unavailable';
+      const lopDays = cv['LOP_DAYS'] ?? 'Unavailable';
+      const holidays = cv['HOLIDAYS'] ?? 'Unavailable';
       const elPaidLeaveDays = cv['EL_PAID_LEAVE_DAYS'] ?? 0;
       const plAvailed = cv['PL_DAYS'] ?? elPaidLeaveDays;
       const slAvailed = cv['SL_DAYS'] ?? 0;

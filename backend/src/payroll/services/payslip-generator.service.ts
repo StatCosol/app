@@ -20,7 +20,6 @@ import { EmployeeEntity } from '../../employees/entities/employee.entity';
 import { LeaveLedgerEntity } from '../../ess/entities/leave-ledger.entity';
 import { LeaveBalanceEntity } from '../../ess/entities/leave-balance.entity';
 import { LeavePolicyEntity } from '../../ess/entities/leave-policy.entity';
-import { AttendanceService } from '../../attendance/attendance.service';
 import { AccessScopeService, ReqUser } from '../../access/access-scope.service';
 import { PayrollClientScopeService } from '../payroll-client-scope.service';
 import {
@@ -62,7 +61,6 @@ export class PayslipGeneratorService {
     private readonly leaveBalanceRepo: Repository<LeaveBalanceEntity>,
     @InjectRepository(LeavePolicyEntity)
     private readonly leavePolicyRepo: Repository<LeavePolicyEntity>,
-    private readonly attendanceService: AttendanceService,
     private readonly access: AccessScopeService,
     private readonly payrollScope: PayrollClientScopeService,
   ) {}
@@ -146,7 +144,7 @@ export class PayslipGeneratorService {
       values.map((v) => [v.componentCode, Number(v.amount)]),
     );
 
-    // Enrich with leave/attendance data if missing
+    // Enrich with leave data if missing
     await this.enrichValueMap(
       valueMap,
       runEmp.employeeId ?? null,
@@ -400,10 +398,10 @@ export class PayslipGeneratorService {
     }
 
     // ── Attendance / Leave Summary ──
-    const workedDays = valueMap.get('WORKED_DAYS') ?? 0;
-    const payableDays = valueMap.get('PAYABLE_DAYS') ?? 0;
-    const lopDays = valueMap.get('LOP_DAYS') ?? 0;
-    const holidays = valueMap.get('HOLIDAYS') ?? 0;
+    const workedDays = valueMap.get('WORKED_DAYS') ?? 'Unavailable';
+    const payableDays = valueMap.get('PAYABLE_DAYS') ?? 'Unavailable';
+    const lopDays = valueMap.get('LOP_DAYS') ?? 'Unavailable';
+    const holidays = valueMap.get('HOLIDAYS') ?? 'Unavailable';
     const elPaidLeaveDays = valueMap.get('EL_PAID_LEAVE_DAYS') ?? 0;
     const plAvailed = valueMap.get('PL_DAYS') ?? elPaidLeaveDays;
     const slAvailed = valueMap.get('SL_DAYS') ?? 0;
@@ -914,7 +912,7 @@ export class PayslipGeneratorService {
   }
 
   /**
-   * Enrich a valueMap with leave/attendance data computed from source tables
+   * Enrich a valueMap with leave data computed from source tables
    * when the values are missing (runs processed before these were added to engine).
    */
   private async enrichValueMap(
@@ -1040,22 +1038,6 @@ export class PayslipGeneratorService {
       valueMap.set('SL_ACCRUED', 0);
       valueMap.set('SL_BALANCE', 0);
       valueMap.set('SL_DAYS', 0);
-    }
-
-    // ── HOLIDAYS: always recompute from attendance ──
-    try {
-      const summaries = await this.attendanceService.getMonthlySummary({
-        clientId,
-        year,
-        month,
-      });
-      if (employeeId) {
-        const empSummary = summaries.find((s) => s.employeeId === employeeId);
-        valueMap.set('HOLIDAYS', empSummary?.holidays ?? 0);
-        valueMap.set('WEEK_OFFS', empSummary?.weekOffs ?? 0);
-      }
-    } catch {
-      if (!valueMap.has('HOLIDAYS')) valueMap.set('HOLIDAYS', 0);
     }
   }
 }
