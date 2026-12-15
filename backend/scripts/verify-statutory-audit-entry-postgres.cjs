@@ -31,7 +31,8 @@ async function main() {
       CREATE TABLE audits(id uuid PRIMARY KEY, client_id uuid, branch_id uuid, assigned_auditor_id uuid, contractor_user_id uuid, audit_type text DEFAULT 'FACTORY', status text DEFAULT 'PLANNED', score numeric, score_calculated_at timestamptz, submitted_at timestamptz, final_remark text);
       CREATE TABLE audit_reports(id uuid PRIMARY KEY, audit_id uuid REFERENCES audits(id), status text, held_at timestamptz, updated_at timestamptz DEFAULT now());
       CREATE TABLE audit_checklist_items(audit_id uuid REFERENCES audits(id),status text, automated_remarks text,automation_reviewed boolean DEFAULT false);
-      CREATE TABLE audit_non_compliances(id uuid DEFAULT gen_random_uuid() PRIMARY KEY, audit_id uuid REFERENCES audits(id), document_name varchar(512), remark text, requested_to_role text, requested_to_user_id uuid, status text, published_at timestamptz);`);
+      CREATE TABLE audit_non_compliances(id uuid DEFAULT gen_random_uuid() PRIMARY KEY, audit_id uuid REFERENCES audits(id), document_name varchar(512), remark text, requested_to_role text, requested_to_user_id uuid, status text, published_at timestamptz, closed_at timestamptz, due_date date, vendor_window_until date, updated_at timestamptz);
+      CREATE TABLE audit_logs(id uuid DEFAULT gen_random_uuid() PRIMARY KEY, entity_type text, entity_id uuid, action text, performed_by uuid, snapshot jsonb);`);
     const migration = fs.readFileSync(
       path.join(__dirname, '../migrations/20261104_statutory_audit_entry.sql'),
       'utf8',
@@ -157,6 +158,11 @@ async function main() {
     const service = new StatutoryAuditEntryService(ds, {
       getScope: async () => ({ level: 'client', clientId: auditee.clientId }),
     });
+    const taskCalls = [];
+    service.ncEngine = {
+      createTaskForNc: async (id) => taskCalls.push(id),
+      closeTasksForNc: async () => {},
+    };
     const category = [...ENTRY_CATEGORIES].sort(
       (a, b) => a.items.length - b.items.length,
     )[0];
@@ -305,7 +311,7 @@ async function main() {
         // Corrections verified: accepting the last one hands the audit back as
         // IN_PROGRESS, and the final submit moves it on without touching the result.
         await db.query(
-          "UPDATE audit_non_compliances SET status='ACCEPTED' WHERE audit_id=$1",
+          "UPDATE audit_non_compliances SET status='ACCEPTED',closed_at=now() WHERE audit_id=$1",
           [id],
         );
         await db.query("UPDATE audits SET status='IN_PROGRESS' WHERE id=$1", [
@@ -314,6 +320,36 @@ async function main() {
         const finished = await service.submit(auditor, id);
         assert.equal(finished.status, 'SUBMITTED');
         assert.equal(finished.score, 0);
+        // Reopened for re-audit. The checklist keeps its own submission here, as
+        // for audits reopened before reopening unlocked it.
+        const reopen = () => db.query("UPDATE audits SET status='IN_PROGRESS',submitted_at=NULL,score=NULL WHERE id=$1", [id]);
+        const finding = async () => (await db.query('SELECT status FROM audit_non_compliances WHERE audit_id=$1', [id])).rows[0].status;
+        await reopen();
+        const again = await service.submit(auditor, id);
+        assert.deepEqual([again.status, again.score], ['SUBMITTED', 0]);
+        assert.equal(await finding(), 'ACCEPTED', 'a corrected, unchanged finding stays corrected');
+        await reopen();
+        const saved = (await service.read(auditor, id)).answers.find((a) => a.item_id === first.id);
+        await service.save(auditor, id, first.id, { answer: 'Unsigned again', status: 'NON_COMPLIED', remarks: 'Signature missing on the new copy', version: saved.version });
+        assert.equal((await service.submit(auditor, id)).status, 'CORRECTION_PENDING');
+        assert.equal(await finding(), 'NC_RAISED', 'a finding saved again is raised again');
+        await reopen();
+        const openFinding = async () => (await db.query('SELECT id,status,remark FROM audit_non_compliances WHERE audit_id=$1 AND entry_item_id=$2', [id, first.id])).rows[0];
+        const previous = await openFinding();
+        const tasksBefore = taskCalls.length;
+        await service.save(auditor, id, first.id, { answer: 'Page 2 missing', status: 'NON_COMPLIED', remarks: 'Attach the signed second page', version: saved.version + 1 });
+        assert.equal((await service.submit(auditor, id)).status, 'CORRECTION_PENDING');
+        const revised = await openFinding();
+        assert.equal(revised.id, previous.id);
+        assert.equal(taskCalls.length, tasksBefore, 'editing an open finding must not create a second task');
+        assert.equal(revised.status, previous.status);
+        assert.match(revised.remark, /Page 2 missing\nAttach the signed second page/);
+        assert.doesNotMatch(revised.remark, /Unsigned again/);
+        await reopen();
+        await service.save(auditor, id, first.id, { answer: 'Not in use', status: 'NOT_APPLICABLE', remarks: 'Point does not apply to this unit', version: saved.version + 2 });
+        assert.equal((await service.submit(auditor, id)).status, 'SUBMITTED');
+        assert.equal(await finding(), 'CLOSED', 'an open finding is withdrawn with its point');
+        assert.deepEqual((await db.query("SELECT action FROM audit_logs WHERE entity_type='AUDIT_NC' ORDER BY action")).rows.map((r) => r.action), ['NC_RAISED_AGAIN', 'NC_WITHDRAWN']);
         assert.equal(
           (await db.query('SELECT status FROM audits WHERE id=$1', [id]))
             .rows[0].status,

@@ -1,3 +1,4 @@
+import { clearRunLeave } from './payroll-leave-scope';
 import {
   isTestPayrollRecord,
   isTestOnlyEmployee,
@@ -875,24 +876,21 @@ export class PayrollProcessingService {
       },
     ];
 
-    for (const b of buckets) {
-      try {
-        // Idempotent: drop any existing entry from this run/month for this bucket
-        await this.leaveLedgerRepo
-          .createQueryBuilder()
-          .delete()
-          .where('employee_id = :empId', { empId: employeeId })
-          .andWhere('leave_type = :lt', { lt: b.ledgerType })
-          .andWhere('ref_type = :rt', { rt: b.refType })
-          .andWhere('(ref_id = :rid OR remarks LIKE :m)', {
-            rid: runId,
-            m: `%${monthStr}%`,
-          })
-          .execute();
-
+    await this.ds.transaction(async (manager) => {
+      const ledger = manager.getRepository(LeaveLedgerEntity);
+      const balances = manager.getRepository(LeaveBalanceEntity);
+      const components = manager.getRepository(PayrollRunComponentValueEntity);
+      for (const b of buckets) {
+        await clearRunLeave(
+          manager,
+          { id: runId, clientId, periodYear: year, periodMonth: month },
+          employeeId,
+          b.ledgerType,
+          true,
+        );
         if (b.days > 0) {
-          await this.leaveLedgerRepo.save(
-            this.leaveLedgerRepo.create({
+          await ledger.save(
+            ledger.create({
               employeeId,
               clientId,
               leaveType: b.ledgerType,
@@ -906,7 +904,7 @@ export class PayrollProcessingService {
         }
 
         // Rebuild leave_balances row for this calendar year + leave type
-        await this.leaveBalanceRepo.query(
+        await balances.query(
           `INSERT INTO leave_balances (id, employee_id, client_id, year, leave_type, opening, accrued, used, lapsed, available, created_at)
            VALUES (gen_random_uuid(), $1, $2, $3::int, $4::varchar, 0,
                    COALESCE((SELECT SUM(ABS(qty)) FROM leave_ledger
@@ -952,7 +950,7 @@ export class PayrollProcessingService {
         // Persist accrued + balance as component values so payslip & leave
         // register can render them per-bucket without re-querying the ledger.
         if (runEmployeeId) {
-          const balRow = await this.leaveBalanceRepo.findOne({
+          const balRow = await balances.findOne({
             where: { employeeId, year, leaveType: b.ledgerType },
           });
           const accrued = balRow ? parseFloat(balRow.accrued) || 0 : 0;
@@ -961,7 +959,7 @@ export class PayrollProcessingService {
             { code: b.accruedComp, amount: accrued },
             { code: b.balanceComp, amount: available },
           ]) {
-            await this.compValRepo
+            await components
               .createQueryBuilder()
               .insert()
               .values({
@@ -978,13 +976,8 @@ export class PayrollProcessingService {
               .execute();
           }
         }
-      } catch (e) {
-        // Non-fatal — payroll values are still saved; surface in logs only.
-        console.warn(
-          `[uploadAttendance] syncEmployeePaidLeave(${b.label}) failed for ${employeeId}: ${(e as Error).message}`,
-        );
       }
-    }
+    });
   }
 
   // ── Leave validation: compare attendance EL_PAID_LEAVE_DAYS to ESS approved ──

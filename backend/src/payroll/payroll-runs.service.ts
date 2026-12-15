@@ -1,3 +1,4 @@
+import { clearRunLeave, removeDeletedRunLeave } from './payroll-leave-scope';
 import {
   BadRequestException,
   ForbiddenException,
@@ -263,14 +264,19 @@ export class PayrollRunsService {
 
     await this.scope.assertPayrollAccessToClient(user, run.clientId);
 
-    const status = String(run.status || '').toUpperCase();
-    if (status === 'APPROVED' || status === 'SUBMITTED') {
-      throw new BadRequestException(
-        `Cannot delete run in "${status}" state. Submitted and approved runs are locked.`,
-      );
-    }
-
     await this.runRepo.manager.transaction(async (manager) => {
+      const current = await manager.findOne(PayrollRunEntity, {
+        where: { id: runId, clientId: run.clientId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!current) throw new BadRequestException('Payroll run not found');
+      const status = String(current.status || '').toUpperCase();
+      if (!['DRAFT', 'PROCESSED', 'REJECTED', 'IN_PROGRESS'].includes(status)) {
+        throw new BadRequestException(
+          `Cannot delete run in "${status}" state. Submitted and approved runs are locked.`,
+        );
+      }
+      await removeDeletedRunLeave(manager, current);
       await manager.delete(PayrollRunComponentValueEntity, { runId });
       await manager.delete(PayrollRunItemEntity, { runId });
       await manager.delete(PayrollPayslipArchiveEntity, { runId });
@@ -472,50 +478,45 @@ export class PayrollRunsService {
         continue;
       }
 
-      // Delete existing EL ledger entries for this month (idempotent)
-      await this.leaveLedgerRepo
-        .createQueryBuilder()
-        .delete()
-        .where('employee_id = :empId', { empId: re.employeeId })
-        .andWhere('leave_type = :lt', { lt: 'EL' })
-        .andWhere('remarks LIKE :m', { m: `%${monthStr}%` })
-        .execute();
+      const employeeId = re.employeeId;
+      await this.runRepo.manager.transaction(async (manager) => {
+        const ledger = manager.getRepository(LeaveLedgerEntity);
+        await clearRunLeave(manager, run, employeeId, 'EL');
+        // Ledger: EL accrual (credit)
+        if (elAccrued > 0) {
+          await ledger.save(
+            ledger.create({
+              employeeId: employeeId,
+              clientId: run.clientId,
+              leaveType: 'EL',
+              entryDate,
+              qty: String(elAccrued),
+              refType: 'EL_ACCRUAL',
+              refId: run.id,
+              remarks: `EL accrual for ${monthStr}: ${elAccrued} days`,
+            }),
+          );
+        }
 
-      // Ledger: EL accrual (credit)
-      if (elAccrued > 0) {
-        await this.leaveLedgerRepo.save(
-          this.leaveLedgerRepo.create({
-            employeeId: re.employeeId,
-            clientId: run.clientId,
-            leaveType: 'EL',
-            entryDate,
-            qty: String(elAccrued),
-            refType: 'EL_ACCRUAL',
-            refId: run.id,
-            remarks: `EL accrual for ${monthStr}: ${elAccrued} days`,
-          }),
-        );
-      }
+        // Ledger: EL paid leave (debit)
+        if (paidLeave > 0) {
+          await ledger.save(
+            ledger.create({
+              employeeId: employeeId,
+              clientId: run.clientId,
+              leaveType: 'EL',
+              entryDate,
+              qty: String(-paidLeave),
+              refType: 'EL_PAID_LEAVE',
+              refId: run.id,
+              remarks: `EL paid leave for ${monthStr}: ${paidLeave} days`,
+            }),
+          );
+        }
 
-      // Ledger: EL paid leave (debit)
-      if (paidLeave > 0) {
-        await this.leaveLedgerRepo.save(
-          this.leaveLedgerRepo.create({
-            employeeId: re.employeeId,
-            clientId: run.clientId,
-            leaveType: 'EL',
-            entryDate,
-            qty: String(-paidLeave),
-            refType: 'EL_PAID_LEAVE',
-            refId: run.id,
-            remarks: `EL paid leave for ${monthStr}: ${paidLeave} days`,
-          }),
-        );
-      }
-
-      // Upsert leave_balances
-      await this.leaveBalanceRepo.query(
-        `INSERT INTO leave_balances (id, employee_id, client_id, year, leave_type, opening, accrued, used, lapsed, available, created_at)
+        // Upsert leave_balances
+        await manager.query(
+          `INSERT INTO leave_balances (id, employee_id, client_id, year, leave_type, opening, accrued, used, lapsed, available, created_at)
          VALUES (gen_random_uuid(), $1, $2, $3, 'EL', 0, $4, $5, 0, $6, NOW())
          ON CONFLICT (employee_id, year, leave_type)
          DO UPDATE SET accrued   = COALESCE((
@@ -540,16 +541,16 @@ export class PayrollRunsService {
                                AND EXTRACT(YEAR FROM entry_date::date) = $3
                            ), 0), 0),
                        last_updated_at = NOW()`,
-        [
-          re.employeeId,
-          run.clientId,
-          year,
-          elAccrued,
-          paidLeave,
-          Math.max(elAccrued - paidLeave, 0),
-        ],
-      );
-
+          [
+            employeeId,
+            run.clientId,
+            year,
+            elAccrued,
+            paidLeave,
+            Math.max(elAccrued - paidLeave, 0),
+          ],
+        );
+      });
       const balance = Math.max(
         Math.round((elAccrued - paidLeave) * 100) / 100,
         0,
