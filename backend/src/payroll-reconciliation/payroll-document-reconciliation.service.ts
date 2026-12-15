@@ -29,12 +29,15 @@ export class PayrollDocumentReconciliationService {
     for (const doc of documents) await this.check(doc.id);
   }
   async check(documentId: string, options: { ocr?: boolean } = {}) {
-    const profile = options.ocr ? 'ocr-v1' : 'tables-v2';
     const [doc] = await this.db.query(
       'SELECT * FROM contractor_documents WHERE id=$1',
       [documentId],
     );
     if (!doc) throw new Error('Document not found');
+    const baseProfile = options.ocr ? 'ocr-v1' : 'tables-v2';
+    const profile = /ATTENDANCE|MUSTER/i.test(doc.doc_type)
+      ? baseProfile + '-attendance-v2'
+      : baseProfile;
     const [payroll] = await this.db.query(
       'SELECT * FROM contractor_payroll_versions WHERE client_id=$1 AND branch_id=$2 AND contractor_user_id=$3 AND period_month=$4 AND is_current',
       [doc.client_id, doc.branch_id, doc.contractor_user_id, doc.doc_month],
@@ -174,7 +177,10 @@ export class PayrollDocumentReconciliationService {
               }
             }
           } else throw new Error('Unsupported file type');
-          if (kind === 'ATTENDANCE' && rows.some((r) => r.attendance_date)) {
+          if (
+            kind === 'ATTENDANCE' &&
+            rows.some((r) => 'attendance_date' in r)
+          ) {
             const grouped = new Map<string, DocumentRow>(),
               seenDates = new Set<string>();
             for (const row of rows) {
@@ -182,7 +188,9 @@ export class PayrollDocumentReconciliationService {
                 day = Number(row.daysWorked),
                 hours = Number(row.overtimeHours || 0);
               if (
-                !row.employeeCode ||
+                !row.employeeCode?.trim() ||
+                !row.daysWorked?.trim() ||
+                (row.overtimeHours != null && !row.overtimeHours.trim()) ||
                 !/^\d{4}-\d{2}-\d{2}$/.test(date || '') ||
                 !Number.isFinite(Date.parse(date)) ||
                 new Date(date).toISOString().slice(0, 10) !== date ||
