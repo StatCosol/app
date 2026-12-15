@@ -143,7 +143,7 @@ export class AuditSchedulesComponent implements OnInit, OnDestroy {
   clientId=''; scheduleId=''; branchId=''; auditType=''; mode='ONLINE'; title=''; period=''; targetSchedule='';
   loading=false; saving=false; error=''; selected = new Set<string>();
   private generation=0; private readonly destroy$=new Subject<void>();
-  private pendingQueryParams: { clientId?: string; branchId?: string; auditType?: string } | null = null;
+  private pendingQueryParams: { clientId?: string; branchId?: string; auditType?: string; auditId?: string } | null = null;
   constructor(
     private readonly http: HttpClient,
     private readonly cdr: ChangeDetectorRef,
@@ -156,8 +156,9 @@ export class AuditSchedulesComponent implements OnInit, OnDestroy {
       const qClient = qp.get('clientId') || '';
       const qBranch = qp.get('branchId') || '';
       const qType = qp.get('auditType') || '';
+      const qAudit = qp.get('fromAuditId') || '';
       if (qClient || qBranch || qType) {
-        this.pendingQueryParams = { clientId: qClient, branchId: qBranch, auditType: qType };
+        this.pendingQueryParams = { clientId: qClient, branchId: qBranch, auditType: qType, auditId: qAudit };
       }
     }
     this.load();
@@ -200,11 +201,16 @@ export class AuditSchedulesComponent implements OnInit, OnDestroy {
     if (qp.clientId && this.clients.some((c) => c.id === qp.clientId)) {
       this.clientId = qp.clientId;
       if (qp.branchId) {
-        const match = this.clientRows.find(
+        const matches = this.clientRows.filter(
           (r) =>
             r.branchId === qp.branchId &&
             (!qp.auditType || r.auditType === qp.auditType),
         );
+        // The audit the user came from names its schedule. Without it, a branch
+        // in several schedules is not narrowed to an arbitrary one of them.
+        const match =
+          matches.find((r) => r.id === qp.auditId) ||
+          (new Set(matches.map((r) => r.scheduleId)).size === 1 ? matches[0] : undefined);
         if (match) {
           this.scheduleId = match.scheduleId || 'UNASSIGNED';
           if (this.branches.some((b) => b.id === qp.branchId)) {

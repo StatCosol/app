@@ -65,7 +65,8 @@ export class AuditorReportsComponent implements OnInit, OnDestroy {
     { value: 'PLANNED', label: 'Planned' },
     { value: 'ASSIGNED', label: 'Assigned (legacy)' },
     { value: 'IN_PROGRESS', label: 'In Progress' },
-    { value: 'COMPLETED', label: 'Completed / Pending Submission' },
+    { value: 'REPORT_PENDING', label: 'Report to be submitted' },
+    { value: 'COMPLETED', label: 'Completed' },
     { value: 'SUBMITTED', label: 'Submitted' },
     { value: 'CORRECTION_PENDING', label: 'Correction Pending' },
     { value: 'REVERIFICATION_PENDING', label: 'Reverification Pending' },
@@ -91,7 +92,7 @@ export class AuditorReportsComponent implements OnInit, OnDestroy {
   ngOnInit(): void {
     this.route.queryParamMap.pipe(takeUntil(this.destroy$)).subscribe(params => {
       const requested = params.get('status') || '';
-      const status = requested === 'PENDING_SUBMISSION' ? 'COMPLETED' : requested;
+      const status = requested === 'PENDING_SUBMISSION' ? 'REPORT_PENDING' : requested;
       this.statusFilter = this.statusOptions.some(option => option.value === status) ? status : '';
       this.applyFilter();
     });
@@ -152,7 +153,7 @@ export class AuditorReportsComponent implements OnInit, OnDestroy {
   applyFilter(): void {
     let result = [...this.reports];
     if (this.statusFilter) {
-      result = result.filter(r => r.status === this.statusFilter);
+      result = result.filter(r => this.statusFilter === 'REPORT_PENDING' ? this.reportPending(r) : r.status === this.statusFilter);
     }
     if (this.searchTerm) {
       const term = this.searchTerm.toLowerCase();
@@ -205,13 +206,26 @@ export class AuditorReportsComponent implements OnInit, OnDestroy {
     return this.exporting.has(auditId);
   }
 
-  countByStatus(status: string): number {
-    return this.reports.filter(r => r.status === status).length;
+  /** Fieldwork is submitted and the report still has to be. */
+  reportPending(row: AuditorReportPending): boolean {
+    return row.status === 'SUBMITTED' && this.canEditReport(row);
+  }
+
+  get reportPendingCount(): number {
+    return this.reports.filter(r => this.reportPending(r)).length;
+  }
+
+  get submittedCount(): number {
+    return this.reports.filter(r => r.status === 'SUBMITTED' && !this.reportPending(r)).length;
+  }
+
+  get closedCount(): number {
+    return this.reports.filter(r => ['COMPLETED', 'CLOSED'].includes(r.status)).length;
   }
 
   isPastDue(dateStr: string): boolean {
     if (!dateStr) return false;
-    return new Date(dateStr) < new Date();
+    return dateStr.slice(0, 10) < new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
   }
 
   exportAll(): void {
