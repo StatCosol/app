@@ -11,8 +11,6 @@ import { EmployeeEntity } from '../employees/entities/employee.entity';
 import { LeaveLedgerEntity } from '../ess/entities/leave-ledger.entity';
 import { LeaveBalanceEntity } from '../ess/entities/leave-balance.entity';
 import { LeavePolicyEntity } from '../ess/entities/leave-policy.entity';
-import { AttendanceService } from '../attendance/attendance.service';
-import { HolidayCalendarService } from '../attendance/holiday-calendar.service';
 import { PayrollPayslipArchiveEntity } from './entities/payroll-payslip-archive.entity';
 import { PayrollRunEmployeeEntity } from './entities/payroll-run-employee.entity';
 import { PayrollRunEntity } from './entities/payroll-run.entity';
@@ -42,8 +40,6 @@ export class PayrollPayslipsService {
     private readonly leaveBalanceRepo: Repository<LeaveBalanceEntity>,
     @InjectRepository(LeavePolicyEntity)
     private readonly leavePolicyRepo: Repository<LeavePolicyEntity>,
-    private readonly attendanceService: AttendanceService,
-    private readonly holidayService: HolidayCalendarService,
     private readonly scope: PayrollClientScopeService,
   ) {}
 
@@ -163,38 +159,6 @@ export class PayrollPayslipsService {
       cv['SL_ACCRUED'] = 0;
       cv['SL_BALANCE'] = 0;
       cv['SL_DAYS'] = 0;
-    }
-
-    // ── HOLIDAYS: always recompute from attendance ──
-    try {
-      const summaries = await this.attendanceService.getMonthlySummary({
-        clientId,
-        year,
-        month,
-      });
-      if (employeeId) {
-        const empSummary = summaries.find((s) => s.employeeId === employeeId);
-        cv['HOLIDAYS'] = empSummary?.holidays ?? 0;
-        cv['WEEK_OFFS'] = empSummary?.weekOffs ?? 0;
-      }
-    } catch {
-      if (cv['HOLIDAYS'] === undefined) cv['HOLIDAYS'] = 0;
-    }
-
-    // ── Holiday-work double wage: HR-approved days that were worked on a
-    // holiday get an extra day's wage (making that day 2x). Additive only —
-    // stays 0 unless HR approved holiday-work for this employee/month.
-    try {
-      if (employeeId) {
-        const dbl = await this.holidayService.getApprovedHolidayWorkDays(
-          clientId,
-          year,
-          month,
-        );
-        cv['HOLIDAY_DBL_DAYS'] = dbl[employeeId] ?? 0;
-      }
-    } catch {
-      if (cv['HOLIDAY_DBL_DAYS'] === undefined) cv['HOLIDAY_DBL_DAYS'] = 0;
     }
   }
 
@@ -369,7 +333,7 @@ export class PayrollPayslipsService {
       componentValues[v.componentCode] = Number(v.amount) || 0;
     }
 
-    // Enrich with leave/attendance data if missing
+    // Enrich with leave data if missing
     await this.enrichLeaveAttendanceValues(
       componentValues,
       emp.employeeId ?? null,
@@ -488,7 +452,7 @@ export class PayrollPayslipsService {
         componentValues[v.componentCode] = Number(v.amount) || 0;
       }
 
-      // Enrich with leave/attendance data
+      // Enrich with leave data
       await this.enrichLeaveAttendanceValues(
         componentValues,
         emp.employeeId ?? null,
@@ -573,7 +537,7 @@ export class PayrollPayslipsService {
       );
     }
 
-    // Always re-archive to pick up enriched leave/attendance values
+    // Always re-archive to pick up enriched leave values
     await this.archiveRunPayslips(user, runId);
 
     const files = await this.payslipArchiveRepo.find({
