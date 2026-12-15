@@ -71,7 +71,7 @@ async function main() {
   await db.query('ALTER TABLE audit_logs DROP CONSTRAINT simulated_review_failure');
   await reportService.approveReportForCrm(crm,audit,'  Evidence checked\nApproved for publication  ');
   const cco={roleCode:'CCO',userId:randomUUID()};
-  const review=(id,versionNo,verdict='BENCHMARK')=>db.transaction(manager=>recordReportQa(manager,cco,id,{expectedStatus:'APPROVED',versionNo,citationAccuracy:5,evidenceClarity:4,briefProfessionalism:4,verdict,note:'Verify the supporting register'},[client]));
+  const review=(id,versionNo,verdict='BENCHMARK',expectedStatus='APPROVED')=>db.transaction(manager=>recordReportQa(manager,cco,id,{expectedStatus,versionNo,citationAccuracy:5,evidenceClarity:4,briefProfessionalism:4,verdict,note:'Verify the supporting register'},[client]));
   assert.equal((await reportQaQueue(db,[client]))[0].sampleReason,'HIGH_RISK');
   assert.equal((await reportQaQueue(db,[randomUUID()])).length,0);
   assert.equal((await reportService.getReportStatusForCrm(crm,audit)).publicationQa.blocked,true);
@@ -155,6 +155,24 @@ async function main() {
   await transitionGovernedReport(db,{id:pick.id,status:'APPROVED'},'publishCrm',reviewer);
   assert.equal((await db.query('SELECT status FROM audit_reports WHERE id=$1',[pick.id]))[0].status,'PUBLISHED');
   console.log('PASS: unsampled report can publish without CCO');
+  // Recall after publication: the correction is a new report of the same audit,
+  // and it needs the CCO again although nothing else would sample it.
+  await db.query("INSERT INTO audit_non_compliances SELECT gen_random_uuid(),$1,'CLOSED' FROM generate_series(1,3)",[clean]);
+  await review(pick.id,6,'RECALL_REQUESTED','PUBLISHED');
+  await db.query('DELETE FROM audit_non_compliances WHERE audit_id=$1',[clean]);
+  const picks=await db.query('SELECT id FROM (SELECT gen_random_uuid() AS id FROM generate_series(1,200)) t WHERE abs(hashtext(id::text)::bigint)%100>=15 LIMIT 2');
+  const addReport=(id,status,version)=>db.query("INSERT INTO audit_reports(id,audit_id,status,approved_date,version_no,report_type,updated_at) VALUES($1,$2,$3,CURRENT_DATE,$4::int,'CLIENT',now()+$4::int*interval '1 second')",[id,clean,status,version]);
+  await addReport(picks[0].id,'APPROVED',7);
+  assert.equal((await publicationQa(db,picks[0].id))?.reason,'CORRECTION','a recalled report must be checked again');
+  await assert.rejects(transitionGovernedReport(db,{id:picks[0].id,status:'APPROVED'},'publishCrm',reviewer),/CCO sample/);
+  // An approved report replaced by a later revision is no longer work for the CCO.
+  const queued=async()=>(await reportQaQueue(db,[client])).map(r=>r.reportId);
+  assert((await queued()).includes(picks[0].id));
+  await addReport(picks[1].id,'DRAFT',8);
+  assert(!(await queued()).includes(picks[0].id),'a replaced report must leave the queue');
+  await db.query('UPDATE audits SET score=71 WHERE id=$1',[clean]);
+  assert.equal(Number((await reportQaQueue(db,[client],pick.id))[0].score),71,'the CCO must see the audit score');
+  console.log('PASS: recall after publication, replaced reports and the score shown to the CCO');
   await verifyLegacyReconstruction(client);
   await db.query("UPDATE audits SET status='SUBMITTED',score=62,submitted_at=now() WHERE id=$1",[audit]);
   await db.query("UPDATE audits SET status='CLOSED',score=100 WHERE id=$1",[audit]);
