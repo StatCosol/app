@@ -380,6 +380,7 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
   ncSummary: any = {};
   ncOverview: any = null;
   loadingNc = false;
+  ncLoaded = false;
   finalRemark = '';
 
   // ─── Checklist ─────────────────────────────────
@@ -1137,12 +1138,20 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
 
   loadNonCompliances(): void {
     if (!this.auditId || this.loadingNc) return;
+    this.ncLoaded = false;
     this.loadingNc = true;
     this.auditsApi.auditorGetNonCompliances(this.auditId).pipe(
       takeUntil(this.scopeChanged$), takeUntil(this.destroy$),
       finalize(() => { this.loadingNc = false; this.applyRecommendedTab(); this.cdr.markForCheck(); }),
     ).subscribe({
-      next: (res: any) => { this.nonCompliances = res?.items || []; this.ncSummary = res?.summary || {}; this.applyRequestedTab(); this.requestedTab = null; },
+      next: (res: any) => {
+        if (!Array.isArray(res?.items)) return;
+        this.nonCompliances = res.items;
+        this.ncSummary = res.summary || {};
+        this.ncLoaded = true;
+        this.applyRequestedTab();
+        this.requestedTab = null;
+      },
       error: () => this.toast.error('Failed to load non-compliances'),
     });
     // Phase 5 — also load NC overview (counts + recurring) for the banner
@@ -1506,6 +1515,7 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
   /** In correction, yet no finding or checkpoint is waiting on anyone. */
   get nothingLeftToCorrect(): boolean {
     return (
+      this.ncLoaded && !this.loadingNc &&
       !this.loadingDocs && !this.documentsError && !this.loadingChecklist && !this.checklistError &&
       this.unresolvedCorrectionCount === 0 &&
       !this.checklistItems.some((item) => item.status === 'NON_COMPLIED')
@@ -1972,6 +1982,7 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
     this.assignedAudits = [];
     this.evidenceRows = [];
     this.observations = [];
+    this.ncLoaded = false;
     this.nonCompliances = [];
     this.ncSummary = {};
     this.auditInfo = null;
@@ -2256,6 +2267,9 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
     const status = this.statusKey(this.audit?.status);
     const next = this.statusKey(nextStatus);
     if (next === 'IN_PROGRESS') {
+      if (status === 'CORRECTION_PENDING') {
+        return this.nothingLeftToCorrect ? null : 'Check outstanding corrections before continuing fieldwork.';
+      }
       if (status !== 'PLANNED') return `Current status ${status} cannot move to ${next}.`;
       if (!this.audit) return 'Audit scope is not loaded.';
       if (!this.availableDocumentCount) return 'Add evidence before starting fieldwork.';

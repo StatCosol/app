@@ -42,3 +42,27 @@ describe('Publishing preliminary findings', () => {
     ).resolves.toMatchObject({ status: 'CORRECTION_PENDING', ncsPublished: 1 });
   });
 });
+
+it('refuses to continue fieldwork when corrections remain after the workspace was loaded', async () => {
+  const save = jest.fn();
+  const service = Object.assign(Object.create(AuditsService.prototype), {
+    repo: {
+      findOne: async () => ({
+        id: 'audit',
+        auditType: 'FACTORY',
+        assignedAuditorId: 'auditor',
+        status: 'CORRECTION_PENDING',
+      }),
+      save,
+    },
+    ncRepo: { count: async () => 1 },
+  });
+  await expect(
+    service.updateStatus(
+      { userId: 'auditor', roleCode: 'AUDITOR' },
+      'audit',
+      'IN_PROGRESS',
+    ),
+  ).rejects.toThrow('Review outstanding corrections');
+  expect(save).not.toHaveBeenCalled();
+});

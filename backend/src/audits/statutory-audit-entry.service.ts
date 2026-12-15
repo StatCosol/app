@@ -1373,7 +1373,10 @@ export class StatutoryAuditEntryService {
       for (const answer of nonCompliedAnswers) {
         const item = items.find((i) => i.id === answer.item_id)!;
         await em.query(
-          `INSERT INTO audit_non_compliances(audit_id,entry_item_id,document_name,remark,requested_to_role,requested_to_user_id,status,published_at) VALUES($1,$2,$3,$4,$5,$6,'NC_RAISED',now()) ON CONFLICT(audit_id,entry_item_id) WHERE entry_item_id IS NOT NULL DO NOTHING`,
+          `INSERT INTO audit_non_compliances(audit_id,entry_item_id,document_name,remark,requested_to_role,requested_to_user_id,status,published_at) VALUES($1,$2,$3,$4,$5,$6,'NC_RAISED',now()) ON CONFLICT(audit_id,entry_item_id) WHERE entry_item_id IS NOT NULL
+           DO UPDATE SET remark=EXCLUDED.remark, updated_at=now()
+           WHERE audit_non_compliances.status NOT IN ('ACCEPTED','CLOSED')
+             AND audit_non_compliances.remark IS DISTINCT FROM EXCLUDED.remark`,
           [
             id,
             item.id,

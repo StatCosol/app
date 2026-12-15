@@ -633,6 +633,27 @@ export class AuditsService implements OnModuleInit {
       );
     }
 
+    if (
+      currentStatus === 'CORRECTION_PENDING' &&
+      targetStatus === 'IN_PROGRESS'
+    ) {
+      const pending = await this.ncRepo.count({
+        where: {
+          auditId,
+          status: In([
+            'NC_RAISED',
+            'AWAITING_REUPLOAD',
+            'REUPLOADED',
+            'REVERIFICATION_PENDING',
+          ]),
+        },
+      });
+      if (pending)
+        throw new BadRequestException(
+          'Review outstanding corrections before continuing fieldwork.',
+        );
+    }
+
     if (['COMPLETED', 'CLOSED'].includes(targetStatus)) {
       const statutory =
         !!this.statutoryEntry &&

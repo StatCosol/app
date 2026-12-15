@@ -24,10 +24,47 @@ describe('Auditor submission guidance', () => {
   });
   it('lets an audit in correction continue once nothing is left to correct', () => {
     const c = workspace(); c.audit = { status: 'CORRECTION_PENDING' };
+    c.ncLoaded = true;
     expect(c.nextStatusActions).toEqual([{ label: 'Continue Fieldwork', status: 'IN_PROGRESS' }]);
     c.nonCompliances = [{ status: 'NC_RAISED' }]; expect(c.nextStatusActions).toEqual([]);
     c.nonCompliances = [{ status: 'ACCEPTED' }]; c.checklistItems = [{ status: 'NON_COMPLIED' }]; expect(c.nextStatusActions).toEqual([]);
     c.checklistItems = [{ status: 'COMPLIED' }]; c.documentsError = 'Could not load'; expect(c.nextStatusActions).toEqual([]);
+  });
+  it('requires a successful corrections read before showing or executing Continue Fieldwork', () => {
+    const c = workspace();
+    c.auditId = 'audit';
+    c.audit = { status: 'CORRECTION_PENDING' };
+    const update = vi.fn(() => new Subject());
+    let pending = new Subject<any>();
+    Object.assign(c, {
+      auditsApi: { auditorGetNonCompliances: () => pending, auditorGetNcOverview: () => new Subject(), auditorUpdateStatus: update },
+      toast: { warning: vi.fn(), error: vi.fn() },
+    });
+    expect(c.nextStatusActions).toEqual([]);
+    c.loadNonCompliances();
+    expect(c.nextStatusActions).toEqual([]);
+    pending.error(new Error('offline'));
+    expect(c.nextStatusActions).toEqual([]);
+    c.updateAuditStatus('IN_PROGRESS');
+    expect(update).not.toHaveBeenCalled();
+    pending = new Subject();
+    c.loadNonCompliances();
+    pending.next({ items: [] });
+    expect(c.nextStatusActions).toEqual([]);
+    pending.complete();
+    expect(c.nextStatusActions[0].label).toBe('Continue Fieldwork');
+    pending = new Subject();
+    c.loadNonCompliances();
+    expect(c.nextStatusActions).toEqual([]);
+    pending.next({});
+    pending.complete();
+    expect(c.nextStatusActions).toEqual([]);
+    pending = new Subject();
+    c.loadNonCompliances();
+    pending.next({ items: [{ status: 'CLOSED' }] });
+    pending.complete();
+    c.updateAuditStatus('IN_PROGRESS');
+    expect(update).toHaveBeenCalledWith('audit', 'IN_PROGRESS', undefined);
   });
   it('distinguishes CRM review, hold, and approval', () => {
     const c = workspace(); c.reportStage = 'FINAL'; c.reportStatus = 'SUBMITTED';

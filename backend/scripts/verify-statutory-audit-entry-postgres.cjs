@@ -329,7 +329,17 @@ async function main() {
         assert.equal((await service.submit(auditor, id)).status, 'CORRECTION_PENDING');
         assert.equal(await finding(), 'NC_RAISED', 'a finding saved again is raised again');
         await reopen();
-        await service.save(auditor, id, first.id, { answer: 'Not in use', status: 'NOT_APPLICABLE', remarks: 'Point does not apply to this unit', version: saved.version + 1 });
+        const openFinding = async () => (await db.query('SELECT id,status,remark FROM audit_non_compliances WHERE audit_id=$1 AND entry_item_id=$2', [id, first.id])).rows[0];
+        const previous = await openFinding();
+        await service.save(auditor, id, first.id, { answer: 'Page 2 missing', status: 'NON_COMPLIED', remarks: 'Attach the signed second page', version: saved.version + 1 });
+        assert.equal((await service.submit(auditor, id)).status, 'CORRECTION_PENDING');
+        const revised = await openFinding();
+        assert.equal(revised.id, previous.id);
+        assert.equal(revised.status, previous.status);
+        assert.match(revised.remark, /Page 2 missing\nAttach the signed second page/);
+        assert.doesNotMatch(revised.remark, /Unsigned again/);
+        await reopen();
+        await service.save(auditor, id, first.id, { answer: 'Not in use', status: 'NOT_APPLICABLE', remarks: 'Point does not apply to this unit', version: saved.version + 2 });
         assert.equal((await service.submit(auditor, id)).status, 'SUBMITTED');
         assert.equal(await finding(), 'CLOSED', 'an open finding is withdrawn with its point');
         assert.deepEqual((await db.query("SELECT action FROM audit_logs WHERE entity_type='AUDIT_NC' ORDER BY action")).rows.map((r) => r.action), ['NC_RAISED_AGAIN', 'NC_WITHDRAWN']);
