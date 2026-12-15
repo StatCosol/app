@@ -11,17 +11,25 @@ describe('Auditor report audit-status filters', () => {
     }) } as any, {} as any, {} as any, { detectChanges: vi.fn() } as any,
       { queryParamMap: of(convertToParamMap({ status: 'PENDING_SUBMISSION' })) } as any);
     component.ngOnInit();
-    expect(component.filteredReports.map(row => row.status)).toEqual(['COMPLETED']);
+    expect(component.filteredReports.map(row => row.status)).toEqual(['SUBMITTED']);
+    expect([component.reportPendingCount, component.submittedCount, component.closedCount]).toEqual([1, 0, 2]);
     expect(component.reports.length).toBe(statuses.length);
     for (const status of statuses) {
       expect(component.statusOptions.some(option => option.value === status)).toBe(true);
       component.onStatusFilterChange(status);
       expect(component.filteredReports.map(row => row.status)).toEqual([status]);
-      expect(component.countByStatus(status)).toBe(1);
     }
     component.onStatusFilterChange('');
     expect(component.filteredReports.length).toBe(statuses.length);
     component.ngOnDestroy();
+  });
+
+  it('counts a report as still to be submitted only until CRM has it, and due today as not overdue', () => {
+    const component = new AuditorReportsComponent({} as any, {} as any, {} as any, {} as any, {} as any);
+    component.reports = [null, 'DRAFT', 'SUBMITTED', 'APPROVED'].map(reportStatus => ({ status: 'SUBMITTED', reportStatus, reportHeld: false })) as any;
+    expect([component.reportPendingCount, component.submittedCount]).toEqual([2, 2]);
+    const day = (offset: number) => new Date(Date.now() + offset * 86400000).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+    expect([component.isPastDue(day(0)), component.isPastDue(day(-1))]).toEqual([false, true]);
   });
 
   it('offers Edit report only where the builder can still edit', () => {

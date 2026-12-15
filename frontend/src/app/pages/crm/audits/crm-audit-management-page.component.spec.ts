@@ -26,6 +26,14 @@ describe('CRM report holds', () => {
     return { component, api, toast, dialog };
   }
 
+  it('counts closed audits as completed and never as overdue, and allows the whole due day', () => {
+    const { component } = setup();
+    const day = (offset: number) => new Date(Date.now() + offset * 86400000).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+    component.filteredAudits = [['CLOSED', -5], ['COMPLETED', -5], ['IN_PROGRESS', 0], ['IN_PROGRESS', -1]]
+      .map(([status, offset]) => ({ status, dueDate: day(offset as number) })) as any;
+    expect([component.completedCount, component.overdueCount, component.completionPct]).toEqual([2, 1, 50]);
+  });
+
   it('blocks approve and publish when server status is held', () => {
     const { component, api } = setup();
     component.approveReport(); component.publishReport();

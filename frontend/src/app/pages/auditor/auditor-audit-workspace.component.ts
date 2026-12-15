@@ -1256,6 +1256,7 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
     const query = this.route.snapshot.queryParamMap;
     this.router.navigate(['/auditor/audits'], {queryParams: {
       recordScope: query.get('recordScope') === 'TEST' ? 'TEST' : null,
+      fromAuditId: this.auditId || null,
       clientId: query.get('returnClientId') || this.audit?.clientId || null,
       branchId: query.get('returnBranchId') || this.audit?.branchId || null,
       contractorUserId: query.get('returnContractorUserId') || null,
