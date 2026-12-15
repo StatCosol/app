@@ -1,3 +1,4 @@
+import { branchCorrectionRecipient } from './audit-correction-recipient';
 import { PayrollDocumentReconciliationService } from '../payroll-reconciliation/payroll-document-reconciliation.service';
 import {
   isTestAudit,
@@ -335,17 +336,15 @@ export class AuditDocumentReviewService {
         );
       let requestedToUserId = doc.contractor_user_id;
       if (sourceTable === 'branch_documents') {
-        const [recipient] = await manager.query(
-          `SELECT u.id FROM users u JOIN roles r ON r.id=u.role_id
-           WHERE u.client_id=$1 AND r.code='CLIENT' AND u.is_active=true AND u.deleted_at IS NULL
-           ORDER BY u.id LIMIT 1`,
-          [audit.client_id],
+        requestedToUserId = await branchCorrectionRecipient(
+          manager,
+          audit.client_id,
+          doc.branch_id,
         );
-        if (!recipient)
+        if (!requestedToUserId)
           throw new BadRequestException(
             'No client user is available to receive this correction request',
           );
-        requestedToUserId = recipient.id;
       } else {
         const [recipient] = await manager.query(
           'SELECT id FROM users WHERE id=$1 AND is_active=true AND deleted_at IS NULL',
@@ -381,6 +380,8 @@ export class AuditDocumentReviewService {
           requestedToUserId,
           remark,
           status: 'NC_RAISED',
+          // Findings already sent: a later one must not stay hidden.
+          publishedAt: audit.preliminary_published_at ? new Date() : null,
         }),
       );
       if (sourceTable === 'branch_documents') {
@@ -496,10 +497,10 @@ export class AuditDocumentReviewService {
 
     let requestedToUserId: string | null = null;
     if (sourceTable === 'branch_documents') {
-      // AX-H2: ensure the branch document is actually scoped to this audit
-      // (either explicitly via audit_id, or via matching client/branch).
+      // AX-H2: ensure the branch document is actually scoped to this audit by
+      // client and branch. branch_documents has no audit_id column.
       const docRows = await this.dataSource.query(
-        `SELECT audit_id, client_id, branch_id
+        `SELECT client_id, branch_id
          FROM branch_documents WHERE id = $1`,
         [docId],
       );
@@ -507,29 +508,25 @@ export class AuditDocumentReviewService {
         throw new NotFoundException('Document not found');
       }
       const d = docRows[0] as {
-        audit_id?: string | null;
         client_id?: string | null;
         branch_id?: string | null;
       };
       const matchesAudit =
-        (d.audit_id && d.audit_id === auditId) ||
-        (d.client_id === audit.clientId &&
-          (audit.branchId ? d.branch_id === audit.branchId : true));
+        d.client_id === audit.clientId &&
+        (audit.branchId ? d.branch_id === audit.branchId : true);
       if (!matchesAudit) {
         throw new ForbiddenException('Document does not belong to this audit');
       }
       if (decision === 'NON_COMPLIED') {
-        const [recipient] = await this.dataSource.query(
-          `SELECT u.id FROM users u JOIN roles r ON r.id=u.role_id
-           WHERE u.client_id=$1 AND r.code='CLIENT' AND u.is_active=true AND u.deleted_at IS NULL
-           ORDER BY u.id LIMIT 1`,
-          [audit.clientId],
+        requestedToUserId = await branchCorrectionRecipient(
+          this.dataSource,
+          audit.clientId,
+          d.branch_id,
         );
-        if (!recipient)
+        if (!requestedToUserId)
           throw new BadRequestException(
             'No client user is available to receive this correction request',
           );
-        requestedToUserId = recipient.id;
       }
       await this.dataSource.query(
         `UPDATE branch_documents
@@ -636,6 +633,8 @@ export class AuditDocumentReviewService {
         requestedToUserId,
         remark: remarks || null,
         status: 'NC_RAISED',
+        // Findings already sent: a later one must not stay hidden.
+        publishedAt: audit.preliminaryPublishedAt ? new Date() : null,
       });
       await this.ncRepo.save(nc);
 

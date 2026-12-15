@@ -311,17 +311,15 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
   }
 
   get completedCount(): number {
-    return this.filteredAudits.filter((x) => x.status === 'COMPLETED').length;
+    return this.filteredAudits.filter((x) => ['COMPLETED', 'CLOSED'].includes(x.status)).length;
   }
 
   get overdueCount(): number {
-    const now = Date.now();
-    return this.filteredAudits.filter((x) => {
-      if (!x.dueDate) return false;
-      if (x.status === 'COMPLETED' || x.status === 'CANCELLED') return false;
-      const due = new Date(x.dueDate).getTime();
-      return !Number.isNaN(due) && due < now;
-    }).length;
+    // Calendar dates in India: an audit due today is not overdue yet.
+    const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+    return this.filteredAudits.filter(
+      (x) => !!x.dueDate && !['COMPLETED', 'CLOSED', 'CANCELLED'].includes(x.status) && x.dueDate.slice(0, 10) < today,
+    ).length;
   }
 
   get completionPct(): number {
@@ -1050,7 +1048,7 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
       };
       if (row.status === 'PLANNED') found.planned += 1;
       if (row.status === 'IN_PROGRESS') found.inProgress += 1;
-      if (row.status === 'COMPLETED') found.completed += 1;
+      if (['COMPLETED', 'CLOSED'].includes(row.status)) found.completed += 1;
       found.total += 1;
       map.set(key, found);
     }

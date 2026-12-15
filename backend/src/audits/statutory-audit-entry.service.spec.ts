@@ -523,11 +523,72 @@ describe('Statutory audit entry', () => {
         expect(em.update).not.toHaveBeenCalled();
       },
     );
-    it('is refused for an audit reopened for re-audit, which has no saved submission', async () => {
+    it('submits the whole checklist again once the audit was reopened for re-audit', async () => {
+      // Reopening clears the audit's submission; an audit reopened before
+      // reopening also unlocked the checklist still has the checklist's own.
       audit.submittedAt = null;
-      await expect(service.submit(auditor, 'audit')).rejects.toThrow(
-        'Audit entry already submitted',
-      );
+      audit.status = 'IN_PROGRESS';
+      const closed = '2026-12-01T10:00:00Z';
+      const after = '2026-12-02T10:00:00Z';
+      const before = '2026-11-30T10:00:00Z';
+      const [unchanged, broken, fixed] = category.items.map((i) => i.id);
+      const saved = category.items.map((i) => ({
+        item_id: i.id,
+        status: [unchanged, broken].includes(i.id)
+          ? 'NON_COMPLIED'
+          : 'COMPLIED',
+        answer: 'Checked',
+        remarks: 'Seen',
+        updated_at: i.id === broken ? after : before,
+      }));
+      const findings = [
+        { id: 'nc-1', entry_item_id: unchanged, status: 'ACCEPTED' },
+        { id: 'nc-2', entry_item_id: broken, status: 'ACCEPTED' },
+        { id: 'nc-3', entry_item_id: fixed, status: 'NC_RAISED' },
+      ].map((n) => ({ ...n, closed_at: n.id === 'nc-3' ? null : closed }));
+      const original = em.query.getMockImplementation();
+      em.query.mockImplementation((sql: string, params: any[]) => {
+        if (sql.startsWith('SELECT status,submitted_at FROM audits'))
+          return Promise.resolve([
+            { status: audit.status, submitted_at: null },
+          ]);
+        if (sql.startsWith('SELECT id,entry_item_id'))
+          return Promise.resolve(findings);
+        if (sql.startsWith('SELECT * FROM audit_entry_answers'))
+          return Promise.resolve(saved);
+        return original(sql, params);
+      });
+      openNcs = 1;
+      const tasks = { createTaskForNc: jest.fn(), closeTasksForNc: jest.fn() };
+      (service as any).ncEngine = tasks;
+      await expect(service.submit(auditor, 'audit')).resolves.toMatchObject({
+        status: 'CORRECTION_PENDING',
+        total: category.items.length,
+      });
+      expect(em.update.mock.calls[0][2]).toMatchObject({
+        submittedAt: expect.any(Date),
+        score: expect.any(Number),
+      });
+      // Only the point saved as Non-complied again comes back, and the open
+      // finding of the point now complied is withdrawn.
+      const changed = em.query.mock.calls
+        .filter(([sql]: [string]) =>
+          sql.startsWith('UPDATE audit_non_compliances'),
+        )
+        .map(([sql, params]: [string, any[]]) => [
+          params[0],
+          sql.includes("'NC_RAISED'") ? 'raised' : 'closed',
+        ]);
+      expect(changed).toEqual([
+        ['nc-2', 'raised'],
+        ['nc-3', 'closed'],
+      ]);
+      expect(tasks.createTaskForNc.mock.calls.map((c) => c[0])).toEqual([
+        'nc-2',
+      ]);
+      expect(tasks.closeTasksForNc.mock.calls.map((c) => c[0])).toEqual([
+        'nc-3',
+      ]);
     });
     it('is refused for another auditor and for other roles', async () => {
       await expect(

@@ -633,6 +633,27 @@ export class AuditsService implements OnModuleInit {
       );
     }
 
+    if (
+      currentStatus === 'CORRECTION_PENDING' &&
+      targetStatus === 'IN_PROGRESS'
+    ) {
+      const pending = await this.ncRepo.count({
+        where: {
+          auditId,
+          status: In([
+            'NC_RAISED',
+            'AWAITING_REUPLOAD',
+            'REUPLOADED',
+            'REVERIFICATION_PENDING',
+          ]),
+        },
+      });
+      if (pending)
+        throw new BadRequestException(
+          'Review outstanding corrections before continuing fieldwork.',
+        );
+    }
+
     if (['COMPLETED', 'CLOSED'].includes(targetStatus)) {
       const statutory =
         !!this.statutoryEntry &&
@@ -1002,7 +1023,11 @@ export class AuditsService implements OnModuleInit {
     audit.preliminaryPublishedByUserId = user.userId;
     audit.preliminaryFindingsCount = openNcs.length;
     audit.vendorWindowDays = windowDays;
-    if (audit.status === 'IN_PROGRESS' || audit.status === 'PLANNED') {
+    // With nothing to correct there is nobody to wait for: fieldwork goes on.
+    if (
+      openNcs.length > 0 &&
+      (audit.status === 'IN_PROGRESS' || audit.status === 'PLANNED')
+    ) {
       audit.status = 'CORRECTION_PENDING';
     }
     if (opts.remark) {
@@ -1323,6 +1348,11 @@ export class AuditsService implements OnModuleInit {
       await manager.query(
         `UPDATE audits SET status='IN_PROGRESS', score=NULL, score_calculated_at=NULL,
         submitted_at=NULL, updated_at=clock_timestamp() WHERE id=$1`,
+        [auditId],
+      );
+      // The statutory checklist opens again with the audit; its saved answers stay.
+      await manager.query(
+        'UPDATE audit_entry_sessions SET submitted_at=NULL,updated_at=now() WHERE audit_id=$1',
         [auditId],
       );
       await manager.query(

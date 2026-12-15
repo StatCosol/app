@@ -15,7 +15,7 @@ const {AUDIT_COPILOT_SUGGESTIONS_DDL}=require('../src/audits/copilot/audit-copil
  CREATE TABLE audit_checklist_items(id uuid PRIMARY KEY,audit_id uuid,item_label text,doc_type text,status text,is_required boolean,linked_doc_id uuid,linked_doc_table text,evidence_revision integer DEFAULT 0,evidence_kind text DEFAULT 'DOCUMENT',automated_remarks text,automation_reviewed boolean);
  CREATE TABLE audit_entry_sessions(audit_id uuid,categories jsonb,audit_mode text,submitted_at timestamptz);
  CREATE TABLE audit_entry_answers(audit_id uuid,item_id text,document_token text);
- CREATE TABLE audit_entry_documents(id uuid,audit_id uuid,item_id text,revision integer,review_version integer);
+ CREATE TABLE audit_entry_documents(id uuid,audit_id uuid,item_id text,revision integer,review_version integer,review_status text DEFAULT 'PENDING');
  CREATE TABLE audit_item_evidence(item_id uuid,audit_id uuid);
  CREATE TABLE audit_logs(entity_type text,entity_id uuid,action text,snapshot jsonb);
  CREATE TABLE audit_reports(id uuid DEFAULT gen_random_uuid(),audit_id uuid,status text,report_type text,held_at timestamptz,updated_at timestamptz,created_at timestamptz);
@@ -49,6 +49,10 @@ const {AUDIT_COPILOT_SUGGESTIONS_DDL}=require('../src/audits/copilot/audit-copil
  assert.equal(await pending(),undefined);
  await db.query('INSERT INTO audit_entry_documents VALUES($1,$2,$3,2,1)',[other,audit,itemId]);
  assert.match((await pending()).text,/1 point/); // New file ID, same review version.
+ const uploads=async()=>(await svc.list({roleCode:'AUDITOR',userId:user})).items[0].actions.find(a=>a.kind==='UPLOAD'&&a.tab==='statutory')?.text;
+ assert.match(await uploads(),/^1 document/); // Only the latest revision of a point waits for review.
+ await db.query("UPDATE audit_entry_documents SET review_status='APPROVED' WHERE id=$1",[other]);
+ assert.equal(await uploads(),undefined);
  await db.query('UPDATE audit_entry_answers SET document_token=$1 WHERE audit_id=$2 AND item_id=$3',[other+':1',audit,itemId]);
  assert.equal(await pending(),undefined);
  await db.query('UPDATE audit_entry_documents SET review_version=2 WHERE id=$1',[other]);
