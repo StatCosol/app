@@ -49,7 +49,7 @@ describe('Invoice verification browser', () => {
     fixture.detectChanges();
     http
       .expectOne('/api/v1/contractor-payroll/versions/clients')
-      .flush([{ id: 'c', clientName: 'Example client' }]);
+      .flush([{ id: 'c', clientName: 'Example client' }, { id: 'd', clientName: 'Another client' }]);
     const reload = (next: object) => {
       http.expectOne((r) => r.url === url && r.params.get('clientId') === 'c').flush([next]);
       fixture.detectChanges();
@@ -96,6 +96,57 @@ describe('Invoice verification browser', () => {
     expect(root.textContent).not.toContain('Invoice review saved');
     http.verify();
   });
+  for (const scenario of ['reordered', 'removed', 'new month', 'new client']) {
+    it('retries only the invoice read after a saved correction and failed refresh - ' + scenario, async () => {
+      const { http, root, fixture, fill, button } = render({ ...row, status: 'Submitted', canReturn: true });
+      await fixture.whenStable();
+      const component = fixture.componentInstance;
+      component.branch = row.branchId;
+      component.search = 'Vendor';
+      fill('note', 'Check wages');
+      button('Request correction').click();
+      http.expectOne(url + '/v').flush({});
+      const read = () => http.expectOne((r) => r.method === 'GET' && r.url === url);
+      const fail = () => {
+        read().flush({}, { status: 503, statusText: 'Offline' });
+        fixture.detectChanges();
+        expect(root.querySelector('article')).toBeNull();
+        expect(component.error()).toContain('Refresh');
+        expect(root.textContent).toContain('Invoice review saved');
+      };
+      fail();
+      button('Refresh').click();
+      fail();
+      if (scenario === 'new month') {
+        const month = root.querySelector<HTMLInputElement>('input[type=month]')!;
+        month.value = component.month === '2099-12' ? '2099-11' : '2099-12';
+        month.dispatchEvent(new Event('input'));
+      } else if (scenario === 'new client') {
+        const client = root.querySelector<HTMLSelectElement>('select')!;
+        client.value = 'd';
+        client.dispatchEvent(new Event('change'));
+      } else {
+        button('Refresh').click();
+      }
+      const other = { ...row, id: 'other', contractorId: 'other', contractor: 'Other Vendor' };
+      const next = read();
+      expect(next.request.params.get('clientId')).toBe(scenario === 'new client' ? 'd' : 'c');
+      expect(next.request.params.get('periodMonth')).toBe(component.month);
+      next.flush(scenario === 'reordered' ? [other, { ...row, status: 'Correction' }] : [other]);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      if (scenario === 'new month' || scenario === 'new client') {
+        expect(component.branch).toBe('');
+        expect(component.selected()?.id).toBe('other');
+        expect(component.message()).toBe('');
+      } else {
+        expect(component.branch).toBe(row.branchId);
+        expect(component.search).toBe('Vendor');
+        expect(component.selected()?.id).toBe(scenario === 'removed' ? undefined : row.id);
+      }
+      http.verify();
+    });
+  }
   it('submits amounts, shows CRM correction and resubmits', async () => {
     const { http, reload, button, fill, root, fixture } = render({ ...row, canSubmit: true });
     await fixture.whenStable();
