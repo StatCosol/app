@@ -248,6 +248,7 @@ export class PayrollEngineService {
         clientId: run.clientId,
         year: run.periodYear,
         month: run.periodMonth,
+        branchId: run.branchId ?? undefined,
         approvedOnly: true,
       });
     } catch (err) {
@@ -371,6 +372,7 @@ export class PayrollEngineService {
         clientId: run.clientId,
         year: run.periodYear,
         month: run.periodMonth,
+        branchId: run.branchId ?? undefined,
         approvedOnly: true,
       });
     } catch {
