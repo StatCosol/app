@@ -43,6 +43,47 @@ describe('Monthly invoice checks', () => {
       expect(r.canSubmit).toBe(false);
     }
   });
+  it.each([
+    [' ', 0, 0, 0, 0],
+    [0, '', 0, 0, 0],
+    [0, 0, ' ', 0, 0],
+    [false, 0, 0, 0, 0],
+    [0, 0, 0, '', 0],
+    [0, 0, 0, 0, ' '],
+    [0, 0, 0, -1, -1],
+    ['0x10', 16, 0, 0, 0],
+  ])(
+    'blocks invalid source inputs %j / %j / %j / %j / %j',
+    (attendance, days, wage, ot, hours) => {
+      const row = {
+        ...base,
+        roster: [{ employee_code: 'W', days_worked: attendance, ot_hours: ot }],
+        workers: [
+          {
+            ...base.workers[0],
+            daysWorked: days,
+            grossWage: wage,
+            calculationSnapshot: {
+              ...base.workers[0].calculationSnapshot,
+              overtimeHours: hours,
+            },
+          },
+        ],
+      };
+      const result = verifyBill(submitted(row, 120.02, 0), '2026-11', 'CRM');
+      expect(result.canApprove).toBe(false);
+      expect(result.canReturn).toBe(true);
+      expect(result.workers[0].flags.length).toBeGreaterThan(0);
+    },
+  );
+  it('accepts numeric strings, half days and explicit zero overtime', () => {
+    const row = {
+      ...base,
+      roster: [{ employee_code: 'W', days_worked: '23.50', ot_hours: '0.00' }],
+      workers: [{ ...base.workers[0], daysWorked: 23.5, grossWage: '100.01' }],
+    };
+    expect(verifyBill(submitted(row), '2026-11', 'CRM').canApprove).toBe(true);
+  });
   it('blocks a one-paisa variance in either amount', () => {
     const r = verifyBill(submitted(base, 120.03, 100), '2026-11', 'CRM');
     expect(r.variance).toBe(0.01);

@@ -62,6 +62,12 @@ const valid = (value: unknown) =>
   value >= 0 &&
   value < 1e11 &&
   paise(value) / 100 === value;
+// Database decimals can arrive as strings. Never coerce blank or boolean inputs to zero.
+const validSource = (value: unknown) =>
+  (typeof value === 'number' ||
+    (typeof value === 'string' && /^\d+(?:\.\d+)?$/.test(value.trim()))) &&
+  Number.isFinite(Number(value)) &&
+  Number(value) >= 0;
 const code = (s: unknown) =>
   String(typeof s === 'string' || typeof s === 'number' ? s : '')
     .trim()
@@ -124,14 +130,19 @@ export function verifyBill(row: any, month: string, role: string) {
     seen.add(key);
     if (!r) flags.push('Missing approved attendance');
     else if (
-      r.days_worked == null ||
-      w.daysWorked == null ||
+      !validSource(r.days_worked) ||
+      !validSource(w.daysWorked) ||
       Number(r.days_worked) !== Number(w.daysWorked) ||
       Number(w.daysWorked) > divisor ||
       Number(w.daysWorked) < 0
     )
       flags.push('Check paid days');
-    if (r && Number(r.ot_hours || 0) !== Number(c?.overtimeHours || 0))
+    if (
+      r &&
+      (!validSource(r.ot_hours ?? 0) || !validSource(c?.overtimeHours ?? 0))
+    )
+      flags.push('Invalid overtime hours');
+    else if (r && Number(r.ot_hours ?? 0) !== Number(c?.overtimeHours ?? 0))
       flags.push('Overtime differs');
     if (c?.monthDivisor !== divisor) flags.push('Check working-day divisor');
     if (w.matchStatus !== 'MATCHED')
@@ -143,7 +154,7 @@ export function verifyBill(row: any, month: string, role: string) {
       flags.push('Missing contract charge');
       priced = false;
     } else total += paise(amount);
-    if (w.grossWage == null || !valid(Number(w.grossWage)))
+    if (!validSource(w.grossWage) || !valid(Number(w.grossWage)))
       flags.push('Invalid wage');
     else gross += paise(w.grossWage);
     if (flags.length) issues.push(key + ' — ' + flags.join(', '));
