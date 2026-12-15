@@ -1,3 +1,5 @@
+import { branchCorrectionRecipient } from './audit-correction-recipient';
+import { NonComplianceEngineService } from '../automation/services/non-compliance-engine.service';
 import {
   BadRequestException,
   ConflictException,
@@ -5,6 +7,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import { ReqUser } from '../access/access-scope.service';
@@ -45,6 +48,7 @@ export class StatutoryEntryPointQueriesService {
     private readonly ds: DataSource,
     private readonly assignments: AssignmentsService,
     private readonly notifications: NotificationsService,
+    @Optional() private readonly ncEngine?: NonComplianceEngineService,
   ) {}
 
   private async audit(em: EntityManager, id: string, lock = false) {
@@ -437,11 +441,11 @@ export class StatutoryEntryPointQueriesService {
             );
         }
         const updated = await em.query(
-          `UPDATE audit_entry_answers
+          `WITH changed AS (UPDATE audit_entry_answers
               SET answer=$3, status=$4, remarks=$5, updated_by=$6, updated_at=now(), version=version+1
             WHERE audit_id=$1 AND item_id=$2
               AND (answer, status, remarks) IS DISTINCT FROM ($3, $4, $5)
-            RETURNING item_id`,
+            RETURNING item_id) SELECT item_id FROM changed`,
           [id, query.item_id, answer, change.status, remarks, user.userId],
         );
         changed = updated.length > 0;
@@ -508,10 +512,10 @@ export class StatutoryEntryPointQueriesService {
         await this.assertOpenForReview(em, audit, session);
         const item = this.items(session).find((i) => i.id === query.item_id)!;
         const updated = await em.query(
-          `UPDATE audit_non_compliances SET remark=$3, updated_at=now()
+          `WITH changed AS (UPDATE audit_non_compliances SET remark=$3, updated_at=now()
             WHERE audit_id=$1 AND entry_item_id=$2 AND status NOT IN ('ACCEPTED','CLOSED')
               AND remark IS DISTINCT FROM $3
-            RETURNING id`,
+            RETURNING id) SELECT id FROM changed`,
           [id, item.id, this.ncRemark(item, answer)],
         );
         if (updated.length) nonCompliance = 'UPDATED';
@@ -533,20 +537,31 @@ export class StatutoryEntryPointQueriesService {
               item.description.slice(0, 512),
               this.ncRemark(item, answer),
               audit.contractor_user_id ? 'CONTRACTOR' : 'BRANCH',
-              await this.ncRecipient(em, audit),
+              audit.contractor_user_id ||
+                (await branchCorrectionRecipient(
+                  em,
+                  audit.client_id,
+                  audit.branch_id,
+                )),
             ],
           );
-          if (raised.length) nonCompliance = 'RAISED';
+          if (raised.length) {
+            nonCompliance = 'RAISED';
+            await this.ncEngine?.createTaskForNc(raised[0].id, em);
+          }
         } else if (before.status === 'NON_COMPLIED') {
           const withdrawn = await em.query(
-            `UPDATE audit_non_compliances
+            `WITH changed AS (UPDATE audit_non_compliances
                 SET status='CLOSED', closed_at=now(), updated_at=now(),
                     remark=concat_ws(E'\n', remark, $3::text)
               WHERE audit_id=$1 AND entry_item_id=$2 AND status NOT IN ('ACCEPTED','CLOSED')
-              RETURNING id`,
+              RETURNING id) SELECT id FROM changed`,
             [id, item.id, NC_WITHDRAWN_NOTE],
           );
-          if (withdrawn.length) nonCompliance = 'WITHDRAWN';
+          if (withdrawn.length) {
+            nonCompliance = 'WITHDRAWN';
+            await this.ncEngine?.closeTasksForNc(withdrawn[0].id, em);
+          }
         }
         if (nonCompliance) {
           const [open] = await em.query(
@@ -584,31 +599,6 @@ export class StatutoryEntryPointQueriesService {
     return [item.statute, item.legalProvision, answer.answer, answer.remarks]
       .filter(Boolean)
       .join('\n');
-  }
-
-  /** Who at the client receives a non-compliance; same order as checklist submission. */
-  private async ncRecipient(
-    em: EntityManager,
-    audit: any,
-  ): Promise<string | null> {
-    if (audit.contractor_user_id) return audit.contractor_user_id;
-    if (audit.branch_id) {
-      const [branchUser] = await em.query(
-        `SELECT u.id FROM users u JOIN user_branches ub ON ub.user_id = u.id
-          WHERE ub.branch_id = $1 AND u.client_id = $2 AND u.is_active = true AND u.deleted_at IS NULL
-          ORDER BY u.created_at ASC LIMIT 1`,
-        [audit.branch_id, audit.client_id],
-      );
-      if (branchUser?.id) return branchUser.id;
-    }
-    const [clientUser] = await em.query(
-      `SELECT u.id FROM users u JOIN roles r ON r.id = u.role_id
-        WHERE u.client_id = $1 AND r.code = 'CLIENT' AND u.is_active = true AND u.deleted_at IS NULL
-          AND NOT EXISTS (SELECT 1 FROM user_branches ub WHERE ub.user_id = u.id)
-        ORDER BY u.created_at ASC LIMIT 1`,
-      [audit.client_id],
-    );
-    return clientUser?.id || null;
   }
 
   /** A notice that fails to send never undoes the saved query or reply. */
