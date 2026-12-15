@@ -7,7 +7,11 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, Repository } from 'typeorm';
 import { payrollCategory } from './payroll-category';
 import { selectRunEmployees } from './select-run-employees';
-import { excludeTestPayrollRecords } from './payroll-operational-records';
+import {
+  excludeTestPayrollRecords,
+  isTestPayrollRecord,
+  isTestOnlyEmployee,
+} from './payroll-operational-records';
 import { ReqUser } from '../access/access-scope.service';
 import { ClientEntity } from '../clients/entities/client.entity';
 import { EmployeeEntity } from '../employees/entities/employee.entity';
@@ -187,7 +191,14 @@ export class PayrollRunsService {
       where: whereClause,
       order: { employeeCode: 'ASC' },
     });
-    const masterEmployees = selectRunEmployees(candidates, dto.employeeIds);
+    const eligible = isTestPayrollRecord(title)
+      ? candidates
+      : candidates.filter((employee) => !isTestOnlyEmployee(employee.name));
+    if (candidates.length && !eligible.length)
+      throw new BadRequestException(
+        'Only test employees were found. Check the selected payroll roster.',
+      );
+    const masterEmployees = selectRunEmployees(eligible, dto.employeeIds);
 
     const row = this.runRepo.create({
       clientId: dto.clientId,

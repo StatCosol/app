@@ -1,4 +1,8 @@
 import {
+  isTestPayrollRecord,
+  isTestOnlyEmployee,
+} from './payroll-operational-records';
+import {
   Injectable,
   BadRequestException,
   NotFoundException,
@@ -260,10 +264,18 @@ export class PayrollProcessingService {
             ' belongs to a different branch',
         );
       }
-      const empName =
-        nameCol >= 0
-          ? this.cellStr(row.getCell(nameCol).value) || empCode
-          : empCode;
+      const uploadedName =
+        nameCol >= 0 ? this.cellStr(row.getCell(nameCol).value) : '';
+      const empName = uploadedName || empCode;
+
+      if (
+        !isTestPayrollRecord(run.title) &&
+        (isTestOnlyEmployee(master?.name) || isTestOnlyEmployee(uploadedName))
+      ) {
+        errors.push(
+          `Row ${r}: Test-only employee ${empCode} cannot be added to a normal payroll run`,
+        );
+      }
 
       // Collect component values for this row
       const rowValues: { code: string; amount: number }[] = [];
@@ -467,10 +479,13 @@ export class PayrollProcessingService {
         payrollCategory: payrollCategory(run.payrollCategory),
       };
       if (run.branchId) whereClause.branchId = run.branchId;
-      const masterEmps = await this.empRepo.find({
+      const candidates = await this.empRepo.find({
         where: whereClause,
         order: { employeeCode: 'ASC' },
       });
+      const masterEmps = isTestPayrollRecord(run.title)
+        ? candidates
+        : candidates.filter((employee) => !isTestOnlyEmployee(employee.name));
       if (!masterEmps.length) {
         throw new BadRequestException(
           'No active employees found for this client',

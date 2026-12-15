@@ -58,10 +58,47 @@ describe('payroll pre-release rules', () => {
     expect(codes(row({ gross: 0, net: 0, paidDays: 30 }))).toContain(
       'NET_PAY_ZERO:HIGH',
     );
-    expect(codes(row({ gross: 0, net: 0, paidDays: 0 }))).toContain(
-      'NET_PAY_ZERO:MEDIUM',
-    );
+    expect(
+      codes(row({ gross: 0, net: 0, paidDays: 0, attendancePayableDays: 0 })),
+    ).toContain('NET_PAY_ZERO:MEDIUM');
   });
+  it('blocks zero paid days with payable attendance and invalidates previous acknowledgements', () => {
+    const zero = (attendancePayableDays: number | null) =>
+      runPrecheckRules(
+        [row({ gross: 0, net: 0, paidDays: 0, attendancePayableDays })],
+        ctx(),
+      ).find((f) => f.ruleCode === 'NET_PAY_ZERO')!;
+    expect(zero(null).severity).toBe('MEDIUM');
+    expect(zero(0.5).severity).toBe('HIGH');
+    expect(zero(0.5).message).toContain('0.5 payable');
+    expect(zero(0.5).signature).not.toBe(zero(0).signature);
+    expect(zero(2).signature).not.toBe(zero(0.5).signature);
+  });
+  it.each([
+    [1, 1],
+    [30, 3],
+  ])(
+    'blocks every zero-earning row with %i payable days in a batch of %i',
+    (days, count) => {
+      const rows = Array.from({ length: count }, (_, i) =>
+        row({
+          employeeCode: `E${i}`,
+          gross: 0,
+          net: 0,
+          paidDays: days,
+          attendancePayableDays: days,
+        }),
+      );
+      const findings = runPrecheckRules(rows, ctx()).filter(
+        (f) => f.ruleCode === 'NET_PAY_ZERO',
+      );
+      expect(findings.map((f) => f.employeeCode)).toEqual(
+        rows.map((r) => r.employeeCode),
+      );
+      expect(findings.every((f) => f.severity === 'HIGH')).toBe(true);
+      expect(new Set(findings.map((f) => f.fingerprint)).size).toBe(count);
+    },
+  );
   it('a clean Delhi employee raises nothing', () => {
     expect(codes(row())).toEqual([]);
   });

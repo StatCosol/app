@@ -81,6 +81,39 @@ describe('explicit payroll draft employees', () => {
     periodMonth: 10,
     payrollCategory: 'REGULAR',
   };
+  it('excludes explicit test-only employees consistently in preview and creation but keeps ambiguous names', async () => {
+    const svc = service();
+    svc.employeeRepo.find.mockResolvedValue([
+      { id: first, employeeCode: 'E1', name: ' Synthetic Test Only: QA' },
+      { id: second, employeeCode: 'TEST_002', name: 'Test' },
+    ]);
+    const preview = await svc.createPayrollRun(user, dto, true);
+    expect(preview.employeeSnapshot.map((e: any) => e.id)).toEqual([second]);
+    await expect(
+      svc.createPayrollRun(user, { ...dto, employeeIds: [first] }),
+    ).rejects.toThrow();
+    expect(svc.runRepo.save).not.toHaveBeenCalled();
+    await svc.createPayrollRun(user, dto);
+    expect(
+      svc.runEmployeeRepo.save.mock.calls[0][0].map((e: any) => e.employeeId),
+    ).toEqual([second]);
+  });
+  it('does not create an empty normal run from a test-only roster', async () => {
+    const svc = service();
+    svc.employeeRepo.find.mockResolvedValue([
+      { id: first, employeeCode: 'E1', name: 'TEST ONLY - Fixture' },
+    ]);
+    await expect(svc.createPayrollRun(user, dto)).rejects.toThrow(
+      'Only test employees',
+    );
+    expect(svc.runRepo.save).not.toHaveBeenCalled();
+    const preview = await svc.createPayrollRun(
+      user,
+      { ...dto, title: 'TEST ONLY: Preview' },
+      true,
+    );
+    expect(preview.employeeCount).toBe(1);
+  });
   it('validates against active employees in the authorized branch and category', async () => {
     const svc = service();
     const result = await svc.createPayrollRun(user, {
