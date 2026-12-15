@@ -11,6 +11,7 @@ async function verify(ds) {
     CREATE TABLE client_branches(id uuid PRIMARY KEY,clientid uuid,branchname text);
     CREATE TABLE audits(id uuid PRIMARY KEY,client_id uuid,branch_id uuid,assigned_auditor_id uuid,notes text,audit_code text,
       status text,audit_type text,period_code text,contractor_user_id uuid,due_date date,created_at timestamptz DEFAULT now());
+    CREATE TABLE audit_checklist_items(id uuid PRIMARY KEY,audit_id uuid,status text,evidence_revision int DEFAULT 0,updated_at timestamptz DEFAULT now());
     CREATE TABLE audit_non_compliances(id uuid PRIMARY KEY,audit_id uuid,document_name text,
       remark text,status text,vendor_window_until date,closed_at timestamptz,created_at timestamptz DEFAULT now());
     CREATE TABLE notifications(id uuid PRIMARY KEY,subject text,client_id uuid,branch_id uuid,status text DEFAULT 'OPEN',

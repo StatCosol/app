@@ -68,6 +68,16 @@ describe('My Work browser behavior', () => {
     f.detectChanges();
     return f;
   }
+  it('opens the exact audit for checkpoint evidence, for the branch and the auditor', () => {
+    const f = mount();
+    http.expectOne((r) => r.url.endsWith('/tasks/workspace')).flush(response);
+    const item = { ...response.items[0], module: 'AUDIT', reference_type: 'AUDIT_CHECKPOINTS', reference_id: 'a1', audit_id: 'a1' } as any;
+    expect(f.componentInstance.workArea(item)).toBe('/branch/audits');
+    expect(f.componentInstance.workContext(item)).toEqual({ auditId: 'a1' });
+    router.url = '/auditor/my-work';
+    expect(f.componentInstance.workArea(item)).toBe('/auditor/audits/a1/workspace');
+    expect(f.componentInstance.workContext(item)).toEqual({ tab: 'checklist' });
+  });
   it('routes audit and CRM filing tasks to their scoped source records', () => {
     const f = mount();
     http.expectOne((r) => r.url.endsWith('/tasks/workspace')).flush(response);

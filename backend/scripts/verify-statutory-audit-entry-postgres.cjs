@@ -28,7 +28,8 @@ async function main() {
     await db.query(`CREATE TABLE roles(id uuid PRIMARY KEY, code text NOT NULL);
       CREATE TABLE users(id uuid PRIMARY KEY, role_id uuid REFERENCES roles(id), client_id uuid, is_active boolean DEFAULT true, deleted_at timestamptz, created_at timestamptz DEFAULT now());
       CREATE TABLE user_branches(user_id uuid REFERENCES users(id), branch_id uuid);
-      CREATE TABLE audits(id uuid PRIMARY KEY, client_id uuid, branch_id uuid, assigned_auditor_id uuid, contractor_user_id uuid, audit_type text DEFAULT 'FACTORY', status text DEFAULT 'PLANNED', score numeric, score_calculated_at timestamptz, submitted_at timestamptz, final_remark text);
+      CREATE TABLE audits(id uuid PRIMARY KEY, client_id uuid, branch_id uuid, assigned_auditor_id uuid, contractor_user_id uuid, audit_type text DEFAULT 'FACTORY', status text DEFAULT 'PLANNED', score numeric, score_calculated_at timestamptz, submitted_at timestamptz, final_remark text, notes text, audit_code text);
+      CREATE TABLE system_tasks(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),task_type text,module text,title text,description text,reference_id uuid,reference_type text,priority text,assigned_role text,assigned_user_id uuid,client_id uuid,branch_id uuid,due_date date,status text,closed_at timestamptz,created_at timestamp,updated_at timestamp);
       CREATE TABLE audit_reports(id uuid PRIMARY KEY, audit_id uuid REFERENCES audits(id), status text, held_at timestamptz, updated_at timestamptz DEFAULT now());
       CREATE TABLE audit_checklist_items(audit_id uuid REFERENCES audits(id),status text, automated_remarks text,automation_reviewed boolean DEFAULT false);
       CREATE TABLE audit_non_compliances(id uuid DEFAULT gen_random_uuid() PRIMARY KEY, audit_id uuid REFERENCES audits(id), document_name varchar(512), remark text, requested_to_role text, requested_to_user_id uuid, status text, published_at timestamptz, closed_at timestamptz, due_date date, vendor_window_until date, updated_at timestamptz);
@@ -328,6 +329,22 @@ async function main() {
         const again = await service.submit(auditor, id);
         assert.deepEqual([again.status, again.score], ['SUBMITTED', 0]);
         assert.equal(await finding(), 'ACCEPTED', 'a corrected, unchanged finding stays corrected');
+        // A Non-complied workspace point raises no statutory finding, so the branch
+        // is told by one task, which closes when the point is settled.
+        const pointTasks = async () => (await db.query("SELECT status,assigned_role,assigned_user_id FROM system_tasks WHERE reference_type='AUDIT_CHECKPOINTS' AND reference_id=$1", [id])).rows;
+        assert.deepEqual(await pointTasks(), []);
+        await db.query("UPDATE audit_checklist_items SET status='NON_COMPLIED' WHERE audit_id=$1", [id]);
+        for (let i = 0; i < 2; i++) {
+          await reopen();
+          assert.equal((await service.submit(auditor, id)).status, 'CORRECTION_PENDING');
+        }
+        const [pointTask, ...extra] = await pointTasks();
+        assert.deepEqual([pointTask.status, pointTask.assigned_role, extra.length], ['OPEN', 'BRANCH', 0]);
+        assert.ok(pointTask.assigned_user_id, 'the task names a branch user');
+        await db.query("UPDATE audit_checklist_items SET status='COMPLIED' WHERE audit_id=$1", [id]);
+        await reopen();
+        assert.equal((await service.submit(auditor, id)).status, 'SUBMITTED');
+        assert.deepEqual((await pointTasks()).map((t) => t.status), ['CLOSED']);
         await reopen();
         const saved = (await service.read(auditor, id)).answers.find((a) => a.item_id === first.id);
         await service.save(auditor, id, first.id, { answer: 'Unsigned again', status: 'NON_COMPLIED', remarks: 'Signature missing on the new copy', version: saved.version });

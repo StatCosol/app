@@ -5,7 +5,7 @@ import { IconComponent } from '../../../shared/ui/icon/icon.component';
 import { Component, ChangeDetectorRef, OnDestroy, ChangeDetectionStrategy } from '@angular/core';
 
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { Subject, Subscription } from 'rxjs';
 import { finalize, takeUntil, timeout } from 'rxjs/operators';
 import { ClientAuditsService } from '../../../core/client-audits.service';
@@ -81,7 +81,7 @@ export class ClientAuditsComponent implements OnDestroy {
     { value: 'YEARLY', label: 'Yearly' },
   ];
 
-  constructor(private api: ClientAuditsService, private cdr: ChangeDetectorRef) {}
+  constructor(private api: ClientAuditsService, private cdr: ChangeDetectorRef, private route: ActivatedRoute) {}
 
   /** BranchDesk shows this same page; corrections are uploaded by the branch. */
   awaitsCorrection(audit: { status?: string }): boolean {
@@ -93,6 +93,9 @@ export class ClientAuditsComponent implements OnDestroy {
 
   ngOnInit() {
     this.loadAudits();
+    // A task opens its own audit; the server checks access to it.
+    const auditId = this.route.snapshot.queryParamMap.get('auditId');
+    if (auditId) this.selectedAudit = { id: auditId };
   }
 
   ngOnDestroy() {
