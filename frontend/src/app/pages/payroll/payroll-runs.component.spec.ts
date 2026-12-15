@@ -213,7 +213,25 @@ function processedFixture() {
     component.editEmpForm.otherEarningsNote = 'TEST';
     component.saveEmployeeEdit(row);
     const save = controller.expectOne('/api/v1/payroll/runs/test-run/employees/TEST-E001/edit-inputs');
-    expect(save.request.body).toMatchObject({ workedDays: 25, payableDays: 30, otHours: 3 });
+    expect(save.request.body.otherEarningsNote).toBe('TEST');
+    for (const key of ['workedDays', 'payableDays', 'otHours']) {
+      expect(save.request.body).not.toHaveProperty(key);
+    }
+    save.flush({});
+    flushInputRefresh();
+  });
+
+  it('sends explicit zero overtime without creating day overrides', () => {
+    const { component } = processedFixture();
+    const row = { empCode: 'TEST-E001', daysPresent: 30, totalDays: 30,
+      components: { WORKED_DAYS: 0, PAYABLE_DAYS: 0, OT_HOURS: 3 } } as any;
+    component.startEditEmployee(row);
+    component.editEmpForm.otHours = 0;
+    component.saveEmployeeEdit(row);
+    const save = controller.expectOne('/api/v1/payroll/runs/test-run/employees/TEST-E001/edit-inputs');
+    expect(save.request.body.otHours).toBe(0);
+    expect(save.request.body).not.toHaveProperty('workedDays');
+    expect(save.request.body).not.toHaveProperty('payableDays');
     save.flush({});
     flushInputRefresh();
   });

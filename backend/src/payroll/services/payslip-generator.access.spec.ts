@@ -43,7 +43,6 @@ describe('PayslipGeneratorService — client scoping', () => {
       {} as any,
       {} as any,
       {} as any,
-      {} as any,
       { assertClientAllowed } as any,
       { assertPayrollAccessToClient } as any,
     );
