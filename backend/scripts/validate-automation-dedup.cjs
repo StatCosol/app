@@ -661,6 +661,34 @@ async function main() {
       !reminders.some((r) => r.id === id(812)),
       'finished work reminds nobody',
     );
+    // Submitted without its acknowledgement and not due for weeks: the missing
+    // proof is still asked for, until it is uploaded.
+    const owed = async () => [
+      (await visible.getReminders(id(1), undefined, master)).filter(
+        (r) => r.id === id(802) && /pending proof/.test(r.message),
+      ).length,
+      (await visible.getComplianceSummary(id(1), undefined, master))
+        .filedPendingProof,
+    ];
+    const [, proofBefore] = await owed();
+    await ds.query(
+      'UPDATE branch_registrations SET expiry_date=$2 WHERE id=$1',
+      [id(802), await day(40)],
+    );
+    await ds.query(
+      'UPDATE registration_renewal_links SET expiry_date=$2 WHERE filing_id=$1',
+      [id(811), await day(40)],
+    );
+    await ds.query(
+      "UPDATE compliance_returns SET status='SUBMITTED' WHERE id=$1",
+      [id(811)],
+    );
+    assert.deepEqual(await owed(), [1, proofBefore + 1]);
+    await ds.query(
+      "UPDATE compliance_returns SET ack_file_path='uploads/ack.pdf' WHERE id=$1",
+      [id(811)],
+    );
+    assert.deepEqual(await owed(), [0, proofBefore]);
     console.log(
       'PASS: renewal lists, totals, calendar and reminders follow registrations and filings within CRM, client and branch scope.',
     );

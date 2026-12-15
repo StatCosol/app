@@ -25,7 +25,8 @@ export const REGISTRATION_EXPIRY_SOURCE = `(
            WHEN cr.status IS NULL OR cr.status = 'PENDING' THEN 'PENDING'
            ELSE 'IN_PROGRESS'
          END AS status,
-         NULL::date AS renewal_date, br.remarks AS notes, cr.id AS filing_id
+         NULL::date AS renewal_date, br.remarks AS notes, cr.id AS filing_id,
+         COALESCE(cr.status = 'SUBMITTED' AND cr.ack_file_path IS NULL, false) AS proof_pending
     FROM branch_registrations br
     JOIN client_branches eb ON eb.id = br.branch_id AND eb.clientid = br.client_id
     JOIN clients ec ON ec.id = br.client_id
@@ -38,9 +39,11 @@ export const REGISTRATION_EXPIRY_SOURCE = `(
   SELECT l.filing_id, br.id, br.client_id, br.branch_id,
          br.type, br.registration_number,
          l.expiry_date, (l.expiry_date - ${TODAY}),
-         'COMPLETED', br.expiry_date, br.remarks, l.filing_id
+         'COMPLETED', br.expiry_date, br.remarks, l.filing_id,
+         COALESCE(done.status = 'SUBMITTED' AND done.ack_file_path IS NULL, false)
     FROM registration_renewal_links l
     JOIN branch_registrations br ON br.id = l.registration_id
+    LEFT JOIN compliance_returns done ON done.id = l.filing_id AND done.is_deleted = false
     JOIN client_branches eb ON eb.id = br.branch_id AND eb.clientid = br.client_id
     JOIN clients ec ON ec.id = br.client_id
    WHERE br.expiry_date > l.expiry_date

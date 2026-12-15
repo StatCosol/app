@@ -152,7 +152,8 @@ export class ClientReturnsVisibilityService {
       `SELECT
          COUNT(*)::int AS total_renewals,
          COUNT(*) FILTER (WHERE ret.status = 'COMPLETED')::int AS verified_renewals,
-         COUNT(*) FILTER (WHERE ret.status = 'OVERDUE')::int AS overdue_renewals
+         COUNT(*) FILTER (WHERE ret.status = 'OVERDUE')::int AS overdue_renewals,
+         COUNT(*) FILTER (WHERE ret.proof_pending)::int AS pending_proof
        FROM ${REGISTRATION_EXPIRY_SOURCE} ret
        WHERE ret.client_id = $1 ${branchFilterExp}`,
       params,
@@ -184,7 +185,7 @@ export class ClientReturnsVisibilityService {
     return {
       totalReturns: r.total_returns ?? 0,
       verifiedReturns: r.verified_returns ?? 0,
-      filedPendingProof: r.filed_pending_proof ?? 0,
+      filedPendingProof: (r.filed_pending_proof ?? 0) + (e.pending_proof ?? 0),
       overdueReturns: r.overdue_returns ?? 0,
       totalRenewals: e.total_renewals ?? 0,
       verifiedRenewals: e.verified_renewals ?? 0,
@@ -225,7 +226,7 @@ export class ClientReturnsVisibilityService {
       `SELECT ret.id, ret.registration_name AS title, ret.expiry_date AS due_date,
               ret.status, 'RENEWAL' AS sub_label,
               b.branchname AS branch_name, b.id AS branch_id,
-              false AS proof_pending
+              ret.proof_pending
        FROM ${REGISTRATION_EXPIRY_SOURCE} ret
        JOIN client_branches b ON b.id = ret.branch_id
        WHERE ret.client_id = $1 ${branchFilterExp}
@@ -277,12 +278,14 @@ export class ClientReturnsVisibilityService {
 
     return calendar
       .filter((item) => {
+        // Proof can still be owed after the new validity date is recorded.
+        if (item.proofPending) return true;
         if (DONE.includes(item.status)) return false;
         const dt = new Date(item.dueDate);
         const diff = Math.ceil(
           (dt.getTime() - today.getTime()) / (1000 * 60 * 60 * 24),
         );
-        return diff <= 7 || item.status === 'OVERDUE' || item.proofPending;
+        return diff <= 7 || item.status === 'OVERDUE';
       })
       .map((item) => ({
         id: item.id,
