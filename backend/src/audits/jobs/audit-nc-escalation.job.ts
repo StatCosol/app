@@ -1,3 +1,7 @@
+import {
+  actualAuditSql,
+  actualAuditNcDocumentSql,
+} from '../../common/actual-records';
 import { operationalDate } from '../../common/operational-date';
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
@@ -53,12 +57,14 @@ export class AuditNcEscalationJob {
    * a message; a finding that already has an open task is left alone.
    */
   async addMissingTasks(): Promise<number> {
-    if (!this.ncEngine) return 0;
-    const missing: Array<{ id: string }> = await this.dataSource.query(
-      `SELECT nc.id FROM audit_non_compliances nc
+    const engine = this.ncEngine;
+    if (!engine) return 0;
+    const eligible = `FROM audit_non_compliances nc
          JOIN audits a ON a.id = nc.audit_id
          JOIN clients c ON c.id = a.client_id
         WHERE nc.entry_item_id IS NOT NULL
+          AND ${actualAuditSql('a')}
+          AND ${actualAuditNcDocumentSql('nc')}
           AND nc.status IN ('NC_RAISED','AWAITING_REUPLOAD')
           AND nc.published_at IS NOT NULL
           AND a.status NOT IN ('COMPLETED','CLOSED','CANCELLED')
@@ -67,16 +73,36 @@ export class AuditNcEscalationJob {
             SELECT 1 FROM system_tasks t
              WHERE t.reference_type = 'AUDIT_NON_COMPLIANCE'
                AND t.reference_id = nc.id
-               AND t.status NOT IN ('CLOSED','CANCELLED'))
-        ORDER BY nc.raised_at LIMIT 500`,
-    );
+               AND t.status NOT IN ('CLOSED','CANCELLED'))`;
+    const missing: Array<{ id: string; audit_id: string }> =
+      await this.dataSource.query(
+        `SELECT nc.id, nc.audit_id ${eligible} ORDER BY nc.raised_at, nc.id LIMIT 500`,
+      );
     let added = 0;
-    for (const { id } of missing) {
+    for (const { id, audit_id: auditId } of missing) {
       try {
-        await this.dataSource.transaction((manager) =>
-          this.ncEngine!.createTaskForNc(id, manager),
-        );
-        added++;
+        const created = await this.dataSource.transaction(async (manager) => {
+          // Use the correction workflow's audit-before-finding lock order.
+          // Re-read task existence in a fresh statement after any lock wait.
+          const [audit] = await manager.query(
+            'SELECT id FROM audits WHERE id = $1 FOR UPDATE',
+            [auditId],
+          );
+          if (!audit) return false;
+          const [finding] = await manager.query(
+            'SELECT id FROM audit_non_compliances WHERE id = $1 AND audit_id = $2 FOR UPDATE',
+            [id, auditId],
+          );
+          if (!finding) return false;
+          const [current] = await manager.query(
+            `SELECT nc.id ${eligible} AND nc.id = $1 AND nc.audit_id = $2`,
+            [id, auditId],
+          );
+          if (!current) return false;
+          await engine.createTaskForNc(id, manager);
+          return true;
+        });
+        if (created) added++;
       } catch (err) {
         this.logger.warn(
           `Missing task for NC ${id} could not be added: ${err instanceof Error ? err.message : String(err)}`,

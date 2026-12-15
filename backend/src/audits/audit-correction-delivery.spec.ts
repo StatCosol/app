@@ -1,3 +1,7 @@
+import {
+  actualAuditSql,
+  actualAuditNcDocumentSql,
+} from '../common/actual-records';
 import { branchCorrectionRecipient } from './audit-correction-recipient';
 import { AuditNcService } from './audit-nc.service';
 import { AuditNcEscalationJob } from './jobs/audit-nc-escalation.job';
@@ -129,21 +133,67 @@ describe('Corrections reach the branch that has to make them', () => {
     });
   });
 
-  it('adds the task missing from earlier statutory findings inside a transaction', async () => {
-    const createTaskForNc = jest
+  function backfill() {
+    const manager = { query: jest.fn().mockResolvedValue([{ id: 'found' }]) };
+    const createTaskForNc = jest.fn();
+    const query = jest
       .fn()
-      .mockRejectedValueOnce(new Error('one bad row'))
-      .mockResolvedValueOnce(undefined);
+      .mockResolvedValue([{ id: 'nc-1', audit_id: 'audit' }]);
     const job = Object.assign(Object.create(AuditNcEscalationJob.prototype), {
       logger: { warn: jest.fn() },
       ncEngine: { createTaskForNc },
-      dataSource: {
-        query: async () => [{ id: 'nc-1' }, { id: 'nc-2' }],
-        transaction: (fn: any) => fn('manager'),
-      },
+      dataSource: { query, transaction: (fn: any) => fn(manager) },
     });
+    return { job, query, manager, createTaskForNc };
+  }
+
+  it('filters synthetic audits and documents before the batch limit and on recheck', async () => {
+    const { job, query, manager, createTaskForNc } = backfill();
     await expect(job.addMissingTasks()).resolves.toBe(1);
-    // A manager is passed so that no message is sent for an old finding.
-    expect(createTaskForNc).toHaveBeenLastCalledWith('nc-2', 'manager');
+    const batch = query.mock.calls[0][0];
+    expect(batch).toContain('LIMIT 500');
+    for (const sql of [
+      batch.split('LIMIT 500')[0],
+      manager.query.mock.calls[2][0],
+    ]) {
+      expect(sql).toContain(actualAuditSql('a'));
+      expect(sql).toContain(actualAuditNcDocumentSql('nc'));
+      expect(sql).toContain("nc.status IN ('NC_RAISED','AWAITING_REUPLOAD')");
+      expect(sql).toContain('NOT EXISTS');
+      expect(sql).toContain('nc.published_at IS NOT NULL');
+    }
+    expect(createTaskForNc).toHaveBeenCalledWith('nc-1', manager);
+  });
+
+  it('locks audit then finding and skips a correction that is no longer eligible', async () => {
+    const { job, manager, createTaskForNc } = backfill();
+    manager.query
+      .mockResolvedValueOnce([{ id: 'audit' }])
+      .mockResolvedValueOnce([{ id: 'nc-1' }])
+      .mockResolvedValueOnce([]);
+    await expect(job.addMissingTasks()).resolves.toBe(0);
+    expect(manager.query.mock.calls).toEqual([
+      [expect.stringMatching(/FROM audits .*FOR UPDATE/), ['audit']],
+      [
+        expect.stringMatching(/FROM audit_non_compliances .*FOR UPDATE/),
+        ['nc-1', 'audit'],
+      ],
+      [
+        expect.stringContaining('nc.id = $1 AND nc.audit_id = $2'),
+        ['nc-1', 'audit'],
+      ],
+    ]);
+    expect(createTaskForNc).not.toHaveBeenCalled();
+  });
+
+  it('continues after one transaction fails and counts only successful additions', async () => {
+    const { job, query, manager, createTaskForNc } = backfill();
+    query.mockResolvedValue([
+      { id: 'nc-1', audit_id: 'audit' },
+      { id: 'nc-2', audit_id: 'audit' },
+    ]);
+    createTaskForNc.mockRejectedValueOnce(new Error('one bad row'));
+    await expect(job.addMissingTasks()).resolves.toBe(1);
+    expect(createTaskForNc).toHaveBeenLastCalledWith('nc-2', manager);
   });
 });
