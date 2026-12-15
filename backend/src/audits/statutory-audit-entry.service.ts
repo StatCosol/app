@@ -167,6 +167,16 @@ export class StatutoryAuditEntryService {
       throw new ConflictException(
         'Checklist version changed; contact your administrator',
       );
+    // Audits reopened before reopening also unlocked the checklist: the audit
+    // itself has no submission any more, so the checklist is open.
+    if (session?.submitted_at) {
+      const [audit] = await em.query(
+        'SELECT status,submitted_at FROM audits WHERE id=$1',
+        [id],
+      );
+      if (audit?.status === 'IN_PROGRESS' && !audit.submitted_at)
+        session.submitted_at = null;
+    }
     return session;
   }
 
@@ -1239,10 +1249,6 @@ export class StatutoryAuditEntryService {
     // words it always was: submitted, in correction, completed or cancelled.
     if (audit.status !== 'IN_PROGRESS')
       throw new ConflictException('This audit is read-only after submission');
-    // An audit reopened for re-audit has no saved submission: that is a
-    // different case and keeps its existing refusal.
-    if (!audit.submittedAt)
-      throw new ConflictException('Audit entry already submitted');
     // A report already sent for CRM review does not hold the audit back, since
     // nothing in the checklist changes here. A held, approved or published one does.
     const [report] = await em.query(
@@ -1352,6 +1358,7 @@ export class StatutoryAuditEntryService {
         );
         if (raised?.id) await this.ncEngine?.createTaskForNc(raised.id, em);
       }
+      await this.reconcileFindings(em, user, id, items, answers);
       const [nc] = await em.query(
         `SELECT count(*)::int AS count FROM audit_non_compliances WHERE audit_id=$1 AND status NOT IN ('ACCEPTED','CLOSED')`,
         [id],
@@ -1383,6 +1390,80 @@ export class StatutoryAuditEntryService {
         total: items.length,
       };
     });
+  }
+
+  /**
+   * A reopened audit is submitted again with findings from last time. A point
+   * now answered otherwise withdraws its open finding. A finding already
+   * corrected comes back only when the auditor saved the point as Non-complied
+   * again after accepting the correction: an unchanged answer is the original
+   * observation, which has been dealt with.
+   */
+  private async reconcileFindings(
+    em: EntityManager,
+    user: ReqUser,
+    id: string,
+    items: EntryItem[],
+    answers: any[],
+  ) {
+    const findings = await em.query(
+      'SELECT id,entry_item_id,status,closed_at FROM audit_non_compliances WHERE audit_id=$1 AND entry_item_id IS NOT NULL',
+      [id],
+    );
+    for (const finding of findings) {
+      const answer = answers.find((a) => a.item_id === finding.entry_item_id);
+      const item = items.find((i) => i.id === finding.entry_item_id);
+      const done = ['ACCEPTED', 'CLOSED'].includes(finding.status);
+      const stands = answer?.status === 'NON_COMPLIED' && item;
+      let action = '';
+      if (!stands && !done) {
+        action = 'NC_WITHDRAWN';
+        await em.query(
+          "UPDATE audit_non_compliances SET status='CLOSED',closed_at=now(),updated_at=now() WHERE id=$1",
+          [finding.id],
+        );
+        await this.ncEngine?.closeTasksForNc(finding.id, em);
+      } else if (stands && !done) {
+        // Refresh only the instructions. Preserve the correction workflow,
+        // recipient, evidence and existing task, including during reverification.
+        await em.query(
+          'UPDATE audit_non_compliances SET remark=$2,updated_at=now() WHERE id=$1 AND remark IS DISTINCT FROM $2',
+          [
+            finding.id,
+            [item.statute, item.legalProvision, answer.answer, answer.remarks]
+              .filter(Boolean)
+              .join('\n'),
+          ],
+        );
+      } else if (
+        stands &&
+        done &&
+        finding.closed_at &&
+        new Date(answer.updated_at) > new Date(finding.closed_at)
+      ) {
+        action = 'NC_RAISED_AGAIN';
+        await em.query(
+          "UPDATE audit_non_compliances SET status='NC_RAISED',closed_at=NULL,due_date=NULL,vendor_window_until=NULL,published_at=now(),updated_at=now(),remark=$2 WHERE id=$1",
+          [
+            finding.id,
+            [item.statute, item.legalProvision, answer.answer, answer.remarks]
+              .filter(Boolean)
+              .join('\n'),
+          ],
+        );
+        await this.ncEngine?.createTaskForNc(finding.id, em);
+      }
+      if (action)
+        await em.query(
+          `INSERT INTO audit_logs(entity_type,entity_id,action,performed_by,snapshot) VALUES('AUDIT_NC',$1,$2,$3,$4::jsonb)`,
+          [
+            finding.id,
+            action,
+            user.userId,
+            JSON.stringify({ auditId: id, previousStatus: finding.status }),
+          ],
+        );
+    }
   }
 
   private documentToken(document: any) {
