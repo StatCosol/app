@@ -1,3 +1,5 @@
+import { ActivatedRoute } from '@angular/router';
+import { BranchPickerComponent, openingBranch } from '../../../shared/branch-picker/branch-picker.component';
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
 import {
   Component, OnInit, OnDestroy, ChangeDetectionStrategy, ChangeDetectorRef
@@ -19,7 +21,7 @@ import { PageHeaderComponent, FilterBarComponent, ActionButtonComponent } from '
 @Component({
   selector: 'app-branch-contractors',
   standalone: true,
-  imports: [IconComponent, CommonModule, FormsModule, PageHeaderComponent, FilterBarComponent, ActionButtonComponent],
+  imports: [IconComponent, CommonModule, FormsModule, PageHeaderComponent, FilterBarComponent, ActionButtonComponent, BranchPickerComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="page-container">
@@ -32,6 +34,8 @@ import { PageHeaderComponent, FilterBarComponent, ActionButtonComponent } from '
         badgeTone="default">
         <ui-button variant="secondary" size="sm" icon="refresh" [loading]="loading" (clicked)="loadData()">Refresh</ui-button>
       </ui-page-header>
+
+      <app-branch-picker [branchId]="branchId" [disabled]="loading" (branchIdChange)="branchId = $event; contractors = []; overallPercent = 0; loadData()"></app-branch-picker>
 
       <ui-filter-bar ariaLabel="Contractor compliance filters" [showClear]="false">
         <label class="flex flex-col gap-1 text-xs text-gray-600" for="contractor-month">
@@ -213,6 +217,7 @@ import { PageHeaderComponent, FilterBarComponent, ActionButtonComponent } from '
 export class BranchContractorsComponent implements OnInit, OnDestroy {
   loading = true;
   loadingDeleteRequests = false;
+  branchId = '';
   currentMonth = '';
   overallPercent = 0;
   contractors: any[] = [];
@@ -226,12 +231,14 @@ export class BranchContractorsComponent implements OnInit, OnDestroy {
     private contractorEmployees: ContractorEmployeesApiService,
     private toast: ToastService,
     private dialog: ConfirmDialogService,
+    private route: ActivatedRoute,
   ) {
     const now = new Date();
     this.currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
   }
 
   ngOnInit(): void {
+    this.branchId = openingBranch(this.authService, this.route);
     this.loadData();
     this.loadDeleteRequests();
   }
@@ -239,12 +246,10 @@ export class BranchContractorsComponent implements OnInit, OnDestroy {
   loadData(): void {
     this.loading = true;
     this.cdr.markForCheck();
-    const branchIds = this.authService.getBranchIds();
-    const branchId = branchIds?.[0] || '';
 
     this.dashboardService.getClientContractorUploadSummary({
       month: this.currentMonth,
-      branchId: branchId || undefined,
+      branchId: this.branchId || undefined,
     }).pipe(takeUntil(this.destroy$)).subscribe({
       next: (resp: any) => {
         this.overallPercent = resp?.overallPercent || 0;
