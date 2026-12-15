@@ -185,26 +185,28 @@ export class AuditListingService {
     previewOnly = false,
   ) {
     this.assertCrm(user);
-    if (manager && !manager.queryRunner?.isTransactionActive)
+    // Read under the lock: a second reassignment must see the first one's
+    // auditor, or it would look for open tasks under the wrong person.
+    if (!manager)
+      return this.dataSource.transaction((em) =>
+        this.assignAuditorForCrm(user, auditId, dto, em, previewOnly),
+      );
+    if (!manager.queryRunner?.isTransactionActive)
       throw new BadRequestException('Active transaction required');
-    const repo = manager ? manager.getRepository(AuditEntity) : this.repo;
+    const repo = manager.getRepository(AuditEntity);
     const audit = await repo.findOne({
       where: { id: auditId },
-      ...(manager ? { lock: { mode: 'pessimistic_write' as const } } : {}),
+      lock: { mode: 'pessimistic_write' },
     });
     if (!audit) throw new NotFoundException('Audit not found');
 
-    const ok = manager
-      ? (
-          await manager.query(
-            "SELECT 1 FROM client_assignments_current WHERE client_id=$1 AND assigned_to_user_id=$2 AND assignment_type='CRM'",
-            [audit.clientId, user.userId],
-          )
-        ).length > 0
-      : await this.assignmentsService.isClientAssignedToCrm(
-          audit.clientId,
-          user.userId,
-        );
+    const ok =
+      (
+        await manager.query(
+          "SELECT 1 FROM client_assignments_current WHERE client_id=$1 AND assigned_to_user_id=$2 AND assignment_type='CRM'",
+          [audit.clientId, user.userId],
+        )
+      ).length > 0;
     if (!ok) {
       throw new ForbiddenException('Client not assigned to this CRM');
     }
@@ -215,14 +217,12 @@ export class AuditListingService {
     }
 
     if (dto.assignedAuditorId) {
-      const auditorRole = manager
-        ? (
-            await manager.query(
-              'SELECT r.code FROM users u JOIN roles r ON r.id=u.role_id WHERE u.id=$1 AND u.is_active=true',
-              [dto.assignedAuditorId],
-            )
-          )[0]?.code
-        : await this.usersService.getUserRoleCode(dto.assignedAuditorId);
+      const auditorRole = (
+        await manager.query(
+          'SELECT r.code FROM users u JOIN roles r ON r.id=u.role_id WHERE u.id=$1 AND u.is_active=true',
+          [dto.assignedAuditorId],
+        )
+      )[0]?.code;
       if (auditorRole !== 'AUDITOR') {
         throw new BadRequestException(
           'assignedAuditorId must be an AUDITOR user',
@@ -248,40 +248,34 @@ export class AuditListingService {
         audit.notes = `TEST ONLY - ${audit.notes || 'Audit scheduling verification'}`;
     }
 
-    const persist = async (em: EntityManager) => {
-      const row = await em.getRepository(AuditEntity).save(audit);
-      const reassigned = before.auditorId !== row.assignedAuditorId;
-      // Open verification work follows the audit; the previous auditor can no
-      // longer open it.
-      if (reassigned && before.auditorId)
-        await em.query(
-          `UPDATE system_tasks t SET assigned_user_id=$3, updated_at=NOW()
+    const saved = await repo.save(audit);
+    const reassigned = before.auditorId !== saved.assignedAuditorId;
+    // Open verification work follows the audit; the previous auditor can no
+    // longer open it.
+    if (reassigned && before.auditorId)
+      await manager.query(
+        `UPDATE system_tasks t SET assigned_user_id=$3, updated_at=NOW()
              FROM audit_non_compliances nc
             WHERE nc.audit_id=$1 AND t.reference_type='AUDIT_NON_COMPLIANCE'
               AND t.reference_id=nc.id AND t.assigned_role='AUDITOR'
               AND t.assigned_user_id=$2 AND t.status NOT IN ('CLOSED','CANCELLED')`,
-          [row.id, before.auditorId, row.assignedAuditorId],
-        );
-      if (reassigned || before.dueDate !== row.dueDate)
-        await em.query(
-          `INSERT INTO audit_logs (entity_type,entity_id,action,performed_by,snapshot)
+        [saved.id, before.auditorId, saved.assignedAuditorId],
+      );
+    if (reassigned || before.dueDate !== saved.dueDate)
+      await manager.query(
+        `INSERT INTO audit_logs (entity_type,entity_id,action,performed_by,snapshot)
            VALUES ('AUDIT',$1,'ASSIGNMENT_CHANGED',$2,$3::jsonb)`,
-          [
-            row.id,
-            user.userId,
-            JSON.stringify({
-              previousAuditorId: before.auditorId,
-              auditorId: row.assignedAuditorId,
-              previousDueDate: before.dueDate,
-              dueDate: row.dueDate,
-            }),
-          ],
-        );
-      return row;
-    };
-    const saved = manager
-      ? await persist(manager)
-      : await this.dataSource.transaction(persist);
+        [
+          saved.id,
+          user.userId,
+          JSON.stringify({
+            previousAuditorId: before.auditorId,
+            auditorId: saved.assignedAuditorId,
+            previousDueDate: before.dueDate,
+            dueDate: saved.dueDate,
+          }),
+        ],
+      );
     return {
       id: saved.id,
       assignedAuditorId: saved.assignedAuditorId,

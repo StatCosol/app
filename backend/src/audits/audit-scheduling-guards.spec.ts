@@ -80,20 +80,33 @@ describe('Changing the assignment of an audit', () => {
       dueDate: '2026-12-28',
       notes,
     };
-    const query = jest.fn(async (_sql: string, _params?: any[]) => []);
+    const query = jest.fn(async (sql: string, _params?: any[]) =>
+      sql.includes('client_assignments_current')
+        ? [{ ok: 1 }]
+        : sql.includes('r.code')
+          ? [{ code: 'AUDITOR' }]
+          : [],
+    );
+    const findOne = jest.fn(async (_options: any) => audit);
     const manager = {
       query,
-      getRepository: () => ({ save: async (a: any) => a }),
+      queryRunner: { isTransactionActive: true },
+      getRepository: () => ({ findOne, save: async (a: any) => a }),
     };
     const service = new AuditListingService(
-      { findOne: async () => audit } as any,
       {} as any,
-      { isClientAssignedToCrm: async () => true } as any,
-      { getUserRoleCode: async () => 'AUDITOR' } as any,
+      {} as any,
+      {} as any,
+      {} as any,
       { transaction: (fn: any) => fn(manager) } as any,
     );
     await service.assignAuditorForCrm(crm, 'audit', dto);
-    return { audit, calls: query.mock.calls };
+    // The current auditor is read under the row lock, not before it.
+    expect(findOne.mock.calls[0][0].lock).toEqual({
+      mode: 'pessimistic_write',
+    });
+    const calls = query.mock.calls.filter(([sql]) => !sql.startsWith('SELECT'));
+    return { audit, calls };
   };
 
   it('moves open verification tasks to the new auditor and records the change', async () => {
