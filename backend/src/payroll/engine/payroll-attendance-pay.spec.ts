@@ -1,3 +1,4 @@
+import { LeaveLedgerEntity } from '../../ess/entities/leave-ledger.entity';
 import { AttendanceService } from '../../attendance/attendance.service';
 import { PayrollEngineService } from './payroll-engine.service';
 import { WageBaseService } from './wage-base.service';
@@ -253,6 +254,74 @@ describe('Regular payroll from approved attendance', () => {
     expect(emp.grossEarnings).toBe('0');
   });
 
+  it.each(['full', 'selected'])(
+    'matches approved days by identity across a code change during %s processing',
+    async (mode) => {
+      const { svc, values } = fixture({ present: 0 });
+      const read = svc.attendanceService.getMonthlySummary;
+      const [base] = await read();
+      read.mockResolvedValue([
+        {
+          ...base,
+          employeeCode: 'OLD',
+          effectivePresent: 10,
+          holidays: 1,
+          totalOvertimeHours: 2,
+        },
+        { ...base, effectivePresent: 8.5, totalOvertimeHours: 1 },
+        { ...base, employeeId: 'other', effectivePresent: 30 },
+      ]);
+      if (mode === 'full') await svc.processWithEngine('run');
+      else await svc.processSpecificEmployees('run', ['E001']);
+      expect(values()).toMatchObject({
+        WORKED_DAYS: 18.5,
+        PAYABLE_DAYS: 19.5,
+        LOP_DAYS: 11.5,
+        OT_HOURS: 3,
+      });
+    },
+  );
+
+  it('does not use a different employee’s attendance after code reuse', async () => {
+    const { svc, values } = fixture({ present: 20 });
+    const read = svc.attendanceService.getMonthlySummary;
+    const [base] = await read();
+    read.mockResolvedValue([{ ...base, employeeId: 'other' }]);
+    await svc.processWithEngine('run');
+    expect(values()).toMatchObject({ WORKED_DAYS: 0, PAYABLE_DAYS: 0 });
+  });
+
+  it('stops before writing when an unlinked payroll code matches two employees', async () => {
+    const { svc, emp } = fixture({ present: 20 });
+    emp.employeeId = null;
+    const read = svc.attendanceService.getMonthlySummary;
+    const [base] = await read();
+    read.mockResolvedValue([base, { ...base, employeeId: 'other' }]);
+    await expect(svc.processWithEngine('run')).rejects.toThrow(
+      /ambiguous attendance/i,
+    );
+    expect(svc.persistComponentValues).not.toHaveBeenCalled();
+  });
+
+  it('keeps a unique code match for a payroll row without an employee ID', async () => {
+    const { svc, emp, values } = fixture({ present: 12 });
+    emp.employeeId = null;
+    await svc.processWithEngine('run');
+    expect(values()).toMatchObject({ WORKED_DAYS: 12, PAYABLE_DAYS: 12 });
+  });
+
+  it('prevents a partial recalculation from claiming the same attendance twice', async () => {
+    const { svc, emp } = fixture({ present: 20 });
+    svc.runEmpRepo.find.mockResolvedValue([
+      { ...emp, id: 'linked', employeeCode: 'NEW' },
+      { ...emp, employeeId: null },
+    ]);
+    await expect(svc.processSpecificEmployees('run', ['E001'])).rejects.toThrow(
+      /ambiguous attendance/i,
+    );
+    expect(svc.persistComponentValues).not.toHaveBeenCalled();
+  });
+
   it('keeps zero days on a second processing pass', async () => {
     const { svc, emp } = fixture({ present: 0 });
     for (let pass = 0; pass < 2; pass++) {
@@ -416,6 +485,104 @@ describe('Regular payroll from approved attendance', () => {
     expect(result.status).toBe('DRAFT');
     expect(result.errors.join(' ')).toContain('salary earnings are zero');
     expect(svc.persistComponentValues).not.toHaveBeenCalled();
+  });
+
+  it.each(['full', 'selected'])(
+    'protects unrelated ledger entries during %s payroll',
+    async (mode) => {
+      const { svc, manager } = fixture({ present: 20 });
+      svc.leavePolicyRepo.count.mockResolvedValue(1);
+      if (mode === 'full') await svc.processWithEngine('run');
+      else await svc.processSpecificEmployees('run', ['E001']);
+      for (const lt of ['EL', 'SL'])
+        expect(manager.delete).toHaveBeenCalledWith(
+          LeaveLedgerEntity,
+          expect.objectContaining({
+            employeeId: 'emp',
+            clientId: 'client',
+            refId: 'run',
+            leaveType: lt,
+            entryDate: expect.objectContaining({
+              _type: 'between',
+              _value: ['2026-07-01', '2026-07-31'],
+            }),
+            refType: expect.objectContaining({
+              _type: 'in',
+              _value: [lt + '_ACCRUAL', lt + '_PAID_LEAVE'],
+            }),
+          }),
+        );
+      expect(manager.createQueryBuilder().andWhere).not.toHaveBeenCalledWith(
+        expect.stringMatching(/remarks LIKE/i),
+        expect.anything(),
+      );
+    },
+  );
+
+  it('blocks a competing payroll run before replacing leave', async () => {
+    const { svc, manager } = fixture({ present: 20 });
+    manager.find.mockResolvedValueOnce([{ refId: 'other-run' }]);
+    expect(await svc.processWithEngine('run')).toMatchObject({
+      status: 'DRAFT',
+      processed: 0,
+      errors: [expect.stringMatching(/leave/i)],
+    });
+    expect(manager.delete).not.toHaveBeenCalledWith(
+      LeaveLedgerEntity,
+      expect.anything(),
+    );
+    expect(svc.ds.createQueryRunner().rollbackTransaction).toHaveBeenCalled();
+  });
+
+  it('restores the prior sick leave debit before recalculating the same employee', async () => {
+    const { svc, manager } = fixture({ present: 18 });
+    svc.compValRepo.find.mockResolvedValue([
+      { componentCode: 'BASIC', amount: 26000, source: 'UPLOADED' },
+      { componentCode: 'SL_DAYS', amount: 2, source: 'UPLOADED' },
+    ]);
+    manager.find
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([
+        { refId: 'run', refType: 'SL_ACCRUAL', qty: '0.30' },
+        { refId: 'run', refType: 'SL_PAID_LEAVE', qty: '-2' },
+      ]);
+    manager.findOne.mockResolvedValue({
+      available: '0.30',
+      opening: '2',
+      accrued: '0.30',
+      used: '2',
+      lapsed: '0',
+    });
+    expect((await svc.processWithEngine('run')).processed).toBe(1);
+    expect(manager.save).toHaveBeenCalledWith(
+      LeaveLedgerEntity,
+      expect.objectContaining({
+        refType: 'SL_PAID_LEAVE',
+        qty: '-2',
+        refId: 'run',
+      }),
+    );
+  });
+
+  it('uses the posted leave date instead of a month in remarks', async () => {
+    const { svc, manager, values } = fixture({ present: 20 });
+    manager.find.mockResolvedValueOnce([]).mockResolvedValueOnce([
+      {
+        entryDate: '2026-06-01',
+        remarks: 'Reviewed 2026-07',
+        refType: 'EL_ACCRUAL',
+        qty: '2',
+      },
+      {
+        entryDate: '2026-08-01',
+        remarks: 'Correction 2026-06',
+        refType: 'EL_ACCRUAL',
+        qty: '5',
+      },
+    ]);
+    expect((await svc.processWithEngine('run')).processed).toBe(1);
+    expect(values().EL_BALANCE).toBe(3);
   });
 
   it('pays part of the month for part attendance', async () => {

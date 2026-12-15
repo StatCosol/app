@@ -1,5 +1,9 @@
+import {
+  actualAuditSql,
+  actualAuditNcDocumentSql,
+} from '../../common/actual-records';
 import { operationalDate } from '../../common/operational-date';
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
@@ -7,6 +11,7 @@ import { AuditNonComplianceEntity } from '../entities/audit-non-compliance.entit
 import { AuditEntity } from '../entities/audit.entity';
 import { NotificationsService } from '../../notifications/notifications.service';
 import { AuditLogsService } from '../../audit-logs/audit-logs.service';
+import { NonComplianceEngineService } from '../../automation/services/non-compliance-engine.service';
 
 /**
  * Phase 5: daily escalator that finds NCs whose vendor closure window has
@@ -26,6 +31,7 @@ export class AuditNcEscalationJob {
     private readonly notifications: NotificationsService,
     private readonly auditLogs: AuditLogsService,
     private readonly dataSource: DataSource,
+    @Optional() private readonly ncEngine?: NonComplianceEngineService,
   ) {}
 
   // Daily at 07:30 IST
@@ -33,6 +39,7 @@ export class AuditNcEscalationJob {
   async handle(): Promise<void> {
     this.logger.log('Audit NC escalation scan starting');
     try {
+      await this.addMissingTasks();
       const result = await this.scan();
       this.logger.log(
         `NC escalation: scanned=${result.scanned} escalated=${result.escalated}`,
@@ -42,6 +49,67 @@ export class AuditNcEscalationJob {
         `NC escalation failed: ${err instanceof Error ? err.message : String(err)}`,
       );
     }
+  }
+
+  /**
+   * Findings sent by a statutory checklist used to raise no task, so the person
+   * asked to correct them was never told. Adds the missing one, without sending
+   * a message; a finding that already has an open task is left alone.
+   */
+  async addMissingTasks(): Promise<number> {
+    const engine = this.ncEngine;
+    if (!engine) return 0;
+    const eligible = `FROM audit_non_compliances nc
+         JOIN audits a ON a.id = nc.audit_id
+         JOIN clients c ON c.id = a.client_id
+        WHERE nc.entry_item_id IS NOT NULL
+          AND ${actualAuditSql('a')}
+          AND ${actualAuditNcDocumentSql('nc')}
+          AND nc.status IN ('NC_RAISED','AWAITING_REUPLOAD')
+          AND nc.published_at IS NOT NULL
+          AND a.status NOT IN ('COMPLETED','CLOSED','CANCELLED')
+          AND COALESCE(c.is_deleted, false) = false
+          AND NOT EXISTS (
+            SELECT 1 FROM system_tasks t
+             WHERE t.reference_type = 'AUDIT_NON_COMPLIANCE'
+               AND t.reference_id = nc.id
+               AND t.status NOT IN ('CLOSED','CANCELLED'))`;
+    const missing: Array<{ id: string; audit_id: string }> =
+      await this.dataSource.query(
+        `SELECT nc.id, nc.audit_id ${eligible} ORDER BY nc.raised_at, nc.id LIMIT 500`,
+      );
+    let added = 0;
+    for (const { id, audit_id: auditId } of missing) {
+      try {
+        const created = await this.dataSource.transaction(async (manager) => {
+          // Use the correction workflow's audit-before-finding lock order.
+          // Re-read task existence in a fresh statement after any lock wait.
+          const [audit] = await manager.query(
+            'SELECT id FROM audits WHERE id = $1 FOR UPDATE',
+            [auditId],
+          );
+          if (!audit) return false;
+          const [finding] = await manager.query(
+            'SELECT id FROM audit_non_compliances WHERE id = $1 AND audit_id = $2 FOR UPDATE',
+            [id, auditId],
+          );
+          if (!finding) return false;
+          const [current] = await manager.query(
+            `SELECT nc.id ${eligible} AND nc.id = $1 AND nc.audit_id = $2`,
+            [id, auditId],
+          );
+          if (!current) return false;
+          await engine.createTaskForNc(id, manager);
+          return true;
+        });
+        if (created) added++;
+      } catch (err) {
+        this.logger.warn(
+          `Missing task for NC ${id} could not be added: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    }
+    return added;
   }
 
   async scan(): Promise<{ scanned: number; escalated: number }> {

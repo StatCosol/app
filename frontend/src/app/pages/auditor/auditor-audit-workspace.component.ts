@@ -380,6 +380,7 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
   ncSummary: any = {};
   ncOverview: any = null;
   loadingNc = false;
+  ncLoaded = false;
   finalRemark = '';
 
   // ─── Checklist ─────────────────────────────────
@@ -972,6 +973,8 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
         },
       ];
     }
+    if (status === 'CORRECTION_PENDING' && this.nothingLeftToCorrect)
+      return [{ label: 'Continue Fieldwork', status: 'IN_PROGRESS' }];
     if (status === 'SUBMITTED') {
       const reason = this.actionGuardReason('CLOSED');
       return [
@@ -1050,8 +1053,10 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
       .pipe(takeUntil(this.scopeChanged$), takeUntil(this.destroy$), finalize(() => { this.busy = false; this.cdr.markForCheck(); }))
       .subscribe({
         next: (res: any) => {
-          const n = res?.publishedNcCount ?? res?.counts?.total ?? 0;
-          this.toast.success(`Preliminary findings published. ${n} NC(s) sent to vendor with a ${days}-day closure window.`);
+          const n = Number(res?.ncsPublished ?? 0);
+          this.toast.success(n
+            ? `Preliminary findings published. ${n} NC(s) sent to vendor with a ${days}-day closure window.`
+            : 'Preliminary result published with no open findings. Continue the audit and submit it when complete.');
           this.showPreliminaryDialog = false;
           this.refreshCockpit();
         },
@@ -1133,12 +1138,20 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
 
   loadNonCompliances(): void {
     if (!this.auditId || this.loadingNc) return;
+    this.ncLoaded = false;
     this.loadingNc = true;
     this.auditsApi.auditorGetNonCompliances(this.auditId).pipe(
       takeUntil(this.scopeChanged$), takeUntil(this.destroy$),
       finalize(() => { this.loadingNc = false; this.applyRecommendedTab(); this.cdr.markForCheck(); }),
     ).subscribe({
-      next: (res: any) => { this.nonCompliances = res?.items || []; this.ncSummary = res?.summary || {}; this.applyRequestedTab(); this.requestedTab = null; },
+      next: (res: any) => {
+        if (!Array.isArray(res?.items)) return;
+        this.nonCompliances = res.items;
+        this.ncSummary = res.summary || {};
+        this.ncLoaded = true;
+        this.applyRequestedTab();
+        this.requestedTab = null;
+      },
       error: () => this.toast.error('Failed to load non-compliances'),
     });
     // Phase 5 — also load NC overview (counts + recurring) for the banner
@@ -1498,6 +1511,16 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
     return this.auditDocuments.filter(
       (d) => !['APPROVED', 'REJECTED', 'NOT_APPLICABLE'].includes(d.status),
     ).length;
+  }
+
+  /** In correction, yet no finding or checkpoint is waiting on anyone. */
+  get nothingLeftToCorrect(): boolean {
+    return (
+      this.ncLoaded && !this.loadingNc &&
+      !this.loadingDocs && !this.documentsError && !this.loadingChecklist && !this.checklistError &&
+      this.unresolvedCorrectionCount === 0 &&
+      !this.checklistItems.some((item) => item.status === 'NON_COMPLIED')
+    );
   }
 
   get unresolvedCorrectionCount(): number {
@@ -1960,6 +1983,7 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
     this.assignedAudits = [];
     this.evidenceRows = [];
     this.observations = [];
+    this.ncLoaded = false;
     this.nonCompliances = [];
     this.ncSummary = {};
     this.auditInfo = null;
@@ -2244,6 +2268,9 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
     const status = this.statusKey(this.audit?.status);
     const next = this.statusKey(nextStatus);
     if (next === 'IN_PROGRESS') {
+      if (status === 'CORRECTION_PENDING') {
+        return this.nothingLeftToCorrect ? null : 'Check outstanding corrections before continuing fieldwork.';
+      }
       if (status !== 'PLANNED') return `Current status ${status} cannot move to ${next}.`;
       if (!this.audit) return 'Audit scope is not loaded.';
       if (!this.availableDocumentCount) return 'Add evidence before starting fieldwork.';

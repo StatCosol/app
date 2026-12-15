@@ -677,13 +677,13 @@ export class PayrollRunsComponent implements OnInit, OnDestroy {
   async deleteRun(run: PayrollRunItem): Promise<void> {
     if (this.isConsoleBusy()) return;
     if (!this.canDeleteRun(run)) {
-      this.toast.warning('Approved runs are locked and cannot be deleted.');
+      this.toast.warning('This run is locked and cannot be deleted.');
       return;
     }
     const period = `${this.monthLabel(run.periodMonth)} ${run.periodYear}`;
     const ok = await this.dialog.confirm(
       'Delete Payroll Run',
-      `Delete payroll run for ${run.clientName || 'client'} (${period})? This will remove all computed payslips and cannot be undone.`,
+      `Delete payroll run for ${run.clientName || 'client'} (${period})? This removes the computed payslips and reverses this run’s earned and sick leave entries. This cannot be undone.`,
       { confirmText: 'Delete', variant: 'danger' },
     );
     if (!ok) return;
@@ -1446,8 +1446,7 @@ export class PayrollRunsComponent implements OnInit, OnDestroy {
 
   canDeleteRun(run: PayrollRunItem | null): boolean {
     if (!run) return false;
-    // Approved runs are locked; everything else (Draft / Processed / Submitted / Rejected / In Progress) is deletable.
-    return this.statusKey(run) !== 'APPROVED';
+    return ['DRAFT', 'PROCESSED', 'REJECTED', 'IN_PROGRESS'].includes(this.statusKey(run));
   }
 
   actionGuardReason(run: PayrollRunItem | null, action: GuardrailItem['key']): string | null {

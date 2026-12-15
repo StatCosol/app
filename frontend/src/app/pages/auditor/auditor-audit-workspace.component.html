@@ -691,7 +691,16 @@
             <span class="text-sm font-semibold text-amber-600">Corrections Pending</span>
           </div>
           <p class="text-[13px] text-gray-600 mb-2.5">
-            Rejection notices have been sent. Go to the <strong>Review Corrections</strong> tab to check corrected uploads once the stakeholder responds.
+            @if (loadingNc) {
+              Checking outstanding corrections…
+            } @else if (!ncLoaded) {
+              Correction status unavailable.
+              <button type="button" class="btn btn-secondary" (click)="loadNonCompliances()">Retry corrections</button>
+            } @else if (nothingLeftToCorrect) {
+              Nothing is waiting for correction. Choose <strong>Continue Fieldwork</strong> in Overview, then submit the audit.
+            } @else {
+              Rejection notices have been sent. Go to the <strong>Review Corrections</strong> tab to check corrected uploads once the stakeholder responds.
+            }
           </p>
         </div>
 }
@@ -1064,10 +1073,15 @@
         @if (loadingNc) {
 <div class="loader">Loading non-compliances...</div>
 }
-        @if (!loadingNc && nonCompliances.length === 0) {
+        @if (!loadingNc && !ncLoaded) {
+          <div class="empty-mini" role="alert">Correction status unavailable.
+            <button type="button" class="btn btn-secondary" (click)="loadNonCompliances()">Retry corrections</button>
+          </div>
+        }
+        @if (!loadingNc && ncLoaded && nonCompliances.length === 0) {
 <div class="empty-mini">No non-compliances found.</div>
 }
-        @if (!loadingNc && nonCompliances.length > 0) {
+        @if (!loadingNc && ncLoaded && nonCompliances.length > 0) {
 <div class="table-wrap">
           <table>
             <thead>

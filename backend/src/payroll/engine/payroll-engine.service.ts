@@ -1,3 +1,4 @@
+import { clearRunLeave } from '../payroll-leave-scope';
 import { GENERIC_WAGE_CLASSIFICATION_SQL } from '../../common/minimum-wage-classification';
 import { appliedMinimumWage } from '../../common/applied-minimum-wage';
 import {
@@ -63,6 +64,75 @@ export interface ProcessResult {
   processed: number;
   status: string;
   errors: string[];
+}
+
+type MonthlyAttendance = Awaited<
+  ReturnType<AttendanceService['getMonthlySummary']>
+>[number];
+
+// Attendance is grouped by both ID and historical code. One employee can
+// therefore have multiple disjoint summaries when their code changes.
+function matchAttendance(
+  rows: MonthlyAttendance[],
+  employees: PayrollRunEmployeeEntity[],
+  targets = employees,
+) {
+  const byId = new Map<string, MonthlyAttendance>();
+  const idsByCode = new Map<string, Set<string>>();
+  for (const row of rows) {
+    if (!row.employeeId)
+      throw new BadRequestException('Attendance is missing an employee ID.');
+    const ids = idsByCode.get(row.employeeCode) ?? new Set<string>();
+    ids.add(row.employeeId);
+    idsByCode.set(row.employeeCode, ids);
+    const prior = byId.get(row.employeeId);
+    if (!prior) {
+      byId.set(row.employeeId, { ...row });
+      continue;
+    }
+    for (const key of [
+      'daysPresent',
+      'halfDays',
+      'daysAbsent',
+      'daysOnLeave',
+      'holidays',
+      'weekOffs',
+      'effectivePresent',
+      'totalOvertimeHours',
+    ] as const) {
+      prior[key] = (prior[key] ?? 0) + (row[key] ?? 0);
+    }
+    prior.lopDays = Math.max(
+      0,
+      prior.totalDays -
+        prior.effectivePresent -
+        prior.holidays -
+        prior.weekOffs -
+        prior.daysOnLeave,
+    );
+  }
+  const matched = new Map<string, MonthlyAttendance>();
+  const claimed = new Map<string, boolean>();
+  const selected = new Set(targets);
+  for (const emp of employees) {
+    const ids = idsByCode.get(emp.employeeCode);
+    if (!emp.employeeId && ids && ids.size > 1 && selected.has(emp)) {
+      throw new BadRequestException(
+        'Ambiguous attendance for ' +
+          emp.employeeCode +
+          '. Link the employee before processing payroll.',
+      );
+    }
+    const id = emp.employeeId ?? (ids?.size === 1 ? [...ids][0] : undefined);
+    if (!id || !byId.has(id)) continue;
+    if (claimed.has(id) && (claimed.get(id) || selected.has(emp)))
+      throw new BadRequestException(
+        'Ambiguous attendance. Multiple payroll rows match the same employee.',
+      );
+    claimed.set(id, selected.has(emp));
+    matched.set(emp.employeeCode, byId.get(id)!);
+  }
+  return matched;
 }
 
 @Injectable()
@@ -173,31 +243,15 @@ export class PayrollEngineService {
     const asOfDate = `${run.periodYear}-${String(run.periodMonth).padStart(2, '0')}-01`;
 
     // ── Fetch attendance summaries (LOP/working days) ────────────────────────
-    const attendanceMap = new Map<
-      string,
-      {
-        totalDays: number;
-        effectivePresent: number;
-        lopDays: number;
-        holidays: number;
-        weekOffs: number;
-        daysOnLeave: number;
-      }
-    >();
+    let summaries: MonthlyAttendance[];
     try {
-      const summaries = await this.attendanceService.getMonthlySummary({
+      summaries = await this.attendanceService.getMonthlySummary({
         clientId: run.clientId,
         year: run.periodYear,
         month: run.periodMonth,
         branchId: run.branchId ?? undefined,
         approvedOnly: true,
       });
-      for (const s of summaries) {
-        if (s.employeeCode) {
-          attendanceMap.set(s.employeeCode, s);
-        }
-      }
-      this.logger.log(`Attendance loaded for ${attendanceMap.size} employees`);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       this.logger.error(`Attendance fetch failed: ${msg}`);
@@ -206,6 +260,7 @@ export class PayrollEngineService {
       );
     }
 
+    const attendanceMap = matchAttendance(summaries, runEmployees);
     const holidayDoubleDays = await this.loadHolidayDoubleWageDays(run);
 
     const errors: string[] = [];
@@ -312,28 +367,15 @@ export class PayrollEngineService {
 
     const asOfDate = `${run.periodYear}-${String(run.periodMonth).padStart(2, '0')}-01`;
 
-    const attendanceMap = new Map<
-      string,
-      {
-        totalDays: number;
-        effectivePresent: number;
-        lopDays: number;
-        holidays: number;
-        weekOffs: number;
-        daysOnLeave: number;
-      }
-    >();
+    let summaries: MonthlyAttendance[];
     try {
-      const summaries = await this.attendanceService.getMonthlySummary({
+      summaries = await this.attendanceService.getMonthlySummary({
         clientId: run.clientId,
         year: run.periodYear,
         month: run.periodMonth,
         branchId: run.branchId ?? undefined,
         approvedOnly: true,
       });
-      for (const s of summaries) {
-        if (s.employeeCode) attendanceMap.set(s.employeeCode, s);
-      }
     } catch {
       this.logger.error('Attendance fetch failed for specific employees');
       throw new BadRequestException(
@@ -341,6 +383,7 @@ export class PayrollEngineService {
       );
     }
 
+    const attendanceMap = matchAttendance(summaries, runEmployees, targets);
     const holidayDoubleDays = await this.loadHolidayDoubleWageDays(run);
 
     const errors: string[] = [];
@@ -1211,17 +1254,10 @@ export class PayrollEngineService {
         const monthStr = `${run.periodYear}-${String(run.periodMonth).padStart(2, '0')}`;
         const entryDate = `${monthStr}-01`;
 
-        await qr.manager
-          .createQueryBuilder()
-          .delete()
-          .from(LeaveLedgerEntity)
-          .where('employee_id = :empId', { empId: emp.employeeId })
-          .andWhere('leave_type = :lt', { lt: 'EL' })
-          .andWhere('remarks LIKE :m', { m: `%${monthStr}%` })
-          .execute();
+        await clearRunLeave(qr.manager, run, emp.employeeId, 'EL');
 
         // Look up current EL balance
-        const elBalance = await this.leaveBalanceRepo.findOne({
+        const elBalance = await qr.manager.findOne(LeaveBalanceEntity, {
           where: {
             employeeId: emp.employeeId,
             year: run.periodYear,
@@ -1230,25 +1266,21 @@ export class PayrollEngineService {
         });
         const opening = elBalance ? parseFloat(elBalance.opening) || 0 : 0;
         const priorElEntries = await qr.manager.find(LeaveLedgerEntity, {
-          where: { employeeId: emp.employeeId, leaveType: 'EL' },
+          where: {
+            employeeId: emp.employeeId,
+            clientId: run.clientId,
+            leaveType: 'EL',
+          },
         });
-        const tagRe = /(\d{4})-(\d{2})/;
         let priorAccrued = 0;
         let priorUsed = 0;
         for (const entry of priorElEntries) {
-          const m = entry.remarks?.match(tagRe);
-          let entryYear: number;
-          let entryMonth: number;
-          if (m) {
-            entryYear = Number(m[1]);
-            entryMonth = Number(m[2]);
-          } else {
-            const d = new Date(entry.entryDate as unknown as string);
-            entryYear = d.getUTCFullYear();
-            entryMonth = d.getUTCMonth() + 1;
-          }
-          if (entryYear !== run.periodYear) continue;
-          if (entryMonth >= run.periodMonth) continue;
+          // The ledger stores ISO dates. Notes may refer to another month.
+          if (
+            entry.entryDate < String(run.periodYear) + '-01-01' ||
+            entry.entryDate >= entryDate
+          )
+            continue;
           const qty = Math.abs(Number(entry.qty) || 0);
           if (entry.refType === 'EL_ACCRUAL') priorAccrued += qty;
           else if (entry.refType === 'EL_PAID_LEAVE') priorUsed += qty;
@@ -1394,6 +1426,12 @@ export class PayrollEngineService {
       values['SL_ACCRUED'] = slAccrued;
 
       if (emp.employeeId && slEnabled) {
+        const previousSl = await clearRunLeave(
+          qr.manager,
+          run,
+          emp.employeeId,
+          'SL',
+        );
         const slBalBefore = await qr.manager.findOne(LeaveBalanceEntity, {
           where: {
             employeeId: emp.employeeId,
@@ -1401,8 +1439,23 @@ export class PayrollEngineService {
             leaveType: 'SL',
           },
         });
+        // Undo this run's prior signed credit/debit before applying its new sick leave.
+        const previousNet = previousSl.reduce(
+          (sum, row) => sum + Number(row.qty),
+          0,
+        );
         const slAvailableBefore = slBalBefore
-          ? parseFloat(slBalBefore.available) || 0
+          ? Math.max(
+              0,
+              Math.round(
+                (Number(slBalBefore.opening) +
+                  Number(slBalBefore.accrued) -
+                  Number(slBalBefore.used) -
+                  Number(slBalBefore.lapsed) -
+                  previousNet) *
+                  100,
+              ) / 100,
+            )
           : 0;
 
         if (uploadedSlDays > 0 && slAvailableBefore > 0) {
@@ -1412,16 +1465,6 @@ export class PayrollEngineService {
 
         const monthStr = `${run.periodYear}-${String(run.periodMonth).padStart(2, '0')}`;
         const entryDate = `${monthStr}-01`;
-
-        // Idempotent: drop existing SL entries for this month
-        await qr.manager
-          .createQueryBuilder()
-          .delete()
-          .from(LeaveLedgerEntity)
-          .where('employee_id = :empId', { empId: emp.employeeId })
-          .andWhere('leave_type = :lt', { lt: 'SL' })
-          .andWhere('remarks LIKE :m', { m: `%${monthStr}%` })
-          .execute();
 
         if (slAccrued > 0) {
           await qr.manager.save(
