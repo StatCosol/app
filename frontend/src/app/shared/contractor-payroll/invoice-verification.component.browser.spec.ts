@@ -66,6 +66,36 @@ describe('Invoice verification browser', () => {
     };
     return { http, reload, root, button, fill, fixture };
   }
+  it('keeps correction inputs when clicking the selected invoice again', async () => {
+    const { http, root, fixture, fill } = render({ ...row, canSubmit: true, status: 'Correction' });
+    await fixture.whenStable();
+    fill('ref', 'Corrected-42');
+    fill('subtotal', '120');
+    fill('note', 'Updated invoice');
+    root.querySelector<HTMLButtonElement>('.invoice-queue-card')!.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(fixture.componentInstance.reference).toBe('Corrected-42');
+    expect(fixture.componentInstance.subtotal).toBe(120);
+    expect(fixture.componentInstance.note).toBe('Updated invoice');
+    http.verify();
+  });
+  it('does not switch to another contractor when a returned version disappears', async () => {
+    const { http, root, fixture, fill, button, reload } = render({ ...row, status: 'Submitted', canReturn: true });
+    await fixture.whenStable();
+    fill('note', 'Check wages');
+    button('Request correction').click();
+    http.expectOne(url + '/v').flush({});
+    reload({ ...row, id: 'other', contractorId: 'other', contractor: 'Other vendor', canApprove: true });
+    await fixture.whenStable();
+    expect(root.querySelector('article')).toBeNull();
+    expect(root.textContent).toContain('Select a contractor');
+    root.querySelector<HTMLButtonElement>('.invoice-queue-card')!.click();
+    fixture.detectChanges();
+    expect(root.querySelector('article')?.textContent).toContain('Other vendor');
+    expect(root.textContent).not.toContain('Invoice review saved');
+    http.verify();
+  });
   it('submits amounts, shows CRM correction and resubmits', async () => {
     const { http, reload, button, fill, root, fixture } = render({ ...row, canSubmit: true });
     await fixture.whenStable();
