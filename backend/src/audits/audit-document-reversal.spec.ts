@@ -145,10 +145,10 @@ describe('Audit approval reversal', () => {
     const h = setup();
     await h.run('branch_documents');
     expect(h.manager.query).toHaveBeenCalledWith(
-      expect.stringContaining(
-        "r.code='CLIENT' AND u.is_active=true AND u.deleted_at IS NULL",
+      expect.stringMatching(
+        /r\.code = 'CLIENT'\s+AND u\.is_active = true AND u\.deleted_at IS NULL/,
       ),
-      ['client'],
+      ['client', 'branch'],
     );
   });
 
