@@ -58,6 +58,42 @@ describe('NotificationsService', () => {
     expect(service).toBeDefined();
   });
 
+  it.each([
+    ['non-array input', 'unexpected'],
+    ['array-like object', { length: 0 }],
+    ['missing file', [null]],
+    [
+      'invalid buffer',
+      [
+        {
+          buffer: 'unexpected',
+          originalname: 'test.pdf',
+          mimetype: 'application/pdf',
+        },
+      ],
+    ],
+    [
+      'missing filename',
+      [{ buffer: Buffer.from('TEST'), mimetype: 'application/pdf' }],
+    ],
+  ] as const)('rejects %s before persisting a reply', async (_, files) => {
+    (service as any).threadsRepo.findOne.mockResolvedValue({
+      id: 'thread-1',
+      createdByUserId: 'test-user',
+    });
+    const transaction = jest.fn();
+    (service as any).dataSource.transaction = transaction;
+    await expect(
+      service.replyAsUser(
+        { id: 'test-user', roleCode: 'CLIENT' } as any,
+        'thread-1',
+        { message: 'TEST' },
+        files as unknown as Express.Multer.File[],
+      ),
+    ).rejects.toMatchObject({ status: 400 });
+    expect(transaction).not.toHaveBeenCalled();
+  });
+
   describe('a notice delivered to one named person', () => {
     const deliver = async (
       to: string,
