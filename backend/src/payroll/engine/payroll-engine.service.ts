@@ -1004,13 +1004,18 @@ export class PayrollEngineService {
         throw new BadRequestException(
           'Register the intern before processing payroll',
         );
-      // Previous engine passes also store totalDays. Only explicit day inputs
-      // establish a regular attendance override, never a cached run row.
+      // Cached totals from earlier passes are not proof of a sheet import.
+      // A single regular day override still needs current approved inputs
+      // for the other fields, including holidays, weekly offs and overtime.
+      const workedInput = values['WORKED_DAYS'];
+      const payableInput = values['PAYABLE_DAYS'];
       const attendanceUploaded =
         emp.totalDays > 0 &&
-        ((isIntern && !attendance) ||
-          values['WORKED_DAYS'] !== undefined ||
-          values['PAYABLE_DAYS'] !== undefined);
+        (isIntern
+          ? !attendance ||
+            workedInput !== undefined ||
+            payableInput !== undefined
+          : workedInput !== undefined && payableInput !== undefined);
       // True when *any* attendance signal exists for this employee. When false the engine
       // treats the employee as having no payable days (gross/net = 0) instead of silently
       // assuming a full 26-day month.
@@ -1049,25 +1054,18 @@ export class PayrollEngineService {
           values['OT_HOURS'] = (attendance as any).totalOvertimeHours ?? 0;
         }
         emp.totalDays = attendance.totalDays;
-        emp.daysPresent = attendance.effectivePresent;
+        emp.daysPresent = workedInput ?? attendance.effectivePresent;
         emp.lopDays = values['LOP_DAYS'];
         emp.ncpDays = values['NCP_DAYS'];
         emp.otHours = values['OT_HOURS'];
       } else {
-        // No attendance data — only fall back to a full month when explicit
-        // PAYABLE_DAYS / WORKED_DAYS values were supplied for this employee.
-        // Otherwise treat as zero so totals don't silently assume a full month.
-        if (attendanceProvided) {
-          emp.totalDays = daysInMonth;
-          emp.daysPresent = daysInMonth - (values['LOP_DAYS'] ?? 0);
-          emp.lopDays = values['LOP_DAYS'] ?? 0;
-          emp.ncpDays = values['NCP_DAYS'] ?? 0;
-        } else {
-          emp.totalDays = 0;
-          emp.daysPresent = 0;
-          emp.lopDays = values['LOP_DAYS'] ?? 0;
-          emp.ncpDays = values['NCP_DAYS'] ?? 0;
-        }
+        // No approved summary. A payable total alone does not establish
+        // worked days for leave accrual. Never reuse withdrawn overtime.
+        emp.totalDays = attendanceProvided ? daysInMonth : 0;
+        emp.daysPresent = workedInput ?? 0;
+        emp.lopDays = values['LOP_DAYS'] ?? 0;
+        emp.ncpDays = values['NCP_DAYS'] ?? 0;
+        emp.otHours = values['OT_HOURS'] ?? 0;
       }
 
       // Look up employee's departmentId and gradeId for structure scoping
@@ -1486,9 +1484,7 @@ export class PayrollEngineService {
         // The calendar divisor includes weekly offs. Count only approved
         // WEEK_OFF records and never accrue worked-day leave for them.
         const paidWeekOffs =
-          !isIntern && !attendanceUploaded && wageBasis === 'CALENDAR_DAYS'
-            ? values['WEEK_OFFS']
-            : 0;
+          !isIntern && wageBasis === 'CALENDAR_DAYS' ? values['WEEK_OFFS'] : 0;
         values['PAYABLE_DAYS'] =
           workedDays + holidayDays + paidLeaveDays + paidWeekOffs;
       }

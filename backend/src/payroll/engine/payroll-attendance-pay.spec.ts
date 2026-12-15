@@ -222,6 +222,77 @@ describe('Regular payroll from approved attendance', () => {
     expect(emp.grossEarnings).toBe('0');
   });
 
+  it.each(['UPLOADED', 'MANUAL_EDIT'])(
+    'preserves %s October day totals before and after approval withdrawal',
+    async (source) => {
+      const { svc, emp } = fixture({
+        month: 10,
+        present: 22,
+        holidays: 2,
+        weekOffs: 4,
+        calendar: true,
+      });
+      Object.assign(emp, {
+        totalDays: 31,
+        daysPresent: 24.5,
+        lopDays: 6.5,
+        ncpDays: 6.5,
+      });
+      svc.compValRepo.find.mockResolvedValue([
+        { componentCode: 'BASIC', amount: 31000, source },
+        { componentCode: 'WORKED_DAYS', amount: 31, source },
+        { componentCode: 'PAYABLE_DAYS', amount: 24.5, source },
+        { componentCode: 'LOP_DAYS', amount: 6.5, source },
+      ]);
+      for (let pass = 0; pass < 2; pass++) {
+        await svc.processWithEngine('run');
+        expect(emp.grossEarnings).toBe('24500');
+        expect(svc.persistComponentValues.mock.calls[pass][3]).toMatchObject({
+          WORKED_DAYS: 31,
+          PAYABLE_DAYS: 24.5,
+          LOP_DAYS: 6.5,
+        });
+        svc.attendanceService.getMonthlySummary.mockResolvedValue([]);
+      }
+    },
+  );
+
+  it('applies worked-only overrides consistently and drops approved extras on withdrawal', async () => {
+    const { svc, emp } = fixture({
+      month: 10,
+      present: 22,
+      holidays: 2,
+      weekOffs: 4,
+      calendar: true,
+    });
+    svc.compValRepo.find.mockResolvedValue([
+      { componentCode: 'BASIC', amount: 31000, source: 'UPLOADED' },
+      { componentCode: 'WORKED_DAYS', amount: 10, source: 'MANUAL_EDIT' },
+    ]);
+    for (let pass = 0; pass < 2; pass++) {
+      await svc.processWithEngine('run');
+      expect(emp.grossEarnings).toBe('16000');
+    }
+    svc.attendanceService.getMonthlySummary.mockResolvedValue([]);
+    await svc.processWithEngine('run');
+    expect(emp.grossEarnings).toBe('10000');
+    expect(emp.daysPresent).toBe(10);
+  });
+
+  it('respects payable-only input without inventing worked days or carrying withdrawn overtime', async () => {
+    const { svc, emp, values } = fixture({ present: 0 });
+    emp.otHours = 6;
+    svc.attendanceService.getMonthlySummary.mockResolvedValue([]);
+    svc.compValRepo.find.mockResolvedValue([
+      { componentCode: 'BASIC', amount: 26000, source: 'UPLOADED' },
+      { componentCode: 'PAYABLE_DAYS', amount: 12, source: 'MANUAL_EDIT' },
+    ]);
+    await svc.processWithEngine('run');
+    expect(emp.grossEarnings).toBe('12000');
+    expect(emp.otHours).toBe(0);
+    expect(values()).toMatchObject({ WORKED_DAYS: 0, EL_ACCRUED: 0 });
+  });
+
   it('does not process positive payable days with an empty resolved salary structure', async () => {
     const { svc } = fixture({ present: 26 });
     svc.compValRepo.find.mockResolvedValue([]);
