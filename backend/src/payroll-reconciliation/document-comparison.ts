@@ -43,6 +43,14 @@ const aliases: Record<string, string> = {
   net_wages: 'netSalary',
   take_home: 'netSalary',
 };
+const comparisonColumns = new Set([
+  ...Object.values(aliases),
+  'attendance_date',
+]);
+export function hasDuplicateComparisonColumns(headers: string[]): boolean {
+  const relevant = headers.filter((header) => comparisonColumns.has(header));
+  return new Set(relevant).size !== relevant.length;
+}
 export function normalizeHeader(text: string) {
   const key = text
     .trim()

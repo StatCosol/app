@@ -9,9 +9,12 @@ import * as path from 'node:path';
 import { createHash } from 'node:crypto';
 import {
   comparePayrollDocument,
+  hasDuplicateComparisonColumns,
   DocumentRow,
   normalizeHeader,
 } from './document-comparison';
+
+class DuplicatePayrollColumnsError extends Error {}
 
 @Injectable()
 export class PayrollDocumentReconciliationService {
@@ -34,7 +37,7 @@ export class PayrollDocumentReconciliationService {
       [documentId],
     );
     if (!doc) throw new Error('Document not found');
-    const baseProfile = options.ocr ? 'ocr-v1' : 'tables-v2';
+    const baseProfile = options.ocr ? 'ocr-v2' : 'tables-v3';
     const profile = /ATTENDANCE|MUSTER/i.test(doc.doc_type)
       ? baseProfile + '-attendance-v2'
       : baseProfile;
@@ -103,6 +106,8 @@ export class PayrollDocumentReconciliationService {
                     ? 'daysWorked'
                     : 'netSalary';
             if (!headers.includes(anchor)) return;
+            if (hasDuplicateComparisonColumns(headers))
+              throw new DuplicatePayrollColumnsError();
             for (const values of table.slice(headerIndex + 1)) {
               if (!values.some((v) => v.trim())) continue;
               const row = Object.fromEntries(
@@ -256,10 +261,15 @@ export class PayrollDocumentReconciliationService {
             });
             if (result.status === 'MATCHED') result.status = 'NEEDS_REVIEW';
           }
-        } catch {
-          result = review(
-            'Document extraction could not finish (unreadable file, busy processor or processing limit). Retry comparison or review the original file manually',
-          );
+        } catch (error) {
+          result =
+            error instanceof DuplicatePayrollColumnsError
+              ? review(
+                  'Duplicate payroll columns found. Check the original document and provide one column per payroll field before comparing again.',
+                )
+              : review(
+                  'Document extraction could not finish (unreadable file, busy processor or processing limit). Retry comparison or review the original file manually',
+                );
         }
     }
     const [latestPayroll] = await this.db.query(
