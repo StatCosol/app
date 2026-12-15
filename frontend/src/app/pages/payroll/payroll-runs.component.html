@@ -1021,7 +1021,7 @@
                           <div class="muted">{{ row.esic || '-' }}</div>
                         </td>
                         <td class="num">{{ row.totalDays | number: '1.0-1' }}</td>
-                        <td class="num">{{ row.daysPresent | number: '1.0-1' }}</td>
+                        <td class="num">{{ payableDaysFor(row) | number: '1.0-2' }}</td>
                         <td class="num">{{ row.lopDays | number: '1.0-1' }}</td>
                         <td class="num">{{ row.otHours | number: '1.0-1' }}</td>
                         <td class="num">
@@ -1103,7 +1103,7 @@
                                           <td>Payable Days</td>
                                           <td class="num">
                                             {{
-                                              rawComponent(row, 'PAYABLE_DAYS') | number: '1.0-2'
+                                              payableDaysFor(row) | number: '1.0-2'
                                             }}
                                           </td>
                                         </tr>

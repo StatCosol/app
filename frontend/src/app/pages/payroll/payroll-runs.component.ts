@@ -1861,7 +1861,7 @@ export class PayrollRunsComponent implements OnInit, OnDestroy {
         row.uan ?? '',
         row.esic ?? '',
         row.totalDays,
-        row.daysPresent,
+        this.payableDaysFor(row),
         row.lopDays,
         row.otHours,
         money(this.componentValue(row, 'OT_AMOUNT')),
@@ -2070,14 +2070,18 @@ export class PayrollRunsComponent implements OnInit, OnDestroy {
   }
 
   // ── Inline per-employee edit ────────────────────────────────────
+  payableDaysFor(row: RunEmployeeRow): number {
+    return Number(row.components?.['PAYABLE_DAYS'] ?? row.daysPresent ?? 0);
+  }
+
   startEditEmployee(row: RunEmployeeRow): void {
     if (!this.canChangePayrollInputs()) return;
     this.editingRunId = this.selectedRun!.id;
     this.editingEmpCode = row.empCode;
     this.editEmpForm = {
-      workingDays: Number(row.daysPresent || 0),
-      payableDays: Number(row.daysPresent || 0),
-      otHours: 0,
+      workingDays: Number(row.components?.['WORKED_DAYS'] ?? row.daysPresent ?? 0),
+      payableDays: this.payableDaysFor(row),
+      otHours: Number(row.components?.['OT_HOURS'] ?? row.otHours ?? 0),
       otherEarnings: Number(row.components?.['OTHER_EARNINGS'] || 0),
       arrearAttBonus: Number(row.components?.['ARREAR_ATT_BONUS'] || 0),
       otherDeductions: Number(row.components?.['OTHER_DEDUCTIONS'] || 0),
@@ -2233,7 +2237,11 @@ export class PayrollRunsComponent implements OnInit, OnDestroy {
     if (this.editingRunId !== this.selectedRun.id || this.editingEmpCode !== row.empCode) return;
     const runId = this.selectedRun.id;
     const f = this.editEmpForm;
-    if (f.payableDays > f.workingDays) {
+    // Existing paid holidays or leave can make paid days exceed worked days.
+    // Keep the original guard for edits to either day input.
+    const unchangedDays = f.workingDays === Number(row.components?.['WORKED_DAYS'] ?? row.daysPresent ?? 0)
+      && f.payableDays === this.payableDaysFor(row);
+    if (!unchangedDays && f.payableDays > f.workingDays) {
       this.toast.warning('Payable days cannot exceed working days.');
       return;
     }
@@ -2242,11 +2250,7 @@ export class PayrollRunsComponent implements OnInit, OnDestroy {
       .post<any>(
         `/api/v1/payroll/runs/${runId}/employees/${encodeURIComponent(row.empCode)}/edit-inputs`,
         {
-          // workingDays from the form represents this employee's payable
-          // working days for the month; the engine derives LOP from
-          // (run-level total days - payableDays). We send the same value as
-          // workedDays (CSV "Working Days" column) since that's what the
-          // engine pro-rates against.
+          // Paid leave and weekly offs can make these totals differ.
           workedDays: f.workingDays,
           payableDays: f.payableDays,
           otHours: f.otHours || 0,
