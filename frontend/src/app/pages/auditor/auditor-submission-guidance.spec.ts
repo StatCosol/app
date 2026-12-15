@@ -22,6 +22,13 @@ describe('Auditor submission guidance', () => {
     const c = workspace(); c.reportStage = stage;
     expect(c.currentFocus.title).toBe('Prepare and submit the audit report'); expect(c.currentFocus.tab).toBe('submit');
   });
+  it('lets an audit in correction continue once nothing is left to correct', () => {
+    const c = workspace(); c.audit = { status: 'CORRECTION_PENDING' };
+    expect(c.nextStatusActions).toEqual([{ label: 'Continue Fieldwork', status: 'IN_PROGRESS' }]);
+    c.nonCompliances = [{ status: 'NC_RAISED' }]; expect(c.nextStatusActions).toEqual([]);
+    c.nonCompliances = [{ status: 'ACCEPTED' }]; c.checklistItems = [{ status: 'NON_COMPLIED' }]; expect(c.nextStatusActions).toEqual([]);
+    c.checklistItems = [{ status: 'COMPLIED' }]; c.documentsError = 'Could not load'; expect(c.nextStatusActions).toEqual([]);
+  });
   it('distinguishes CRM review, hold, and approval', () => {
     const c = workspace(); c.reportStage = 'FINAL'; c.reportStatus = 'SUBMITTED';
     expect(c.currentFocus.title).toBe('Awaiting CRM report approval');

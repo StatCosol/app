@@ -972,6 +972,8 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
         },
       ];
     }
+    if (status === 'CORRECTION_PENDING' && this.nothingLeftToCorrect)
+      return [{ label: 'Continue Fieldwork', status: 'IN_PROGRESS' }];
     if (status === 'SUBMITTED') {
       const reason = this.actionGuardReason('CLOSED');
       return [
@@ -1050,8 +1052,10 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
       .pipe(takeUntil(this.scopeChanged$), takeUntil(this.destroy$), finalize(() => { this.busy = false; this.cdr.markForCheck(); }))
       .subscribe({
         next: (res: any) => {
-          const n = res?.publishedNcCount ?? res?.counts?.total ?? 0;
-          this.toast.success(`Preliminary findings published. ${n} NC(s) sent to vendor with a ${days}-day closure window.`);
+          const n = Number(res?.ncsPublished ?? 0);
+          this.toast.success(n
+            ? `Preliminary findings published. ${n} NC(s) sent to vendor with a ${days}-day closure window.`
+            : 'Preliminary result published with no open findings. Continue the audit and submit it when complete.');
           this.showPreliminaryDialog = false;
           this.refreshCockpit();
         },
@@ -1497,6 +1501,15 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
     return this.auditDocuments.filter(
       (d) => !['APPROVED', 'REJECTED', 'NOT_APPLICABLE'].includes(d.status),
     ).length;
+  }
+
+  /** In correction, yet no finding or checkpoint is waiting on anyone. */
+  get nothingLeftToCorrect(): boolean {
+    return (
+      !this.loadingDocs && !this.documentsError && !this.loadingChecklist && !this.checklistError &&
+      this.unresolvedCorrectionCount === 0 &&
+      !this.checklistItems.some((item) => item.status === 'NON_COMPLIED')
+    );
   }
 
   get unresolvedCorrectionCount(): number {

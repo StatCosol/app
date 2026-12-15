@@ -691,7 +691,11 @@
             <span class="text-sm font-semibold text-amber-600">Corrections Pending</span>
           </div>
           <p class="text-[13px] text-gray-600 mb-2.5">
-            Rejection notices have been sent. Go to the <strong>Review Corrections</strong> tab to check corrected uploads once the stakeholder responds.
+            @if (nothingLeftToCorrect) {
+              Nothing is waiting for correction. Choose <strong>Continue Fieldwork</strong> in Overview, then submit the audit.
+            } @else {
+              Rejection notices have been sent. Go to the <strong>Review Corrections</strong> tab to check corrected uploads once the stakeholder responds.
+            }
           </p>
         </div>
 }
