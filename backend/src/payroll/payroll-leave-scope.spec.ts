@@ -1,3 +1,4 @@
+import { PayrollRunsService } from './payroll-runs.service';
 import { clearRunLeave } from './payroll-leave-scope';
 import { PayrollProcessingService } from './payroll-processing.service';
 import { LeaveLedgerEntity } from '../ess/entities/leave-ledger.entity';
@@ -71,5 +72,68 @@ describe('Payroll leave replacement', () => {
     ).rejects.toThrow('SL write failed');
     expect(pending).toEqual(['EL', 'SL']);
     expect(committed).toEqual([]);
+  });
+});
+
+describe('Deleting a payroll run with leave', () => {
+  function fixture(status = 'DRAFT') {
+    const run = {
+      id: 'run',
+      clientId: 'client',
+      periodYear: 2026,
+      periodMonth: 11,
+      status,
+    };
+    const manager = {
+      findOne: jest.fn().mockResolvedValue(run),
+      query: jest.fn().mockResolvedValueOnce([{ employee_id: 'emp' }]),
+      delete: jest.fn(),
+    };
+    const service: any = Object.assign(
+      Object.create(PayrollRunsService.prototype),
+      {
+        scope: { assertPayrollAccessToClient: jest.fn() },
+        runRepo: {
+          findOne: async () => ({ ...run, status: 'DRAFT' }),
+          manager: { transaction: (fn: any) => fn(manager) },
+        },
+      },
+    );
+    return {
+      manager,
+      remove: () =>
+        service.deleteDraftPayrollRun(
+          { id: 'user', roleCode: 'PAYROLL' },
+          run.id,
+        ),
+    };
+  }
+  it.each(['SUBMITTED', 'APPROVED'])(
+    'rechecks %s under the run lock before touching leave',
+    async (status) => {
+      const { manager, remove } = fixture(status);
+      await expect(remove()).rejects.toThrow('locked');
+      expect(manager.query).not.toHaveBeenCalled();
+      expect(manager.delete).not.toHaveBeenCalled();
+    },
+  );
+  it('reverses only the run-owned leave inside the deletion transaction', async () => {
+    const { manager, remove } = fixture();
+    await remove();
+    expect(manager.query).toHaveBeenCalledWith(
+      expect.stringContaining('UPDATE leave_balances'),
+      ['client', 'run', 2026, 11],
+    );
+    expect(manager.query.mock.invocationCallOrder[2]).toBeLessThan(
+      manager.delete.mock.invocationCallOrder[0],
+    );
+  });
+  it('aborts deletion on leave reversal failure', async () => {
+    const { manager, remove } = fixture();
+    manager.query
+      .mockResolvedValueOnce([])
+      .mockRejectedValueOnce(new Error('balance write failed'));
+    await expect(remove()).rejects.toThrow('balance write failed');
+    expect(manager.delete).not.toHaveBeenCalled();
   });
 });

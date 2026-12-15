@@ -1,4 +1,4 @@
-import { clearRunLeave } from './payroll-leave-scope';
+import { clearRunLeave, removeDeletedRunLeave } from './payroll-leave-scope';
 import {
   BadRequestException,
   ForbiddenException,
@@ -264,14 +264,19 @@ export class PayrollRunsService {
 
     await this.scope.assertPayrollAccessToClient(user, run.clientId);
 
-    const status = String(run.status || '').toUpperCase();
-    if (status === 'APPROVED' || status === 'SUBMITTED') {
-      throw new BadRequestException(
-        `Cannot delete run in "${status}" state. Submitted and approved runs are locked.`,
-      );
-    }
-
     await this.runRepo.manager.transaction(async (manager) => {
+      const current = await manager.findOne(PayrollRunEntity, {
+        where: { id: runId, clientId: run.clientId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!current) throw new BadRequestException('Payroll run not found');
+      const status = String(current.status || '').toUpperCase();
+      if (!['DRAFT', 'PROCESSED', 'REJECTED', 'IN_PROGRESS'].includes(status)) {
+        throw new BadRequestException(
+          `Cannot delete run in "${status}" state. Submitted and approved runs are locked.`,
+        );
+      }
+      await removeDeletedRunLeave(manager, current);
       await manager.delete(PayrollRunComponentValueEntity, { runId });
       await manager.delete(PayrollRunItemEntity, { runId });
       await manager.delete(PayrollPayslipArchiveEntity, { runId });
