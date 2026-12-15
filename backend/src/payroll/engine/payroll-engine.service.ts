@@ -1068,6 +1068,19 @@ export class PayrollEngineService {
         emp.otHours = values['OT_HOURS'] ?? 0;
       }
 
+      // A corrected period total is independent of the attendance source.
+      // Apply it after attendance resolution so it cannot establish worked or paid days.
+      if (
+        !isIntern &&
+        uploadedRows.some(
+          (row) =>
+            row.componentCode === 'TOTAL_DAYS' &&
+            String(row.source) === 'MANUAL_EDIT',
+        )
+      ) {
+        emp.totalDays = values['TOTAL_DAYS'];
+      }
+
       // Look up employee's departmentId and gradeId for structure scoping
       let departmentId: string | null = null;
       let gradeId: string | null = null;

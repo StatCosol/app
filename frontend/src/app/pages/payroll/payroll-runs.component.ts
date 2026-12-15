@@ -2250,9 +2250,13 @@ export class PayrollRunsComponent implements OnInit, OnDestroy {
         `/api/v1/payroll/runs/${runId}/employees/${encodeURIComponent(row.empCode)}/edit-inputs`,
         {
           // Paid leave and weekly offs can make these totals differ.
-          workedDays: f.workingDays,
-          payableDays: f.payableDays,
-          otHours: f.otHours || 0,
+          ...(f.workingDays !== Number(row.components?.['WORKED_DAYS'] ?? row.daysPresent ?? 0) ||
+            f.payableDays !== this.payableDaysFor(row)
+            ? { workedDays: f.workingDays, payableDays: f.payableDays }
+            : {}),
+          ...((f.otHours || 0) !== Number(row.components?.['OT_HOURS'] ?? row.otHours ?? 0)
+            ? { otHours: f.otHours || 0 }
+            : {}),
           otherEarnings: f.otherEarnings || 0,
           arrearAttBonus: f.arrearAttBonus || 0,
           otherDeductions: f.otherDeductions || 0,

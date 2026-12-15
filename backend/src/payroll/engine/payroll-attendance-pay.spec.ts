@@ -257,6 +257,28 @@ describe('Regular payroll from approved attendance', () => {
     },
   );
 
+  it('retains a total-only correction during employee and full reprocessing without inventing attendance', async () => {
+    const { svc, emp, values } = fixture({ present: 20, holidays: 2 });
+    emp.totalDays = 29;
+    svc.compValRepo.find.mockResolvedValue([
+      { componentCode: 'BASIC', amount: 26000, source: 'UPLOADED' },
+      { componentCode: 'TOTAL_DAYS', amount: '29', source: 'MANUAL_EDIT' },
+      { componentCode: 'LOP_DAYS', amount: '7', source: 'MANUAL_EDIT' },
+    ]);
+    await svc.processSpecificEmployees('run', ['E001']);
+    expect(emp.totalDays).toBe(29);
+    expect(values()).toMatchObject({
+      WORKED_DAYS: 20,
+      PAYABLE_DAYS: 22,
+      TOTAL_DAYS: 29,
+    });
+    svc.attendanceService.getMonthlySummary.mockResolvedValue([]);
+    await svc.processWithEngine('run');
+    expect(emp.totalDays).toBe(29);
+    expect(emp.daysPresent).toBe(0);
+    expect(emp.grossEarnings).toBe('0');
+  });
+
   it('applies worked-only overrides consistently and drops approved extras on withdrawal', async () => {
     const { svc, emp } = fixture({
       month: 10,
