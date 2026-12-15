@@ -6,7 +6,9 @@
     </ui-page-header>
   }
 
-  <app-smart-upload [branchId]="branchId || null" (filed)="load()"></app-smart-upload>
+  <app-branch-picker [branchId]="branchId" [disabled]="loading || uploading || markingNa || smart.busy" (branchIdChange)="changeBranch($event)"></app-branch-picker>
+
+  <app-smart-upload #smart [branchId]="branchId || null" (filed)="load()"></app-smart-upload>
 
   <div class="toolbar">
     <div class="toolbar-group">
