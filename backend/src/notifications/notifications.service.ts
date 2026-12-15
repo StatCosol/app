@@ -619,6 +619,8 @@ export class NotificationsService {
       throw new BadRequestException(
         'Upload the attachment using the file field',
       );
+    if (!Array.isArray(files))
+      throw new BadRequestException('Invalid attachment list');
     if (files.length > 5)
       throw new BadRequestException('At most five attachments are allowed');
     const allowed = new Set([
@@ -630,7 +632,8 @@ export class NotificationsService {
     ]);
     for (const file of files) {
       if (
-        !file.buffer ||
+        !Buffer.isBuffer(file?.buffer) ||
+        typeof file.originalname !== 'string' ||
         file.buffer.length > 10 * 1024 * 1024 ||
         !allowed.has(file.mimetype)
       )
