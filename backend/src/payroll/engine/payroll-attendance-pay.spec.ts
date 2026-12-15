@@ -16,6 +16,8 @@ describe('Regular payroll from approved attendance', () => {
   function fixture(opts: {
     present: number;
     holidays?: number;
+    calendar?: boolean;
+    weekOffs?: number;
     month?: number;
     basic?: number;
     esi?: boolean;
@@ -81,7 +83,7 @@ describe('Regular payroll from approved attendance', () => {
       runEmpRepo: { find: jest.fn().mockResolvedValue([emp]) },
       setupRepo: {
         findOne: jest.fn().mockResolvedValue({
-          wageBasisDays: 'FIXED_26',
+          wageBasisDays: opts.calendar ? 'CALENDAR_DAYS' : 'FIXED_26',
           pfEnabled: false,
           esiEnabled: !!opts.esi,
           esiWageCeiling: 21000,
@@ -123,9 +125,12 @@ describe('Regular payroll from approved attendance', () => {
             employeeCode: 'E001',
             totalDays: 31,
             effectivePresent: opts.present,
-            lopDays: Math.max(0, 31 - opts.present - (opts.holidays ?? 0)),
+            lopDays: Math.max(
+              0,
+              31 - opts.present - (opts.holidays ?? 0) - (opts.weekOffs ?? 0),
+            ),
             holidays: opts.holidays ?? 0,
-            weekOffs: 0,
+            weekOffs: opts.weekOffs ?? 0,
             daysOnLeave: 0,
           },
         ]),
@@ -155,6 +160,64 @@ describe('Regular payroll from approved attendance', () => {
     const { svc, emp, values } = fixture({ present: 0 });
     expect((await svc.processWithEngine('run')).status).toBe('PROCESSED');
     expect(values().WORKED_DAYS).toBe(0);
+    expect(values().PAYABLE_DAYS).toBe(0);
+    expect(emp.grossEarnings).toBe('0');
+  });
+
+  it('keeps zero days on a second processing pass', async () => {
+    const { svc, emp } = fixture({ present: 0 });
+    for (let pass = 0; pass < 2; pass++) {
+      expect((await svc.processWithEngine('run')).processed).toBe(1);
+      expect(emp.grossEarnings).toBe('0');
+      expect(svc.persistComponentValues.mock.calls[pass][3].WORKED_DAYS).toBe(
+        0,
+      );
+    }
+  });
+
+  it('refreshes approved days on rerun and drops stale pay if the summary disappears', async () => {
+    const { svc, emp } = fixture({ present: 11 });
+    await svc.processWithEngine('run');
+    emp.totalDays = 31;
+    emp.daysPresent = 9;
+    await svc.processWithEngine('run');
+    expect(emp.grossEarnings).toBe('11000');
+    svc.attendanceService.getMonthlySummary.mockResolvedValue([]);
+    await svc.processWithEngine('run');
+    expect(emp.grossEarnings).toBe('0');
+    expect(emp.daysPresent).toBe(0);
+  });
+
+  it.each([true, false])(
+    'uses approved weekly offs only on calendar basis (%s)',
+    async (calendar) => {
+      const { svc, values } = fixture({
+        present: 19,
+        weekOffs: 4,
+        holidays: 1,
+        calendar,
+      });
+      await svc.processWithEngine('run');
+      expect(values().WORKED_DAYS).toBe(19);
+      expect(values().PAYABLE_DAYS).toBe(calendar ? 24 : 20);
+      expect(values().EL_ACCRUED).toBe(0.95);
+    },
+  );
+
+  it('respects explicitly supplied zero days over the approved calendar', async () => {
+    const { svc, emp, values } = fixture({
+      present: 20,
+      weekOffs: 4,
+      holidays: 1,
+      calendar: true,
+    });
+    emp.totalDays = 31;
+    svc.compValRepo.find.mockResolvedValue([
+      { componentCode: 'BASIC', amount: 26000 },
+      { componentCode: 'WORKED_DAYS', amount: 0 },
+      { componentCode: 'PAYABLE_DAYS', amount: 0 },
+    ]);
+    await svc.processWithEngine('run');
     expect(values().PAYABLE_DAYS).toBe(0);
     expect(emp.grossEarnings).toBe('0');
   });

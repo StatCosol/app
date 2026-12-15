@@ -1004,10 +1004,11 @@ export class PayrollEngineService {
         throw new BadRequestException(
           'Register the intern before processing payroll',
         );
+      // Previous engine passes also store totalDays. Only explicit day inputs
+      // establish a regular attendance override, never a cached run row.
       const attendanceUploaded =
         emp.totalDays > 0 &&
-        (!isIntern ||
-          !attendance ||
+        ((isIntern && !attendance) ||
           values['WORKED_DAYS'] !== undefined ||
           values['PAYABLE_DAYS'] !== undefined);
       // True when *any* attendance signal exists for this employee. When false the engine
@@ -1163,15 +1164,9 @@ export class PayrollEngineService {
       const WORKING_DAYS_IN_MONTH =
         wageBasis === 'CALENDAR_DAYS' ? calendarDaysInMonth : 26;
       if (values['WORKED_DAYS'] === undefined) {
-        // No attendance uploaded for this employee → 0, NOT a full month.
-        // Attendance from the system is authoritative even when it is 0 days
-        // present: `daysPresent || 26` turned an all-absent month into a full
-        // month. The full-month fallback is kept only for a sheet upload that
-        // carried no days-present figure at all.
+        // Zero days must remain zero even when reprocessing a previous run.
         values['WORKED_DAYS'] = attendanceProvided
-          ? isIntern || !attendanceUploaded
-            ? Number(emp.daysPresent ?? 0)
-            : emp.daysPresent || WORKING_DAYS_IN_MONTH
+          ? Number(emp.daysPresent ?? 0)
           : 0;
       }
       if (values['PAYABLE_DAYS'] === undefined && !attendanceProvided) {
@@ -1488,8 +1483,14 @@ export class PayrollEngineService {
       values['SL_BALANCE'] = slBalanceAfter;
 
       if (values['PAYABLE_DAYS'] === undefined) {
-        // Payable = worked days + holidays + paid leave from EL balance
-        values['PAYABLE_DAYS'] = workedDays + holidayDays + paidLeaveDays;
+        // The calendar divisor includes weekly offs. Count only approved
+        // WEEK_OFF records and never accrue worked-day leave for them.
+        const paidWeekOffs =
+          !isIntern && !attendanceUploaded && wageBasis === 'CALENDAR_DAYS'
+            ? values['WEEK_OFFS']
+            : 0;
+        values['PAYABLE_DAYS'] =
+          workedDays + holidayDays + paidLeaveDays + paidWeekOffs;
       }
 
       // The state this employee works in, read once here and used for both
