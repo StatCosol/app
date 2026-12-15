@@ -233,7 +233,11 @@ export class PayrollReportsService {
 
     const qb = this.runEmpRepo
       .createQueryBuilder('re')
-      .innerJoin(PayrollRunEntity, 'r', 'r.id = re.runId')
+      .innerJoin(
+        PayrollRunEntity,
+        'r',
+        'r.id = re.runId AND r.clientId = re.clientId',
+      )
       .select([
         're.employeeCode',
         're.employeeName',
@@ -241,13 +245,39 @@ export class PayrollReportsService {
         're.grossEarnings',
         're.netPay',
         're.totalDays',
-        're.daysPresent',
         're.lopDays',
         're.otHours',
         'r.periodYear',
         'r.periodMonth',
         'r.status',
       ])
+      // Approved attendance is a current view. Never infer presence from pay,
+      // or call loss of pay an absence. Keep the payroll snapshot separate.
+      .addSelect(
+        `(SELECT json_build_object(
+          'records', count(*),
+          'present', count(*) FILTER (WHERE a.status='PRESENT') +
+                     0.5 * count(*) FILTER (WHERE a.status='HALF_DAY'),
+          'absent', count(*) FILTER (WHERE a.status='ABSENT'),
+          'leave', count(*) FILTER (WHERE a.status='ON_LEAVE'),
+          'holidays', count(*) FILTER (WHERE a.status='HOLIDAY'),
+          'weeklyOffs', count(*) FILTER (WHERE a.status='WEEK_OFF')
+        ) FROM attendance_records a
+          WHERE a.client_id = re.client_id AND a.employee_id = re.employee_id
+            AND a.branch_id IS NOT DISTINCT FROM COALESCE(re.branch_id, r.branch_id)
+            AND (r.branch_id IS NULL OR a.branch_id = r.branch_id)
+            AND a.approval_status = 'APPROVED'
+            AND a.date >= make_date(r.period_year, r.period_month, 1)
+            AND a.date < make_date(r.period_year, r.period_month, 1) + INTERVAL '1 month')`,
+        'attendance',
+      )
+      .addSelect(
+        `(SELECT json_object_agg(v.component_code, json_build_object('amount', v.amount, 'source', v.source))
+          FROM payroll_run_component_values v
+          WHERE v.run_employee_id = re.id AND v.run_id = r.id
+            AND v.component_code IN ('PAYABLE_DAYS', 'WORKED_DAYS', 'EL_PAID_LEAVE_DAYS'))`,
+        'payroll_days',
+      )
       .andWhere('r.status IN (:...reportableStatuses)', {
         reportableStatuses: REPORTABLE_RUN_STATUSES,
       });
@@ -259,11 +289,10 @@ export class PayrollReportsService {
     const raws = await qb.getRawMany();
 
     const header =
-      'S.No,Employee Code,Employee Name,Designation,Period,Days Present,Days Absent,Overtime Hours,Gross Pay,Net Pay';
+      'S.No,Employee Code,Employee Name,Designation,Period,Days Present,Days Absent,Overtime Hours,Gross Pay,Net Pay,Days on Leave,Holidays,Weekly Offs,Approved Attendance Date Count,Payroll Payable Days,Loss of Pay Days,Payroll Working Days,Payroll EL Days,Payable Days Source';
     const rows = raws.map((r, i) => {
       const period = `${r.r_period_year}-${String(r.r_period_month).padStart(2, '0')}`;
-      const daysPresent = Number(r.re_days_present) || 0;
-      const daysAbsent = Number(r.re_lop_days) || 0;
+      const attendance = r.attendance?.records ? r.attendance : null;
       const overtimeHours = Number(r.re_ot_hours) || 0;
       return [
         i + 1,
@@ -271,11 +300,20 @@ export class PayrollReportsService {
         formatCsvCell(r.re_employee_name),
         formatCsvCell(r.re_designation || ''),
         period,
-        daysPresent,
-        daysAbsent,
+        attendance?.present ?? 'Unavailable',
+        attendance?.absent ?? 'Unavailable',
         overtimeHours,
         r.re_gross_earnings || 0,
         r.re_net_pay || 0,
+        attendance?.leave ?? 'Unavailable',
+        attendance?.holidays ?? 'Unavailable',
+        attendance?.weeklyOffs ?? 'Unavailable',
+        attendance?.records ?? 0,
+        r.payroll_days?.PAYABLE_DAYS?.amount ?? 'Unavailable',
+        r.re_lop_days ?? 'Unavailable',
+        r.payroll_days?.WORKED_DAYS?.amount ?? 'Unavailable',
+        r.payroll_days?.EL_PAID_LEAVE_DAYS?.amount ?? 'Unavailable',
+        formatCsvCell(r.payroll_days?.PAYABLE_DAYS?.source ?? 'Unavailable'),
       ].join(',');
     });
 
