@@ -89,6 +89,62 @@ describe('PDF coverage and OCR checks', () => {
     service = new PayrollDocumentReconciliationService({ query } as any);
     (runLocalOcr as jest.Mock).mockResolvedValue([page]);
   });
+  it.each([
+    ['2026-09-01', '', '0', 'NEEDS_REVIEW'],
+    ['2026-09-01', '  ', '0', 'NEEDS_REVIEW'],
+    ['2026-09-01', '0', '', 'NEEDS_REVIEW'],
+    ['', '0', '0', 'NEEDS_REVIEW'],
+    ['2026-09-01', '0', '0', 'MATCHED'],
+    ['2026-09-01', '0.5', '0', 'MATCHED'],
+    ['2026-09-01', '1', '0', 'NC'],
+  ])(
+    'checks attendance date %j, days %j and OT %j as %s',
+    async (date, days, ot, expected) => {
+      parser.getTable.mockResolvedValue({
+        pages: [
+          {
+            num: 1,
+            tables: [
+              [
+                ['Employee code', 'Attendance date', 'Days worked', 'OT hours'],
+                ['G001', date, days, ot],
+                ['G001', '2026-09-02', '1', '0'],
+              ],
+            ],
+          },
+        ],
+      });
+      query.mockImplementation(async (sql: string) => {
+        if (sql.startsWith('SELECT * FROM contractor_documents'))
+          return [
+            {
+              id: 'doc',
+              file_name: 'a.pdf',
+              file_path: 'a.pdf',
+              doc_type: 'ATTENDANCE',
+              doc_month: '2026-09',
+            },
+          ];
+        if (sql.startsWith('SELECT * FROM contractor_payroll_versions'))
+          return [
+            {
+              id: 'v',
+              rows_snapshot: [
+                {
+                  employeeCode: 'G001',
+                  daysWorked: days === '0.5' ? 1.5 : 1,
+                  calculationSnapshot: { overtimeHours: 0 },
+                },
+              ],
+            },
+          ];
+        return [];
+      });
+      const result = await service.check('doc');
+      expect(result.status).toBe(expected);
+      expect(result.checkProfile).toBe('tables-v2-attendance-v2');
+    },
+  );
   it('recognizes plain PF documents and records the new table check profile', async () => {
     expect((await service.check('doc')).status).toBe('MATCHED');
     expect(
