@@ -25,7 +25,7 @@ describe('Audit correction recipient routing', () => {
         return [{ status: 'DRAFT', held_at: null }];
       if (sql.includes('FROM users'))
         return recipient ? [{ id: 'client-user' }] : [];
-      if (sql.includes('SELECT audit_id')) return [doc];
+      if (/SELECT (audit_id, )?client_id/.test(sql)) return [doc];
       if (sql.includes(' AS name')) return [{ name: 'Evidence.pdf' }];
       return [];
     });

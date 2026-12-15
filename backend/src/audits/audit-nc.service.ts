@@ -109,14 +109,6 @@ export class AuditNcService {
       throw new ForbiddenException('You do not have access to this audit');
     }
 
-    if (!audit.preliminaryPublishedAt) {
-      return {
-        auditId,
-        publishedAt: null,
-        message: 'Preliminary findings have not been published yet.',
-        items: [],
-      };
-    }
     if (audit.status === 'CANCELLED') {
       return {
         auditId,
@@ -131,11 +123,26 @@ export class AuditNcService {
       where: { auditId },
       order: { createdAt: 'DESC' },
     });
+    // Each finding carries its own publication date: submitting a statutory
+    // checklist sends its findings without a separate preliminary publication.
     const visible = ncs.filter((n) => !!n.publishedAt);
+    if (!visible.length && !audit.preliminaryPublishedAt) {
+      return {
+        auditId,
+        publishedAt: null,
+        message: 'Preliminary findings have not been published yet.',
+        items: [],
+      };
+    }
     const todayStr = operationalDate();
     return {
       auditId,
-      publishedAt: audit.preliminaryPublishedAt,
+      publishedAt:
+        audit.preliminaryPublishedAt ||
+        visible.reduce(
+          (first, n) => (n.publishedAt! < first ? n.publishedAt! : first),
+          visible[0].publishedAt!,
+        ),
       vendorWindowDays: audit.vendorWindowDays,
       counts: {
         total: visible.length,
@@ -569,10 +576,11 @@ export class AuditNcService {
     const result = await this.dataSource.transaction(async (manager) => {
       const { nc, audit } = await this.lockNcForUpdate(manager, ncId);
       const actorId = user.userId || user.id;
+      // The request names one person, but any user of that branch may answer it:
+      // the named one can be on leave, or no longer mapped to the branch.
       let isBranchFallback =
         !!actorId &&
-        !nc.requestedToUserId &&
-        nc.requestedToRole === 'BRANCH' &&
+        ['BRANCH', 'CLIENT'].includes(nc.requestedToRole || '') &&
         user.roleCode === 'CLIENT' &&
         user.clientId === audit.clientId;
       if (isBranchFallback) {

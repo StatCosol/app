@@ -5,6 +5,7 @@ import { IconComponent } from '../../../shared/ui/icon/icon.component';
 import { Component, ChangeDetectorRef, OnDestroy, ChangeDetectionStrategy } from '@angular/core';
 
 import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import { Subject, Subscription } from 'rxjs';
 import { finalize, takeUntil, timeout } from 'rxjs/operators';
 import { ClientAuditsService } from '../../../core/client-audits.service';
@@ -14,7 +15,7 @@ import { PageHeaderComponent, DataTableComponent, TableCellDirective, TableColum
 @Component({
   standalone: true,
   selector: 'app-client-audits',
-  imports: [AuditFieldworkComponent, AuditFilePreviewComponent, TableCellDirective, IconComponent, FormsModule, PageHeaderComponent, DataTableComponent, FormSelectComponent, StatusBadgeComponent, FilterBarComponent],
+  imports: [RouterLink, AuditFieldworkComponent, AuditFilePreviewComponent, TableCellDirective, IconComponent, FormsModule, PageHeaderComponent, DataTableComponent, FormSelectComponent, StatusBadgeComponent, FilterBarComponent],
   templateUrl: './client-audits.component.html',
   changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['../shared/client-theme.scss', './client-audits.component.scss'],
@@ -81,6 +82,14 @@ export class ClientAuditsComponent implements OnDestroy {
   ];
 
   constructor(private api: ClientAuditsService, private cdr: ChangeDetectorRef) {}
+
+  /** BranchDesk shows this same page; corrections are uploaded by the branch. */
+  awaitsCorrection(audit: { status?: string }): boolean {
+    return (
+      window.location.pathname.includes('/branch/') &&
+      ['CORRECTION_PENDING', 'REVERIFICATION_PENDING'].includes(audit?.status || '')
+    );
+  }
 
   ngOnInit() {
     this.loadAudits();
