@@ -65,6 +65,75 @@ export interface ProcessResult {
   errors: string[];
 }
 
+type MonthlyAttendance = Awaited<
+  ReturnType<AttendanceService['getMonthlySummary']>
+>[number];
+
+// Attendance is grouped by both ID and historical code. One employee can
+// therefore have multiple disjoint summaries when their code changes.
+function matchAttendance(
+  rows: MonthlyAttendance[],
+  employees: PayrollRunEmployeeEntity[],
+  targets = employees,
+) {
+  const byId = new Map<string, MonthlyAttendance>();
+  const idsByCode = new Map<string, Set<string>>();
+  for (const row of rows) {
+    if (!row.employeeId)
+      throw new BadRequestException('Attendance is missing an employee ID.');
+    const ids = idsByCode.get(row.employeeCode) ?? new Set<string>();
+    ids.add(row.employeeId);
+    idsByCode.set(row.employeeCode, ids);
+    const prior = byId.get(row.employeeId);
+    if (!prior) {
+      byId.set(row.employeeId, { ...row });
+      continue;
+    }
+    for (const key of [
+      'daysPresent',
+      'halfDays',
+      'daysAbsent',
+      'daysOnLeave',
+      'holidays',
+      'weekOffs',
+      'effectivePresent',
+      'totalOvertimeHours',
+    ] as const) {
+      prior[key] = (prior[key] ?? 0) + (row[key] ?? 0);
+    }
+    prior.lopDays = Math.max(
+      0,
+      prior.totalDays -
+        prior.effectivePresent -
+        prior.holidays -
+        prior.weekOffs -
+        prior.daysOnLeave,
+    );
+  }
+  const matched = new Map<string, MonthlyAttendance>();
+  const claimed = new Map<string, boolean>();
+  const selected = new Set(targets);
+  for (const emp of employees) {
+    const ids = idsByCode.get(emp.employeeCode);
+    if (!emp.employeeId && ids && ids.size > 1 && selected.has(emp)) {
+      throw new BadRequestException(
+        'Ambiguous attendance for ' +
+          emp.employeeCode +
+          '. Link the employee before processing payroll.',
+      );
+    }
+    const id = emp.employeeId ?? (ids?.size === 1 ? [...ids][0] : undefined);
+    if (!id || !byId.has(id)) continue;
+    if (claimed.has(id) && (claimed.get(id) || selected.has(emp)))
+      throw new BadRequestException(
+        'Ambiguous attendance. Multiple payroll rows match the same employee.',
+      );
+    claimed.set(id, selected.has(emp));
+    matched.set(emp.employeeCode, byId.get(id)!);
+  }
+  return matched;
+}
+
 @Injectable()
 export class PayrollEngineService {
   private readonly logger = new Logger(PayrollEngineService.name);
@@ -173,30 +242,14 @@ export class PayrollEngineService {
     const asOfDate = `${run.periodYear}-${String(run.periodMonth).padStart(2, '0')}-01`;
 
     // ── Fetch attendance summaries (LOP/working days) ────────────────────────
-    const attendanceMap = new Map<
-      string,
-      {
-        totalDays: number;
-        effectivePresent: number;
-        lopDays: number;
-        holidays: number;
-        weekOffs: number;
-        daysOnLeave: number;
-      }
-    >();
+    let summaries: MonthlyAttendance[];
     try {
-      const summaries = await this.attendanceService.getMonthlySummary({
+      summaries = await this.attendanceService.getMonthlySummary({
         clientId: run.clientId,
         year: run.periodYear,
         month: run.periodMonth,
         approvedOnly: true,
       });
-      for (const s of summaries) {
-        if (s.employeeCode) {
-          attendanceMap.set(s.employeeCode, s);
-        }
-      }
-      this.logger.log(`Attendance loaded for ${attendanceMap.size} employees`);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       this.logger.error(`Attendance fetch failed: ${msg}`);
@@ -205,6 +258,7 @@ export class PayrollEngineService {
       );
     }
 
+    const attendanceMap = matchAttendance(summaries, runEmployees);
     const holidayDoubleDays = await this.loadHolidayDoubleWageDays(run);
 
     const errors: string[] = [];
@@ -311,27 +365,14 @@ export class PayrollEngineService {
 
     const asOfDate = `${run.periodYear}-${String(run.periodMonth).padStart(2, '0')}-01`;
 
-    const attendanceMap = new Map<
-      string,
-      {
-        totalDays: number;
-        effectivePresent: number;
-        lopDays: number;
-        holidays: number;
-        weekOffs: number;
-        daysOnLeave: number;
-      }
-    >();
+    let summaries: MonthlyAttendance[];
     try {
-      const summaries = await this.attendanceService.getMonthlySummary({
+      summaries = await this.attendanceService.getMonthlySummary({
         clientId: run.clientId,
         year: run.periodYear,
         month: run.periodMonth,
         approvedOnly: true,
       });
-      for (const s of summaries) {
-        if (s.employeeCode) attendanceMap.set(s.employeeCode, s);
-      }
     } catch {
       this.logger.error('Attendance fetch failed for specific employees');
       throw new BadRequestException(
@@ -339,6 +380,7 @@ export class PayrollEngineService {
       );
     }
 
+    const attendanceMap = matchAttendance(summaries, runEmployees, targets);
     const holidayDoubleDays = await this.loadHolidayDoubleWageDays(run);
 
     const errors: string[] = [];
