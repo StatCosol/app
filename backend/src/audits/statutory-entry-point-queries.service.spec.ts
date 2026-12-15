@@ -10,6 +10,7 @@ import {
 import { StatutoryEntryPointQueriesService } from './statutory-entry-point-queries.service';
 
 describe('CRM queries on statutory checklist points', () => {
+  let ncTasks: { createTaskForNc: jest.Mock; closeTasksForNc: jest.Mock };
   const category = ENTRY_CATEGORIES[0];
   const item = category.items[0];
   const crm: any = { userId: 'crm-1', roleCode: 'CRM' };
@@ -59,7 +60,12 @@ describe('CRM queries on statutory checklist points', () => {
     notices = [];
     const em = {
       query: jest.fn(async (text: string, params: any[] = []) => {
-        const q = text.replace(/\s+/g, ' ').trim();
+        const full = text.replace(/\s+/g, ' ').trim();
+        // TypeORM answers a bare UPDATE ... RETURNING with [rows, count]; only
+        // a statement read through SELECT gives plain rows.
+        if (/^UPDATE .* RETURNING /.test(full))
+          throw new Error(`Read changed rows through a SELECT: ${full}`);
+        const q = full.replace(/^WITH changed AS \(/, '');
         sql.push(q);
         if (q.includes('FROM audits WHERE id=$1')) return [audit];
         if (q.startsWith('SELECT * FROM audit_entry_sessions'))
@@ -141,6 +147,7 @@ describe('CRM queries on statutory checklist points', () => {
       }),
     };
     const ds: any = { manager: em, transaction: (fn: any) => fn(em) };
+    ncTasks = { createTaskForNc: jest.fn(), closeTasksForNc: jest.fn() };
     svc = new StatutoryEntryPointQueriesService(
       ds,
       { isClientAssignedToCrm: async () => assigned } as any,
@@ -149,6 +156,7 @@ describe('CRM queries on statutory checklist points', () => {
           notices.push({ to, subject: dto.subject });
         },
       } as any,
+      ncTasks as any,
     );
   });
 
@@ -289,6 +297,10 @@ describe('CRM queries on statutory checklist points', () => {
     expect(await svc.resolve(crm, 'audit-1', 'query-1')).toMatchObject({
       nonCompliance: 'RAISED',
     });
+    expect(ncTasks.createTaskForNc).toHaveBeenCalledWith(
+      'nc-1',
+      expect.anything(),
+    );
     expect(audit.status).toBe('CORRECTION_PENDING');
 
     await svc.raise(crm, 'audit-1', item.id, 'One more question');

@@ -148,6 +148,9 @@
       </ng-template>
       <ng-template uiTableCell="notes" let-row>
         <button type="button" (click)="openAuditDetail(row)" class="standard-action px-3 py-2 rounded-lg border border-emerald-700 text-emerald-800 font-semibold text-sm">Open evidence</button>
+        @if (awaitsCorrection(row)) {
+          <a [routerLink]="['/branch/audits', row.id, 'non-compliances']" class="standard-action mt-2 inline-block px-3 py-2 rounded-lg border border-amber-600 text-amber-900 font-semibold text-sm">Corrections</a>
+        }
       </ng-template>
     </ui-data-table>
   </div>
