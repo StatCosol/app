@@ -253,6 +253,74 @@ describe('Regular payroll from approved attendance', () => {
     expect(emp.grossEarnings).toBe('0');
   });
 
+  it.each(['full', 'selected'])(
+    'matches approved days by identity across a code change during %s processing',
+    async (mode) => {
+      const { svc, values } = fixture({ present: 0 });
+      const read = svc.attendanceService.getMonthlySummary;
+      const [base] = await read();
+      read.mockResolvedValue([
+        {
+          ...base,
+          employeeCode: 'OLD',
+          effectivePresent: 10,
+          holidays: 1,
+          totalOvertimeHours: 2,
+        },
+        { ...base, effectivePresent: 8.5, totalOvertimeHours: 1 },
+        { ...base, employeeId: 'other', effectivePresent: 30 },
+      ]);
+      if (mode === 'full') await svc.processWithEngine('run');
+      else await svc.processSpecificEmployees('run', ['E001']);
+      expect(values()).toMatchObject({
+        WORKED_DAYS: 18.5,
+        PAYABLE_DAYS: 19.5,
+        LOP_DAYS: 11.5,
+        OT_HOURS: 3,
+      });
+    },
+  );
+
+  it('does not use a different employee’s attendance after code reuse', async () => {
+    const { svc, values } = fixture({ present: 20 });
+    const read = svc.attendanceService.getMonthlySummary;
+    const [base] = await read();
+    read.mockResolvedValue([{ ...base, employeeId: 'other' }]);
+    await svc.processWithEngine('run');
+    expect(values()).toMatchObject({ WORKED_DAYS: 0, PAYABLE_DAYS: 0 });
+  });
+
+  it('stops before writing when an unlinked payroll code matches two employees', async () => {
+    const { svc, emp } = fixture({ present: 20 });
+    emp.employeeId = null;
+    const read = svc.attendanceService.getMonthlySummary;
+    const [base] = await read();
+    read.mockResolvedValue([base, { ...base, employeeId: 'other' }]);
+    await expect(svc.processWithEngine('run')).rejects.toThrow(
+      /ambiguous attendance/i,
+    );
+    expect(svc.persistComponentValues).not.toHaveBeenCalled();
+  });
+
+  it('keeps a unique code match for a payroll row without an employee ID', async () => {
+    const { svc, emp, values } = fixture({ present: 12 });
+    emp.employeeId = null;
+    await svc.processWithEngine('run');
+    expect(values()).toMatchObject({ WORKED_DAYS: 12, PAYABLE_DAYS: 12 });
+  });
+
+  it('prevents a partial recalculation from claiming the same attendance twice', async () => {
+    const { svc, emp } = fixture({ present: 20 });
+    svc.runEmpRepo.find.mockResolvedValue([
+      { ...emp, id: 'linked', employeeCode: 'NEW' },
+      { ...emp, employeeId: null },
+    ]);
+    await expect(svc.processSpecificEmployees('run', ['E001'])).rejects.toThrow(
+      /ambiguous attendance/i,
+    );
+    expect(svc.persistComponentValues).not.toHaveBeenCalled();
+  });
+
   it('keeps zero days on a second processing pass', async () => {
     const { svc, emp } = fixture({ present: 0 });
     for (let pass = 0; pass < 2; pass++) {
