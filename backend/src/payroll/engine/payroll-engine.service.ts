@@ -189,6 +189,7 @@ export class PayrollEngineService {
         clientId: run.clientId,
         year: run.periodYear,
         month: run.periodMonth,
+        branchId: run.branchId ?? undefined,
         approvedOnly: true,
       });
       for (const s of summaries) {
@@ -327,6 +328,7 @@ export class PayrollEngineService {
         clientId: run.clientId,
         year: run.periodYear,
         month: run.periodMonth,
+        branchId: run.branchId ?? undefined,
         approvedOnly: true,
       });
       for (const s of summaries) {

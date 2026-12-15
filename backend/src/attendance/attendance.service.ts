@@ -375,12 +375,15 @@ export class AttendanceService {
     const toDate = `${params.year}-${String(params.month).padStart(2, '0')}-${String(lastDay.getDate()).padStart(2, '0')}`;
     const totalDays = lastDay.getDate();
 
-    await this.biometricService.processRange(
-      params.clientId,
-      firstDay,
-      toDate,
-      false,
-    );
+    // Approved payroll reads must never process pending punches.
+    if (!params.approvedOnly) {
+      await this.biometricService.processRange(
+        params.clientId,
+        firstDay,
+        toDate,
+        false,
+      );
+    }
 
     const qb = this.repo
       .createQueryBuilder('a')
