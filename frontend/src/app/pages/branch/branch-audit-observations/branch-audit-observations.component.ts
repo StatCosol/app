@@ -1,4 +1,6 @@
 import { map } from 'rxjs/operators';
+import { ActivatedRoute } from '@angular/router';
+import { BranchPickerComponent, openingBranch } from '../../../shared/branch-picker/branch-picker.component';
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
 import {
   ChangeDetectionStrategy,
@@ -90,6 +92,7 @@ interface ClosureDraft {
     StatusChipComponent,
     DueDateBadgeComponent,
     PageHeaderComponent,
+    BranchPickerComponent,
   ],
   templateUrl: './branch-audit-observations.component.html',
   styleUrls: ['./branch-audit-observations.component.scss'],
@@ -131,11 +134,28 @@ export class BranchAuditObservationsComponent implements OnInit, OnDestroy {
     private readonly helpdeskService: HelpdeskService,
     private readonly toast: ToastService,
     private readonly cdr: ChangeDetectorRef,
+    private readonly route: ActivatedRoute,
   ) {}
 
   ngOnInit(): void {
-    const branchIds = this.auth.getBranchIds();
-    this.branchId = branchIds.length ? String(branchIds[0]) : '';
+    this.branchId = openingBranch(this.auth, this.route);
+    this.loadWorkspace();
+  }
+
+  /** The open observation, its case and its draft belong to the previous branch. */
+  changeBranch(branchId: string): void {
+    this.branchId = branchId;
+    this.messagesRequest?.unsubscribe();
+    this.observations = [];
+    this.filteredObservations = [];
+    this.cases = [];
+    this.selectedObservation = null;
+    this.selectedCases = [];
+    this.selectedMessages = [];
+    this.selectedTimeline = [];
+    this.selectedEvidenceFiles = [];
+    this.failedEvidenceTicketId = null;
+    this.draft = this.emptyDraft();
     this.loadWorkspace();
   }
 

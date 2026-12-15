@@ -1,4 +1,5 @@
 import { SmartUploadComponent } from '../../../shared/smart-upload/smart-upload.component';
+import { BranchPickerComponent, openingBranch } from '../../../shared/branch-picker/branch-picker.component';
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
 import { ChangeDetectorRef, Component, Input, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
@@ -29,7 +30,7 @@ interface TimelineEvent {
 @Component({
   selector: 'app-branch-mcd',
   standalone: true,
-  imports: [IconComponent, CommonModule, FormsModule, PageHeaderComponent, StatusBadgeComponent, ModalComponent, SmartUploadComponent],
+  imports: [IconComponent, CommonModule, FormsModule, PageHeaderComponent, StatusBadgeComponent, ModalComponent, SmartUploadComponent, BranchPickerComponent],
   templateUrl: './branch-mcd.component.html',
   changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['./branch-mcd.component.scss'],
@@ -106,7 +107,6 @@ export class BranchMcdComponent implements OnInit, OnDestroy {
   ngOnInit(): void {
     const monthParam = this.route.snapshot.queryParamMap.get('month');
     const focusReturnCode = this.route.snapshot.queryParamMap.get('code') || undefined;
-    const branchIdFromQuery = this.route.snapshot.queryParamMap.get('branchId') || '';
 
     if (monthParam) {
       const match = monthParam.match(/^(\d{4})-(\d{2})$/);
@@ -121,8 +121,7 @@ export class BranchMcdComponent implements OnInit, OnDestroy {
       }
     }
 
-    const branchIds = this.auth.getBranchIds();
-    this.branchId = branchIds.length ? String(branchIds[0]) : branchIdFromQuery;
+    this.branchId = openingBranch(this.auth, this.route);
     if (!this.branchId) {
       this.errorMessage = 'No branch mapping found for this user. Please contact admin.';
       this.toast.warning('Branch mapping not found', 'Please contact admin for branch access.');
@@ -223,6 +222,19 @@ export class BranchMcdComponent implements OnInit, OnDestroy {
       return haystack.includes(q);
     });
     this.hydrateSelection(this.selectedItem?.returnCode);
+  }
+
+  /** Nothing of the previous branch may stay open: an upload would go to the new one. */
+  changeBranch(branchId: string): void {
+    this.branchId = branchId;
+    this.closeUploadModal();
+    this.closeNaModal();
+    this.checklist = [];
+    this.filteredChecklist = [];
+    this.selectedItem = null;
+    this.selectedLatestDoc = null;
+    this.selectedTimeline = [];
+    this.load();
   }
 
   onPeriodChange(): void {
