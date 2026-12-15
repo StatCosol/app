@@ -164,16 +164,29 @@ export function checkNetPay(row: PrecheckRow): PrecheckFindingDraft[] {
     ];
   }
   if (row.net === 0 && row.gross === 0) {
+    // A zero PAYABLE_DAYS component can mask days recorded on the run.
+    // Changing attendance must also invalidate an earlier no-pay acknowledgement.
+    const unpaidAttendance =
+      row.paidDays <= 0 && (row.attendancePayableDays ?? 0) > 0;
     return [
       finding(
         row,
         'NET_PAY_ZERO',
-        row.paidDays > 0 ? 'HIGH' : 'MEDIUM',
+        row.paidDays > 0 || unpaidAttendance ? 'HIGH' : 'MEDIUM',
         row.paidDays > 0
           ? `Included with ${row.paidDays} payable day(s) but no earnings. Review the salary structure and calculation errors before release.`
-          : 'Included in the run with no pay at all (gross and net ₹0).',
-        { net: 0, gross: 0, paidDays: row.paidDays },
-        [0, row.paidDays],
+          : unpaidAttendance
+            ? `Attendance supports ${row.attendancePayableDays} payable day(s), but payroll has no payable days or earnings. Reconcile attendance and recalculate before release.`
+            : 'Included in the run with no pay at all (gross and net ₹0).',
+        {
+          net: 0,
+          gross: 0,
+          paidDays: row.paidDays,
+          attendancePayableDays: row.attendancePayableDays,
+        },
+        unpaidAttendance
+          ? [0, row.paidDays, row.attendancePayableDays]
+          : [0, row.paidDays],
       ),
     ];
   }

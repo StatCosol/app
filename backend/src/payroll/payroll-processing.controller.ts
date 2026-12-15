@@ -1,4 +1,8 @@
 import {
+  isTestPayrollRecord,
+  isTestOnlyEmployee,
+} from './payroll-operational-records';
+import {
   Controller,
   Post,
   Get,
@@ -349,6 +353,7 @@ export class PayrollProcessingController {
       if (
         !master ||
         !master.isActive ||
+        (!isTestPayrollRecord(run.title) && isTestOnlyEmployee(master.name)) ||
         payrollCategory(master.payrollCategory) !==
           payrollCategory(run.payrollCategory) ||
         (run.branchId && master.branchId !== run.branchId)

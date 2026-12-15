@@ -94,6 +94,38 @@ describe('payroll breakup upload — column alignment', () => {
     return { svc, savedRunEmps, insertedValues, run };
   }
 
+  it.each([
+    ['Test Only: Fixture', 'Example Employee'],
+    ['Example Employee', 'SYNTHETIC TEST ONLY - Fixture'],
+  ])(
+    'rejects test-only workers from the master or sheet without saving the batch',
+    async (name, uploadedName) => {
+      const path = await writeSheet(
+        [
+          ['E001', 'Example One', 12000],
+          ['E002', uploadedName, 500],
+        ],
+        ['Employee Code', 'Employee Name', 'Basic'],
+      );
+      const { svc, savedRunEmps, insertedValues } = makeService(['BASIC']);
+      svc.empRepo.find = async () => [{ employeeCode: 'E002', name }];
+      await expect(svc.uploadBreakup('run-1', { path })).rejects.toThrow(
+        'Test-only employee E002',
+      );
+      expect(savedRunEmps).toHaveLength(0);
+      expect(insertedValues).toHaveLength(0);
+    },
+  );
+
+  it('does not interpret an employee code as a test marker when no name is provided', async () => {
+    const path = await writeSheet(
+      [['TEST_ONLY_1', 12000]],
+      ['Employee Code', 'Basic'],
+    );
+    const { svc, savedRunEmps } = makeService(['BASIC']);
+    await svc.uploadBreakup('run-1', { path });
+    expect(savedRunEmps[0].employeeCode).toBe('TEST_ONLY_1');
+  });
   it('reads each value from its own column, not the one to its right', async () => {
     const path = await writeSheet(
       [['E001', 'Example Employee', 15000, 6000]],

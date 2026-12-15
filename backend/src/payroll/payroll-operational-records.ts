@@ -9,6 +9,14 @@ export function isTestPayrollRecord(
   );
 }
 
+/** Employee names need an explicit marker. Neither "Test" alone nor a
+ * TEST-prefixed employee code proves that a worker is synthetic. */
+export function isTestOnlyEmployee(name?: string | null): boolean {
+  return /^\s*(?:SYNTHETIC[ _-]TEST[ _-]ONLY|TEST[ _-]ONLY)(?:[\s:._-]|$)/i.test(
+    name ?? '',
+  );
+}
+
 /** Apply only to fixed application-owned column expressions, never request input. */
 export function excludeTestPayrollRecords(
   qb: { andWhere: (sql: string, params?: any) => any },
