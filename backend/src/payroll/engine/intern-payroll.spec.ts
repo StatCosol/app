@@ -165,6 +165,7 @@ describe('Intern payroll through the payroll engine', () => {
     const { svc, emp } = fixture(null);
     svc.attendanceService.getMonthlySummary.mockResolvedValue([
       {
+        employeeId: 'emp',
         employeeCode: 'I001',
         totalDays: 30,
         effectivePresent: 23.5,
@@ -190,6 +191,7 @@ describe('Intern payroll through the payroll engine', () => {
     const { svc, emp } = fixture(13);
     svc.attendanceService.getMonthlySummary.mockResolvedValue([
       {
+        employeeId: 'emp',
         employeeCode: 'I001',
         totalDays: 30,
         effectivePresent: 11,
@@ -242,6 +244,7 @@ describe('Intern payroll through the payroll engine', () => {
     const { svc, emp } = fixture(null);
     svc.attendanceService.getMonthlySummary.mockResolvedValue([
       {
+        employeeId: 'emp',
         employeeCode: 'I001',
         totalDays: 30,
         effectivePresent: 0,
