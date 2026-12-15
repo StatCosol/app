@@ -1,3 +1,4 @@
+import { AttendanceService } from '../../attendance/attendance.service';
 import { PayrollEngineService } from './payroll-engine.service';
 import { WageBaseService } from './wage-base.service';
 import { StatutoryCalculatorService } from '../services/statutory-calculator.service';
@@ -155,6 +156,94 @@ describe('Regular payroll from approved attendance', () => {
     const values = () => svc.persistComponentValues.mock.calls[0][3];
     return { svc, emp, manager, values };
   }
+
+  function attendanceReader() {
+    const processRange = jest.fn();
+    const qb: any = {};
+    for (const method of [
+      'select',
+      'addSelect',
+      'where',
+      'andWhere',
+      'groupBy',
+      'addGroupBy',
+    ]) {
+      qb[method] = jest.fn().mockReturnValue(qb);
+    }
+    qb.getRawMany = jest.fn().mockResolvedValue([
+      {
+        employeeId: 'emp',
+        employeeCode: 'E001',
+        daysPresent: '18',
+        halfDays: '1',
+        daysAbsent: '6',
+        daysOnLeave: '0',
+        holidays: '1',
+        weekOffs: '5',
+        totalOvertimeHours: '0',
+      },
+    ]);
+    const service = Object.assign(Object.create(AttendanceService.prototype), {
+      biometricService: { processRange },
+      repo: { createQueryBuilder: () => qb },
+    });
+    return { processRange, qb, service };
+  }
+
+  it.each(['full', 'employee'])(
+    'reads approved branch attendance without processing punches during %s payroll',
+    async (mode) => {
+      const { svc, values } = fixture({ present: 0 });
+      const run = await svc.runRepo.findOne();
+      run.branchId = 'branch-a';
+      const { processRange, qb, service } = attendanceReader();
+      svc.attendanceService = service;
+      if (mode === 'full') await svc.processWithEngine('run');
+      else await svc.processSpecificEmployees('run', ['E001']);
+      expect(processRange).not.toHaveBeenCalled();
+      expect(qb.where).toHaveBeenCalledWith('a.client_id = :clientId', {
+        clientId: 'client',
+      });
+      expect(qb.andWhere).toHaveBeenCalledWith('a.branch_id = :branchId', {
+        branchId: 'branch-a',
+      });
+      expect(qb.andWhere).toHaveBeenCalledWith(
+        "a.approval_status = 'APPROVED'",
+      );
+      expect(values()).toMatchObject({ WORKED_DAYS: 18.5, PAYABLE_DAYS: 19.5 });
+    },
+  );
+
+  it('keeps the consolidated payroll read scoped to the client without forcing a branch', async () => {
+    const { svc } = fixture({ present: 0 });
+    const { processRange, qb, service } = attendanceReader();
+    svc.attendanceService = service;
+    await svc.processWithEngine('run');
+    expect(processRange).not.toHaveBeenCalled();
+    expect(qb.where).toHaveBeenCalledWith('a.client_id = :clientId', {
+      clientId: 'client',
+    });
+    expect(qb.andWhere).not.toHaveBeenCalledWith(
+      'a.branch_id = :branchId',
+      expect.anything(),
+    );
+    expect(qb.andWhere).toHaveBeenCalledWith("a.approval_status = 'APPROVED'");
+  });
+
+  it('retains ordinary attendance refresh outside the approved payroll read', async () => {
+    const { processRange, service } = attendanceReader();
+    await service.getMonthlySummary({
+      clientId: 'client',
+      year: 2026,
+      month: 11,
+    });
+    expect(processRange).toHaveBeenCalledWith(
+      'client',
+      '2026-11-01',
+      '2026-11-30',
+      false,
+    );
+  });
 
   it('pays nothing for a month of approved absences', async () => {
     const { svc, emp, values } = fixture({ present: 0 });
