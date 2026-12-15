@@ -171,7 +171,7 @@ export class PayrollReportsComponent implements OnInit, OnDestroy {
     {
       key: 'muster-roll',
       title: 'Muster Roll',
-      description: 'Attendance and payroll muster snapshot for compliance review.',
+      description: 'Compare current approved attendance with saved payroll days. Missing attendance is shown as unavailable.',
       icon: 'shield',
       endpoint: `${environment.apiBaseUrl}/api/v1/payroll/reports/muster-roll`,
       format: 'csv',
