@@ -23,6 +23,18 @@ import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import { ExcelExportService } from '../common/services/excel-export.service';
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 
+// Keys are the fields ReturnListService puts on each row.
+const FILING_COLUMNS = [
+  { key: 'clientName', label: 'Client', width: 24 },
+  { key: 'branchName', label: 'Branch', width: 24 },
+  { key: 'act', label: 'Law Type', width: 16 },
+  { key: 'title', label: 'Return Type', width: 20 },
+  { key: 'period', label: 'Period', width: 14 },
+  { key: 'dueDate', label: 'Due Date', width: 14 },
+  { key: 'filedDate', label: 'Filed Date', width: 14 },
+  { key: 'status', label: 'Status', width: 16 },
+];
+
 /**
  * Standardised list endpoints for CRM portal.
  * All endpoints use ListQueryDto + scope enforcement.
@@ -181,23 +193,11 @@ export class CrmListController {
     @Query() q: ScopedListQueryDto,
     @Res() res: Response,
   ) {
-    const result = await this.returns.list(user, {
+    const rows = await this.returns.exportRows(user, {
       ...q,
       category: 'RENEWAL',
-      limit: 5000,
     });
-    const columns = [
-      { key: 'clientName', label: 'Client', width: 24 },
-      { key: 'branchName', label: 'Branch', width: 24 },
-      { key: 'lawType', label: 'Law Type', width: 16 },
-      { key: 'returnType', label: 'Return Type', width: 20 },
-      { key: 'periodYear', label: 'Year', width: 10 },
-      { key: 'periodMonth', label: 'Month', width: 10 },
-      { key: 'dueDate', label: 'Due Date', width: 14 },
-      { key: 'filedDate', label: 'Filed Date', width: 14 },
-      { key: 'status', label: 'Status', width: 16 },
-    ];
-    const buf = await this.excel.generate(result.items, columns, 'Renewals');
+    const buf = await this.excel.generate(rows, FILING_COLUMNS, 'Renewals');
     res.setHeader(
       'Content-Type',
       'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -225,22 +225,8 @@ export class CrmListController {
     @Query() q: ScopedListQueryDto,
     @Res() res: Response,
   ) {
-    const result = await this.returns.list(user, {
-      ...q,
-      limit: 5000,
-    });
-    const columns = [
-      { key: 'clientName', label: 'Client', width: 24 },
-      { key: 'branchName', label: 'Branch', width: 24 },
-      { key: 'lawType', label: 'Law Type', width: 16 },
-      { key: 'returnType', label: 'Return Type', width: 20 },
-      { key: 'periodYear', label: 'Year', width: 10 },
-      { key: 'periodMonth', label: 'Month', width: 10 },
-      { key: 'dueDate', label: 'Due Date', width: 14 },
-      { key: 'filedDate', label: 'Filed Date', width: 14 },
-      { key: 'status', label: 'Status', width: 16 },
-    ];
-    const buf = await this.excel.generate(result.items, columns, 'Due Items');
+    const rows = await this.returns.exportRows(user, q);
+    const buf = await this.excel.generate(rows, FILING_COLUMNS, 'Due Items');
     res.setHeader(
       'Content-Type',
       'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',

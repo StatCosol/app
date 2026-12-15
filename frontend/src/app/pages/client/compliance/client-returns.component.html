@@ -160,7 +160,7 @@
                   <span class="w-20 text-slate-500">Ack</span>
                   @if (f.ackFilePath) {
 
-                    <a [href]="f.ackFilePath" target="_blank" class="compact-action link" title="View" aria-label="View" data-action-label="View" data-action-icon="eye"><ui-icon name="eye" [size]="20" /></a>
+                    <button type="button" (click)="openFile(f.ackFilePath)" class="compact-action link" title="View acknowledgement" aria-label="View acknowledgement" data-action-label="View acknowledgement" data-action-icon="eye"><ui-icon name="eye" [size]="20" /></button>
 
 } @else {
 
@@ -176,7 +176,7 @@
                     </label>
 }
                     @if (!canUpload()) {
-<span class="text-slate-400">Branch only</span>
+<span class="text-slate-400">Not uploaded</span>
 }
 
 }
@@ -186,7 +186,7 @@
                   <span class="w-20 text-slate-500">Challan</span>
                   @if (f.challanFilePath) {
 
-                    <a [href]="f.challanFilePath" target="_blank" class="compact-action link" title="View" aria-label="View" data-action-label="View" data-action-icon="eye"><ui-icon name="eye" [size]="20" /></a>
+                    <button type="button" (click)="openFile(f.challanFilePath)" class="compact-action link" title="View challan" aria-label="View challan" data-action-label="View challan" data-action-icon="eye"><ui-icon name="eye" [size]="20" /></button>
 
 } @else {
 
@@ -202,7 +202,7 @@
                     </label>
 }
                     @if (!canUpload()) {
-<span class="text-slate-400">Branch only</span>
+<span class="text-slate-400">Not uploaded</span>
 }
 
 }
@@ -211,10 +211,13 @@
               </div>
             </td>
             <td class="px-5 py-3">
+              @if (!canUpload()) {
+<span class="text-slate-500">Handled by your CRM</span>
+} @else {
               <button type="button"
                 class="btn btn-primary btn-xs"
                 (click)="submit(f)"
-                [disabled]="!canUpload() || submitting[f.id] || f.status === 'SUBMITTED' || f.status === 'APPROVED'"
+                [disabled]="submitting[f.id] || f.status === 'SUBMITTED' || f.status === 'APPROVED'"
               >
                 @if (!submitting[f.id]) {
 <span>Submit</span>
@@ -223,6 +226,7 @@
 <span>Submitting…</span>
 }
               </button>
+}
             </td>
           </tr>
 }

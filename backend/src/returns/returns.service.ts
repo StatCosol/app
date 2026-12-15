@@ -767,6 +767,7 @@ export class ReturnsService {
       }
     }
 
+    const oldStatus = rec.status;
     rec.status = dto.status;
     if (dto.status === 'SUBMITTED' || dto.status === 'APPROVED') {
       rec.filedDate = rec.filedDate ?? this.today();
@@ -774,7 +775,6 @@ export class ReturnsService {
     if (dto.status === 'NOT_APPLICABLE') {
       rec.filedDate = null;
     }
-    const oldStatus = rec.status;
     const saved = await this.returnsRepo.save(rec);
 
     // Auto-close related system tasks when filing reaches terminal state
