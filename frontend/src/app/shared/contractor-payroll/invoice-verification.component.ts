@@ -640,6 +640,7 @@ export class InvoiceVerificationComponent implements OnInit, OnDestroy {
   checked = false;
   private route = inject(ActivatedRoute, { optional: true });
   private requestedBranch = '';
+  private pendingReview?: Pick<Invoice, 'id' | 'branchId' | 'contractorId'>;
   ngOnInit() {
     const query = this.route?.snapshot?.queryParamMap;
     const month = query?.get('month');
@@ -651,7 +652,7 @@ export class InvoiceVerificationComponent implements OnInit, OnDestroy {
     this.request?.unsubscribe();
   }
   refresh() {
-    if (this.client) return this.load();
+    if (this.client) return this.load(this.pendingReview);
     this.busy.set(true);
     this.error.set('');
     this.request = this.http
@@ -669,7 +670,9 @@ export class InvoiceVerificationComponent implements OnInit, OnDestroy {
     this.busy.set(false);
     this.error.set('Unable to load invoice checks. Refresh to retry.');
   }
-  load(keep?: Invoice) {
+  load(keep?: Pick<Invoice, 'id' | 'branchId' | 'contractorId'>) {
+    // Retry only the list read after a saved review. A client or month change drops this scope.
+    this.pendingReview = keep;
     this.request?.unsubscribe();
     this.error.set('');
     this.rows.set([]);
@@ -688,6 +691,7 @@ export class InvoiceVerificationComponent implements OnInit, OnDestroy {
       .get<Invoice[]>(endpoint, { params: { periodMonth: this.month, clientId: this.client } })
       .subscribe({
         next: (rows) => {
+          this.pendingReview = undefined;
           this.rows.set(rows);
           if (this.requestedBranch) {
             this.branch = this.requestedBranch;
@@ -761,7 +765,7 @@ export class InvoiceVerificationComponent implements OnInit, OnDestroy {
       .subscribe({
         next: () => {
           this.message.set('Invoice review saved.');
-          this.load(x);
+          this.load({ id: x.id, branchId: x.branchId, contractorId: x.contractorId });
         },
         error: (e) => {
           this.busy.set(false);
