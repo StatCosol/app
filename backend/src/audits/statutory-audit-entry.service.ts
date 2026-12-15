@@ -1,3 +1,5 @@
+import { branchCorrectionRecipient } from './audit-correction-recipient';
+import { NonComplianceEngineService } from '../automation/services/non-compliance-engine.service';
 import { createHash } from 'crypto';
 import { operationalDate } from '../common/operational-date';
 import {
@@ -71,6 +73,7 @@ export class StatutoryAuditEntryService {
     private readonly ds: DataSource,
     private readonly access: AccessScopeService,
     @Optional() private readonly aiCore?: AiCoreService,
+    @Optional() private readonly ncEngine?: NonComplianceEngineService,
   ) {}
 
   async assignments(user: ReqUser) {
@@ -498,8 +501,10 @@ export class StatutoryAuditEntryService {
       const brief = String(artifactBrief || '')
         .trim()
         .slice(0, 4000);
+      // TypeORM answers a bare UPDATE ... RETURNING with [rows, count], so the
+      // changed rows are read through a SELECT.
       const rows = await em.query(
-        `UPDATE audit_entry_evidence SET artifact_brief=$3 WHERE audit_id=$1 AND item_id=$2 RETURNING item_id, filename, artifact_brief`,
+        `WITH changed AS (UPDATE audit_entry_evidence SET artifact_brief=$3 WHERE audit_id=$1 AND item_id=$2 RETURNING item_id, filename, artifact_brief) SELECT * FROM changed`,
         [id, itemId, brief],
       );
       if (!rows.length) {
@@ -1325,47 +1330,15 @@ export class StatutoryAuditEntryService {
       const nonCompliedAnswers = answers.filter(
         (a) => a.status === 'NON_COMPLIED',
       );
-      let recipientUserId: string | null = audit.contractorUserId || null;
-      if (!recipientUserId && nonCompliedAnswers.length > 0) {
-        const branchRecipients: Array<{ id: string }> = audit.branchId
-          ? await em.query(
-              `SELECT u.id
-                 FROM users u
-                 JOIN user_branches ub ON ub.user_id = u.id
-                WHERE ub.branch_id = $1
-                  AND u.client_id = $2
-                  AND u.is_active = true
-                  AND u.deleted_at IS NULL
-                ORDER BY u.created_at ASC
-                LIMIT 1`,
-              [audit.branchId, audit.clientId],
-            )
-          : [];
-        if (branchRecipients[0]?.id) {
-          recipientUserId = branchRecipients[0].id;
-        } else {
-          const clientRecipients: Array<{ id: string }> = await em.query(
-            `SELECT u.id
-               FROM users u
-               JOIN roles r ON r.id = u.role_id
-              WHERE u.client_id = $1
-                AND r.code = 'CLIENT'
-                AND u.is_active = true
-                AND u.deleted_at IS NULL
-                AND NOT EXISTS (
-                  SELECT 1 FROM user_branches ub WHERE ub.user_id = u.id
-                )
-              ORDER BY u.created_at ASC
-              LIMIT 1`,
-            [audit.clientId],
-          );
-          recipientUserId = clientRecipients[0]?.id || null;
-        }
-      }
+      const recipientUserId: string | null =
+        audit.contractorUserId ||
+        (nonCompliedAnswers.length
+          ? await branchCorrectionRecipient(em, audit.clientId, audit.branchId)
+          : null);
       for (const answer of nonCompliedAnswers) {
         const item = items.find((i) => i.id === answer.item_id)!;
-        await em.query(
-          `INSERT INTO audit_non_compliances(audit_id,entry_item_id,document_name,remark,requested_to_role,requested_to_user_id,status,published_at) VALUES($1,$2,$3,$4,$5,$6,'NC_RAISED',now()) ON CONFLICT(audit_id,entry_item_id) WHERE entry_item_id IS NOT NULL DO NOTHING`,
+        const [raised] = await em.query(
+          `INSERT INTO audit_non_compliances(audit_id,entry_item_id,document_name,remark,requested_to_role,requested_to_user_id,status,published_at) VALUES($1,$2,$3,$4,$5,$6,'NC_RAISED',now()) ON CONFLICT(audit_id,entry_item_id) WHERE entry_item_id IS NOT NULL DO NOTHING RETURNING id`,
           [
             id,
             item.id,
@@ -1377,6 +1350,7 @@ export class StatutoryAuditEntryService {
             recipientUserId,
           ],
         );
+        if (raised?.id) await this.ncEngine?.createTaskForNc(raised.id, em);
       }
       const [nc] = await em.query(
         `SELECT count(*)::int AS count FROM audit_non_compliances WHERE audit_id=$1 AND status NOT IN ('ACCEPTED','CLOSED')`,
