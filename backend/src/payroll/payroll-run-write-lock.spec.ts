@@ -37,6 +37,51 @@ describe('Run input state contract', () => {
     ).rejects.toThrow('Input unavailable');
     expect(run.status).toBe('DRAFT');
   });
+  it.each([
+    [{ otherEarningsNote: 'Test' }, []],
+    [{ totalDays: 29 }, ['TOTAL_DAYS', 'LOP_DAYS']],
+    [{ otHours: 0 }, ['OT_HOURS']],
+    [{ workedDays: 0 }, ['WORKED_DAYS']],
+    [{ payableDays: 0 }, ['PAYABLE_DAYS', 'LOP_DAYS']],
+    [
+      { workedDays: 25, payableDays: 30 },
+      ['WORKED_DAYS', 'PAYABLE_DAYS', 'LOP_DAYS'],
+    ],
+  ] as const)(
+    'writes only supplied attendance inputs for %j',
+    async (body, expected) => {
+      const controller = Object.create(PayrollProcessingController.prototype);
+      const query = jest.fn(async (_sql: string, _args: unknown[]) => [
+        {
+          id: 'row',
+          total_days: 30,
+          days_present: 30,
+          saved_payable: '0',
+          lop_days: 0,
+        },
+      ]);
+      Object.assign(controller, {
+        loadEditableRun: jest.fn(),
+        ds: { query },
+        engineSvc: { processSpecificEmployees: jest.fn() },
+      });
+      await controller.editEmployeeInputs('run', 'E001', body);
+      const writes = query.mock.calls.filter(([sql]) =>
+        sql.includes('INSERT INTO payroll_run_component_values'),
+      );
+      expect(writes.map(([, args]) => args[2])).toEqual(expected);
+      if ('totalDays' in body) {
+        expect(writes[1][1][3]).toBe('29');
+      } else if (!('payableDays' in body)) {
+        expect(
+          query.mock.calls.some(([sql]) => sql.includes('SET total_days')),
+        ).toBe(false);
+      }
+      expect(
+        controller.engineSvc.processSpecificEmployees,
+      ).toHaveBeenCalledWith('run', ['E001']);
+    },
+  );
   it.each(['DRAFT', 'PROCESSED', 'REJECTED', 'IN_PROGRESS'])(
     'preserves %s input processing',
     (status) => {
