@@ -208,7 +208,7 @@ export function invoiceCsv(client: string, x: Invoice) {
               class="invoice-queue-card"
               [class.active]="selected() === r"
               [attr.aria-pressed]="selected() === r"
-              (click)="pick(r)"
+              (click)="selectInvoice(r)"
             >
               <b>{{ r.contractor }}</b
               ><span>{{ r.branch }}</span
@@ -694,7 +694,19 @@ export class InvoiceVerificationComponent implements OnInit, OnDestroy {
             this.requestedBranch = '';
           }
           this.busy.set(false);
-          this.pick(rows.find((x) => x.id === keep?.id) || this.filtered()[0] || null);
+          const visible = this.filtered();
+          const next = keep
+            ? visible.find(
+                (row) =>
+                  row.id === keep.id &&
+                  row.branchId === keep.branchId &&
+                  row.contractorId === keep.contractorId,
+              )
+            : visible[0];
+          this.pick(next ?? null);
+          if (keep && !next) {
+            this.message.set('Invoice review saved. The reviewed version is no longer in this list.');
+          }
         },
         error: () => this.fail(),
       });
@@ -708,6 +720,12 @@ export class InvoiceVerificationComponent implements OnInit, OnDestroy {
         (!this.branch || x.branchId === this.branch) &&
         x.contractor.toLowerCase().includes(this.search.trim().toLowerCase()),
     );
+  }
+  selectInvoice(x: Invoice) {
+    if (x === this.selected()) return;
+    this.message.set('');
+    this.error.set('');
+    this.pick(x);
   }
   pick(x: Invoice | null) {
     this.selected.set(x);
