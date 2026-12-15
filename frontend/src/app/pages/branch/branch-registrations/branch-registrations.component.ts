@@ -777,6 +777,8 @@ export class BranchRegistrationsComponent implements OnInit, OnDestroy {
       authority: raw?.authority ?? null,
       issuedDate: raw?.issuedDate ? new Date(raw.issuedDate).toISOString() : null,
       expiryDate: raw?.expiryDate ? new Date(raw.expiryDate).toISOString() : null,
+      renewalDueDate: raw?.renewalDueDate ?? null,
+      licensedWorkerLimit: raw?.licensedWorkerLimit ?? null,
       documentUrl: raw?.documentUrl ?? raw?.documentPath ?? null,
       renewalDocumentUrl: raw?.renewalDocumentUrl ?? null,
       renewedOn: raw?.renewedOn ? new Date(raw.renewedOn).toISOString() : null,

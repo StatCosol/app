@@ -1,6 +1,12 @@
 import { ForbiddenException, Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
+import { REGISTRATION_EXPIRY_SOURCE } from '../../automation/registration-expiry.sql';
 import { ReqUser } from '../../access/access-scope.service';
+
+/** A renewal filing is reported with its registration, not a second time as a return. */
+const NOT_A_RENEWAL =
+  'NOT EXISTS (SELECT 1 FROM registration_renewal_links rl WHERE rl.filing_id = cr.id)';
+const DONE = ['COMPLETED', 'CANCELLED', 'APPROVED', 'NOT_APPLICABLE'];
 
 @Injectable()
 export class ClientReturnsVisibilityService {
@@ -101,9 +107,9 @@ export class ClientReturnsVisibilityService {
     let sql = `
       SELECT ret.id, ret.registration_name, ret.expiry_date,
              ret.days_before_expiry, ret.status, ret.notes AS remarks,
-             ret.renewal_date AS renewed_till, ret.branch_id,
+             ret.renewal_date, ret.renewal_date AS renewed_till, ret.branch_id,
              b.branchname AS branch_name
-      FROM registration_expiry_tasks ret
+      FROM ${REGISTRATION_EXPIRY_SOURCE} ret
       JOIN client_branches b ON b.id = ret.branch_id
       WHERE ret.client_id = $1
     `;
@@ -138,7 +144,7 @@ export class ClientReturnsVisibilityService {
          COUNT(*) FILTER (WHERE cr.status = 'SUBMITTED' AND cr.ack_file_path IS NULL)::int AS filed_pending_proof,
          COUNT(*) FILTER (WHERE cr.due_date < NOW() AND cr.status NOT IN ('APPROVED','NOT_APPLICABLE'))::int AS overdue_returns
        FROM compliance_returns cr
-       WHERE cr.client_id = $1 AND cr.is_deleted = false ${branchFilter}`,
+       WHERE cr.client_id = $1 AND cr.is_deleted = false AND ${NOT_A_RENEWAL} ${branchFilter}`,
       params,
     );
 
@@ -146,8 +152,8 @@ export class ClientReturnsVisibilityService {
       `SELECT
          COUNT(*)::int AS total_renewals,
          COUNT(*) FILTER (WHERE ret.status = 'COMPLETED')::int AS verified_renewals,
-         COUNT(*) FILTER (WHERE ret.expiry_date < NOW() AND ret.status NOT IN ('COMPLETED','CANCELLED'))::int AS overdue_renewals
-       FROM registration_expiry_tasks ret
+         COUNT(*) FILTER (WHERE ret.status = 'OVERDUE')::int AS overdue_renewals
+       FROM ${REGISTRATION_EXPIRY_SOURCE} ret
        WHERE ret.client_id = $1 ${branchFilterExp}`,
       params,
     );
@@ -156,7 +162,7 @@ export class ClientReturnsVisibilityService {
     const dueReturns = await this.dataSource.query(
       `SELECT COUNT(*)::int AS cnt
        FROM compliance_returns cr
-       WHERE cr.client_id = $1 AND cr.is_deleted = false
+       WHERE cr.client_id = $1 AND cr.is_deleted = false AND ${NOT_A_RENEWAL}
          AND cr.due_date BETWEEN NOW() AND NOW() + INTERVAL '7 days'
          AND cr.status NOT IN ('APPROVED','NOT_APPLICABLE')
          ${branchFilter}`,
@@ -164,9 +170,9 @@ export class ClientReturnsVisibilityService {
     );
     const dueExpiry = await this.dataSource.query(
       `SELECT COUNT(*)::int AS cnt
-       FROM registration_expiry_tasks ret
+       FROM ${REGISTRATION_EXPIRY_SOURCE} ret
        WHERE ret.client_id = $1
-         AND ret.expiry_date BETWEEN NOW() AND NOW() + INTERVAL '7 days'
+         AND ret.days_before_expiry BETWEEN 0 AND 7
          AND ret.status NOT IN ('COMPLETED','CANCELLED')
          ${branchFilterExp}`,
       params,
@@ -210,7 +216,7 @@ export class ClientReturnsVisibilityService {
               CASE WHEN cr.status = 'SUBMITTED' AND cr.ack_file_path IS NULL THEN true ELSE false END AS proof_pending
        FROM compliance_returns cr
        JOIN client_branches b ON b.id = cr.branch_id
-       WHERE cr.client_id = $1 AND cr.is_deleted = false ${branchFilter}
+       WHERE cr.client_id = $1 AND cr.is_deleted = false AND ${NOT_A_RENEWAL} ${branchFilter}
        ORDER BY cr.due_date`,
       params,
     );
@@ -220,7 +226,7 @@ export class ClientReturnsVisibilityService {
               ret.status, 'RENEWAL' AS sub_label,
               b.branchname AS branch_name, b.id AS branch_id,
               false AS proof_pending
-       FROM registration_expiry_tasks ret
+       FROM ${REGISTRATION_EXPIRY_SOURCE} ret
        JOIN client_branches b ON b.id = ret.branch_id
        WHERE ret.client_id = $1 ${branchFilterExp}
        ORDER BY ret.expiry_date`,
@@ -271,6 +277,7 @@ export class ClientReturnsVisibilityService {
 
     return calendar
       .filter((item) => {
+        if (DONE.includes(item.status)) return false;
         const dt = new Date(item.dueDate);
         const diff = Math.ceil(
           (dt.getTime() - today.getTime()) / (1000 * 60 * 60 * 24),

@@ -205,11 +205,19 @@ async function main() {
     await ds.query(`CREATE TABLE notification_threads (id uuid PRIMARY KEY);
       ALTER TABLE notification_messages ADD COLUMN thread_id uuid NOT NULL REFERENCES notification_threads(id);
       ALTER TABLE notification_messages ALTER COLUMN notification_id DROP NOT NULL;`);
-    await assert.rejects(service.sendTaskDueReminder(task), /thread_id.*not-null/);
+    await assert.rejects(
+      service.sendTaskDueReminder(task),
+      /thread_id.*not-null/,
+    );
     assert.equal(await count('notifications'), 0);
     assert.equal(await count('automation_delivery_receipts'), 0);
     const parentMigration = fs.readFileSync(
-      path.join(__dirname, '../migrations/20261129_notification_message_parent_compatibility.sql'), 'utf8');
+      path.join(
+        __dirname,
+        '../migrations/20261129_notification_message_parent_compatibility.sql',
+      ),
+      'utf8',
+    );
     await ds.query(parentMigration);
     await ds.query(parentMigration);
     try {
@@ -561,6 +569,101 @@ async function main() {
     } finally {
       clock.operationalDate = originalDate;
     }
+
+    // Renewal lists come from the registrations and filings above. They used to
+    // read a table nothing writes, so every portal said there was nothing to renew.
+    const {
+      ExpiryTaskService,
+    } = require('../dist/src/automation/services/expiry-task.service');
+    const {
+      ClientReturnsVisibilityService,
+    } = require('../dist/src/returns/services/client-returns-visibility.service');
+    const {
+      ComplianceReturnEntity: Filing,
+    } = require('../dist/src/returns/entities/compliance-return.entity');
+    const day = async (n) =>
+      (
+        await ds.query(
+          "SELECT ((NOW() AT TIME ZONE 'Asia/Kolkata')::date + $1::int)::text AS d",
+          [n],
+        )
+      )[0].d;
+    await ds.query(
+      "UPDATE branch_registrations SET expiry_date = (NOW() AT TIME ZONE 'Asia/Kolkata')::date + 300",
+    );
+    await ds.query('DELETE FROM registration_renewal_links');
+    for (const [n, branch, type, days] of [
+      [801, 11, 'Expired licence', -2],
+      [802, 11, 'Expiring licence', 6],
+      [803, 12, 'Other branch licence', 6],
+      [804, 11, 'TEST ONLY licence', 6],
+      [805, 11, 'Renewed licence', 365],
+    ])
+      await ds.query(
+        "INSERT INTO branch_registrations(id,client_id,branch_id,type,registration_number,expiry_date,status) VALUES ($1,$2,$3,$4,$5,$6,'ACTIVE')",
+        [id(n), id(1), id(branch), type, 'REG-' + n, await day(days)],
+      );
+    for (const [filing, registration, days, status] of [
+      [811, 802, 6, 'IN_PROGRESS'],
+      [812, 805, 4, 'PENDING'],
+    ]) {
+      await seed(Filing, {
+        id: id(filing),
+        clientId: id(1),
+        branchId: id(11),
+        lawType: 'RENEWAL',
+        returnType: 'RENEWAL-LIST',
+        periodYear: 2026,
+        dueDate: await day(days),
+        status,
+        isDeleted: false,
+      });
+      await ds.query(
+        'INSERT INTO registration_renewal_links(registration_id,expiry_date,filing_id) VALUES($1,$2,$3)',
+        [id(registration), await day(days), id(filing)],
+      );
+    }
+    const lists = new ExpiryTaskService(ds);
+    const visible = new ClientReturnsVisibilityService(ds);
+    const states = (rows) =>
+      rows.map((r) => r.registration_name + ': ' + r.status).sort();
+    const branchRows = [
+      'Expired licence: OVERDUE',
+      'Expiring licence: IN_PROGRESS',
+      'Renewed licence: COMPLETED',
+    ];
+    const allRows = [...branchRows, 'Other branch licence: PENDING'].sort();
+    assert.deepEqual(states(await lists.listForCrm(id(31))), allRows);
+    assert.deepEqual(await lists.listForCrm(id(32)), []);
+    assert.deepEqual(states(await lists.listForClient(id(1))), allRows);
+    assert.deepEqual(await lists.listForClient(id(2)), []);
+    assert.deepEqual(states(await lists.listForBranch([id(11)])), branchRows);
+    // An expired licence is overdue only, not also "expiring in 7 days".
+    const totals = await lists.getKpiSummary(id(1), undefined, [id(11)]);
+    assert.deepEqual(
+      [totals.total, totals.overdue, totals.expiring_7d, totals.completed],
+      [3, 1, 1, 1],
+    );
+    const master = { roleCode: 'CLIENT', clientId: id(1) };
+    const calendar = await visible.getCalendar(id(1), undefined, master);
+    for (const [filing, registration] of [
+      [811, 802],
+      [812, 805],
+    ])
+      assert.equal(
+        calendar.filter((i) => [id(filing), id(registration)].includes(i.id))
+          .length,
+        1,
+        'a renewal and its filing are one calendar item',
+      );
+    const reminders = await visible.getReminders(id(1), undefined, master);
+    assert(
+      !reminders.some((r) => r.id === id(812)),
+      'finished work reminds nobody',
+    );
+    console.log(
+      'PASS: renewal lists, totals, calendar and reminders follow registrations and filings within CRM, client and branch scope.',
+    );
   } finally {
     if (ds?.isInitialized) await ds.destroy();
     await admin.query(`DROP SCHEMA "${schema}" CASCADE`);
