@@ -2237,12 +2237,11 @@ export class PayrollRunsComponent implements OnInit, OnDestroy {
     if (this.editingRunId !== this.selectedRun.id || this.editingEmpCode !== row.empCode) return;
     const runId = this.selectedRun.id;
     const f = this.editEmpForm;
-    // Existing paid holidays or leave can make paid days exceed worked days.
-    // Keep the original guard for edits to either day input.
-    const unchangedDays = f.workingDays === Number(row.components?.['WORKED_DAYS'] ?? row.daysPresent ?? 0)
-      && f.payableDays === this.payableDaysFor(row);
-    if (!unchangedDays && f.payableDays > f.workingDays) {
-      this.toast.warning('Payable days cannot exceed working days.');
+    // Paid holidays, weekly offs and leave can raise payable days above worked days.
+    const monthDays = new Date(this.selectedRun.periodYear, this.selectedRun.periodMonth, 0).getDate();
+    const limit = row.totalDays > 0 ? Math.min(monthDays, row.totalDays) : monthDays;
+    if ([f.workingDays, f.payableDays].some(days => !Number.isFinite(days) || days < 0 || days > limit)) {
+      this.toast.warning(`Enter working and payable days between 0 and ${limit}.`);
       return;
     }
     this.editEmpBusy = true;

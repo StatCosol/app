@@ -218,6 +218,28 @@ function processedFixture() {
     flushInputRefresh();
   });
 
+    it('allows corrected worked days while retaining paid leave', () => {
+    const { component } = processedFixture();
+    const row = { empCode: 'TEST-E001', totalDays: 30, components: { WORKED_DAYS: 25, PAYABLE_DAYS: 30 } } as any;
+    component.startEditEmployee(row);
+    component.editEmpForm.workingDays = 24;
+    component.saveEmployeeEdit(row);
+    const save = controller.expectOne('/api/v1/payroll/runs/test-run/employees/TEST-E001/edit-inputs');
+    expect(save.request.body).toMatchObject({ workedDays: 24, payableDays: 30 });
+    save.flush({});
+    flushInputRefresh();
+  });
+
+  it.each([[31, 30], [25, 31], [-1, 20], [20, -1], [NaN, 0]])(
+    'rejects out-of-period day inputs %i and %i',
+    (workingDays, payableDays) => {
+      const { component } = processedFixture();
+      Object.assign(component.editEmpForm, { workingDays, payableDays });
+      component.saveEmployeeEdit({ empCode: 'TEST-E001', totalDays: 30 } as any);
+      controller.expectNone(request => request.method === 'POST');
+    },
+  );
+
     it('prevents a prior-month editor from writing the same employee in another run', () => {
     const { component } = processedFixture();
     component.editEmpForm.payableDays = 7;
