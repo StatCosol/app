@@ -106,7 +106,7 @@ it.each(['GRATUITY_FORM_LM','CLRA_FORM_XXV'])('opens an exact %s filing even fro
  const listFilings=vi.fn().mockReturnValue(of([{id:'exact-id',returnType:code}]));
  const component=new ClientReturnsComponent(
   {listFilings,listTypes:()=>of([])} as any,{getBranches:()=>of([])} as any,
-  {isMasterUser:()=>true,getUser:()=>null,getBranchIds:()=>[]} as any,{error:vi.fn()} as any,
+  {isMasterUser:()=>true,getUser:()=>null,getBranchIds:()=>[]} as any,{error:vi.fn()} as any,{open:vi.fn()} as any,
   {snapshot:{queryParamMap:params},queryParamMap:new BehaviorSubject(params)} as any,
   {navigate:vi.fn().mockResolvedValue(true)} as any,{detectChanges:vi.fn()} as any,{setContext:vi.fn()} as any);
  component.ngOnInit();
