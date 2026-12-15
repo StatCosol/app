@@ -70,7 +70,9 @@ describe('payroll pre-release rules', () => {
       ).find((f) => f.ruleCode === 'NET_PAY_ZERO')!;
     expect(zero(null).severity).toBe('MEDIUM');
     expect(zero(0.5).severity).toBe('HIGH');
-    expect(zero(0.5).message).toContain('0.5 payable');
+    expect(zero(0.5).message).toContain('0.5 day');
+    expect(zero(30).message).toContain('Total days minus loss of pay gives 30');
+    expect(zero(30).message).not.toContain('Attendance supports');
     expect(zero(0.5).signature).not.toBe(zero(0).signature);
     expect(zero(2).signature).not.toBe(zero(0.5).signature);
   });

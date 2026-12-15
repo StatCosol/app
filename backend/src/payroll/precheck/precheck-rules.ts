@@ -126,7 +126,7 @@ export function checkPaidDays(
         row,
         'DAYS_EXCEED_ATTENDANCE',
         'HIGH',
-        `Paid for ${row.paidDays} days but attendance supports ${row.attendancePayableDays}.`,
+        `Paid for ${row.paidDays} days but total days minus loss of pay gives ${row.attendancePayableDays}. Verify the attendance source.`,
         {
           paidDays: row.paidDays,
           attendancePayableDays: row.attendancePayableDays,
@@ -176,7 +176,7 @@ export function checkNetPay(row: PrecheckRow): PrecheckFindingDraft[] {
         row.paidDays > 0
           ? `Included with ${row.paidDays} payable day(s) but no earnings. Review the salary structure and calculation errors before release.`
           : unpaidAttendance
-            ? `Attendance supports ${row.attendancePayableDays} payable day(s), but payroll has no payable days or earnings. Reconcile attendance and recalculate before release.`
+            ? `Total days minus loss of pay gives ${row.attendancePayableDays} day(s), but saved payable days and earnings are zero. Verify the attendance source before recalculating.`
             : 'Included in the run with no pay at all (gross and net ₹0).',
         {
           net: 0,
