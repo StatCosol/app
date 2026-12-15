@@ -3,6 +3,7 @@ import { applyClientBranchScope } from '../common/portal-client-scope';
 import {
   actualAuditObservationSql,
   actualAuditSql,
+  isTestAudit,
 } from '../common/actual-records';
 import { contractorScopeReadiness } from './contractor-audit-scope';
 import {
@@ -230,6 +231,11 @@ export class AuditListingService {
     }
 
     if (previewOnly) return audit;
+    const before = {
+      auditorId: audit.assignedAuditorId,
+      dueDate: audit.dueDate,
+      test: isTestAudit(audit),
+    };
     if (dto.assignedAuditorId) audit.assignedAuditorId = dto.assignedAuditorId;
 
     if (dto.dueDate !== undefined) {
@@ -237,9 +243,45 @@ export class AuditListingService {
     }
     if (dto.notes !== undefined) {
       audit.notes = dto.notes?.trim() || null;
+      // Replacing the notes must not turn a test audit into an actual one.
+      if (before.test && !isTestAudit(audit))
+        audit.notes = `TEST ONLY - ${audit.notes || 'Audit scheduling verification'}`;
     }
 
-    const saved = await repo.save(audit);
+    const persist = async (em: EntityManager) => {
+      const row = await em.getRepository(AuditEntity).save(audit);
+      const reassigned = before.auditorId !== row.assignedAuditorId;
+      // Open verification work follows the audit; the previous auditor can no
+      // longer open it.
+      if (reassigned && before.auditorId)
+        await em.query(
+          `UPDATE system_tasks t SET assigned_user_id=$3, updated_at=NOW()
+             FROM audit_non_compliances nc
+            WHERE nc.audit_id=$1 AND t.reference_type='AUDIT_NON_COMPLIANCE'
+              AND t.reference_id=nc.id AND t.assigned_role='AUDITOR'
+              AND t.assigned_user_id=$2 AND t.status NOT IN ('CLOSED','CANCELLED')`,
+          [row.id, before.auditorId, row.assignedAuditorId],
+        );
+      if (reassigned || before.dueDate !== row.dueDate)
+        await em.query(
+          `INSERT INTO audit_logs (entity_type,entity_id,action,performed_by,snapshot)
+           VALUES ('AUDIT',$1,'ASSIGNMENT_CHANGED',$2,$3::jsonb)`,
+          [
+            row.id,
+            user.userId,
+            JSON.stringify({
+              previousAuditorId: before.auditorId,
+              auditorId: row.assignedAuditorId,
+              previousDueDate: before.dueDate,
+              dueDate: row.dueDate,
+            }),
+          ],
+        );
+      return row;
+    };
+    const saved = manager
+      ? await persist(manager)
+      : await this.dataSource.transaction(persist);
     return {
       id: saved.id,
       assignedAuditorId: saved.assignedAuditorId,
