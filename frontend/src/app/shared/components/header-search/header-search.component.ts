@@ -21,6 +21,7 @@ import { openCommandPalette } from '../workspace-tools/workspace-tools.component
     .header-search:focus-visible { outline: 3px solid #167c67; outline-offset: 2px; }
     .header-search__text { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .header-search__kbd { font: inherit; font-size: 11px; padding: 1px 6px; border: 1px solid #cbd5e1; border-radius: 4px; background: #fff; color: #475569; }
+    @media (max-width: 1279.98px) { .header-search__kbd { display: none; } }
     @media (max-width: 767px) { .header-search { width: 44px; justify-content: center; padding: 0; } .header-search__text, .header-search__kbd { display: none; } }
     @media (prefers-color-scheme: dark) { .header-search { background: #0f172a; border-color: #334155; color: #cbd5e1; } .header-search__kbd { background: #1e293b; border-color: #334155; color: #cbd5e1; } }
   `],

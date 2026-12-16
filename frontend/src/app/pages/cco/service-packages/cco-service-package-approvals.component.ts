@@ -53,7 +53,7 @@ import { ActionButtonComponent, LoadingSpinnerComponent, PageHeaderComponent } f
             <option value="CHANGES_REQUESTED">Changes requested</option>
           </select>
         </label>
-        <label class="min-w-[260px] flex-1 max-w-md">
+        <label class="grow basis-[260px] max-w-md">
           <span class="block text-xs font-medium text-slate-600">Search</span>
           <input
             class="mt-1 w-full rounded-md border border-slate-300 px-3 py-2"

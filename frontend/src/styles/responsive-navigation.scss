@@ -37,3 +37,11 @@ app-crm-payroll-status .payroll-runs-table {
   th, td:not(:first-child) { white-space: nowrap; }
   td:first-child { min-width: 180px; }
 }
+
+/* These two headers also carry a language picker, so the logo gives way instead of being covered. */
+:is(app-branch-layout, app-contractor-layout) .portal-nav-toggle + app-statco-wordmark {
+  @media (max-width: 1023.98px) {
+    flex: 0 1 132px;
+    img { width: 100%; min-width: 0; max-width: 132px; }
+  }
+}
