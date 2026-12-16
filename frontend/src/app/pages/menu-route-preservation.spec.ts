@@ -126,6 +126,7 @@ const BEFORE: Record<string, string[]> = {
     '/branch/registers',
     '/branch/registrations',
     '/branch/reports',
+    '/branch/returns-filings',
     '/branch/safety',
     '/branch/unit-documents',
     '/branch/uploads',

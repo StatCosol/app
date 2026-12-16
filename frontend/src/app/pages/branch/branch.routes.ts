@@ -153,7 +153,7 @@ export const BRANCH_ROUTES: Routes = [
       { path: 'uploads/:periodicity', loadComponent: BranchPeriodicUploadsPageComponent, canActivate: [moduleAccessGuard('EMPLOYEE_COMPLIANCE')], runGuardsAndResolvers: 'always' },
 
       // Legacy periodic aliases
-      { path: 'returns-filings', redirectTo: 'uploads/yearly', pathMatch: 'full' },
+      { path: 'returns-filings', loadComponent: () => import('../client/compliance/client-returns.component').then(m => m.ClientReturnsComponent), data: { portal: 'branch' }, canActivate: [moduleAccessGuard('EMPLOYEE_COMPLIANCE')] },
       { path: 'compliance/quarterly', redirectTo: 'uploads/quarterly', pathMatch: 'full' },
       { path: 'compliance/half-yearly', redirectTo: 'uploads/half-yearly', pathMatch: 'full' },
       { path: 'compliance/yearly', redirectTo: 'uploads/yearly', pathMatch: 'full' },

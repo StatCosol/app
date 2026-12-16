@@ -638,7 +638,7 @@ export class BranchSidebarComponent implements OnInit, OnDestroy {
     if (route.startsWith('/branch/employees')) return ['EMPLOYEE_COMPLIANCE'];
     if (route.startsWith('/branch/attendance')) return ['EMPLOYEE_ATTENDANCE'];
     if (route.startsWith('/branch/appraisal') || route.startsWith('/branch/appraisals')) return ['APPRAISAL'];
-    if (route.startsWith('/branch/compliance') || route.startsWith('/branch/uploads') || route.startsWith('/branch/calendar') || route.startsWith('/branch/registrations') || route.startsWith('/branch/safety') || route.startsWith('/branch/unit-documents') || route.startsWith('/branch/documents') || route.startsWith('/branch/notices')) return ['EMPLOYEE_COMPLIANCE'];
+    if (route.startsWith('/branch/compliance') || route.startsWith('/branch/uploads') || route.startsWith('/branch/returns-filings') || route.startsWith('/branch/calendar') || route.startsWith('/branch/registrations') || route.startsWith('/branch/safety') || route.startsWith('/branch/unit-documents') || route.startsWith('/branch/documents') || route.startsWith('/branch/notices')) return ['EMPLOYEE_COMPLIANCE'];
     return null;
   }
 
@@ -736,6 +736,7 @@ export class BranchSidebarComponent implements OnInit, OnDestroy {
           { label: 'Compliance Dashboard', route: '/branch/compliance/status',       icon: this.svg('M3 13h4v8H3v-8zm7-5h4v13h-4V8zm7-5h4v18h-4V3z') },
           { label: 'Monthly Compliance',   route: '/branch/compliance/monthly',      icon: this.svg('M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z') },
           { label: 'Periodic Uploads',     route: '/branch/uploads',                 icon: this.svg('M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12') },
+          { label: 'Returns & Filings',    route: '/branch/returns-filings',         icon: this.svg('M9 12h6m-6 4h6M9 8h6m2-4H7l-2 2v12a2 2 0 002 2h10a2 2 0 002-2V6a2 2 0 00-2-2z') },
           { label: 'Compliance Items',     route: '/branch/compliance-items',        icon: this.svg('M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4') },
           { label: 'Compliance Calendar',  route: '/branch/calendar',                icon: this.svg('M8 7V3m8 4V3M4 11h16M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z') },
           { label: 'Registrations',        route: '/branch/registrations',           icon: this.svg('M9 12h6m-6 4h6M9 8h6m2-4H7l-2 2v12a2 2 0 002 2h10a2 2 0 002-2V6a2 2 0 00-2-2z') },
