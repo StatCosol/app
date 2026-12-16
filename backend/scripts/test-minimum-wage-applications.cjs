@@ -32,12 +32,33 @@ async function main() {
   `);
   const legacyId=randomUUID();
   await ds.query("INSERT INTO minimum_wages(id,state_code,skill_category,scheduled_employment,monthly_wage,effective_from,source) VALUES($1,'YY','SKILLED','TEST FABRICATION',12345,'2026-01-01','LEGACY TEST ONLY')",[legacyId]);
+  // Pre-classification imports may contain grades that lack today's required fields.
+  const historyId=randomUUID();
+  await ds.query("INSERT INTO minimum_wages(id,state_code,skill_category,monthly_wage,effective_from,effective_to) VALUES($1,'ZZ','NOTIFIED_CATEGORY',12345,'2025-01-01','2025-01-31')",[historyId]);
   const migration = fs.readFileSync(path.join(__dirname,'../migrations/20261129_minimum_wage_applications.sql'),'utf8');
   await ds.query(migration); await ds.query(migration);
   const classificationMigration = fs.readFileSync(path.join(__dirname,'../migrations/20261130_minimum_wage_classification.sql'),'utf8');
   await ds.query(classificationMigration); await ds.query(classificationMigration);
-  const gradeMigration = fs.readFileSync(path.join(__dirname,'../migrations/20261216_minimum_wage_notified_categories.sql'),'utf8');
+  const readHistory=async()=>ds.query('SELECT * FROM minimum_wages WHERE id=$1',[historyId]);
+  const beforeGradeMigration=await readHistory();
+  const gradeMigration = fs.readFileSync(path.join(__dirname,'../migrations/20261216b_minimum_wage_notified_categories.sql'),'utf8');
+  const validated=async()=>(await ds.query("SELECT convalidated FROM pg_constraint WHERE conrelid='minimum_wages'::regclass AND conname='chk_mw_skill'"))[0].convalidated;
   await ds.query(gradeMigration); await ds.query(gradeMigration);
+  assert.deepEqual(await readHistory(),beforeGradeMigration,'Legacy classification and amounts must remain untouched');
+  assert.equal(await validated(),false);
+  await assert.rejects(ds.query("INSERT INTO minimum_wages(state_code,skill_category,monthly_wage,effective_from) VALUES('ZZ','NOTIFIED_CATEGORY',10000,'2026-01-01')"),{code:'23514',constraint:'chk_mw_skill'});
+  await assert.rejects(ds.query('UPDATE minimum_wages SET monthly_wage=1 WHERE id=$1',[historyId]),{code:'23514',constraint:'chk_mw_skill'});
+  assert.deepEqual(await readHistory(),beforeGradeMigration);
+  // A separate table models a clean installation already migrated with the original file.
+  await ds.query('CREATE TEMP TABLE minimum_wages (LIKE minimum_wages INCLUDING DEFAULTS)');
+  try {
+    await ds.query(fs.readFileSync(path.join(__dirname,'../migrations/obsolete/20261216_minimum_wage_notified_categories.sql'),'utf8'));
+    await ds.query(gradeMigration);
+    assert.equal(await validated(),true);
+  } finally {
+    await ds.query('DROP TABLE pg_temp.minimum_wages');
+  }
+  assert.deepEqual(await readHistory(),beforeGradeMigration);
   assert.equal((await ds.query('SELECT publication_required FROM minimum_wages WHERE id=$1',[legacyId]))[0].publication_required,false,'Migration preserves legacy-only fallback');
   const client=randomUUID(),other=randomUUID(),branch=randomUUID(),foreign=randomUUID(),ka=randomUUID(),rateId=randomUUID();
   const admin={id:randomUUID(),roleCode:'ADMIN'}, crm={id:randomUUID(),roleCode:'CRM'};
