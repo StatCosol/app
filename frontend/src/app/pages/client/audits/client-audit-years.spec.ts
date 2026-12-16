@@ -1,3 +1,4 @@
+import { provideRouter } from '@angular/router';
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { of } from 'rxjs';
@@ -9,7 +10,7 @@ describe('Client and Branch audit year access', () => {
     const api = { list: vi.fn(() => of([] as any[])) };
     await TestBed.configureTestingModule({
       imports: [ClientAuditsComponent],
-      providers: [provideHttpClient(), { provide: ClientAuditsService, useValue: api }],
+      providers: [provideHttpClient(), provideRouter([]), { provide: ClientAuditsService, useValue: api }],
     }).compileComponents();
     const fixture = TestBed.createComponent(ClientAuditsComponent);
     fixture.detectChanges();
