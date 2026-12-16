@@ -9,6 +9,7 @@ import {
   computed,
   inject,
   signal,
+  WritableSignal,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Subscription } from 'rxjs';
@@ -98,19 +99,19 @@ export function releaseBlockers(findings: Pick<PrecheckFinding, 'severity' | 'ac
         </div>
         <div class="pc-actions">
           @if (canAct()) {
-            <button type="button" class="standard-action" (click)="rerun()" [disabled]="busy()"
+            <button type="button" class="standard-action" (click)="rerun()" [disabled]="busy() || previewing()"
               title="Re-run check" aria-label="Re-run check">
               <ui-icon name="refresh" [size]="18" /> <span>Re-run check</span>
             </button>
           }
           @if (isAdmin() && report()?.clientId) {
-            <button type="button" class="standard-action" (click)="toggleSettings()" [attr.aria-expanded]="settingsOpen()"
+            <button type="button" class="standard-action" [disabled]="busy() || previewing()" (click)="toggleSettings()" [attr.aria-expanded]="settingsOpen()"
               title="Thresholds for this client" aria-label="Thresholds for this client">
               <ui-icon name="cog" [size]="18" /> <span>Thresholds</span>
             </button>
           }
           <button type="button" class="standard-action" (click)="exportXlsx()"
-            [disabled]="busy() || !report()?.checkedAt" title="Export to Excel" aria-label="Export to Excel">
+            [disabled]="busy() || previewing() || !report()?.checkedAt" title="Export to Excel" aria-label="Export to Excel">
             <ui-icon name="download" [size]="18" /> <span>Export</span>
           </button>
         </div>
@@ -137,21 +138,23 @@ export function releaseBlockers(findings: Pick<PrecheckFinding, 'severity' | 'ac
       }
 
       @if (error()) {
-        <p class="pc-error" role="alert">{{ error() }}</p>
+        <p class="pc-error" role="alert">{{ error() }}
+          <button type="button" class="link" [disabled]="busy()" (click)="load()">Refresh report</button>
+        </p>
       }
 
       @if (report(); as r) {
         <div class="pc-counts" role="group" aria-label="Findings by severity">
-          <button type="button" class="chip" [class.active]="filter() === 'ALL'" (click)="filter.set('ALL')">
+          <button type="button" class="chip" [class.active]="filter() === 'ALL'" (click)="changeFilter(filter, 'ALL')" [disabled]="busy() || previewing()">
             All {{ r.summary.total }}
           </button>
-          <button type="button" class="chip high" [class.active]="filter() === 'HIGH'" (click)="filter.set('HIGH')">
+          <button type="button" class="chip high" [class.active]="filter() === 'HIGH'" (click)="changeFilter(filter, 'HIGH')" [disabled]="busy() || previewing()">
             High {{ r.summary.HIGH }}
           </button>
-          <button type="button" class="chip medium" [class.active]="filter() === 'MEDIUM'" (click)="filter.set('MEDIUM')">
+          <button type="button" class="chip medium" [class.active]="filter() === 'MEDIUM'" (click)="changeFilter(filter, 'MEDIUM')" [disabled]="busy() || previewing()">
             Medium {{ r.summary.MEDIUM }}
           </button>
-          <button type="button" class="chip low" [class.active]="filter() === 'LOW'" (click)="filter.set('LOW')">
+          <button type="button" class="chip low" [class.active]="filter() === 'LOW'" (click)="changeFilter(filter, 'LOW')" [disabled]="busy() || previewing()">
             Low {{ r.summary.LOW }}
           </button>
           @if (r.checkedAt) {
@@ -169,16 +172,81 @@ export function releaseBlockers(findings: Pick<PrecheckFinding, 'severity' | 'ac
           <div class="pc-blockers">
             <strong>Blocking release</strong>
             @for (reason of blockers(); track reason.code) {
-              <span>{{ ruleLabel(reason.code) }} ({{ reason.count }})</span>
+              @if (employeePanel()) {
+                <button type="button" class="link" [disabled]="busy() || previewing()" (click)="resetFilters(reason.code)">
+                  {{ ruleLabel(reason.code) }} ({{ reason.count }})
+                </button>
+              } @else {
+                <span>{{ ruleLabel(reason.code) }} ({{ reason.count }})</span>
+              }
             }
             <span>Medium and low findings are advisory.</span>
           </div>
         }
+        @if (employeePanel() && r.findings.length) {
+          @if (!previewing()) {
+            <div class="pc-filters" aria-label="Filter payroll findings" role="group">
+              <label>Finding type
+                <select [ngModel]="rule()" (ngModelChange)="changeFilter(rule, $event)">
+                  <option value="">All findings</option>
+                  @for (code of rules(); track code) {
+                    <option [value]="code">{{ ruleLabel(code) }}</option>
+                  }
+                </select>
+              </label>
+              <label>Status
+                <select [ngModel]="status()" (ngModelChange)="changeFilter(status, $event)">
+                  <option value="">All statuses</option>
+                  <option value="OPEN">Open</option>
+                  <option value="ACK">Acknowledged</option>
+                </select>
+              </label>
+              <label>Employee
+                <input type="search" placeholder="Code or name" [ngModel]="search()"
+                  (ngModelChange)="changeFilter(search, $event)" />
+              </label>
+              <button type="button" class="link" (click)="resetFilters()">Clear filters</button>
+            </div>
+            <div class="pc-selection">
+              <span role="status">{{ visible().length }} of {{ r.findings.length }} findings</span>
+              @if (canAct() && openRows().length) {
+                <label>
+                  <input type="checkbox" [checked]="allSelected()" [indeterminate]="selected().size > 0 && !allSelected()"
+                    [disabled]="busy() || openRows().length > 500" (change)="toggleAll()" />
+                  Select all open ({{ openRows().length }})
+                </label>
+                @if (openRows().length > 500) { <span>Filter to 500 or fewer to select all.</span> }
+                <button type="button" class="pc-primary" [disabled]="busy() || !selected().size"
+                  (click)="previewing.set(true); ackOpen.set(null); settingsOpen.set(false)">Bulk remarks ({{ selected().size }})</button>
+              }
+            </div>
+          }
+          @if (previewing() && selectedRows().length) {
+            <div class="pc-preview" aria-label="Bulk remarks preview" role="group">
+              <strong>Review {{ selectedRows().length }} selected findings</strong>
+              <p>Only the rows shown below will be acknowledged. This will clear
+                <strong>{{ selectedHigh() }} of {{ r.summary.blockingHigh }} release blockers</strong>.
+                Payroll amounts stay unchanged. Payroll will not be released.</p>
+              <label>Common remark
+                <textarea rows="2" minlength="10" maxlength="1000" #commonRemark [value]="remark()"
+                  (input)="remark.set(commonRemark.value)" [disabled]="busy()"
+                  placeholder="Explain why these findings are acceptable (10–1,000 characters)"></textarea>
+              </label>
+              <div class="ack-btns">
+                <button type="button" class="pc-primary" [disabled]="busy() || !validRemark()"
+                  (click)="saveSelected()">Confirm acknowledgement ({{ selectedRows().length }})</button>
+                <button type="button" class="link" [disabled]="busy()" (click)="previewing.set(false)">Back to selection</button>
+              </div>
+            </div>
+          }
+        }
+        @if (notice()) { <p class="acked" role="status">{{ notice() }}</p> }
         @if (visible().length) {
           <div class="pc-table-wrap">
-            <table class="pc-table">
+            <table class="pc-table" [class.employee-findings]="employeePanel()">
               <thead>
                 <tr>
+                  @if (employeePanel() && canAct() && !previewing()) { <th scope="col">Select</th> }
                   <th scope="col">Severity</th>
                   <th scope="col">Employee</th>
                   <th scope="col">Finding</th>
@@ -186,17 +254,27 @@ export function releaseBlockers(findings: Pick<PrecheckFinding, 'severity' | 'ac
                 </tr>
               </thead>
               <tbody>
-                @for (f of visible(); track f.id) {
+                @for (f of (previewing() ? selectedRows() : visible()); track f.id) {
                   <tr>
-                    <td><span class="sev" [class]="'sev ' + f.severity.toLowerCase()">{{ f.severity }}</span>
+                    @if (employeePanel() && canAct() && !previewing()) {
+                      <td class="pc-select">
+                        @if (!f.acknowledged) {
+                          <input type="checkbox" [checked]="selected().has(f.id)"
+                            [disabled]="busy() || (!selected().has(f.id) && selected().size >= 500)"
+                            [attr.aria-label]="'Select ' + (f.employeeCode || 'whole run') + ' ' + ruleLabel(f.ruleCode)"
+                            (change)="toggleRow(f.id)" />
+                        }
+                      </td>
+                    }
+                    <td class="pc-severity"><span class="sev" [class]="'sev ' + f.severity.toLowerCase()">{{ f.severity }}</span>
                       @if (f.source === 'AI') { <span class="ai-tag">AI</span> }
                     </td>
-                    <td>
+                    <td class="pc-employee">
                       @if (f.employeeCode) {
                         <strong>{{ f.employeeCode }}</strong><br />{{ f.employeeName }}
                       } @else { Whole run }
                     </td>
-                    <td>
+                    <td class="pc-finding">
                       <div class="rule">{{ ruleLabel(f.ruleCode) }}</div>
                       <div>{{ f.message }}</div>
                       @if (f.explanation) { <div class="expl">{{ f.explanation }}</div> }
@@ -208,6 +286,8 @@ export function releaseBlockers(findings: Pick<PrecheckFinding, 'severity' | 'ac
                           {{ f.acknowledgedByName }} · {{ f.acknowledgedAt | date: 'd MMM, h:mm a' }}
                         </div>
                         <div class="ack-reason">“{{ f.ackReason }}”</div>
+                      } @else if (previewing()) {
+                        <span class="open">Selected</span>
                       } @else if (canAct()) {
                         @if (ackOpen() === f.id) {
                           <label class="sr-only" [for]="'ack-' + f.id">Reason for acknowledging</label>
@@ -220,7 +300,7 @@ export function releaseBlockers(findings: Pick<PrecheckFinding, 'severity' | 'ac
                             <button type="button" class="link" (click)="ackOpen.set(null)">Cancel</button>
                           </div>
                         } @else {
-                          <button type="button" class="link" (click)="ackOpen.set(f.id)">Acknowledge…</button>
+                          <button type="button" class="link" [disabled]="busy()" (click)="ackOpen.set(f.id)">Acknowledge…</button>
                         }
                       } @else {
                         <span class="open">Open</span>
@@ -232,7 +312,7 @@ export function releaseBlockers(findings: Pick<PrecheckFinding, 'severity' | 'ac
             </table>
           </div>
         } @else if (r.checkedAt) {
-          <p class="pc-empty">No findings{{ filter() === 'ALL' ? '' : ' at this severity' }}.</p>
+          <p class="pc-empty">{{ r.findings.length ? 'No findings match these filters.' : 'No findings.' }}</p>
         }
       }
     </section>
@@ -270,6 +350,32 @@ export function releaseBlockers(findings: Pick<PrecheckFinding, 'severity' | 'ac
       .pc-settings { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px 14px; margin: 10px 0; font-size: 12.5px; }
       .pc-settings label { display: flex; flex-direction: column; gap: 3px; }
       .pc-settings input[type='checkbox'] { align-self: flex-start; }
+      .pc-filters, .pc-selection { display: flex; flex-wrap: wrap; gap: 10px 16px; font-size: 13px; margin: 12px 0; align-items: center; }
+      .pc-filters { align-items: end; }
+      .pc-filters label { display: grid; gap: 4px; flex: 1 1 155px; min-width: 0; }
+      .pc-filters label:first-child { flex-grow: 2; }
+      .pc-filters select, .pc-filters input, .pc-preview textarea { width: 100%; min-width: 0; box-sizing: border-box; padding: 8px; color: inherit; background: var(--surface, #fff); border: 1px solid #94a3b8; border-radius: 6px; font: inherit; }
+      .pc-selection label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+      .pc-preview { border: 1px solid #5b9d8e; border-radius: 8px; font-size: 13px; padding: 12px; margin-bottom: 10px; }
+      .pc-preview p { margin: 6px 0 10px; }
+      .pc-preview textarea { display: block; margin: 5px 0; }
+      .pc-preview .ack-btns { gap: 16px; flex-wrap: wrap; }
+      .precheck button.pc-primary { background: #106355; border: 0; border-radius: 7px; color: white; padding: 9px 14px; cursor: pointer; }
+      .precheck button.pc-primary:disabled { opacity: .55; cursor: default; }
+      .pc-selection .pc-primary { margin-left: auto; }
+      .precheck input[type=checkbox] { width: 17px; height: 17px; accent-color: #106355; }
+      .pc-blockers button.link { text-decoration: underline; color: #7c2d12; }
+      @media (max-width: 600px) { .pc-selection .pc-primary { width: 100%; } .pc-filters label:first-child { flex-basis: 100%; } }
+      @media (max-width: 720px) {
+        .employee-findings, .employee-findings tbody { display: block; }
+        .employee-findings thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+        .employee-findings tr { display: grid; grid-template-columns: auto 1fr auto; align-items: start; padding: 10px 0; border-bottom: 1px solid #cbd5e1; }
+        .employee-findings tr td { min-width: 0; border: 0; padding: 4px; overflow-wrap: anywhere; }
+        .employee-findings .pc-select { grid-area: 1 / 1; }
+        .employee-findings .pc-employee { grid-area: 1 / 2; }
+        .employee-findings .pc-severity { grid-area: 1 / 3; }
+        .employee-findings .pc-finding, .employee-findings .status { grid-column: 1 / -1; }
+      }
       .pc-empty { font-size: 13px; color: #475467; }
       .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
       :host-context([data-theme="dark"]) {
@@ -338,20 +444,91 @@ export class PayrollPrecheckPanelComponent implements OnChanges, OnDestroy {
 
   readonly blockers = computed(() => releaseBlockers(this.report()?.findings ?? []));
 
+  readonly employeePanel = signal(false);
+  readonly rule = signal('');
+  readonly search = signal('');
+  readonly status = signal('');
+  readonly remark = signal('');
+  readonly previewing = signal(false);
+  readonly notice = signal('');
+  readonly selected = signal(new Set<string>());
+  readonly rules = computed(() => [...new Set(this.report()?.findings.map(f => f.ruleCode))].sort());
+
   readonly visible = computed(() => {
-    const r = this.report();
-    if (!r) return [];
-    const f = this.filter();
-    return f === 'ALL' ? r.findings : r.findings.filter((x) => x.severity === f);
+    const term = this.search().trim().toLowerCase();
+    return (this.report()?.findings ?? []).filter(f =>
+      (this.filter() === 'ALL' || f.severity === this.filter()) &&
+      (!this.rule() || f.ruleCode === this.rule()) &&
+      (!this.status() || f.acknowledged === (this.status() === 'ACK')) &&
+      (!term || [f.employeeCode, f.employeeName].some(v => v?.toLowerCase().includes(term)))
+    );
   });
+  readonly openRows = computed(() => this.visible().filter(f => !f.acknowledged));
+  readonly selectedRows = computed(() => this.openRows().filter(f => this.selected().has(f.id)));
+  readonly selectedHigh = computed(() => this.selectedRows().filter(f => f.severity === 'HIGH').length);
+  readonly allSelected = computed(() => this.openRows().length > 0 && this.selectedRows().length === this.openRows().length);
+  readonly validRemark = computed(() => this.remark().trim().length >= 10 && this.remark().length <= 1000);
+
+  private clearSelection(): void {
+    this.selected.set(new Set());
+    this.previewing.set(false);
+    this.remark.set('');
+    this.notice.set('');
+    this.ackOpen.set(null);
+  }
+
+  changeFilter<T extends string>(field: WritableSignal<T>, value: T): void {
+    this.clearSelection();
+    field.set(value);
+  }
+
+  resetFilters(code = ''): void {
+    this.clearSelection();
+    this.filter.set(code ? 'HIGH' : 'ALL');
+    this.status.set(code ? 'OPEN' : '');
+    this.rule.set(code);
+    this.search.set('');
+  }
+
+  toggleRow(id: string): void {
+    const next = new Set(this.selected());
+    if (!next.delete(id) && next.size < 500) next.add(id);
+    this.selected.set(next);
+  }
+
+  toggleAll(): void {
+    if (this.openRows().length > 500) return;
+    this.selected.set(new Set(this.allSelected() ? [] : this.openRows().map(f => f.id)));
+  }
+
+  saveSelected(): void {
+    if (this.busy() || !this.canAct() || !this.employeePanel() || !this.previewing() || !this.validRemark()) return;
+    const findingIds = this.selectedRows().map(f => f.id);
+    if (!findingIds.length || findingIds.length !== this.selected().size || findingIds.length > 500) return;
+    this.call(
+      this.http.post<PrecheckReport>(`${precheckBase(this.kind, this.runId)}/findings/acknowledge`,
+        { findingIds, reason: this.remark().trim() }),
+      () => {
+        for (const id of findingIds) delete this.reasons[id];
+        this.clearSelection();
+        this.notice.set(`Acknowledged ${findingIds.length} ${findingIds.length === 1 ? 'finding' : 'findings'}. Payroll has not been released.`);
+      },
+    );
+  }
 
   readonly canAct = computed(() =>
-    ACTOR_ROLES[this.kind ?? 'EMPLOYEE_RUN'].includes(
+    ACTOR_ROLES[this.employeePanel() ? 'EMPLOYEE_RUN' : 'CONTRACTOR_VERSION'].includes(
       String(this.auth.getRoleCode() || '').toUpperCase(),
     ),
   );
 
   ngOnChanges(): void {
+    this.sub?.unsubscribe();
+    this.employeePanel.set(this.kind === 'EMPLOYEE_RUN');
+    this.report.set(null);
+    this.settingsOpen.set(false);
+    this.reasons = {};
+    this.resetFilters();
     if (this.runId) this.load();
   }
 
@@ -361,10 +538,12 @@ export class PayrollPrecheckPanelComponent implements OnChanges, OnDestroy {
 
   /** Re-read the stored report (call after compute / approve elsewhere on the page). */
   load(): void {
+    this.clearSelection();
     this.call(this.http.get<PrecheckReport>(precheckBase(this.kind, this.runId)));
   }
 
   rerun(): void {
+    this.clearSelection();
     this.call(this.http.post<PrecheckReport>(`${precheckBase(this.kind, this.runId)}/run`, {}));
   }
 
@@ -377,7 +556,7 @@ export class PayrollPrecheckPanelComponent implements OnChanges, OnDestroy {
         { reason },
       ),
       () => {
-        this.ackOpen.set(null);
+        this.clearSelection();
         delete this.reasons[f.id];
       },
     );
@@ -406,7 +585,8 @@ export class PayrollPrecheckPanelComponent implements OnChanges, OnDestroy {
       .replace(/^AI_/, 'AI: ')
       .replaceAll('_', ' ')
       .toLowerCase()
-      .replace(/^\w/, (c) => c.toUpperCase());
+      .replace(/^\w/, (c) => c.toUpperCase())
+      .replace(/\b(esi|pf|uan|ai)\b/gi, (word) => word.toUpperCase());
   }
 
   private call(obs: ReturnType<HttpClient['get']>, after?: () => void): void {
@@ -424,6 +604,7 @@ export class PayrollPrecheckPanelComponent implements OnChanges, OnDestroy {
   }
 
   private fail(err: any): void {
+    if (err?.status === 409) this.clearSelection();
     const m = err?.error?.message;
     this.error.set(Array.isArray(m) ? m.join('; ') : m || 'Could not load the pre-release check.');
     this.busy.set(false);

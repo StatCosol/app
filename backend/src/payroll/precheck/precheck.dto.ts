@@ -1,4 +1,9 @@
 import {
+  ArrayMaxSize,
+  ArrayNotEmpty,
+  ArrayUnique,
+  IsArray,
+  IsUUID,
   IsBoolean,
   IsIn,
   IsNumber,
@@ -15,6 +20,15 @@ export class AcknowledgePrecheckFindingDto {
   @MinLength(10)
   @MaxLength(1000)
   reason: string;
+}
+
+export class BulkAcknowledgePrecheckDto extends AcknowledgePrecheckFindingDto {
+  @IsArray()
+  @ArrayNotEmpty()
+  @ArrayMaxSize(500)
+  @ArrayUnique()
+  @IsUUID('4', { each: true })
+  findingIds: string[];
 }
 
 export class UpdatePrecheckSettingsDto {
