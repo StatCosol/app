@@ -1,0 +1,130 @@
+# Audit team testing checklist
+
+Last updated: 16 December 2026. Local synthetic data only; production was not accessed.
+
+**How the percentages are worked out:** Verified = 1, Partly = 0.5, Not tested = 0, divided by the workflows listed.
+"Verified" means the workflow was run against the built app with the roles involved and its result checked. Opening a page does not count.
+The fixes named below count as tested on their own branch; they reach users only after their PR is merged and deployed.
+
+| Module | Verified | Partly | Not tested | Complete |
+|---|---|---|---|---|
+| AuditXpert (Auditor) | 5 | 9 | 2 | 59% |
+| CRM | 5 | 2 | 1 | 75% |
+| BranchDesk | 4 | 2 | 2 | 63% |
+| LegitX | 3 | 2 | 2 | 57% |
+| ConTrack (audit documents and corrections only) | 1 | 2 | 1 | 50% |
+| CCO (audit samples) | 0 | 2 | 2 | 25% |
+| Screens (all modules) | 0 | 2 | 1 | 33% |
+| **All** | | | | **57%** |
+
+## AuditXpert (Auditor)
+
+| Workflow | State | Evidence |
+|---|---|---|
+| Schedule an audit; duplicates refused; reassignment | Verified | Live, 3 simultaneous requests and overlapping reassignments. #1060 |
+| Several branches and contractors on one schedule | Not tested | Contractor multi-audit creation still to test |
+| Factory Part A/B, fire and safety, FSSAI and other categories | Partly | Scope and completion run for sample categories only |
+| Checklist preparation, mapping, versioning | Partly | CI fieldwork script; no version-upgrade run |
+| Online contractor document mapping | Partly | Rejection and correction routing run live |
+| Evidence upload and site inspection | Partly | Upload and review live; offline queue not tested |
+| AI verification and remarks | Not tested | No external AI calls are made in testing; states still to test with a stub |
+| Scores | Partly | Kept through correction and revision; weighted score not recomputed independently |
+| Finding, correction, resubmission, verification | Verified | Live for branch findings, documents and workspace points. #1054, #1064 |
+| Approval reversal with history | Partly | CI database script only; reported missing observation not reproduced |
+| Submit, reopen, submit again | Verified | Live, including audits that were stuck. #1056 |
+| CCO sample or re-check before publication | Partly | Database script and UI specs. #1059 |
+| Published PDF unchanged by a revision | Verified | Live |
+| Dashboard next step, uploads, overdue | Partly | Live for new uploads and next step. #1058 |
+| Alerts open the exact audit | Partly | My Work links followed; search results open general lists |
+| Auditor isolation | Verified | Other auditor refused, live |
+
+## CRM
+
+| Workflow | State | Evidence |
+|---|---|---|
+| Audit scheduling and reassignment | Verified | Live. #1060 |
+| Audit report review, return, approval | Partly | CI database scripts; not run live end to end |
+| Monthly document review, return, approval | Verified | Live. #1061 |
+| Filings queue, totals, Excel, history | Verified | Live, Excel opened and read. #1063 |
+| Renewal lists and totals | Verified | Live. #1062 |
+| Add and renew a registration | Verified | Live. #1062 |
+| Amendments | Partly | Specs only. #1063 |
+| Reminders and escalation | Not tested | T-5/T-2 reminders go to admins only (see decisions) |
+
+## BranchDesk
+
+| Workflow | State | Evidence |
+|---|---|---|
+| Monthly upload, correction, resubmission, approval | Verified | Live. #1061 |
+| Users of several branches | Verified | Live on monthly compliance. #1061 |
+| Audit corrections | Verified | Live. #1054 |
+| Audit evidence for returned points | Verified | Live and followed in the browser. #1064 |
+| Registrations, renew-by date, worker limit | Partly | Server live; screen by spec. #1062 |
+| Smart upload when the branch changes | Partly | Specs only. #1061 |
+| Safety page for several branches | Not tested | Known limit: opens the first branch only |
+| Preview and download of every document type | Not tested |  |
+
+## LegitX
+
+| Workflow | State | Evidence |
+|---|---|---|
+| Renewal tasks | Verified | Live. #1062 |
+| Calendar, reminders, compliance summary | Verified | Live and CI database script. #1062 |
+| Client isolation on those pages | Verified | Live. #1062 |
+| Filings | Partly | Company-user refusal live; proof link by spec. #1063 |
+| Audit list and published report | Partly | Specs only |
+| Audit approvals | Not tested |  |
+| Dashboard counts | Not tested | One calendar request may be refused by the scope check; unverified |
+
+## ConTrack (audit documents and corrections only)
+
+| Workflow | State | Evidence |
+|---|---|---|
+| Correct a finding | Partly | Routing live; contractor screen not run |
+| Submit an audit document | Partly | Server live; contractor screen not run |
+| Branch findings never go to a contractor | Verified | Live. #1054 |
+| Screens | Not tested |  |
+
+## CCO (audit samples)
+
+| Workflow | State | Evidence |
+|---|---|---|
+| Sample selection and verification | Partly | UI specs only. #1059 |
+| Recalled report checked again | Partly | Database script. #1059 |
+| Approval end to end, live | Not tested |  |
+| Screens | Not tested |  |
+
+## Screens (all modules)
+
+| Workflow | State | Evidence |
+|---|---|---|
+| Desktop | Partly | Only pages touched by the fixes |
+| Phone | Partly | Monthly compliance, CRM renewals, LegitX renewal tasks |
+| Tablet | Not tested |  |
+
+## Pull requests
+
+| PR | Fixes |
+|---|---|
+| #1054 | Corrections reach the branch that has to make them |
+| #1056 | Reopened audits can be submitted again |
+| #1058 | Auditor dashboard opens the right next step |
+| #1059 | A recalled report is checked again before its correction is published |
+| #1060 | Duplicate schedules refused; open work follows the assigned auditor |
+| #1061 | Returned documents stay in correction; the right branch opens |
+| #1062 | Real registration renewals on every portal |
+| #1063 | Filing proof opens; every overdue filing is listed |
+| #1064 | The branch is asked for evidence on Non-complied audit points |
+
+## Decisions needed
+
+1. Who uploads filing proof: the CRM only, or branches too? BranchDesk has no filings page today.
+2. Does recording a new validity date finish the renewal filing, or is an acknowledgement required first?
+3. Should T-5 and T-2 filing reminders also go to the branch? They go to admins only.
+4. What deadline applies to statutory audit findings?
+
+## Known and not yet fixed
+
+- BranchDesk on a phone: the header search button covers the logo.
+- Safety page opens the first branch only.
+- Search results in CRM and LegitX open general lists, not the record.
