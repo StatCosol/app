@@ -47,7 +47,7 @@ The fixes named below count as tested on their own branch; they reach users only
 | Monthly document review, return, approval | Verified | Live. #1061 |
 | Filings queue, totals, Excel, history | Verified | Live, Excel opened and read. #1063 |
 | Filing tasks reach the CRM first, or the branch without a CRM | Verified | Live and CI database script. #1071 |
-| Monthly registers checked before publishing | Verified | Live for each role, CI database scripts, followed in the browser. Register check PR |
+| Monthly registers checked before publishing | Verified | Live for each role, CI database scripts, followed in the browser. #1073 |
 | Renewal lists and totals | Verified | Live. #1062 |
 | Add and renew a registration | Verified | Live. #1062 |
 | Amendments | Partly | Specs only. #1063 |
@@ -121,7 +121,7 @@ The fixes named below count as tested on their own branch; they reach users only
 | #1067, #1069 | The CRM or the branch can upload filing proof |
 | #1068 | Ask StatCo no longer covers the menu on a phone |
 | #1071 | Filing tasks go to the CRM first |
-| Register check PR | The CRM checks a monthly register before the company sees it |
+| #1073 | The CRM checks a monthly register before the company sees it |
 
 ## Decisions needed
 
