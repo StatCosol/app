@@ -12,6 +12,7 @@ import {
   fieldworkScore,
 } from './audit-fieldwork-report';
 import { requestAuditAction } from './audit-action-approval';
+import { tellCcoActionRequested } from './cco-audit-notices';
 import { randomUUID } from 'crypto';
 import { AuditorSummaryQueryDto } from '../auditor/dto/auditor-dashboard-query.dto';
 import {
@@ -794,13 +795,13 @@ export class AuditsService implements OnModuleInit {
     return this.reportService.getReportForAuditor(user, auditId);
   }
 
-  manageSchedule(
+  async manageSchedule(
     user: ReqUser,
     auditId: string,
     action: 'CANCEL' | 'DELETE',
     reason: string,
   ) {
-    return requestAuditAction(
+    const request = await requestAuditAction(
       this.dataSource,
       user,
       auditId,
@@ -809,6 +810,13 @@ export class AuditsService implements OnModuleInit {
       (clientId, userId) =>
         this.assignmentsService.isClientAssignedToCrm(clientId, userId),
     );
+    await tellCcoActionRequested(
+      this.dataSource,
+      this.notificationsService,
+      request.id,
+      user,
+    );
+    return request;
   }
 
   async saveReportDraftForAuditor(

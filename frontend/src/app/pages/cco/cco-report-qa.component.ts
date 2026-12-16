@@ -3,6 +3,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Subject, finalize, takeUntil } from 'rxjs';
 import { AuditsService } from '../../core/audits.service';
+import { AuditFilePreviewComponent, AuditFilePreview } from '../../shared/files/components/audit-file-preview.component';
 import { ActionButtonComponent, LoadingSpinnerComponent, PageHeaderComponent } from '../../shared/ui';
 import { describeApiError } from '../../shared/utils/api-error.util';
 
@@ -33,7 +34,7 @@ const VERDICTS: Record<Verdict, string> = {
 @Component({
   selector: 'app-cco-report-qa',
   standalone: true,
-  imports: [CommonModule, FormsModule, PageHeaderComponent, ActionButtonComponent, LoadingSpinnerComponent],
+  imports: [CommonModule, FormsModule, PageHeaderComponent, ActionButtonComponent, LoadingSpinnerComponent, AuditFilePreviewComponent],
   templateUrl: './cco-report-qa.component.html',
   styleUrl: './cco-report-qa.component.scss',
   changeDetection: ChangeDetectionStrategy.Eager,
@@ -52,6 +53,8 @@ export class CcoReportQaComponent implements OnInit, OnDestroy {
   detail: any = null;
   detailLoading = false;
   detailError = '';
+  preview: AuditFilePreview | null = null;
+  previewBusy = false;
   card: Scorecard = this.blank();
   readonly ratings = [1, 2, 3, 4, 5];
   readonly verdicts = Object.entries(VERDICTS) as [Verdict, string][];
@@ -97,6 +100,16 @@ export class CcoReportQaComponent implements OnInit, OnDestroy {
         }
         this.detail = detail; },
       error: (e) => { this.detailError = describeApiError(e, 'Unable to open this report.'); },
+    });
+  }
+
+  openReport(row: any) {
+    if (this.previewBusy) return;
+    this.previewBusy = true;
+    this.detailError = '';
+    this.api.ccoReportQaPreview(row.reportId).pipe(takeUntil(this.destroy$), finalize(() => { this.previewBusy = false; this.cdr.markForCheck(); })).subscribe({
+      next: (blob) => { if (this.openId === row.reportId) this.preview = { blob, name: `${row.auditCode || 'Audit'} - report.pdf` }; },
+      error: () => { if (this.openId === row.reportId) this.detailError = 'Unable to open the full report. Refresh the list and try again.'; },
     });
   }
 

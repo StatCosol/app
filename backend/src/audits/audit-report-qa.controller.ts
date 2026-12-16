@@ -5,10 +5,16 @@ import {
   Logger,
   Param,
   ParseUUIDPipe,
+  ConflictException,
+  NotFoundException,
   Post,
+  Res,
   UseGuards,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import { DataSource } from 'typeorm';
+import { AuditOutputEngineService } from '../automation/services/audit-output-engine.service';
+import { readIssuedReport } from './issued-report';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
@@ -36,6 +42,7 @@ export class AuditReportQaController {
     private readonly db: DataSource,
     private readonly scope: AccessScopeService,
     private readonly notifications: NotificationsService,
+    private readonly output: AuditOutputEngineService,
   ) {}
 
   @Get()
@@ -59,6 +66,36 @@ export class AuditReportQaController {
   ) {
     const ids = await this.scope.getCcoClientIds(user.userId);
     return reportQaDetail(this.db, reportId, ids);
+  }
+
+  /** The whole report, as it was or will be issued: every point, remark and file. */
+  @Get(':reportId/preview')
+  async preview(
+    @CurrentUser() user: ReqUser,
+    @Param('reportId', ParseUUIDPipe) reportId: string,
+    @Res() res: Response,
+  ) {
+    const ids = await this.scope.getCcoClientIds(user.userId);
+    // Same access, status and sample rules as reading the text.
+    const report = await reportQaDetail(this.db, reportId, ids);
+    let pdf: Buffer | null;
+    if (report.status === 'PUBLISHED') {
+      pdf = await readIssuedReport(this.db, reportId);
+    } else {
+      // The engine renders the audit's newest revision; it must be this one.
+      const latest = await this.output.generateReportVersion(report.auditId);
+      if (latest.version !== report.versionNo)
+        throw new ConflictException('Report changed. Reload before reviewing.');
+      pdf = latest.pdfBuffer;
+    }
+    if (!pdf) throw new NotFoundException('Audit report is unavailable');
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader(
+      'Content-Disposition',
+      `inline; filename="audit-report-${reportId}.pdf"`,
+    );
+    res.send(pdf);
   }
 
   // Plain-typed body on purpose: recordReportQa validates every field itself.

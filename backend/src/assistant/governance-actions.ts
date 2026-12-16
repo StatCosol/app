@@ -22,6 +22,8 @@ import {
 import { currentUser } from './helpdesk-actions';
 import { actualAuditSql } from '../common/actual-records';
 import { transitionGovernedReport } from '../audits/report-governance';
+import { tellCcoReportWaiting } from '../audits/cco-audit-notices';
+import type { NotificationsService } from '../notifications/notifications.service';
 import { AdminApplicabilityConfigService } from '../admin/admin-applicability-config.service';
 import {
   UnitComplianceMasterEntity,
@@ -56,6 +58,7 @@ class AuditReviewInput {
 }
 export class AuditReviewAction implements ActionAdapter<EntityManager> {
   readonly name = 'audits.review-report';
+  constructor(private readonly notifications?: NotificationsService) {}
   validate(raw: unknown) {
     return strictActionInput(AuditReviewInput, raw);
   }
@@ -150,6 +153,11 @@ export class AuditReviewAction implements ActionAdapter<EntityManager> {
       input.remarks,
       tx,
     );
+    if (input.decision === 'APPROVE')
+      await tellCcoReportWaiting(tx, this.notifications, report.id, {
+        userId: actor.userId,
+        roleCode: 'CRM',
+      });
     return {
       status: 'COMPLETED',
       summary:

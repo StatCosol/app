@@ -1,4 +1,6 @@
 import { publicationQa } from './audit-report-qa';
+import { tellCcoReportWaiting } from './cco-audit-notices';
+import { NotificationsService } from '../notifications/notifications.service';
 import { readIssuedReport } from './issued-report';
 import {
   fieldworkAppendix,
@@ -10,6 +12,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
@@ -39,6 +42,7 @@ export class AuditReportService {
     private readonly observationRepo: Repository<AuditObservationEntity>,
     private readonly dataSource: DataSource,
     private readonly assignmentsService: AssignmentsService,
+    @Optional() private readonly notifications?: NotificationsService,
   ) {}
 
   private assertAuditor(user: ReqUser) {
@@ -149,6 +153,15 @@ export class AuditReportService {
       'approve',
       user.userId,
       savedRemarks,
+    );
+    await tellCcoReportWaiting(
+      this.dataSource,
+      this.notifications,
+      current.id,
+      {
+        userId: user.userId,
+        roleCode: 'CRM',
+      },
     );
     return {
       auditId: audit.id,

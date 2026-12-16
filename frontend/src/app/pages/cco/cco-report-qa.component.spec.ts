@@ -13,6 +13,7 @@ function setup() {
   const api = {
     ccoReportQaQueue: vi.fn(() => of({ rule, items: [pending, done] })),
     ccoReportQaDetail: vi.fn(() => of(detail)),
+    ccoReportQaPreview: vi.fn((): any => of(new Blob(['%PDF-TEST'], { type: 'application/pdf' }))),
     ccoReviewReport: vi.fn(() => of({ id: 'q2', verdict: 'COACHING_NOTE', notified: 2 })),
   };
   TestBed.configureTestingModule({ imports: [CcoReportQaComponent], providers: [{ provide: AuditsService, useValue: api }] });
@@ -117,5 +118,20 @@ describe('CCO report quality review', () => {
     const unassigned = told({ auditor: 'SENT', crm: 'NONE' }, 1);
     expect(unassigned).toContain('The auditor has been told.');
     expect(unassigned).toContain('This audit has no CRM assigned.');
+  });
+
+  it('opens the full report beside the scorecard, and says so when it cannot', () => {
+    const t = setup();
+    t.c.toggle(pending);
+    t.fixture.detectChanges();
+    const button = [...t.el.querySelectorAll('button')].find((b) => b.textContent!.includes('Open full report'))!;
+    button.click();
+    expect(t.api.ccoReportQaPreview).toHaveBeenCalledWith('r1');
+    expect(t.c.preview?.name).toBe('TEST-2099 - report.pdf');
+    t.c.preview = null;
+    t.api.ccoReportQaPreview.mockReturnValue(throwError(() => new Error('TEST')));
+    t.c.openReport(pending);
+    expect(t.c.preview).toBeNull();
+    expect(t.c.detailError).toContain('Unable to open the full report');
   });
 });

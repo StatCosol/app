@@ -1,6 +1,7 @@
 import { AuditsModule } from '../audits/audits.module';
 import { ServiceEntitlementsModule } from '../service-entitlements/service-entitlements.module';
 import { ContractorModule } from '../contractor/contractor.module';
+import { NotificationsModule } from '../notifications/notifications.module';
 import { Module } from '@nestjs/common';
 import { PayrollModule } from '../payroll/payroll.module';
 import { AttendanceModule } from '../attendance/attendance.module';
@@ -26,6 +27,7 @@ import { AssistantService } from './assistant.service';
     AuditsModule,
     ServiceEntitlementsModule,
     ContractorModule,
+    NotificationsModule,
   ],
   controllers: [AssistantController, AssistantWorkflowsController],
   providers: [

@@ -112,6 +112,10 @@ export class AuditsService {
     return this.http.get(`${this.baseUrl}/api/v1/cco/report-qa/${reportId}`);
   }
 
+  ccoReportQaPreview(reportId: string): Observable<Blob> {
+    return this.http.get(`${this.baseUrl}/api/v1/cco/report-qa/${reportId}/preview`, { responseType: 'blob' });
+  }
+
   ccoReviewReport(reportId: string, review: Record<string, unknown>): Observable<any> {
     return this.http.post(`${this.baseUrl}/api/v1/cco/report-qa/${reportId}`, review);
   }
