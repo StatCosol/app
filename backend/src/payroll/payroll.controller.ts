@@ -1,3 +1,4 @@
+import { PayrollRunWriteLockInterceptor } from './payroll-run-write-lock.interceptor';
 import {
   BadRequestException,
   Body,
@@ -347,6 +348,7 @@ export class PayrollController {
   // Delete draft payroll run
   @Roles('PAYROLL', 'ADMIN')
   @ApiOperation({ summary: 'Delete Draft Run' })
+  @UseInterceptors(PayrollRunWriteLockInterceptor)
   @Delete('runs/:runId')
   deleteRun(
     @CurrentUser() user: ReqUser,

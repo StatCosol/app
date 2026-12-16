@@ -4,7 +4,9 @@ import {
   Component,
   EventEmitter,
   Input,
+  OnChanges,
   Output,
+  SimpleChanges,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { finalize } from 'rxjs/operators';
@@ -233,7 +235,7 @@ interface ReviewRow {
     </section>
   `,
 })
-export class SmartUploadComponent {
+export class SmartUploadComponent implements OnChanges {
   /** CRM only: client the documents are for. */
   @Input() companyId: string | null = null;
   /** Optional: restrict suggestions to one branch. */
@@ -264,6 +266,18 @@ export class SmartUploadComponent {
     private readonly toast: ToastService,
     private readonly cdr: ChangeDetectorRef,
   ) {}
+
+  /**
+   * Rows keep the branch they were read for. Once the page shows another
+   * branch, filing them would put the documents under the previous one.
+   */
+  ngOnChanges(changes: SimpleChanges): void {
+    const branch = changes['branchId'];
+    if (!branch || branch.firstChange || !this.batch) return;
+    const waiting = this.rows.some((r) => this.isOpen(r));
+    this.discard();
+    if (waiting) this.toast.info('Branch changed', 'Choose the files again for this branch. Nothing more was filed.');
+  }
 
   get itemNounTitle(): string {
     return this.itemNoun.charAt(0).toUpperCase() + this.itemNoun.slice(1);
@@ -317,11 +331,15 @@ export class SmartUploadComponent {
 
     this.busy = true;
     this.pendingCount = ok.length;
+    const branchId = this.branchId;
     this.api
-      .stage(ok, { companyId: this.companyId || undefined, branchId: this.branchId || undefined })
+      .stage(ok, { companyId: this.companyId || undefined, branchId: branchId || undefined })
       .pipe(finalize(() => { this.busy = false; this.cdr.markForCheck(); }))
       .subscribe({
-        next: (batch) => this.load(batch),
+        next: (batch) => {
+          if (this.branchId === branchId) return this.load(batch);
+          this.api.discard(batch.batchId).subscribe({ error: () => undefined });
+        },
         error: (err) => this.toast.error('Could not read the files', describeApiError(err)),
       });
   }
