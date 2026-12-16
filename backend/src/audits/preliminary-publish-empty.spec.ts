@@ -1,7 +1,9 @@
 import { AuditsService } from './audits.service';
 
 describe('Publishing preliminary findings', () => {
+  const queries: string[] = [];
   const run = async (ncs: any[]) => {
+    queries.length = 0;
     const audit: any = {
       id: 'audit',
       status: 'IN_PROGRESS',
@@ -22,6 +24,19 @@ describe('Publishing preliminary findings', () => {
         createQueryBuilder: () => builder,
       },
       logger: { warn: jest.fn() },
+      dataSource: {
+        query: async () => [],
+        transaction: (work: any) =>
+          work({
+            getRepository: () => ({ save: async (a: any) => a }),
+            query: async (sql: string) => {
+              queries.push(sql);
+              if (sql.startsWith('SELECT id, status'))
+                return [{ ...audit, uploadsOpen: true }];
+              return sql.startsWith('SELECT count') ? [{ open: 1 }] : [{}];
+            },
+          }),
+      },
     });
     return service.preliminaryPublish(
       { userId: 'auditor', roleCode: 'AUDITOR' },
@@ -40,6 +55,8 @@ describe('Publishing preliminary findings', () => {
     await expect(
       run([{ id: 'nc', status: 'NC_RAISED', documentName: 'Register' }]),
     ).resolves.toMatchObject({ status: 'CORRECTION_PENDING', ncsPublished: 1 });
+    // Checklist uploads are closed now, so My Work must stop asking for them.
+    expect(queries.some((q) => q.includes("SET status='CLOSED'"))).toBe(true);
   });
 });
 

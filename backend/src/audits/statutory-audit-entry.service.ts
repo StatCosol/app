@@ -1,4 +1,5 @@
 import { syncCheckpointTask } from './audit-checkpoint-task';
+import { syncReuploadTask } from './audit-entry-reupload-task';
 import { branchCorrectionRecipient } from './audit-correction-recipient';
 import { NonComplianceEngineService } from '../automation/services/non-compliance-engine.service';
 import { createHash } from 'crypto';
@@ -1385,6 +1386,7 @@ export class StatutoryAuditEntryService {
         finalRemark: finalRemark?.trim() || null,
       });
       await syncCheckpointTask(em, id);
+      await syncReuploadTask(em, id);
       return {
         auditId: id,
         status,
@@ -1518,7 +1520,11 @@ export class StatutoryAuditEntryService {
         throw new ForbiddenException('Audit is outside your branch');
     }
     const session = await this.session(id, em);
-    if (!session || session.audit_mode !== 'ONLINE')
+    if (!session)
+      throw new ForbiddenException(
+        'The auditor has not set the checklist for this audit yet',
+      );
+    if (write && session.audit_mode !== 'ONLINE')
       throw new ForbiddenException(
         'Auditee document upload is available for Online/Virtual audits only',
       );
@@ -1548,11 +1554,7 @@ export class StatutoryAuditEntryService {
     const qb = this.ds
       .getRepository(AuditEntity)
       .createQueryBuilder('a')
-      .innerJoin(
-        'audit_entry_sessions',
-        's',
-        "s.audit_id=a.id AND s.audit_mode='ONLINE'",
-      )
+      .innerJoin('audit_entry_sessions', 's', 's.audit_id=a.id')
       .leftJoinAndSelect('a.branch', 'branch');
     if (user.roleCode === 'CONTRACTOR')
       qb.where('a.contractorUserId=:uid', { uid: user.userId }).andWhere(
@@ -1566,8 +1568,41 @@ export class StatutoryAuditEntryService {
         clientPath: 'a.clientId',
         branchPath: 'a.branchId',
       });
+      qb.andWhere(actualAuditSql('a'));
     } else throw new ForbiddenException('Auditee access only');
-    return (await qb.orderBy('a.createdAt', 'DESC').getMany()).map((a) => ({
+    const audits = await qb.orderBy('a.createdAt', 'DESC').getMany();
+    if (!audits.length) return [];
+    const ids = audits.map((a) => a.id);
+    const sessions: any[] = await this.ds.manager.query(
+      `SELECT s.audit_id,s.audit_mode,s.categories,s.submitted_at,
+         COALESCE(d.uploaded,0)::int AS uploaded,COALESCE(d.reupload,0)::int AS reupload
+       FROM audit_entry_sessions s
+       LEFT JOIN (SELECT audit_id,count(*) AS uploaded,
+           count(*) FILTER (WHERE review_status='REJECTED') AS reupload
+         FROM (SELECT DISTINCT ON (audit_id,item_id) audit_id,review_status
+           FROM audit_entry_documents WHERE audit_id=ANY($1::uuid[])
+           ORDER BY audit_id,item_id,revision DESC) latest GROUP BY audit_id) d
+         ON d.audit_id=s.audit_id
+       WHERE s.audit_id=ANY($1::uuid[])`,
+      [ids],
+    );
+    const corrections = await this.auditeeCorrections(user, ids);
+    const summary = (a: AuditEntity) => {
+      const s = sessions.find((row) => row.audit_id === a.id);
+      const submitted =
+        !!s?.submitted_at || !['PLANNED', 'IN_PROGRESS'].includes(a.status);
+      return {
+        mode: s?.audit_mode || null,
+        submitted,
+        points: s ? this.items(s).length : 0,
+        uploaded: s?.uploaded || 0,
+        // After submission a point is corrected through its finding instead.
+        reuploadRequested: submitted ? 0 : s?.reupload || 0,
+        corrections: corrections.filter((c) => c.auditId === a.id).length,
+      };
+    };
+    return audits.map((a) => ({
+      ...summary(a),
       id: a.id,
       auditCode: a.auditCode,
       periodCode: a.periodCode,
@@ -1577,7 +1612,10 @@ export class StatutoryAuditEntryService {
   }
   async auditeeRead(user: ReqUser, id: string) {
     const { audit, session } = await this.auditeeAudit(user, id);
-    // Auditees see requirements and document-review feedback, not unpublished findings.
+    // Auditees see requirements, document-review feedback and the corrections
+    // already sent to them, never draft answers, evidence or unsent findings.
+    // A physical audit's points are shown so the records can be kept ready; its
+    // evidence is recorded by the auditor on site, so there is nothing to upload.
     const today = operationalDate();
     const uploadLocked = !!(
       audit.uploadLockFrom &&
@@ -1592,12 +1630,43 @@ export class StatutoryAuditEntryService {
       mode: session.audit_mode,
       auditeeName: session.auditee_name,
       readonly:
+        session.audit_mode !== 'ONLINE' ||
+        !!session.submitted_at ||
+        !['PLANNED', 'IN_PROGRESS'].includes(audit.status),
+      submitted:
         !!session.submitted_at ||
         !['PLANNED', 'IN_PROGRESS'].includes(audit.status),
       uploadLocked,
       items,
       documents: await this.latestDocuments(id),
+      corrections: await this.auditeeCorrections(user, [id]),
     };
+  }
+  /** Corrections sent to this user's side and still waiting for a file. */
+  private auditeeCorrections(
+    user: ReqUser,
+    auditIds: string[],
+  ): Promise<
+    Array<{
+      id: string;
+      auditId: string;
+      itemId: string | null;
+      status: string;
+    }>
+  > {
+    const contractor = user.roleCode === 'CONTRACTOR';
+    return this.ds.manager.query(
+      `SELECT nc.id,nc.audit_id AS "auditId",nc.entry_item_id AS "itemId",nc.status
+         FROM audit_non_compliances nc JOIN audits a ON a.id=nc.audit_id
+        WHERE nc.audit_id=ANY($1::uuid[]) AND nc.published_at IS NOT NULL
+          AND nc.status IN ('NC_RAISED','AWAITING_REUPLOAD') AND a.status::text<>'CANCELLED'
+          AND ${
+            contractor
+              ? 'nc.requested_to_user_id=$2'
+              : "nc.requested_to_role IS DISTINCT FROM 'CONTRACTOR'"
+          }`,
+      contractor ? [auditIds, user.userId] : [auditIds],
+    );
   }
   async auditeeUpload(
     user: ReqUser,
@@ -1616,6 +1685,7 @@ export class StatutoryAuditEntryService {
         `INSERT INTO audit_entry_documents(audit_id,item_id,revision,filename,mime_type,content,uploaded_by) SELECT $1,$2,COALESCE(MAX(revision),0)+1,$3,$4,$5,$6 FROM audit_entry_documents WHERE audit_id=$1 AND item_id=$2 RETURNING id,item_id,revision,filename,review_status,review_version`,
         [id, itemId, filename, file.mimetype, file.buffer, user.userId],
       );
+      await syncReuploadTask(em, id);
       return row;
     });
     // After the upload is committed, and never part of the auditee's request:
@@ -1649,6 +1719,7 @@ export class StatutoryAuditEntryService {
         `UPDATE audit_entry_documents SET review_status=$3,review_remarks=$4,review_version=review_version+1,reviewed_by=$5,reviewed_at=now() WHERE audit_id=$1 AND id=$2`,
         [id, documentId, dto.status, dto.remarks.trim(), user.userId],
       );
+      await syncReuploadTask(em, id);
       return {
         item_id: document.item_id,
         status: dto.status,

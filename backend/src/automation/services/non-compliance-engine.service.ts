@@ -1,3 +1,4 @@
+import { operationalDate } from '../../common/operational-date';
 import { AutomationScope, scopedRows } from '../automation-scope';
 import {
   actualAuditSql,
@@ -55,7 +56,11 @@ export class NonComplianceEngineService {
     if (isTestAudit(audit) || isTestContractorDocument(null, nc.documentName))
       return;
 
-    const dueDate = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000); // 3 days
+    // Returned again inside its correction window: that window still applies.
+    const dueDate =
+      nc.vendorWindowUntil && nc.vendorWindowUntil >= operationalDate()
+        ? new Date(nc.vendorWindowUntil)
+        : new Date(Date.now() + 3 * 24 * 60 * 60 * 1000); // 3 days
 
     await this.taskEngine.createAuditNcTask(
       {

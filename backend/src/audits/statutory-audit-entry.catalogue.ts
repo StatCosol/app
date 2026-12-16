@@ -52,6 +52,25 @@ export const ENTRY_TYPES = [
   { value: 'CONTRACTOR', label: 'Contractor', available: true },
 ];
 
+/** Where a saved point sits in the checklist, so a correction can name it. */
+export function entryPoint(itemId: string | null | undefined) {
+  if (!itemId) return null;
+  for (const category of ENTRY_CATEGORIES) {
+    const item = category.items.find((i) => i.id === itemId);
+    if (item)
+      return {
+        category: category.name,
+        serial: item.serial,
+        requirement: item.description,
+        statute: [item.statute, item.legalProvision]
+          .filter(Boolean)
+          .join(' - '),
+        relevantForm: item.relevantForm,
+      };
+  }
+  return null;
+}
+
 /**
  * The checklist type of an audit, or null when the audit has no statutory
  * checklist. An audit of a contractor is a Contractor audit whatever unit it

@@ -17,6 +17,15 @@ export interface AddRequiredDocDto {
   docType: string;
 }
 
+/** Checklist lines the auditor works through; never documents a contractor owes. */
+const AUDITOR_STEPS = new Set([
+  'AUDIT_SCOPE',
+  'AX_APPLICABILITY',
+  'AX_SAMPLE_PLAN',
+  'PREVIOUS_FINDINGS',
+  'AX_EVIDENCE_INTEGRITY',
+]);
+
 @Injectable()
 export class ContractorRequiredDocumentsService {
   constructor(
@@ -446,6 +455,8 @@ export class ContractorRequiredDocumentsService {
        WHERE a.contractor_user_id=$1 AND a.client_id=$2 AND a.branch_id=ANY($3::uuid[])
          AND a.audit_type='CONTRACTOR' AND a.period_code IN ($4,$5)
          AND a.status::text NOT IN ('COMPLETED','CLOSED','CANCELLED') AND ${actualAuditSql('a')}
+         -- A statutory checklist replaces these points; its own screen lists them.
+         AND NOT EXISTS(SELECT 1 FROM audit_entry_sessions s WHERE s.audit_id=a.id)
        ORDER BY a.branch_id,a.audit_code,i.doc_type`,
       [
         contractorUserId,
@@ -485,9 +496,11 @@ export class ContractorRequiredDocumentsService {
             code,
             kind,
           ] of AUDIT_CHECKLIST_TEMPLATES.CONTRACTOR) {
-            if (code && kind !== 'SITE_INSPECTION') add(code, label);
+            if (code && kind !== 'SITE_INSPECTION' && !AUDITOR_STEPS.has(code))
+              add(code, label);
           }
-        } else if (row.doc_type) add(row.doc_type, row.item_label);
+        } else if (row.doc_type && !AUDITOR_STEPS.has(row.doc_type))
+          add(row.doc_type, row.item_label);
       }
       const types = new Set([
         ...monthly,

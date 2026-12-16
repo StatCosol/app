@@ -1,3 +1,4 @@
+import { syncReuploadTask } from './audit-entry-reupload-task';
 import { branchCorrectionRecipient } from './audit-correction-recipient';
 import { PayrollDocumentReconciliationService } from '../payroll-reconciliation/payroll-document-reconciliation.service';
 import {
@@ -399,6 +400,7 @@ export class AuditDocumentReviewService {
         "UPDATE audits SET status='CORRECTION_PENDING',updated_at=NOW() WHERE id=$1",
         [auditId],
       );
+      await syncReuploadTask(manager, auditId);
       await manager.query(
         `UPDATE audit_checklist_items SET status='NON_COMPLIED',automated_remarks=$4,automation_reviewed=false,updated_at=NOW()
         WHERE audit_id=$1 AND linked_doc_id=$2 AND linked_doc_table=$3 AND status <> 'NOT_APPLICABLE' AND evidence_revision=0

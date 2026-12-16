@@ -9,13 +9,13 @@ The fixes named below count as tested on their own branch; they reach users only
 | Module | Verified | Partly | Not tested | Complete |
 |---|---|---|---|---|
 | AuditXpert (Auditor) | 5 | 9 | 2 | 59% |
-| CRM | 5 | 2 | 1 | 75% |
-| BranchDesk | 4 | 2 | 2 | 63% |
-| LegitX | 3 | 2 | 2 | 57% |
-| ConTrack (audit documents and corrections only) | 1 | 2 | 1 | 50% |
-| CCO (audit samples) | 0 | 2 | 2 | 25% |
-| Screens (all modules) | 0 | 2 | 1 | 33% |
-| **All** | | | | **57%** |
+| CRM | 7 | 2 | 1 | 80% |
+| BranchDesk | 6 | 2 | 2 | 70% |
+| LegitX | 4 | 2 | 2 | 63% |
+| ConTrack (audit documents and corrections only) | 4 | 1 | 0 | 90% |
+| CCO (audit samples) | 8 | 1 | 0 | 94% |
+| Screens (all modules) | 1 | 3 | 0 | 63% |
+| **All** | | | | **73%** |
 
 ## AuditXpert (Auditor)
 
@@ -62,6 +62,7 @@ The fixes named below count as tested on their own branch; they reach users only
 | Audit corrections | Verified | Live. #1054 |
 | Audit evidence for returned points | Verified | Live and followed in the browser. #1064 |
 | Returns and filings: upload proof | Verified | Live and followed in the browser. #1067, #1069 |
+| Checklist of an online or on-site audit | Verified | Live: Factory 1537, Shops 87, Warehouse 119, Contractor 66 points, the same as the auditor; other branches refused |
 | Registrations, renew-by date, worker limit | Partly | Server live; screen by spec. #1062 |
 | Smart upload when the branch changes | Partly | Specs only. #1061 |
 | Safety page for several branches | Not tested | Known limit: opens the first branch only |
@@ -75,7 +76,8 @@ The fixes named below count as tested on their own branch; they reach users only
 | Calendar, reminders, compliance summary | Verified | Live and CI database script. #1062 |
 | Client isolation on those pages | Verified | Live. #1062 |
 | Filings | Partly | Company-user refusal live; proof link by spec. #1063 |
-| Audit list and published report | Partly | Specs only |
+| Checklist of an online or on-site audit | Verified | Live: the same points as the auditor for all four audit types; other clients refused |
+| Audit list and published report | Partly | Live: no auditor contact details or unpublished score in the list. Report by spec |
 | Audit approvals | Not tested |  |
 | Dashboard counts | Not tested | One calendar request may be refused by the scope check; unverified |
 
@@ -83,10 +85,11 @@ The fixes named below count as tested on their own branch; they reach users only
 
 | Workflow | State | Evidence |
 |---|---|---|
-| Correct a finding | Partly | Routing live; contractor screen not run |
-| Submit an audit document | Partly | Server live; contractor screen not run |
+| Correct a finding | Verified | Live: sent, corrected, verified by the auditor, final submit. The finding names its checklist point |
+| Submit an audit document | Verified | Live: upload, return, upload again, accept; the My Work task opens and closes with it |
+| Checklist of an online or on-site audit | Verified | Live: the same 66 points as the auditor; on-site is read-only; other contractors and clients refused |
 | Branch findings never go to a contractor | Verified | Live. #1054 |
-| Screens | Not tested |  |
+| Screens | Partly | Audit, checklist and correction pages opened at 1366px and 390px; uploads run through the server, not clicked |
 
 ## CCO (audit samples)
 
@@ -128,6 +131,9 @@ The fixes named below count as tested on their own branch; they reach users only
 | #1068 | Ask StatCo no longer covers the menu on a phone |
 | #1071 | Filing tasks go to the CRM first |
 | #1073 | The CRM checks a monthly register before the company sees it |
+| #1075 | Phone and tablet layout of every portal |
+| #1077 | The CCO is told what is waiting and can read the full report |
+| `codex/audit-team-contrack-audits` | Contractor, branch and client portals follow the auditor's checklist |
 
 ## Decisions needed
 
@@ -144,5 +150,7 @@ The fixes named below count as tested on their own branch; they reach users only
 - A few filters stay narrow: CRM heatmap client, branch observations severity (tablet).
 - Deleting an audit whose workspace was opened is refused only when the CCO approves it, because its checklist already exists. Cancel it instead.
 - Reports approved through Ask StatCo also tell the CCO; unit tested with the other approval paths, not run live.
+- LegitX dashboard and compliance status count only completed audits, not submitted ones or those in correction.
+- Contractors hear about a correction only through My Work, not through a notification.
 - Safety page opens the first branch only.
 - Search results in CRM and LegitX open general lists, not the record.

@@ -31,11 +31,11 @@ for (const role of ['client', 'crm']) {
 }
 for (const role of ['client']) {
   add(role, {
-    'audit-documents': ['Documents for online audits', 'Select an online or virtual audit, upload the documents requested for each checklist point and follow the auditor’s feedback when a replacement is needed.'],
+    'audit-documents': ['Audit checklists and documents', 'Select an audit to see each point the auditor checks. Online audits take a document against each point; for on-site audits keep the records ready.'],
   });
 }
 add('contractor', {
-  'audit-checklist-documents': ['Documents for online audit checklists', 'Select the online audit, upload the document requested for each checklist point and follow the auditor’s feedback when a replacement is needed.'],
+  'audit-checklist-documents': ['Audit checklists and documents', 'Select an audit to see each point the auditor checks. Online audits take a document against each point; for on-site audits keep the records ready.'],
   'audit-documents': ['Documents for your assigned audits', 'Select the assigned branch and audit period, upload supporting documents and follow the auditor’s correction requests. Test audits are kept in a separate view.'],
 });
 add('auditor', {

@@ -219,6 +219,8 @@ export class MyWorkComponent implements OnInit, OnDestroy {
       return 'The date for this correction has passed and no corrected document has been accepted. Open the audit\'s corrections to follow up.';
     if (item.reference_type === 'NOTIFICATION_THREAD')
       return 'This query is assigned to you and the last message is not yours. Open Notifications to read it and reply.';
+    if (item.reference_type === 'AUDIT_ENTRY_REUPLOAD')
+      return 'The auditor returned documents for some checklist points. Open the checklist, read the feedback on each point and upload a new version.';
     if (item.reference_type === 'AUDIT_CHECKPOINTS')
       return this.portal === 'auditor'
         ? 'New evidence was uploaded for points you marked Non-complied. Open the checklist, check it and record your decision.'
@@ -243,6 +245,7 @@ export class MyWorkComponent implements OnInit, OnDestroy {
       if (item.reference_type === 'AUDIT') return 'Open audit';
       if (['AUDIT_OVERDUE_NC', 'AUDIT_NON_COMPLIANCE'].includes(item.reference_type || '')) return 'Open corrections';
     }
+    if (item.reference_type === 'AUDIT_ENTRY_REUPLOAD') return 'Open checklist';
     if (item.reference_type === 'AUDIT_CHECKPOINTS') return this.portal === 'auditor' ? 'Open checklist' : 'Open audit evidence';
     if (item.reference_type === 'NOTIFICATION_THREAD') return 'Open Notifications';
     if (item.reference_type === 'REGISTER_REVIEW') return this.portal === 'payroll' ? 'Open registers' : 'Check register';
@@ -253,6 +256,7 @@ export class MyWorkComponent implements OnInit, OnDestroy {
       if (item.reference_type === 'AUDIT') return {};
       if (['AUDIT_OVERDUE_NC', 'AUDIT_NON_COMPLIANCE'].includes(item.reference_type || '')) return { tab: 'corrected' };
     }
+    if (item.reference_type === 'AUDIT_ENTRY_REUPLOAD') return { auditId: item.reference_id };
     if (item.reference_type === 'AUDIT_CHECKPOINTS') return this.portal === 'auditor' ? { tab: 'checklist' } : { auditId: item.audit_id };
     if (item.reference_type === 'NOTIFICATION_THREAD') return {};
     if (item.reference_type === 'REGISTER_REVIEW') return this.portal === 'payroll' ? {} : { registerId: item.reference_id };
@@ -263,6 +267,10 @@ export class MyWorkComponent implements OnInit, OnDestroy {
     if (item.reference_type === 'REGISTER_REVIEW') {
       if (['crm', 'admin'].includes(this.portal)) return `/${this.portal}/registers`;
       if (this.portal === 'payroll' && item.client_id) return `/payroll/clients/${item.client_id}/registers`;
+    }
+    if (item.reference_type === 'AUDIT_ENTRY_REUPLOAD') {
+      if (this.portal === 'contractor') return '/contractor/audit-checklist-documents';
+      if (['branch', 'client'].includes(this.portal)) return `/${this.portal}/audit-documents`;
     }
     if (item.reference_type === 'AUDIT_CHECKPOINTS' && item.audit_id) {
       if (this.portal === 'auditor') return `/auditor/audits/${item.audit_id}/workspace`;
