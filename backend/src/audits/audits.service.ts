@@ -1,4 +1,5 @@
 import { syncCheckpointTask } from './audit-checkpoint-task';
+import { syncReuploadTask } from './audit-entry-reupload-task';
 import { observationScore, submissionScore } from './audit-score';
 import { operationalDate } from '../common/operational-date';
 import { carryForwardAuditDocuments } from './audit-document-carry-forward';
@@ -763,7 +764,7 @@ export class AuditsService implements OnModuleInit {
       audit.uploadLockUntil = null;
     }
 
-    const saved = await this.repo.save(audit);
+    const saved = await this.saveWithReuploadTask(audit);
 
     // Mirror the COMPLETED status onto the originating audit_schedule (if any)
     // so the auditor's calendar reflects the closed slot.
@@ -1058,6 +1059,21 @@ export class AuditsService implements OnModuleInit {
     }
     if (openNcs.length > 0) {
       await this.ncRepo.save(openNcs);
+      // My Work must show the same deadline as the correction page. The findings
+      // are already sent, so a failure here is logged, not returned.
+      try {
+        await this.dataSource.query(
+          `UPDATE system_tasks SET due_date = $2::date, updated_at = NOW()
+            WHERE reference_type = 'AUDIT_NON_COMPLIANCE'
+              AND reference_id = ANY($1::uuid[])
+              AND status NOT IN ('CLOSED', 'CANCELLED')`,
+          [openNcs.map((n) => n.id), deadlineStr],
+        );
+      } catch (e: any) {
+        this.logger.warn(
+          `Correction task dates not updated for audit ${auditId}: ${e?.message}`,
+        );
+      }
     }
 
     audit.preliminaryPublishedAt = now;
@@ -1077,7 +1093,7 @@ export class AuditsService implements OnModuleInit {
         `\n[Preliminary publish ${now.toISOString()}] ${opts.remark}`
       ).trim();
     }
-    await this.repo.save(audit);
+    await this.saveWithReuploadTask(audit);
 
     return {
       id: audit.id,
@@ -1092,6 +1108,15 @@ export class AuditsService implements OnModuleInit {
           ? `Preliminary findings published. Vendor has ${windowDays} day(s) to upload corrections (until ${deadlineStr}).`
           : 'No open non-compliances to publish.',
     };
+  }
+
+  /** A status change opens or closes the auditee's checklist uploads with it. */
+  private saveWithReuploadTask(audit: AuditEntity): Promise<AuditEntity> {
+    return this.dataSource.transaction(async (em) => {
+      const saved = await em.getRepository(AuditEntity).save(audit);
+      await syncReuploadTask(em, audit.id);
+      return saved;
+    });
   }
 
   /** Stable signature for an NC finding — used to detect recurrence. */
@@ -1272,6 +1297,7 @@ export class AuditsService implements OnModuleInit {
     await this.dataSource.transaction(async (em) => {
       await em.getRepository(AuditEntity).save(audit);
       await syncCheckpointTask(em, auditId);
+      await syncReuploadTask(em, auditId);
     });
 
     // Update linked audit schedule status
@@ -1399,6 +1425,7 @@ export class AuditsService implements OnModuleInit {
         'UPDATE audit_entry_sessions SET submitted_at=NULL,updated_at=now() WHERE audit_id=$1',
         [auditId],
       );
+      await syncReuploadTask(manager, auditId);
       await manager.query(
         `UPDATE audit_schedules SET status='IN_PROGRESS', updated_at=clock_timestamp()
         WHERE id=$1 AND status='COMPLETED'`,

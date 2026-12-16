@@ -16,10 +16,12 @@ const id = n => `00000000-0000-0000-0000-${String(n).padStart(12,'0')}`;
       CREATE TABLE audits(id uuid PRIMARY KEY,client_id uuid,status text,notes text,schedule_id uuid,
         upload_lock_from date,upload_lock_until date,updated_at timestamptz,submitted_at timestamptz,preliminary_published_at timestamptz,score numeric);
       CREATE TABLE audit_logs(entity_type text,entity_id uuid,action text,performed_by uuid,snapshot jsonb);
+      CREATE TABLE system_tasks(reference_type text,reference_id uuid,module text,status text NOT NULL DEFAULT 'OPEN',closed_at timestamptz,updated_at timestamptz);
       CREATE TABLE audit_reports(audit_id uuid REFERENCES audits(id) ON DELETE CASCADE,status text);`);
     const tables = ['audit_checklist_items','audit_item_evidence','audit_item_reviews','audit_observations','audit_document_reviews','audit_non_compliances','audit_resubmissions','contractor_documents','ai_audit_observations'];
     for (const table of tables) await db.exec(`CREATE TABLE ${table}(audit_id uuid REFERENCES audits(id) ON DELETE CASCADE)`);
     await db.exec(`ALTER TABLE audit_non_compliances
+      ADD COLUMN id uuid NOT NULL DEFAULT gen_random_uuid(),
       ADD COLUMN status text NOT NULL DEFAULT 'NC_RAISED',
       ADD COLUMN closed_at timestamptz,
       ADD COLUMN updated_at timestamptz,
@@ -35,7 +37,10 @@ const id = n => `00000000-0000-0000-0000-${String(n).padStart(12,'0')}`;
       await db.query("INSERT INTO audit_non_compliances(audit_id,status,fixture_label,closed_at,updated_at) VALUES($1,$2,$2,CASE WHEN $2 IN ('ACCEPTED','CLOSED') THEN '2026-01-01T00:00:00Z'::timestamptz ELSE NULL END,'2026-01-01T00:00:00Z')",[id(1),status]);
     }
     await db.query("INSERT INTO audit_non_compliances(audit_id,fixture_label) VALUES($1,'unrelated audit')",[id(4)]);
+    await db.query("INSERT INTO system_tasks(module,reference_type,reference_id) VALUES('AUDIT','AUDIT_ENTRY_REUPLOAD',$1),('AUDIT','AUDIT_ENTRY_REUPLOAD',$2)",[id(1),id(4)]);
     await run(1);
+    assert.equal((await db.query('SELECT status FROM system_tasks WHERE reference_id=$1',[id(1)])).rows[0].status,'CLOSED');
+    assert.equal((await db.query('SELECT status FROM system_tasks WHERE reference_id=$1',[id(4)])).rows[0].status,'OPEN');
     const cancelled=(await db.query('SELECT * FROM audits WHERE id=$1',[id(1)])).rows[0];
     assert.equal(cancelled.status,'CANCELLED'); assert.equal(cancelled.upload_lock_from,null); assert.equal(cancelled.upload_lock_until,null);
     assert.ok(cancelled.notes.startsWith('Original test note\nCancellation reason:'));

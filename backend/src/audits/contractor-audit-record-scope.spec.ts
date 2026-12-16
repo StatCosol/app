@@ -93,7 +93,7 @@ describe('Contractor audit record isolation', () => {
     ).rejects.toThrow();
     expect(t.repo.createQueryBuilder).not.toHaveBeenCalled();
   });
-  it('also excludes synthetic online assignments from the vendor Audit Documents selector', async () => {
+  it('also excludes synthetic assignments from the vendor Audit Documents selector', async () => {
     const qb: any = {};
     for (const name of [
       'innerJoin',
@@ -119,7 +119,7 @@ describe('Contractor audit record isolation', () => {
     expect(qb.innerJoin).toHaveBeenCalledWith(
       'audit_entry_sessions',
       's',
-      expect.stringContaining("s.audit_mode='ONLINE'"),
+      's.audit_id=a.id',
     );
   });
 });

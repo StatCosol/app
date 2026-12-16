@@ -68,8 +68,42 @@ describe('Contractor assigned audit documents', () => {
     const t = setup();
     t.c.ngOnInit();
     expect(t.c.typeFilter).toBe('AUDIT');
-    expect(t.audits.contractorListAudits).toHaveBeenCalledWith({ recordScope: 'ACTUAL' });
+    expect(t.audits.contractorListAudits).toHaveBeenCalledWith({ recordScope: 'ACTUAL', pageSize: 250 });
     t.c.ngOnDestroy();
+  });
+  it('points an audit with a checklist to that checklist instead of the old document list', () => {
+    const t = setup();
+    const row = t.c['mapAuditRow']({ ...audit('listed'), assignedAuditor: { name: 'Test auditor' } });
+    expect(row.auditorName).toBe('Test auditor');
+    t.c.selectedRow = row;
+    expect(t.c.selectedChecklist).toBeNull();
+    expect(t.c.nextStepHint(row)).toBe('Upload your compliance docs');
+    t.c.checklistAudits = [{ id: 'listed', mode: 'ONLINE', points: 66, reuploadRequested: 2 }];
+    expect(t.c.selectedChecklist?.points).toBe(66);
+    expect(t.c.nextStepHint(row)).toBe('2 checklist document(s) to upload again');
+    t.c.checklistAudits = [{ id: 'listed', mode: 'PHYSICAL', points: 66 }];
+    expect(t.c.nextStepHint(row)).toContain('On-site audit');
+    expect(t.c.nextStepHint({ ...row, status: 'CORRECTION_PENDING' })).toBe('Send the corrected files');
+  });
+  it('asks for a corrected file only while one is awaited', () => {
+    const t = setup();
+    const nc = (id: string, status: string) =>
+      t.c['mapAuditNcRow']({ id, auditId: 'a', documentId: 'doc-' + id, status });
+    t.c.auditNonCompliances = [nc('1', 'AWAITING_REUPLOAD'), nc('2', 'REUPLOADED')];
+    expect(t.c.correctionsToSend.map((n) => n.id)).toEqual(['1']);
+    expect(t.c.rejectedDocStep('doc-1')).toContain('Send the corrected file');
+    expect(t.c.rejectedDocStep('doc-2')).toContain('Waiting for the auditor');
+    expect(t.c.rejectedDocStep('doc-3')).toContain('once the auditor sends the findings');
+  });
+  it('replaces the suggested title with the document type, but keeps a typed one', () => {
+    const t = setup();
+    const [a, b] = t.c.auditDocTemplates;
+    t.c.useAuditDocTemplate(a);
+    t.c.useAuditDocTemplate(b);
+    expect(t.c.auditDocTitle).toBe(b.titleHint);
+    t.c.auditDocTitle = 'My own title';
+    t.c.useAuditDocTemplate(a);
+    expect(t.c.auditDocTitle).toBe('My own title');
   });
   it('clears actual rows and counts while switching to Test, without loading actual tasks', () => {
     const t = setup();
@@ -82,7 +116,7 @@ describe('Contractor assigned audit documents', () => {
     expect(t.c.allRows).toEqual([]);
     expect(t.c.selectedRow).toBeNull();
     expect(t.api.getContractorTasks).not.toHaveBeenCalled();
-    expect(t.audits.contractorListAudits).toHaveBeenLastCalledWith({ recordScope: 'TEST' });
+    expect(t.audits.contractorListAudits).toHaveBeenLastCalledWith({ recordScope: 'TEST', pageSize: 250 });
     pending.next([audit('test')]);
     pending.complete();
     expect(t.c.filteredRows.map((r) => r.id)).toEqual(['test']);

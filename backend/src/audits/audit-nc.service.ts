@@ -1,3 +1,4 @@
+import { syncReuploadTask } from './audit-entry-reupload-task';
 import { operationalDate } from '../common/operational-date';
 import {
   BadRequestException,
@@ -8,6 +9,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, Repository } from 'typeorm';
 import { ReqUser } from '../access/access-scope.service';
+import { entryPoint } from './statutory-audit-entry.catalogue';
 import { AuditFollowUpsService } from './audit-follow-ups.service';
 import { AuditEntity } from './entities/audit.entity';
 import { AuditDocumentReviewEntity } from './entities/audit-document-review.entity';
@@ -125,7 +127,12 @@ export class AuditNcService {
     });
     // Each finding carries its own publication date: submitting a statutory
     // checklist sends its findings without a separate preliminary publication.
-    const visible = ncs.filter((n) => !!n.publishedAt);
+    // A contractor can answer only what was asked of them, so that is all they see.
+    const visible = ncs.filter(
+      (n) =>
+        !!n.publishedAt &&
+        (!isContractor || n.requestedToUserId === user.userId),
+    );
     if (!visible.length && !audit.preliminaryPublishedAt) {
       return {
         auditId,
@@ -135,6 +142,13 @@ export class AuditNcService {
       };
     }
     const todayStr = operationalDate();
+    const linked: Array<{ id: string; itemId: string }> =
+      (await this.dataSource.query(
+        `SELECT id, entry_item_id AS "itemId" FROM audit_non_compliances
+          WHERE audit_id = $1 AND entry_item_id IS NOT NULL`,
+        [auditId],
+      )) || [];
+    const pointOf = new Map(linked.map((row) => [row.id, row.itemId]));
     return {
       auditId,
       publishedAt:
@@ -158,6 +172,7 @@ export class AuditNcService {
       },
       items: visible.map((n) => ({
         id: n.id,
+        point: entryPoint(pointOf.get(n.id)),
         documentName: n.documentName,
         remark: n.remark,
         status: n.status,
@@ -427,6 +442,7 @@ export class AuditNcService {
       ) {
         audit.status = 'IN_PROGRESS';
         await auditRepo.save(audit);
+        await syncReuploadTask(manager, nc.auditId);
       }
       const event = decision === 'COMPLIED' ? 'NC_ACCEPTED' : 'NC_REJECTED';
       const jobId = await this.followUps.enqueue(manager, {
@@ -546,8 +562,10 @@ export class AuditNcService {
   }
 
   async getNonCompliancesForContractor(user: ReqUser) {
-    return this.dataSource.query(
+    const rows: Array<Record<string, any>> = await this.dataSource.query(
       `SELECT nc.id, nc.audit_id AS "auditId", nc.document_name AS "documentName",
+              nc.entry_item_id AS "entryItemId",
+              nc.document_id AS "documentId", nc.vendor_window_until::text AS "vendorWindowUntil",
               nc.remark, nc.status, nc.raised_at AS "raisedAt",
               a.audit_code AS "auditCode", a.audit_type AS "auditType",
               cb.branchname AS "branchName"
@@ -561,6 +579,10 @@ export class AuditNcService {
        ORDER BY nc.raised_at DESC`,
       [user.userId],
     );
+    return rows.map(({ entryItemId, ...row }) => ({
+      ...row,
+      point: entryPoint(entryItemId),
+    }));
   }
 
   async uploadCorrectedFile(

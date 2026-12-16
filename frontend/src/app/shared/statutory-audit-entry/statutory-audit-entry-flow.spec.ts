@@ -214,6 +214,26 @@ describe('Audit entry browser flow', () => {
     expect(c.filtered).toHaveLength(1);
     expect(c.documents['point'].review_remarks).toBe('Supply signed copy');
     expect(c.locked).toBe(true);
+    expect(c.reuploads).toBe(1);
+    injector.destroy();
+  });
+  it('flags the points with a correction waiting, and shows a physical audit as read-only', async () => {
+    const { c, http, injector } = setup(AuditeeAuditDocumentsComponent);
+    http.get.mockReturnValue(
+      of({
+        mode: 'PHYSICAL',
+        items: [{ id: 'one', category: 'C' }, { id: 'two', category: 'C' }],
+        documents: [],
+        corrections: [{ id: 'nc', itemId: 'two' }, { id: 'nc2', itemId: null }],
+        readonly: true,
+        submitted: true,
+      }),
+    );
+    await c.refresh();
+    expect(c.mode).toBe('PHYSICAL');
+    expect(c.correctionCount).toBe(2);
+    c.status = 'CORRECTION';
+    expect(c.filtered.map((p: any) => p.id)).toEqual(['two']);
     injector.destroy();
   });
 });

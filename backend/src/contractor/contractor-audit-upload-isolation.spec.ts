@@ -3,10 +3,10 @@ import { ContractorDocumentsService } from './contractor-documents.service';
 describe('Contractor audit upload classification', () => {
   const user: any = { id: 'vendor', clientId: 'client' };
   const dto: any = {
-    branchId: 'branch',
+    branchId: '22222222-2222-4222-8222-222222222222',
     docType: 'CLRA_LICENSE',
     title: 'Licence evidence',
-    auditId: 'audit',
+    auditId: '11111111-1111-4111-8111-111111111111',
     month: '2026-10',
   };
   const file: any = {
@@ -17,9 +17,9 @@ describe('Contractor audit upload classification', () => {
   };
   function setup(notes: string) {
     const audit: any = {
-      id: 'audit',
+      id: '11111111-1111-4111-8111-111111111111',
       clientId: 'client',
-      branchId: 'branch',
+      branchId: '22222222-2222-4222-8222-222222222222',
       contractorUserId: 'vendor',
       auditType: 'CONTRACTOR',
       notes,
@@ -46,8 +46,8 @@ describe('Contractor audit upload classification', () => {
       expect(result.title).toBe('TEST ONLY Licence evidence');
       expect(t.repo.save).toHaveBeenCalledWith(
         expect.objectContaining({
-          auditId: 'audit',
-          branchId: 'branch',
+          auditId: '11111111-1111-4111-8111-111111111111',
+          branchId: '22222222-2222-4222-8222-222222222222',
           docMonth: '2026-10',
           status: 'PENDING_REVIEW',
         }),

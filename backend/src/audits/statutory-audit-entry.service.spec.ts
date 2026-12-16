@@ -690,10 +690,42 @@ describe('Statutory audit entry', () => {
       }),
     ).rejects.toBeInstanceOf(ConflictException);
   });
-  it('does not expose physical checklists through the auditee upload API', async () => {
-    await expect(service.auditeeRead(auditee, 'audit')).rejects.toBeInstanceOf(
-      ForbiddenException,
+  it('shows a physical checklist to the auditee but takes no uploads for it', async () => {
+    access.getScope.mockResolvedValue({ level: 'client', clientId: 'client' });
+    const result = await service.auditeeRead(auditee, 'audit');
+    expect(result).toMatchObject({
+      mode: 'PHYSICAL',
+      readonly: true,
+      submitted: false,
+    });
+    expect(result.items).toHaveLength(category.items.length);
+    expect(result).not.toHaveProperty('answers');
+    await expect(
+      service.auditeeUpload(auditee, 'audit', point.id, {} as any),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+  it('says plainly when the auditor has not set the checklist yet', async () => {
+    session = null;
+    access.getScope.mockResolvedValue({ level: 'client', clientId: 'client' });
+    await expect(service.auditeeRead(auditee, 'audit')).rejects.toThrow(
+      'has not set the checklist',
     );
+  });
+  it('asks only for corrections sent to the reader', async () => {
+    access.getScope.mockResolvedValue({ level: 'client', clientId: 'client' });
+    await service.auditeeRead(auditee, 'audit');
+    audit.contractorUserId = 'auditee';
+    await service.auditeeRead({ ...auditee, roleCode: 'CONTRACTOR' }, 'audit');
+    const calls = em.query.mock.calls.filter(([sql]: [string]) =>
+      sql.startsWith('SELECT nc.id'),
+    );
+    expect(calls[0][0]).toContain(
+      "nc.requested_to_role IS DISTINCT FROM 'CONTRACTOR'",
+    );
+    expect(calls[1][0]).toContain('nc.requested_to_user_id=$2');
+    expect(calls[1][1]).toEqual([['audit'], 'auditee']);
+    for (const [sql] of calls)
+      expect(sql).toContain('published_at IS NOT NULL');
   });
   it.each([
     { level: 'client', clientId: 'other' },

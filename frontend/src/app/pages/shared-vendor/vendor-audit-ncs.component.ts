@@ -16,6 +16,14 @@ interface VendorNcRow {
   vendorWindowUntil: string | null;
   isOverdue: boolean;
   publishedAt: string | null;
+  /** The checklist point the finding was raised from, when it was. */
+  point?: {
+    category: string;
+    serial: number;
+    requirement: string;
+    statute: string;
+    relevantForm: string | null;
+  } | null;
 }
 
 @Component({
@@ -30,7 +38,7 @@ interface VendorNcRow {
           <h1>Audit Non-Compliances</h1>
           <p>Re-upload corrected evidence for each item below before the closure deadline. Items past the deadline are flagged as overdue.</p>
         </div>
-        <a [routerLink]="scope === 'branch' ? '/branch/audits' : '/contractor/audits'" class="standard-action">Back to audits</a>
+        <a [routerLink]="scope === 'branch' ? '/branch/audits' : '/contractor/audit-documents'" class="standard-action">Back to audits</a>
       </header>
 
       @if (loading) {
@@ -69,22 +77,33 @@ interface VendorNcRow {
 <div class="nc-row" style="border:1px solid #e2e8f0;border-radius:8px;padding:12px 14px;margin-bottom:10px;" [style.background]="nc.isOverdue ? '#fef2f2' : 'white'">
             <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;">
               <div style="flex:1;min-width:0;overflow-wrap:anywhere;">
-                <strong style="font-size:13px;">{{ nc.documentName || 'Document' }}</strong>
-                <div style="font-size:12px;color:#475569;margin-top:4px;">{{ nc.remark || '-' }}</div>
+                @if (nc.point) {
+                  <div style="font-size:11px;color:#5b6472;font-weight:600;">{{ nc.point.category }} &middot; Point {{ nc.point.serial }}</div>
+                }
+                <strong style="font-size:13px;">{{ nc.point?.requirement || nc.documentName || 'Document' }}</strong>
+                <div style="font-size:12px;color:#475569;margin-top:4px;white-space:pre-line;">{{ nc.remark || '-' }}</div>
+                @if (nc.point?.relevantForm) {
+                  <div style="font-size:12px;color:#475569;margin-top:4px;">Form or record: {{ nc.point?.relevantForm }}</div>
+                }
                 <div style="margin-top:6px;font-size:11px;color:#5b6472;">
-                  Status: <strong>{{ nc.status.replaceAll('_', ' ') }}</strong> &middot; Deadline:
-                  <strong [style.color]="nc.isOverdue ? '#b91c1c' : '#0f172a'">{{ formatDate(nc.vendorWindowUntil) }}</strong>
+                  Status: <strong>{{ statusText(nc) }}</strong>
+                  @if (nc.vendorWindowUntil) {
+                    &middot; Deadline:
+                    <strong [style.color]="nc.isOverdue ? '#b91c1c' : '#0f172a'">{{ formatDate(nc.vendorWindowUntil) }}</strong>
+                  }
                   @if (nc.isOverdue) {
 <span style="margin-left:8px;color:#b91c1c;font-weight:600;">OVERDUE</span>
 }
                 </div>
               </div>
+              @if (awaitsFile(nc)) {
               <div style="display:flex;flex-direction:column;gap:6px;max-width:100%;">
                 <input type="file" style="max-width:100%;" [attr.aria-label]="'Corrected evidence for ' + (nc.documentName || 'document')" #fileInput (change)="onFile($event, nc)" [disabled]="uploadingId === nc.id" />
                 <button type="button" class="compact-action btn btn-primary" style="font-size:12px;padding:4px 10px;" [disabled]="!pending[nc.id] || uploadingId === nc.id" (click)="upload(nc)" title="Upload Correction" aria-label="Upload Correction" data-action-label="Upload Correction" data-action-icon="upload"><ui-icon name="upload" [size]="20" /><span class="compact-action-label">
                   {{ uploadingId === nc.id ? 'Uploading...' : 'Upload Correction' }}
                 </span></button>
               </div>
+              }
             </div>
           </div>
 }
@@ -191,6 +210,17 @@ export class VendorAuditNcsComponent implements OnInit, OnDestroy {
       },
       error: (err) => this.toast.error(err?.error?.message || 'Upload failed'),
     });
+  }
+
+  awaitsFile(nc: VendorNcRow): boolean {
+    return ['NC_RAISED', 'AWAITING_REUPLOAD'].includes(nc.status);
+  }
+
+  statusText(nc: VendorNcRow): string {
+    if (this.awaitsFile(nc)) return 'Corrected file needed';
+    if (['REUPLOADED', 'REVERIFICATION_PENDING'].includes(nc.status)) return 'Sent, waiting for the auditor';
+    if (['ACCEPTED', 'CLOSED'].includes(nc.status)) return 'Closed';
+    return nc.status.replaceAll('_', ' ');
   }
 
   trackById(_: number, row: VendorNcRow): string {
