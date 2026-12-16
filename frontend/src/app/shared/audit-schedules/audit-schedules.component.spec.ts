@@ -40,6 +40,17 @@ describe('schedule hierarchy',()=>{
     const crm=await setup(true);
     expect(crm.root.querySelectorAll('[data-testid=my-audit]')).toHaveLength(0);expect(crm.root.textContent).toContain('1. Client');crm.http.verify();
   });
+  it('returns to the schedule of the audit that was open, and never guesses between schedules',async()=>{
+    const t=await setup();
+    const apply=(qp:any)=>{t.c.clientId='';t.c.changeClient();(t.c as any).pendingQueryParams=qp;(t.c as any).applyPendingQueryParams();};
+    t.c.rows=[{...base,id:'december',scheduleId:'schedule2',scheduleTitle:'December compliance',periodCode:'2026-12'},...rows];
+    const from={clientId:'client1',branchId:'branch1'};
+    apply({...from,auditId:'vendor2'});expect([t.c.scheduleId,t.c.branchId]).toEqual(['schedule1','branch1']);
+    apply({...from,auditId:'old'});expect(t.c.scheduleId).toBe('UNASSIGNED');
+    apply(from);expect([t.c.clientId,t.c.scheduleId,t.c.branchId]).toEqual(['client1','','']);
+    apply({clientId:'client1',branchId:'branch2'});expect([t.c.scheduleId,t.c.branchId]).toEqual(['schedule1','branch2']);
+    t.http.verify();
+  });
   it('discards an earlier list response after changing actual/test scope',async()=>{
     const t=await setup();t.c.load();const old=t.http.expectOne('/api/v1/audit-programmes?recordScope=ACTUAL');
     t.c.scope='TEST';t.c.load();const fresh=t.http.expectOne('/api/v1/audit-programmes?recordScope=TEST');

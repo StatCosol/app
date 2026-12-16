@@ -26,6 +26,16 @@ describe('PayrollRunsComponent', () => {
     controller = TestBed.inject(HttpTestingController);
   });
 
+  it('allows deletion only for editable payroll runs', () => {
+    const component = TestBed.createComponent(PayrollRunsComponent).componentInstance;
+    for (const status of ['APPROVED', 'SUBMITTED', 'UNKNOWN']) {
+      expect(component.canDeleteRun({ status } as any)).toBe(false);
+    }
+    for (const status of ['DRAFT', 'PROCESSED', 'REJECTED', 'IN_PROGRESS']) {
+      expect(component.canDeleteRun({ status } as any)).toBe(true);
+    }
+  });
+
   afterEach(() => {
     // The pre-release check panel loads its own report for non-draft runs.
     controller.match((r) => r.url.endsWith('/precheck')).forEach((r) => r.flush(null));

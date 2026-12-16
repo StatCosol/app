@@ -3,6 +3,7 @@ import { Subject, of } from 'rxjs';
 import { describe, it, expect, vi } from 'vitest';
 import { page } from '@vitest/browser/context';
 import { BranchAuditObservationsComponent } from './branch-audit-observations.component';
+import { ActivatedRoute, convertToParamMap } from '@angular/router';
 import { AuthService } from '../../../core/auth.service';
 import { ClientBranchesService } from '../../../core/client-branches.service';
 import { HelpdeskService } from '../../../core/helpdesk.service';
@@ -11,6 +12,7 @@ describe('Branch correction form',()=>{
  it.each([390,768,1280])('restores corrections without overwriting edits at %s',async width=>{
   await page.viewport(width,900); let messages=new Subject<any[]>(); const postMessage=vi.fn(()=>of({}));
   await TestBed.configureTestingModule({imports:[BranchAuditObservationsComponent],providers:[
+   {provide:ActivatedRoute,useValue:{snapshot:{queryParamMap:convertToParamMap({})}}},
    {provide:AuthService,useValue:{getBranchIds:()=>[]}}, {provide:ClientBranchesService,useValue:{}},
    {provide:HelpdeskService,useValue:{getMessages:()=>messages,postMessage}}, {provide:ToastService,useValue:{error:()=>{},success:()=>{}}}
   ]}).compileComponents();

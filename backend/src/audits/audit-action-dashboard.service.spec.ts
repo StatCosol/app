@@ -35,6 +35,65 @@ it('does not ask the auditor to start or scope an audit that is already submitte
 });
 
 describe('audit action dashboard', () => {
+  it('lists files uploaded for statutory points, and never calls a started checklist unstarted', () => {
+    const facts = {
+      templateCount: 45,
+      factoryCatalogue: true,
+      entryConfigured: true,
+      auditStatus: 'IN_PROGRESS',
+      entryUploads: 2,
+    };
+    expect(auditActions([], [], facts)).toEqual([
+      expect.objectContaining({
+        kind: 'UPLOAD',
+        tab: 'statutory',
+        text: expect.stringContaining('2 document(s)'),
+      }),
+    ]);
+    // After submission the checklist is locked: corrections have their own line.
+    expect(
+      auditActions([], [], { ...facts, auditStatus: 'CORRECTION_PENDING' }).map(
+        (a) => a.kind,
+      ),
+    ).not.toContain('UPLOAD');
+  });
+  it('asks for the report once fieldwork is submitted, until it is sent', () => {
+    const facts = { templateCount: 1, auditStatus: 'SUBMITTED' };
+    const buttons = (f: any, items: any[] = []) =>
+      auditActions(items, [], f).map((a) => a.button);
+    const decided = [{ ...item, status: 'COMPLIED', files: 1 }];
+    for (const reportStatus of [null, 'DRAFT'])
+      for (const items of [[], decided])
+        expect(buttons({ ...facts, reportStatus }, items)).toEqual([
+          'Prepare report',
+        ]);
+    expect(buttons({ ...facts, reportStatus: 'SUBMITTED' })).toEqual([
+      'View report status',
+    ]);
+    expect(
+      buttons({ ...facts, reportStatus: 'DRAFT', returned: true }),
+    ).toEqual(['Correct report']);
+  });
+  it('names uploads that match no point but still hold back submission', () => {
+    const doc: any = {
+      id: 'stray',
+      sourceTable: 'branch_documents',
+      title: 'Canteen menu',
+      status: 'SUBMITTED',
+    };
+    const decided = [{ ...item, status: 'COMPLIED', files: 1 }];
+    const facts = { templateCount: 1, auditStatus: 'IN_PROGRESS' };
+    const open = auditActions(decided, [doc], facts);
+    expect(open).toContainEqual(
+      expect.objectContaining({ kind: 'REVIEW', tab: 'documents' }),
+    );
+    expect(open.some((a) => a.kind === 'REPORT')).toBe(false);
+    expect(
+      auditActions(decided, [{ ...doc, status: 'APPROVED' }], facts).map(
+        (a) => a.kind,
+      ),
+    ).toEqual(['REPORT']);
+  });
   describe('a checklist audit whose corrections are all verified', () => {
     const facts = {
       templateCount: 45,

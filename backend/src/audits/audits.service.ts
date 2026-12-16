@@ -16,6 +16,7 @@ import { randomUUID } from 'crypto';
 import { AuditorSummaryQueryDto } from '../auditor/dto/auditor-dashboard-query.dto';
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   Logger,
@@ -36,7 +37,7 @@ import { ClientsService } from '../clients/clients.service';
 import { UsersService } from '../users/users.service';
 import { AssignmentsService } from '../assignments/assignments.service';
 import { AuditType, Frequency } from '../common/enums';
-import { isTestAudit } from '../common/actual-records';
+import { actualAuditSql, isTestAudit } from '../common/actual-records';
 import {
   generateAuditReportPdfBuffer,
   generatePreliminaryReportPdfBuffer,
@@ -276,7 +277,38 @@ export class AuditsService implements OnModuleInit {
       status: 'PLANNED',
     });
 
-    const saved = await this.repo.save(entity);
+    // One audit per unit, type and period, as the client-wide assignment
+    // already compares them. The lock makes a double click or a
+    // second CRM window wait for the first and then see its audit.
+    const saved = await this.dataSource.transaction(async (manager) => {
+      const scope = [
+        entity.clientId,
+        entity.branchId,
+        entity.contractorUserId,
+        entity.auditType,
+        entity.frequency,
+        entity.periodCode,
+      ];
+      await manager.query(
+        'SELECT pg_advisory_xact_lock(hashtextextended($1,0))',
+        [JSON.stringify(['audit-schedule', ...scope])],
+      );
+      const [existing] = await manager.query(
+        `SELECT a.audit_code FROM audits a
+          WHERE a.client_id=$1 AND a.branch_id IS NOT DISTINCT FROM $2::uuid
+            AND a.contractor_user_id IS NOT DISTINCT FROM $3::uuid
+            AND a.audit_type=$4 AND a.frequency=$5 AND a.period_code=$6
+            AND a.status<>'CANCELLED'
+            AND (${actualAuditSql('a')})=$7
+          ORDER BY a.created_at LIMIT 1`,
+        [...scope, !isTestAudit(entity)],
+      );
+      if (existing)
+        throw new ConflictException(
+          `This audit is already scheduled for ${entity.periodCode} (${existing.audit_code || 'no audit code'}). Open it, or cancel it before scheduling again.`,
+        );
+      return manager.getRepository(AuditEntity).save(entity);
+    });
 
     // Item #11: carry forward contractor docs from the most recent prior
     // audit for this client/branch (best-effort; never fails creation).

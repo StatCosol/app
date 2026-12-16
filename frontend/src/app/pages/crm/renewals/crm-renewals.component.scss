@@ -409,6 +409,18 @@
   align-items: center;
 }
 
+.approval-note {
+  margin: 0.8rem 0 0;
+  font-size: 0.8rem;
+  color: #475569;
+
+  a {
+    margin-left: 0.35rem;
+    font-weight: 700;
+    text-decoration: underline;
+  }
+}
+
 .evidence-link {
   color: #2563eb;
   font-size: 0.74rem;

@@ -221,8 +221,8 @@ describe('Assigned audit navigation context',()=>{
     const navigate=vi.fn();
     const query=new Map(Object.entries({recordScope:'TEST',returnClientId:'client-a',returnBranchId:'branch-a',returnContractorUserId:'vendor-a',returnPeriodCode:'2026-11',returnStatus:'IN_PROGRESS'}));
     const c=new AuditorAuditWorkspaceComponent({snapshot:{queryParamMap:{get:(key:string)=>query.get(key)||null}}} as any,{navigate} as any,{} as any,{} as any,{} as any,{} as any,{} as any,{} as any,{} as any,{} as any);
-    c.goBack();
-    expect(navigate).toHaveBeenCalledWith(['/auditor/audits'],{queryParams:{recordScope:'TEST',clientId:'client-a',branchId:'branch-a',contractorUserId:'vendor-a',periodCode:'2026-11',auditType:null,status:'IN_PROGRESS',search:null}});
+    c.auditId='audit-a';c.goBack();
+    expect(navigate).toHaveBeenCalledWith(['/auditor/audits'],{queryParams:{recordScope:'TEST',fromAuditId:'audit-a',clientId:'client-a',branchId:'branch-a',contractorUserId:'vendor-a',periodCode:'2026-11',auditType:null,status:'IN_PROGRESS',search:null}});
   });
   it('preselects only the exact assigned branch and contractor when opening an audit',()=>{
     const c=setup({auditorGetAudit:()=>of({id:'audit',clientId:'client',branchId:'branch-a',contractorUserId:'vendor-a',auditType:'CONTRACTOR'})});

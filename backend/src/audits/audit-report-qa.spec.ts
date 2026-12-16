@@ -155,7 +155,8 @@ describe('CCO report quality review', () => {
     expect(notice.subject).toBe(
       'Recall requested for the report for audit AUD-2026-095',
     );
-    expect(notice.message).toContain('recall the report');
+    // The step it names is one the auditor really has.
+    expect(notice.message).toContain('Start correction revision');
     expect(notice.message).toContain('AI overrides 2');
     expect(notice.message).toContain('Cite the rule number');
   });
