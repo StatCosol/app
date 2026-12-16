@@ -136,6 +136,12 @@ select.field {
   flex: 0.7 1 0;
 }
 
+// Filters wrap to a new line instead of shrinking until they cannot be read.
+.filter-row > .field { flex-basis: 9rem; }
+.filter-row > .field--search { flex-basis: 16rem; }
+.filter-row > .field--client { flex-basis: 12rem; }
+.filter-row > .field--sm { flex-basis: 7.5rem; }
+
 .field:focus {
   outline: none;
   border-color: #3b82f6;

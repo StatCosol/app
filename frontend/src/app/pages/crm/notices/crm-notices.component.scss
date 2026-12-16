@@ -41,6 +41,11 @@
 }
 .field--search { flex: 2 1 0; }
 .field--sm { flex: 0.8 1 0; }
+
+// Filters wrap to a new line instead of shrinking until they cannot be read.
+.filter-row > .field { flex-basis: 9rem; }
+.filter-row > .field--search { flex-basis: 16rem; }
+.filter-row > .field--sm { flex-basis: 7.5rem; }
 .field:focus { outline: none; border-color: #3b82f6; box-shadow: 0 0 0 2px rgba(59,130,246,0.14); }
 textarea.field { height: auto; resize: vertical; }
 

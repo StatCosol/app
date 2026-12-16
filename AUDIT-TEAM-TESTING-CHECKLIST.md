@@ -102,8 +102,9 @@ The fixes named below count as tested on their own branch; they reach users only
 | Workflow | State | Evidence |
 |---|---|---|
 | Desktop | Partly | Only pages touched by the fixes |
-| Phone | Partly | Monthly compliance, CRM renewals, LegitX renewal tasks |
-| Tablet | Not tested |  |
+| Phone | Partly | Layout of every menu page in the six portals measured at 375px. Workflows: monthly compliance, CRM renewals, LegitX renewal tasks |
+| Tablet | Partly | Layout of every menu page in the six portals measured at 768px. No workflow run |
+| Portal headers | Tested | Six portals, 14 widths from 320px to 1920px. `small-screens.browser.spec.ts` |
 
 ## Pull requests
 
@@ -131,6 +132,10 @@ The fixes named below count as tested on their own branch; they reach users only
 
 ## Known and not yet fixed
 
-- BranchDesk on a phone: the header search button covers the logo.
+- LegitX at 320px: the header search button touches the logo. 360px and wider is clear.
+- BranchDesk and ConTrack at 320px: the logo is only 40px wide.
+- BranchDesk monthly compliance and uploads on a phone: long document names are cut short in the list.
+- Message pop-ups cover the Logout button until they close.
+- A few filters stay narrow: CRM heatmap client, branch observations severity (tablet).
 - Safety page opens the first branch only.
 - Search results in CRM and LegitX open general lists, not the record.
