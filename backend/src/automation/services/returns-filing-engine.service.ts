@@ -1,3 +1,4 @@
+import { resolveAnnualMasterDueDate } from '../../returns/annual-filing-date';
 import { operationalDate } from '../../common/operational-date';
 import { AutomationScope, scopedRows } from '../automation-scope';
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
@@ -171,7 +172,7 @@ export class ReturnsFilingEngineService {
           ],
         );
         let [filing] = await manager.query(
-          `SELECT id, status, uploaded_by_role, created_by_role
+          `SELECT id, status, uploaded_by_role, created_by_role, due_date::text AS due_date
            FROM compliance_returns
           WHERE client_id=$1 AND branch_id=$2 AND return_type=$3 AND period_year=$4
             AND period_month IS NOT DISTINCT FROM $5::int AND is_deleted=false
@@ -220,7 +221,8 @@ export class ReturnsFilingEngineService {
                 assignedRole,
                 clientId: row.client_id,
                 branchId: row.id,
-                dueDate: dueDate ? new Date(dueDate) : null,
+                // Manual dates and previously saved calendars take precedence.
+                dueDate: filing.due_date ?? dueDate,
                 reuseTerminal: true,
               },
               manager,
@@ -398,7 +400,12 @@ export class ReturnsFilingEngineService {
   }
 
   private computeDueDate(
-    master: { frequency: string; due_day: number | null },
+    master: {
+      frequency: string;
+      due_day: number | null;
+      category?: string;
+      due_date_rule?: string | null;
+    },
     year: number,
     month: number,
   ): string | null {
@@ -428,6 +435,15 @@ export class ReturnsFilingEngineService {
       }
       case 'ANNUAL':
       case 'YEARLY':
+        if (master.category === 'COMBINED_RETURN') {
+          return resolveAnnualMasterDueDate(
+            {
+              dueDay: master.due_day,
+              dueDateRule: master.due_date_rule ?? null,
+            },
+            year,
+          );
+        }
         // Due dueDay of month after fiscal year end (March)
         return this.toDateString(year + 1, 4, dueDay);
       default:

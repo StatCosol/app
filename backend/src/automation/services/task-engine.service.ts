@@ -40,7 +40,8 @@ export interface CreateSystemTaskInput {
   clientId?: string | null;
   branchId?: string | null;
   contractorId?: string | null;
-  dueDate?: Date | null;
+  // Bind ISO dates directly to PostgreSQL DATE without a timezone shift.
+  dueDate?: Date | string | null;
   createdByUserId?: string | null;
   reuseTerminal?: boolean;
   occurrenceDate?: string;

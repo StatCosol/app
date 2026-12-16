@@ -800,6 +800,69 @@ async function main() {
       assert.equal((await regenerate()).tasksCreated, 0);
       assert.deepEqual(await filingTasks(), [owner]);
     }
+    // A year view or a manual filing can precede its first task. Replaying
+    // the original period must not replace the filing deadline or duplicate it.
+    for (const code of ['FIXTURE_AP', 'FIXTURE_TS', 'FIXTURE_ESI']) {
+      const annual = code !== 'FIXTURE_ESI';
+      await seed(ComplianceReturnMasterEntity, {
+        returnCode: code,
+        returnName: annual ? 'Fixture annual return' : 'Fixture monthly challan',
+        lawArea: 'TEST',
+        category: annual ? 'COMBINED_RETURN' : 'LABOUR',
+        frequency: annual ? 'YEARLY' : 'MONTHLY',
+        dueDay: annual ? 31 : 15,
+        dueDateRule: annual ? 'BEFORE_31_JAN' : null,
+        stateCode: 'ALL',
+        applicableFor: 'BOTH',
+        appliesTo: 'BOTH',
+      });
+      await ds.query(
+        `INSERT INTO compliance_returns
+          (client_id,branch_id,law_type,return_type,period_year,period_month,
+           due_date,status,created_by_role)
+         VALUES ($1,$2,'TEST',$3,2026,$4,$5,'PENDING',$6)`,
+        [
+          id(1),
+          id(11),
+          code,
+          annual ? null : 4,
+          annual ? '2027-01-31' : '2026-05-15',
+          annual ? 'SYSTEM' : 'CRM',
+        ],
+      );
+    }
+    const replay = (y) => filing.generateFilings(y, 4, { branchId: id(11) });
+    await Promise.all([replay(2026), replay(2026)]);
+    const deadlines = async (y) =>
+      ds.query(
+        `SELECT r.return_type, r.due_date::text AS filing, t.due_date::text AS task,
+                t.assigned_role
+         FROM compliance_returns r LEFT JOIN system_tasks t
+           ON t.reference_id=r.id AND t.reference_type='COMPLIANCE_RETURN'
+         WHERE r.branch_id=$1 AND r.period_year=$2 AND r.return_type LIKE 'FIXTURE%'
+         ORDER BY r.return_type`,
+        [id(11), y],
+      );
+    const expected = (y) =>
+      ['FIXTURE_AP', 'FIXTURE_ESI', 'FIXTURE_TS'].map((code) => {
+        const date = code === 'FIXTURE_ESI' ? `${y}-05-15` : `${y + 1}-01-31`;
+        return { return_type: code, filing: date, task: date, assigned_role: 'CRM' };
+      });
+    assert.deepEqual(await deadlines(2026), expected(2026));
+    await replay(2027);
+    assert.deepEqual(await deadlines(2027), expected(2027));
+    // A manual date must win even if it differs from the master.
+    await ds.query(
+      `INSERT INTO compliance_returns
+         (client_id,branch_id,law_type,return_type,period_year,period_month,
+          due_date,status,created_by_role)
+       VALUES ($1,$2,'TEST','FIXTURE_ESI',2028,4,'2028-05-12','PENDING','CRM')`,
+      [id(1), id(11)],
+    );
+    await replay(2028);
+    const custom = expected(2028);
+    custom[1].filing = custom[1].task = '2028-05-12';
+    assert.deepEqual(await deadlines(2028), custom);
     await ds.query('DELETE FROM client_assignments_current WHERE id=$1', [
       id(811),
     ]);
