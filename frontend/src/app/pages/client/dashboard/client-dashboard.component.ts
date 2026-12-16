@@ -232,7 +232,7 @@ export class ClientDashboardComponent implements OnInit, AfterViewInit, OnDestro
       });
     }
     if (this.hasContractorModule || this.hasEmployeeComplianceModule) {
-      items.push({ label: 'Audit Score', value: `${this.data.kpis?.audits?.overallAuditScore || 0}%` });
+      items.push({ label: 'Audit Score', value: this.data.kpis?.audits?.overallAuditScore == null ? '—' : `${this.data.kpis.audits.overallAuditScore}%` });
     }
     if (this.hasEmployeeComplianceModule) {
       const critical = this.data.queues?.critical?.length || 0;

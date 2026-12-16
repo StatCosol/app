@@ -1,4 +1,12 @@
-import { actualRegistrationSql } from '../common/actual-records';
+import {
+  CLIENT_AUDIT_FINISHED,
+  CLIENT_AUDIT_SCORE,
+  ISSUED_REPORT_JOIN,
+} from '../audits/client-audit-progress';
+import {
+  actualAuditSql,
+  actualRegistrationSql,
+} from '../common/actual-records';
 import { actualContractorDocumentSql } from '../common/actual-records';
 import {
   Injectable,
@@ -578,7 +586,11 @@ export class LegitxComplianceStatusService {
   // ───────────── 5. Audit impact ─────────────
 
   async getAuditImpact(p: StatusQueryParams): Promise<AuditImpactResponse> {
-    const conditions: string[] = ['a.period_year = $1'];
+    const conditions: string[] = [
+      'a.period_year = $1',
+      `a.status <> 'CANCELLED'`,
+      actualAuditSql('a'),
+    ];
     const qParams: unknown[] = [p.year];
 
     this.addScope(conditions, qParams, p, 'a.client_id', 'a.branch_id');
@@ -589,18 +601,19 @@ export class LegitxComplianceStatusService {
     const auditSummary = await this.safeOne<{
       total: number;
       completed: number;
-      avg_score: number;
+      avg_score: number | null;
       last_audit_date: string | null;
     }>(
       `SELECT
          COUNT(*)::int AS total,
-         COUNT(*) FILTER (WHERE a.status = 'COMPLETED')::int AS completed,
-         COALESCE(AVG(a.score) FILTER (WHERE a.status = 'COMPLETED'), 0)::int AS avg_score,
+         COUNT(*) FILTER (WHERE ${CLIENT_AUDIT_FINISHED})::int AS completed,
+         ROUND(AVG(${CLIENT_AUDIT_SCORE}))::int AS avg_score,
          MAX(a.updated_at)::text AS last_audit_date
        FROM audits a
+       ${ISSUED_REPORT_JOIN}
        ${whereClause}`,
       qParams,
-      { total: 0, completed: 0, avg_score: 0, last_audit_date: null },
+      { total: 0, completed: 0, avg_score: null, last_audit_date: null },
     );
 
     // Observation counts
@@ -977,7 +990,11 @@ export class LegitxComplianceStatusService {
   private async getObsCounts(
     p: StatusQueryParams,
   ): Promise<{ high: number; critical: number }> {
-    const conditions: string[] = ['a.period_year = $1'];
+    const conditions: string[] = [
+      'a.period_year = $1',
+      `a.status <> 'CANCELLED'`,
+      actualAuditSql('a'),
+    ];
     const qParams: unknown[] = [p.year];
 
     this.addScope(conditions, qParams, p, 'a.client_id', 'a.branch_id');
@@ -999,7 +1016,11 @@ export class LegitxComplianceStatusService {
   private async getObsCountsByBranch(
     p: StatusQueryParams,
   ): Promise<Map<string, { high: number; critical: number }>> {
-    const conditions = ['a.period_year = $1'];
+    const conditions = [
+      'a.period_year = $1',
+      `a.status <> 'CANCELLED'`,
+      actualAuditSql('a'),
+    ];
     const params: unknown[] = [p.year];
     this.addScope(conditions, params, p, 'a.client_id', 'a.branch_id');
     const rows = await this.safeMany<{

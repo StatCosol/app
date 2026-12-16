@@ -1,3 +1,8 @@
+import {
+  CLIENT_AUDIT_FINISHED,
+  CLIENT_AUDIT_SCORE,
+  ISSUED_REPORT_JOIN,
+} from '../../audits/client-audit-progress';
 import { readIssuedReport } from '../../audits/issued-report';
 import {
   fieldworkAppendix,
@@ -446,17 +451,18 @@ export class AuditOutputEngineService {
     branchIds?: string[],
   ): Promise<any[]> {
     const aggregates = `COUNT(a.id)::int AS total_audits,
-      COUNT(*) FILTER (WHERE a.status IN ('COMPLETED','CLOSED'))::int AS completed,
-      COUNT(*) FILTER (WHERE a.status IN ('IN_PROGRESS','OPEN','SUBMITTED','CORRECTION_PENDING','REVERIFICATION_PENDING'))::int AS in_progress,
+      COUNT(*) FILTER (WHERE a.client_finished)::int AS completed,
+      COUNT(*) FILTER (WHERE NOT a.client_finished AND a.status NOT IN ('PLANNED','CANCELLED'))::int AS in_progress,
       COUNT(*) FILTER (WHERE a.status = 'PLANNED')::int AS scheduled,
       COUNT(*) FILTER (WHERE a.status = 'CANCELLED')::int AS cancelled,
-      COUNT(a.score) FILTER (WHERE a.status IN ('COMPLETED','CLOSED'))::int AS scored_audits,
-      COALESCE(SUM(a.score) FILTER (WHERE a.status IN ('COMPLETED','CLOSED')),0)::float AS score_total,
-      ROUND(AVG(a.score) FILTER (WHERE a.status IN ('COMPLETED','CLOSED')),1)::float AS avg_score,
+      COUNT(a.client_score)::int AS scored_audits,
+      COALESCE(SUM(a.client_score),0)::float AS score_total,
+      ROUND(AVG(a.client_score),1)::float AS avg_score,
       MAX(a.updated_at) AS last_audit_date`;
     return this.dataSource.query(
       `WITH scoped_audits AS (
-        SELECT a.* FROM audits a WHERE a.client_id = $1 AND ${actualAuditSql('a')}
+        SELECT a.*, ${CLIENT_AUDIT_FINISHED} AS client_finished, ${CLIENT_AUDIT_SCORE} AS client_score
+        FROM audits a ${ISSUED_REPORT_JOIN} WHERE a.client_id = $1 AND ${actualAuditSql('a')}
         ${
           branchIds
             ? `AND (a.branch_id = ANY($2::uuid[]) OR (

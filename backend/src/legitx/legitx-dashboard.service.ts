@@ -1,4 +1,9 @@
 import {
+  CLIENT_AUDIT_FINISHED,
+  CLIENT_AUDIT_SCORE,
+  ISSUED_REPORT_JOIN,
+} from '../audits/client-audit-progress';
+import {
   actualAuditSql,
   actualContractorDocumentSql,
 } from '../common/actual-records';
@@ -100,9 +105,10 @@ export class LegitxDashboardService {
       branchComplianceRanking: branchRanking,
       auditCompletion: {
         completed: auditKpi.completed,
-        pending: auditKpi.pending,
+        // Overdue audits are a slice of their own in this chart.
+        pending: auditKpi.pending - auditKpi.overdue,
         overdue: auditKpi.overdue,
-        overallScore: auditKpi.overallAuditScore,
+        overallScore: auditKpi.completionPercent,
       },
       payrollExceptions: {
         pendingQueries: payroll.pendingQueries,
@@ -121,7 +127,12 @@ export class LegitxDashboardService {
       payroll,
       branches,
       compliance: complianceKpi,
-      audits: auditKpi,
+      audits: {
+        completed: auditKpi.completed,
+        pending: auditKpi.pending,
+        overdue: auditKpi.overdue,
+        overallAuditScore: auditKpi.overallAuditScore,
+      },
     };
 
     return { scope, kpis, charts, queues, meta };
@@ -913,21 +924,30 @@ export class LegitxDashboardService {
     }
     const row = await this.safeOne(
       `SELECT
-         COUNT(*) FILTER (WHERE status = 'COMPLETED')::int AS completed,
-         COUNT(*) FILTER (WHERE status IN ('PLANNED', 'IN_PROGRESS'))::int AS pending,
-         COUNT(*) FILTER (WHERE status NOT IN ('COMPLETED', 'CANCELLED') AND due_date IS NOT NULL AND due_date < NOW())::int AS overdue
+         COUNT(*) FILTER (WHERE ${CLIENT_AUDIT_FINISHED})::int AS completed,
+         COUNT(*) FILTER (WHERE a.status <> 'CANCELLED' AND NOT ${CLIENT_AUDIT_FINISHED})::int AS pending,
+         COUNT(*) FILTER (WHERE a.status <> 'CANCELLED' AND NOT ${CLIENT_AUDIT_FINISHED}
+           AND a.due_date < (NOW() AT TIME ZONE 'Asia/Kolkata')::date)::int AS overdue,
+         ROUND(AVG(${CLIENT_AUDIT_SCORE}))::int AS score
        FROM audits a
+       ${ISSUED_REPORT_JOIN}
        WHERE ${actualAuditSql()} ${conditions.length ? `AND ${conditions.join(' AND ')}` : ''}`,
       params,
-      { completed: 0, pending: 0, overdue: 0 },
+      { completed: 0, pending: 0, overdue: 0, score: null as number | null },
     );
 
     const total = row.completed + row.pending;
-    const overallAuditScore = total
+    const completionPercent = total
       ? Math.round((row.completed / total) * 100)
       : 0;
 
-    return { ...row, overallAuditScore };
+    return {
+      completed: row.completed,
+      pending: row.pending,
+      overdue: row.overdue,
+      completionPercent,
+      overallAuditScore: row.score,
+    };
   }
 
   private async getQueues(
