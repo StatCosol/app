@@ -49,18 +49,34 @@ export async function syncCheckpointTask(
     [CHECKPOINT_TASK, auditId, description],
   );
   if (updated.length) return;
+  const recipient = await branchCorrectionRecipient(
+    em,
+    audit.clientId,
+    audit.branchId,
+  );
+  // My Work shows a task only in the queue of its own role, and a company user
+  // standing in for a branch without users works from the company queue.
+  const [queue] = await em.query(
+    `SELECT COALESCE(u.user_type, CASE WHEN EXISTS
+              (SELECT 1 FROM user_branches ub WHERE ub.user_id = u.id)
+              THEN 'BRANCH' ELSE 'MASTER' END) AS type
+       FROM users u WHERE u.id = $1`,
+    [recipient],
+  );
+  const role = queue && queue.type !== 'BRANCH' ? 'CLIENT' : 'BRANCH';
   await em.query(
     `INSERT INTO system_tasks(task_type,module,title,description,reference_id,reference_type,priority,
         assigned_role,assigned_user_id,client_id,branch_id,due_date,status,created_at,updated_at)
-     VALUES('AUDIT','AUDIT',$3,$4,$2,$1,'HIGH','BRANCH',$5,$6,$7,CURRENT_DATE+3,'OPEN',NOW(),NOW())`,
+     VALUES('AUDIT','AUDIT',$3,$4,$2,$1,'HIGH',$8,$5,$6,$7,CURRENT_DATE+3,'OPEN',NOW(),NOW())`,
     [
       CHECKPOINT_TASK,
       auditId,
       `Upload corrected audit evidence ${audit.auditCode || ''}`.trim(),
       description,
-      await branchCorrectionRecipient(em, audit.clientId, audit.branchId),
+      recipient,
       audit.clientId,
       audit.branchId,
+      role,
     ],
   );
 }

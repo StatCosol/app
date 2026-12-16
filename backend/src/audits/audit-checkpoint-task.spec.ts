@@ -5,12 +5,14 @@ describe('syncCheckpointTask', () => {
     audit: Record<string, unknown>,
     open: number,
     existing: unknown[] = [],
+    userType = 'BRANCH',
   ) => {
     const query = jest.fn(async (sql: string, _params?: unknown[]) => {
       if (sql.includes('FROM audits'))
         return [{ clientId: 'c', branchId: 'b', auditCode: 'AUD-1', ...audit }];
       if (sql.includes('audit_checklist_items')) return [{ open }];
       if (sql.includes('WITH changed')) return existing;
+      if (sql.includes('u.user_type')) return [{ type: userType }];
       if (sql.includes('FROM users')) return [{ id: 'branch-user' }];
       return [];
     });
@@ -32,6 +34,14 @@ describe('syncCheckpointTask', () => {
     const again = await run({ status: 'CORRECTION_PENDING' }, 1, [{ id: 't' }]);
     expect(again.added).toHaveLength(0);
     expect(again.closed).toHaveLength(0);
+  });
+
+  it.each([
+    ['BRANCH', 'BRANCH'],
+    ['MASTER', 'CLIENT'],
+  ])('puts the task of a %s user in the %s queue', async (type, role) => {
+    const result = await run({ status: 'CORRECTION_PENDING' }, 1, [], type);
+    expect(result.added[0][1]?.at(-1)).toBe(role);
   });
 
   it.each([

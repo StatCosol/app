@@ -26,7 +26,7 @@ async function main() {
     await db.query(`SET search_path TO ${schema},public`);
     // Parent fixtures isolate this feature from unrelated application migrations.
     await db.query(`CREATE TABLE roles(id uuid PRIMARY KEY, code text NOT NULL);
-      CREATE TABLE users(id uuid PRIMARY KEY, role_id uuid REFERENCES roles(id), client_id uuid, is_active boolean DEFAULT true, deleted_at timestamptz, created_at timestamptz DEFAULT now());
+      CREATE TABLE users(id uuid PRIMARY KEY, role_id uuid REFERENCES roles(id), client_id uuid, user_type varchar(20), is_active boolean DEFAULT true, deleted_at timestamptz, created_at timestamptz DEFAULT now());
       CREATE TABLE user_branches(user_id uuid REFERENCES users(id), branch_id uuid);
       CREATE TABLE audits(id uuid PRIMARY KEY, client_id uuid, branch_id uuid, assigned_auditor_id uuid, contractor_user_id uuid, audit_type text DEFAULT 'FACTORY', status text DEFAULT 'PLANNED', score numeric, score_calculated_at timestamptz, submitted_at timestamptz, final_remark text, notes text, audit_code text);
       CREATE TABLE system_tasks(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),task_type text,module text,title text,description text,reference_id uuid,reference_type text,priority text,assigned_role text,assigned_user_id uuid,client_id uuid,branch_id uuid,due_date date,status text,closed_at timestamptz,created_at timestamp,updated_at timestamp);
@@ -339,8 +339,16 @@ async function main() {
           assert.equal((await service.submit(auditor, id)).status, 'CORRECTION_PENDING');
         }
         const [pointTask, ...extra] = await pointTasks();
-        assert.deepEqual([pointTask.status, pointTask.assigned_role, extra.length], ['OPEN', 'BRANCH', 0]);
-        assert.ok(pointTask.assigned_user_id, 'the task names a branch user');
+        // No user is mapped to this branch yet, so a company user stands in and the
+        // task must be in the company queue, the only one that user can see.
+        assert.deepEqual([pointTask.status, pointTask.assigned_role, extra.length], ['OPEN', 'CLIENT', 0]);
+        assert.ok(pointTask.assigned_user_id, 'the task names a person');
+        await db.query('INSERT INTO user_branches SELECT $1, branch_id FROM audits WHERE id=$2', [pointTask.assigned_user_id, id]);
+        await db.query("DELETE FROM system_tasks WHERE reference_type='AUDIT_CHECKPOINTS' AND reference_id=$1", [id]);
+        await reopen();
+        assert.equal((await service.submit(auditor, id)).status, 'CORRECTION_PENDING');
+        assert.deepEqual((await pointTasks()).map((t) => t.assigned_role), ['BRANCH']);
+        await db.query('DELETE FROM user_branches WHERE user_id=$1', [pointTask.assigned_user_id]);
         await db.query("UPDATE audit_checklist_items SET status='COMPLIED' WHERE audit_id=$1", [id]);
         await reopen();
         assert.equal((await service.submit(auditor, id)).status, 'SUBMITTED');
