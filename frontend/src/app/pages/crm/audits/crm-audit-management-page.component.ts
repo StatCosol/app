@@ -177,6 +177,8 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
   auditors: AuditorOption[] = [];
   branchesByClient: Record<string, BranchDto[]> = {};
   contractorsByClient: Record<string, ContractorOption[]> = {};
+  /** Ids of the contractors working at a branch; absent until loaded. */
+  contractorIdsByBranch: Record<string, string[]> = {};
 
   audits: AuditRow[] = [];
   filteredAudits: AuditRow[] = [];
@@ -640,7 +642,13 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
   get modalContractors(): ContractorOption[] {
     const clientId = this.scheduleModel.clientId;
     if (!clientId) return [];
-    return this.contractorsByClient[clientId] || [];
+    const all = this.contractorsByClient[clientId] || [];
+    const atBranch = this.isAssignMode ? undefined : this.contractorIdsByBranch[this.scheduleModel.branchId];
+    return atBranch ? all.filter((c) => atBranch.includes(c.id)) : all;
+  }
+
+  get branchHasNoContractors(): boolean {
+    return !!this.contractorIdsByBranch[this.scheduleModel.branchId] && !this.modalContractors.length;
   }
 
   get isContractorSchedule(): boolean {
@@ -655,6 +663,7 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
   onScheduleBranchChange(): void {
     this.scheduleError = '';
     this.scheduleModel.contractorUserId = '';
+    this.loadContractorsForBranch(this.scheduleModel.branchId);
   }
 
   get currentAssignmentPreview(): ClientAssignmentPreview | null {
@@ -1011,6 +1020,21 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
           this.branchesByClient[clientId] = [];
           this.cdr.markForCheck();
         },
+      });
+  }
+
+  /** If this fails the list stays client-wide; the server refuses a wrong pair. */
+  private loadContractorsForBranch(branchId: string): void {
+    if (!branchId || this.isAssignMode) return;
+    this.crmClientsApi
+      .listBranchContractors(branchId)
+      .pipe(takeUntil(this.destroy$))
+      .subscribe({
+        next: (rows) => {
+          this.contractorIdsByBranch[branchId] = (rows || []).map((r) => r.userId);
+          this.cdr.markForCheck();
+        },
+        error: () => undefined,
       });
   }
 
