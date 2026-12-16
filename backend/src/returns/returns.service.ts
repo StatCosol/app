@@ -22,6 +22,7 @@ import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import type { AuditAction } from '../audit-logs/entities/audit-log.entity';
 import { ComplianceNotificationCenterService } from './services/compliance-notification-center.service';
 import { isFiling, isFilingSql } from './filing-scope';
+import { resolveAnnualMasterDueDate } from './annual-filing-date';
 import { moveFilingTask } from './filing-task-owner';
 import { ClientAssignmentCurrentEntity } from '../assignments/entities/client-assignment-current.entity';
 import { BranchEntity } from '../branches/entities/branch.entity';
@@ -339,25 +340,6 @@ export class ReturnsService {
     return `FY${periodYear}-${String((periodYear + 1) % 100).padStart(2, '0')}`;
   }
 
-  private resolveAnnualMasterDueDate(
-    master: Pick<ComplianceReturnMasterEntity, 'dueDay' | 'dueDateRule'>,
-    periodYear: number,
-  ): string {
-    const dueDay = master.dueDay ?? 31;
-    switch (master.dueDateRule) {
-      case 'BEFORE_31_JAN':
-        return `${periodYear + 1}-01-${String(Math.min(dueDay, 31)).padStart(2, '0')}`;
-      case 'BEFORE_15_FEB':
-        return `${periodYear + 1}-02-${String(Math.min(dueDay, 28)).padStart(2, '0')}`;
-      case 'BEFORE_30_APR':
-        return `${periodYear + 1}-04-${String(Math.min(dueDay, 30)).padStart(2, '0')}`;
-      case 'END_OF_YEAR':
-        return `${periodYear}-12-${String(Math.min(dueDay, 31)).padStart(2, '0')}`;
-      default:
-        return `${periodYear + 1}-03-${String(Math.min(dueDay, 31)).padStart(2, '0')}`;
-    }
-  }
-
   private async ensureCombinedFilingsForBranch(
     clientId: string,
     branchId: string,
@@ -404,7 +386,7 @@ export class ReturnsService {
         periodYear,
         periodMonth: null,
         periodLabel: this.buildAnnualPeriodLabel(periodYear),
-        dueDate: this.resolveAnnualMasterDueDate(master, periodYear),
+        dueDate: resolveAnnualMasterDueDate(master, periodYear),
         status: 'PENDING',
         createdByRole: 'SYSTEM',
       });
@@ -1187,7 +1169,7 @@ export class ReturnsService {
         master.frequency === 'YEARLY' ||
         master.category === 'COMBINED_RETURN'
       ) {
-        return this.resolveAnnualMasterDueDate(master, dto.periodYear);
+        return resolveAnnualMasterDueDate(master, dto.periodYear);
       }
 
       // Non-monthly returns: use end of fiscal year as a fallback due date
@@ -1206,7 +1188,7 @@ export class ReturnsService {
       master.frequency === 'YEARLY' ||
       master.category === 'COMBINED_RETURN'
     ) {
-      return this.resolveAnnualMasterDueDate(master, dto.periodYear);
+      return resolveAnnualMasterDueDate(master, dto.periodYear);
     }
 
     const dueDay = master.dueDay ?? 20;
