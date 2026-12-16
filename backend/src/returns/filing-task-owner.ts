@@ -19,6 +19,22 @@ export const isRegisterSql = (returnType: string): string =>
      WHERE m.return_code = ${returnType}
        AND NOT ${isFilingSql('m.category', 'm.return_name')})`;
 
+/** Exclude obsolete filing prompts before counting, paging or notifying.
+ * Use the same register classification as the scheduled cleanup. Keep manual
+ * assignments, closed decisions and REGISTER_REVIEW tasks intact. Obsolete
+ * prompts must not reappear under All tasks after scheduled cancellation.
+ * The caller aliases system_tasks as t.
+ */
+export const currentFilingTaskSql = `NOT EXISTS (
+  SELECT 1 FROM compliance_returns legacy
+  WHERE t.reference_type = 'COMPLIANCE_RETURN'
+    AND t.assigned_role IN ('BRANCH', 'CRM') AND t.assigned_user_id IS NULL
+    AND t.status <> 'CLOSED'
+    AND legacy.id = t.reference_id AND legacy.is_deleted = false
+    AND legacy.client_id = t.client_id AND legacy.branch_id = t.branch_id
+    AND ${isRegisterSql('legacy.return_type')}
+)`;
+
 type Runner = Pick<DataSource | EntityManager, 'query'>;
 
 export async function newFilingTaskOwner(

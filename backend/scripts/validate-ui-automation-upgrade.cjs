@@ -17,6 +17,8 @@ async function verify(ds) {
     CREATE TABLE notifications(id uuid PRIMARY KEY,subject text,client_id uuid,branch_id uuid,status text DEFAULT 'OPEN',
       assigned_to_user_id uuid,created_by_user_id uuid,is_archived boolean DEFAULT false,source_key text,created_at timestamptz DEFAULT now());
     CREATE TABLE notification_messages(id uuid PRIMARY KEY,notification_id uuid,sender_user_id uuid,created_at timestamptz DEFAULT now());
+    CREATE TABLE compliance_returns(id uuid PRIMARY KEY, client_id uuid, branch_id uuid, return_type text, is_deleted boolean DEFAULT false);
+    CREATE TABLE compliance_return_master(return_code text PRIMARY KEY, category text, return_name text);
     CREATE TABLE system_tasks(id uuid PRIMARY KEY,module text,title text,description text,reference_id uuid,reference_type text,priority text,assigned_role text,assigned_user_id uuid,client_id uuid,branch_id uuid,contractor_id uuid,due_date date,status text,created_at timestamptz DEFAULT now());`);
   for (const n of [1,2]) { await ds.query('INSERT INTO clients VALUES($1,$2)',[id(n),`Synthetic ${n}`]); await ds.query('INSERT INTO employees VALUES($1,$2,$3)',[id(n+100),id(n),'SAME-CODE']); }
   const before = JSON.stringify(await ds.query('SELECT * FROM employees ORDER BY id'));
