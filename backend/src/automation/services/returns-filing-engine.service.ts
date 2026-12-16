@@ -4,6 +4,10 @@ import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { TaskEngineService } from './task-engine.service';
 import { AutomationNotificationService } from './automation-notification.service';
+import {
+  newFilingTaskOwner,
+  realignFilingTasks,
+} from '../../returns/filing-task-owner';
 
 /**
  * Returns Filing Engine:
@@ -143,6 +147,7 @@ export class ReturnsFilingEngineService {
     month: number,
     scope: AutomationScope = {},
   ) {
+    await realignFilingTasks(this.dataSource, scope);
     let filingsCreated = 0,
       tasksCreated = 0,
       skipped = 0;
@@ -163,13 +168,17 @@ export class ReturnsFilingEngineService {
           ],
         );
         let [filing] = await manager.query(
-          'SELECT id,status FROM compliance_returns WHERE client_id=$1 AND branch_id=$2 AND return_type=$3 AND period_year=$4 AND period_month IS NOT DISTINCT FROM $5::int AND is_deleted=false ORDER BY id LIMIT 1',
+          `SELECT id, status, uploaded_by_role, created_by_role
+           FROM compliance_returns
+          WHERE client_id=$1 AND branch_id=$2 AND return_type=$3 AND period_year=$4
+            AND period_month IS NOT DISTINCT FROM $5::int AND is_deleted=false
+          ORDER BY id LIMIT 1 FOR UPDATE`,
           [row.client_id, row.id, master.return_code, year, periodMonth],
         );
         const created = !filing;
         if (!filing)
           [filing] = await manager.query(
-            "INSERT INTO compliance_returns(client_id,branch_id,law_type,return_type,period_year,period_month,period_label,due_date,status,created_by_role) VALUES($1,$2,$3,$4,$5,$6,$7,$8,'PENDING','SYSTEM') RETURNING id,status",
+            "INSERT INTO compliance_returns(client_id,branch_id,law_type,return_type,period_year,period_month,period_label,due_date,status,created_by_role) VALUES($1,$2,$3,$4,$5,$6,$7,$8,'PENDING','SYSTEM') RETURNING id,status,uploaded_by_role,created_by_role",
             [
               row.client_id,
               row.id,
@@ -187,23 +196,31 @@ export class ReturnsFilingEngineService {
             "SELECT id FROM system_tasks WHERE reference_id=$1 AND reference_type='COMPLIANCE_RETURN'",
             [filing.id],
           );
-          await this.taskEngine.createTask(
-            {
-              module: 'RETURNS',
-              title: 'File: ' + master.return_name + ' — ' + periodLabel,
-              description: master.return_name + ' is due for ' + periodLabel,
-              referenceId: filing.id,
-              referenceType: 'COMPLIANCE_RETURN',
-              priority: master.risk_level === 'HIGH' ? 'HIGH' : 'MEDIUM',
-              assignedRole: 'BRANCH',
-              clientId: row.client_id,
-              branchId: row.id,
-              dueDate: dueDate ? new Date(dueDate) : null,
-              reuseTerminal: true,
-            },
-            manager,
-          );
-          task = !existing.length;
+          // One task per filing: it changes hands, so match it whoever holds it.
+          if (!existing.length) {
+            await this.taskEngine.createTask(
+              {
+                module: 'RETURNS',
+                title: 'File: ' + master.return_name + ' — ' + periodLabel,
+                description: master.return_name + ' is due for ' + periodLabel,
+                referenceId: filing.id,
+                referenceType: 'COMPLIANCE_RETURN',
+                priority: master.risk_level === 'HIGH' ? 'HIGH' : 'MEDIUM',
+                assignedRole: await newFilingTaskOwner(
+                  manager,
+                  row.client_id,
+                  master.return_code,
+                  filing,
+                ),
+                clientId: row.client_id,
+                branchId: row.id,
+                dueDate: dueDate ? new Date(dueDate) : null,
+                reuseTerminal: true,
+              },
+              manager,
+            );
+            task = true;
+          }
         }
         return { created, task };
       });
@@ -236,6 +253,7 @@ export class ReturnsFilingEngineService {
     scope: AutomationScope = {},
   ): Promise<{ alertsSent: number; failures: number }> {
     this.logger.log('Scanning for overdue filings');
+    await realignFilingTasks(this.dataSource, scope);
 
     const overdue = await this.getOverdueFilings(scope);
     let alertsSent = 0,

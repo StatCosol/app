@@ -518,4 +518,77 @@ describe('ReturnsService', () => {
       expect(ensure).not.toHaveBeenCalled();
     });
   });
+
+  describe('who holds the filing task', () => {
+    const rec = (over: object) => ({
+      id: 'r1',
+      clientId: 'c1',
+      branchId: 'b1',
+      status: 'SUBMITTED',
+      challanFilePath: 'c.pdf',
+      ackFilePath: 'a.pdf',
+      ackNumber: 'A-1',
+      uploadedByRole: 'BRANCH',
+      ...over,
+    });
+    const moves = () =>
+      (service as any).dataSource.query.mock.calls
+        .filter(([sql]: string[]) => /SET assigned_role/.test(sql))
+        .map(([, params]: [string, string[]]) => params);
+
+    beforeEach(() => {
+      assignmentsRepo.findOne.mockResolvedValue({ id: 'a1' });
+      (service as any).dataSource.query.mockResolvedValue([]);
+    });
+
+    it.each([
+      ['rejected branch proof', 'SUBMITTED', 'REJECTED', 'BRANCH', 'BRANCH'],
+      ['proof the CRM rejects itself', 'SUBMITTED', 'REJECTED', 'CRM', null],
+      ['CRM submission', 'IN_PROGRESS', 'SUBMITTED', 'CRM', 'CRM'],
+      ['approval', 'SUBMITTED', 'APPROVED', 'BRANCH', null],
+    ])('%s', async (_name, from, to, uploadedByRole, owner) => {
+      returnsRepo.findOne.mockResolvedValue(
+        rec({ status: from, uploadedByRole }),
+      );
+      await service.updateStatusAsCrm(crmUser, 'r1', { status: to } as any);
+      expect(moves()).toEqual(owner ? [['r1', owner]] : []);
+    });
+
+    it.each([
+      ['RETURN', 'SUBMITTED', true],
+      ['RETURN', 'APPROVED', false],
+      ['REMINDER', 'PENDING', false],
+      ['NOTE', 'PENDING', false],
+    ] as const)('CRM %s on a %s filing', async (action, status, moved) => {
+      returnsRepo.findOne.mockResolvedValue(rec({ status }));
+      await service.requestUpdateAsCrm(crmUser, 'r1', action, 'note');
+      expect(moves()).toEqual(moved ? [['r1', 'BRANCH']] : []);
+    });
+
+    it('hands only successful bulk submissions back to the CRM', async () => {
+      returnsRepo.findOne
+        .mockResolvedValueOnce(rec({ id: 'r1', status: 'IN_PROGRESS' }))
+        .mockResolvedValueOnce(rec({ id: 'r2', status: 'APPROVED' }))
+        .mockResolvedValueOnce(rec({ id: 'r3', status: 'IN_PROGRESS' }));
+      returnsRepo.save
+        .mockResolvedValueOnce(rec({ id: 'r1' }))
+        .mockRejectedValueOnce(new Error('save failed'));
+      const result = await service.bulkMarkFiled(
+        crmUser,
+        ['r1', 'r2', 'r3'],
+        '2026-12-14',
+      );
+      expect(result.map((item) => item.ok)).toEqual([true, false, false]);
+      expect(moves()).toEqual([['r1', 'CRM']]);
+    });
+
+    it('keeps the saved status when the task cannot be moved', async () => {
+      returnsRepo.findOne.mockResolvedValue(rec({}));
+      (service as any).dataSource.query.mockRejectedValue(new Error('down'));
+      const saved = await service.updateStatusAsCrm(crmUser, 'r1', {
+        status: 'REJECTED',
+      } as any);
+      expect(saved.status).toBe('REJECTED');
+    });
+  });
 });
