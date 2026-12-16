@@ -564,6 +564,7 @@
 <option [value]="ct.id">{{ ct.name }}</option>
 }
         </select>
+        @if (branchHasNoContractors) { <p class="tiny-muted" role="status">No active contractor is assigned to this branch.</p> }
       </div>
       }
       <div>
