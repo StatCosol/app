@@ -57,6 +57,13 @@ describe('BranchDesk filings', () => {
     expect(api.listFilings.mock.calls[0][0].branchId).toBe('');
   });
 
+  it('opens a filing of an earlier year from its task', () => {
+    page.focusedFilingId = 'ready';
+    page.loadFilings();
+    expect(api.listFilings.mock.lastCall![0]).toMatchObject({ periodYear: '', periodMonth: '' });
+    expect(page.visibleFilings.map((f) => f.id)).toEqual(['ready']);
+  });
+
   it('offers upload and submit only where the server accepts them', () => {
     expect([files('new'), files('back'), files('ready'), files('sent'), files('done')]).toEqual([2, 2, 2, 1, 0]);
     expect(submit('ready')).toBeTruthy();
