@@ -53,7 +53,8 @@ export interface LegitxKpiBlock {
     contractorAvgPercent: number;
   };
   audits: {
-    overallAuditScore: number;
+    /** Average issued score; null while no audit has one. */
+    overallAuditScore: number | null;
     completed: number;
     pending: number;
     overdue: number;

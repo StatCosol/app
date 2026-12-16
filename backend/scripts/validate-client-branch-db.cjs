@@ -28,11 +28,35 @@ async function main(){
   const dashboard = new LegitxDashboardService(adapter);
   const scope={month:9,year:2026,clientId:id(10),allowedBranchIds:resolved.allowedBranchIds};
   assert.equal((await dashboard.getBranchKpi(scope)).total,2);
-  await db.query('CREATE TABLE audits(id uuid DEFAULT gen_random_uuid(),client_id uuid,branch_id uuid,status text,due_date date,period_year int,period_code varchar(20),notes text,audit_code text)');
+  await db.query('CREATE TABLE audits(id uuid DEFAULT gen_random_uuid(),client_id uuid,branch_id uuid,status text,due_date date,period_year int,period_code varchar(20),notes text,audit_code text,score numeric,contractor_user_id uuid,updated_at timestamptz DEFAULT NOW())');
+  await db.query('CREATE TABLE audit_reports(id uuid PRIMARY KEY,audit_id uuid,status text,held_at timestamptz,report_type text DEFAULT \'CLIENT\',version_no int,created_at timestamptz DEFAULT NOW())');
+  await db.query('CREATE TABLE audit_report_publications(report_id uuid,assessment_score numeric)');
   await db.query("INSERT INTO audits(client_id,branch_id,status,due_date,period_year,period_code) VALUES($1,$2,'COMPLETED',NULL,2026,'2026-09'),($1,$3,'PLANNED','2020-01-01',2026,'2026-09'),($1,$2,'COMPLETED',NULL,2025,'2025-09'),($4,$5,'COMPLETED',NULL,2026,'2026-09')",[id(10),id(1),id(2),id(20),id(3)]);
   await db.query("INSERT INTO audits(client_id,branch_id,status,period_year,period_code,notes) VALUES($1,$2,'COMPLETED',2026,'2026-09','TEST ONLY synthetic dashboard fixture')",[id(10),id(1)]);
   const audit=await dashboard.getAuditKpis(scope);
-  assert.equal(audit.completed,1);assert.equal(audit.pending,1);assert.equal(audit.overdue,1);assert.equal(audit.overallAuditScore,50);
+  assert.equal(audit.completed,1);assert.equal(audit.pending,1);assert.equal(audit.overdue,1);assert.equal(audit.completionPercent,50);assert.equal(audit.overallAuditScore,null);
+  // An audit stays SUBMITTED after publication: finished for the client, at the score that was issued.
+  await db.query("INSERT INTO client_branches(id,clientid,branchname) VALUES($1,$2,'Progress')",[id(4),id(30)]);
+  await db.query("ALTER TABLE client_branches ADD COLUMN deletedat timestamptz");
+  await db.query("INSERT INTO audits(id,client_id,branch_id,status,score,due_date,period_year,period_code) SELECT v.id::uuid,$1,$2,v.status,v.score,v.due::date,2026,'2026-09' FROM (VALUES($3,'SUBMITTED',55,'2020-01-01'),($4,'SUBMITTED',10,'2020-01-01'),($5,'CORRECTION_PENDING',20,'2099-01-01'),($6,'REVERIFICATION_PENDING',30,NULL),($7,'CLOSED',60,'2020-01-01'),($8,'CANCELLED',1,'2020-01-01'),($9,'SUBMITTED',15,'2099-01-01')) v(id,status,score,due)",[id(30),id(4),...[71,72,73,74,75,76,77].map(id)]);
+  await db.query("INSERT INTO audit_reports(id,audit_id,status,held_at,version_no) VALUES($1,$6,'PUBLISHED',NULL,1),($2,$6,'PUBLISHED',NULL,2),($3,$6,'APPROVED',NULL,3),($4,$7,'SUBMITTED',NULL,1),($5,$8,'PUBLISHED',NOW(),1)",[81,82,83,84,85,71,72,77].map(id));
+  await db.query("INSERT INTO audit_report_publications VALUES($1,70),($2,80),($3,15)",[81,82,85].map(id));
+  // 78: issued without a score (nothing applied), then resubmitted at 95. 79: published before archiving began.
+  await db.query("INSERT INTO audits(id,client_id,branch_id,status,score,period_year,period_code) VALUES($3,$1,$2,'SUBMITTED',95,2026,'2026-09'),($4,$1,$2,'SUBMITTED',70,2026,'2026-09')",[id(30),id(4),id(78),id(79)]);
+  await db.query("INSERT INTO audit_reports(id,audit_id,status,version_no) VALUES($1,$3,'PUBLISHED',1),($2,$4,'PUBLISHED',1)",[86,87,78,79].map(id));
+  await db.query('INSERT INTO audit_report_publications VALUES($1,NULL)',[id(86)]);
+  const progressScope={month:9,year:2026,clientId:id(30),allowedBranchIds:[id(4)]};
+  const progress=await dashboard.getAuditKpis(progressScope);
+  assert.deepEqual({completed:progress.completed,pending:progress.pending,overdue:progress.overdue,score:progress.overallAuditScore},{completed:4,pending:4,overdue:1,score:70});
+  await db.query('CREATE TABLE branch_contractor(branch_id uuid,contractor_user_id uuid)');
+  const { AuditOutputEngineService } = require('../dist/src/automation/services/audit-output-engine.service');
+  const summary=(await AuditOutputEngineService.prototype.getClientAuditSummaries.call({dataSource:{query:source.query}},id(30),[id(4)]))[0];
+  assert.deepEqual([summary.total_audits,summary.completed,summary.in_progress,summary.cancelled,summary.scored_audits,summary.avg_score],[9,4,4,1,3,70]);
+  await db.query('CREATE TABLE audit_observations(id uuid,audit_id uuid,observation text,risk text,status text,category_id uuid,created_at timestamptz)');
+  await db.query('CREATE TABLE audit_observation_categories(id uuid,name text)');
+  const impact=await new LegitxComplianceStatusService(adapter).getAuditImpact(progressScope);
+  assert.deepEqual([impact.totalAudits,impact.completedAudits,impact.overallAuditScore],[8,4,70]);
+  await db.query('DROP TABLE audit_observations,audit_observation_categories,branch_contractor');
   await db.query("INSERT INTO audits(client_id,branch_id,status,due_date,period_year,period_code) VALUES($1,$2,'COMPLETED',NULL,2026,'2026-Q3'),($1,$2,'COMPLETED',NULL,2026,'2026-H2'),($1,$2,'COMPLETED',NULL,2026,'2026'),($1,$2,'COMPLETED',NULL,2026,'2026-Q4'),($1,$2,'COMPLETED',NULL,2026,'2026-H1'),($1,$2,'COMPLETED',NULL,2026,'2026-08')",[id(10),id(1)]);
   assert.equal((await dashboard.getAuditKpis(scope)).completed,4);
   const { AuditEntity } = require('../dist/src/audits/entities/audit.entity');

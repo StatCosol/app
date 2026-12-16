@@ -57,7 +57,7 @@ export class BranchDashboardComponent implements OnInit, OnDestroy {
   compliancePercent = 0;
   documentUploadPercent = 0;
   openObservations = 0;
-  auditScore = 0;
+  auditScore: number | null = null;
 
   // PF/ESI detail
   pfRegistered = 0;
@@ -270,7 +270,7 @@ export class BranchDashboardComponent implements OnInit, OnDestroy {
         // Compliance
         this.compliancePercent = hasEmployeeCompliance ? (kpis?.compliance?.overallPercent || 0) : 0;
         this.documentUploadPercent = hasContractorDocs ? (contractor?.overallPercent || 0) : 0;
-        this.auditScore = hasContractorAudit ? (kpis?.audits?.overallAuditScore || 0) : 0;
+        this.auditScore = hasContractorAudit ? (kpis?.audits?.overallAuditScore ?? null) : null;
         this.openObservations = hasContractorAudit ? (kpis?.audits?.pending || 0) : 0;
 
         // Vendor scores from branch dashboard API (reset when switching to "All assigned branches")
@@ -395,7 +395,7 @@ export class BranchDashboardComponent implements OnInit, OnDestroy {
       actions.push({ label: 'Complete ESIC registrations', count: this.esicPending, severity: 'high', route: '/branch/employees' });
     }
     if (this.hasContractorAuditModule && this.openObservations > 0) {
-      actions.push({ label: 'Resolve audit observations', count: this.openObservations, severity: 'medium', route: '/branch/audits/observations' });
+      actions.push({ label: 'Open audits', count: this.openObservations, severity: 'medium', route: '/branch/audits' });
     }
     if (this.hasEmployeeComplianceModule && queues?.critical?.length > 0) {
       actions.push({ label: 'Address critical compliance items', count: queues.critical.length, severity: 'high', route: '/branch/monthly-compliance' });

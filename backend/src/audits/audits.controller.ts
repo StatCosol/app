@@ -1,3 +1,4 @@
+import { isClientAuditFinished } from './client-audit-progress';
 import { AuditorSummaryQueryDto } from '../auditor/dto/auditor-dashboard-query.dto';
 import {
   Body,
@@ -978,9 +979,12 @@ export class ClientAuditsController {
     const rows = await this.list(user, {});
     return {
       total: rows.length,
-      completed: rows.filter((a) => ['COMPLETED', 'CLOSED'].includes(a.status))
-        .length,
-      inProgress: rows.filter((a) => a.status === 'IN_PROGRESS').length,
+      completed: rows.filter(isClientAuditFinished).length,
+      inProgress: rows.filter(
+        (a) =>
+          !['PLANNED', 'CANCELLED'].includes(a.status) &&
+          !isClientAuditFinished(a),
+      ).length,
       planned: rows.filter((a) => a.status === 'PLANNED').length,
     };
   }

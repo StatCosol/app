@@ -188,7 +188,7 @@
         </ui-kpi-tile>
 }
 
-        <ui-kpi-tile label="Audit Score" [value]="(d.kpis.audits.overallAuditScore || 0) + '%'" color="blue"
+        <ui-kpi-tile label="Audit Score" [value]="d.kpis.audits.overallAuditScore === null ? '—' : d.kpis.audits.overallAuditScore + '%'" color="blue"
           [detail]="'Completed ' + (d.kpis.audits.completed || 0)"
           (tileClick)="openDetail('AUDIT')">
           <svg slot="icon" width="24" height="24" fill="none" stroke="#3b82f6" stroke-width="2" viewBox="0 0 24 24">

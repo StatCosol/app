@@ -57,7 +57,8 @@ export interface ContractorImpactRow {
 
 export interface AuditImpactResponse {
   lastAuditDate: string | null;
-  overallAuditScore: number;
+  /** Average issued score; null while no audit has one. */
+  overallAuditScore: number | null;
   totalAudits: number;
   completedAudits: number;
   openObservations: number;

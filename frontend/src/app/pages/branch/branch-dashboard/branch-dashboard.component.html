@@ -235,10 +235,10 @@
         <div class="flex items-center gap-4 mt-3 text-sm">
           <div class="flex items-center gap-1.5">
             <span class="w-2 h-2 rounded-full bg-brand-500"></span>
-            <span class="text-slate-600">Audit Score: {{ auditScore | number:'1.0-0' }}%</span>
+            <span class="text-slate-600">Audit Score: {{ auditScore === null ? '—' : (auditScore | number:'1.0-0') + '%' }}</span>
           </div>
         </div>
-        <p class="status-note">Pending audits &amp; observations to resolve</p>
+        <p class="status-note">Audits whose report is not published yet</p>
       </div>
 }
     </div>
