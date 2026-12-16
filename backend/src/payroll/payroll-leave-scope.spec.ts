@@ -44,35 +44,81 @@ describe('Payroll leave replacement', () => {
     });
   });
 
-  it('propagates an SL write failure through the transaction that replaced EL', async () => {
-    const pending: string[] = [];
-    const committed: string[] = [];
-    const manager: any = {
-      query: jest.fn(),
-      find: jest.fn().mockResolvedValue([]),
-      delete: jest.fn(),
-      getRepository: () => ({
+  it.each(['ESS', 'SHEET'])(
+    'rolls back the %s override and EL debit when SL fails',
+    async (source) => {
+      const pending: string[] = [];
+      const committed: string[] = [];
+      const components = {
+        createQueryBuilder: () => ({
+          insert() {
+            return this;
+          },
+          values(v: any) {
+            pending.push(v.componentCode + '=' + v.amount);
+            return this;
+          },
+          orUpdate() {
+            return this;
+          },
+          execute: jest.fn(),
+          where() {
+            return this;
+          },
+          andWhere() {
+            return this;
+          },
+          getOne: async () => ({ amount: '1' }),
+        }),
+      };
+      const manager: any = {
+        findOne: async () => ({ ...run, status: 'DRAFT' }),
         query: jest.fn(),
-        create: (x: any) => x,
-        save: async (row: any) => {
-          pending.push(row.leaveType);
-          if (row.leaveType === 'SL') throw new Error('SL write failed');
+        find: jest.fn().mockResolvedValue([]),
+        delete: jest.fn(),
+        getRepository: (entity: { name: string }) => {
+          if (entity.name === 'PayrollRunComponentValueEntity')
+            return components;
+          if (entity.name === 'PayrollRunEmployeeEntity')
+            return {
+              findOne: async () => ({ id: 'run-emp', employeeId: 'employee' }),
+            };
+          return {
+            findOne: async () => null,
+            query: jest.fn(),
+            create: (x: any) => x,
+            save: async (row: any) => {
+              pending.push(row.leaveType);
+              if (row.leaveType === 'SL') throw new Error('SL write failed');
+            },
+          };
         },
-      }),
-    };
-    const svc: any = Object.create(PayrollProcessingService.prototype);
-    svc.ds = {
-      transaction: async (write: any) => {
-        await write(manager);
-        committed.push(...pending);
-      },
-    };
-    await expect(
-      svc.syncEmployeePaidLeave('employee', 'client', 2028, 2, 'run', 1, 1),
-    ).rejects.toThrow('SL write failed');
-    expect(pending).toEqual(['EL', 'SL']);
-    expect(committed).toEqual([]);
-  });
+      };
+      const svc: any = Object.create(PayrollProcessingService.prototype);
+      svc.leaveValidation = jest.fn(async () => ({
+        rows: [{ empCode: 'E1', essApprovedLeave: 2, attendanceLeave: 1 }],
+      }));
+      svc.ds = {
+        transaction: jest.fn(async (write: any) => {
+          await write(manager);
+          committed.push(...pending);
+        }),
+      };
+      await expect(
+        svc.resolveLeaveValidation('run', 'E1', source),
+      ).rejects.toThrow('SL write failed');
+      expect(svc.ds.transaction).toHaveBeenCalledTimes(1);
+      expect(svc.leaveValidation).toHaveBeenCalledWith('run', manager);
+      expect(pending).toEqual([
+        'EL_PAID_LEAVE_DAYS=' + (source === 'ESS' ? 2 : 1),
+        'EL',
+        'EL_ACCRUED=0',
+        'EL_BALANCE=0',
+        'SL',
+      ]);
+      expect(committed).toEqual([]);
+    },
+  );
 });
 
 describe('Deleting a payroll run with leave', () => {
