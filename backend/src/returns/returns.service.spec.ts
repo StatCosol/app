@@ -565,6 +565,23 @@ describe('ReturnsService', () => {
       expect(moves()).toEqual(moved ? [['r1', 'BRANCH']] : []);
     });
 
+    it('hands only successful bulk submissions back to the CRM', async () => {
+      returnsRepo.findOne
+        .mockResolvedValueOnce(rec({ id: 'r1', status: 'IN_PROGRESS' }))
+        .mockResolvedValueOnce(rec({ id: 'r2', status: 'APPROVED' }))
+        .mockResolvedValueOnce(rec({ id: 'r3', status: 'IN_PROGRESS' }));
+      returnsRepo.save
+        .mockResolvedValueOnce(rec({ id: 'r1' }))
+        .mockRejectedValueOnce(new Error('save failed'));
+      const result = await service.bulkMarkFiled(
+        crmUser,
+        ['r1', 'r2', 'r3'],
+        '2026-12-14',
+      );
+      expect(result.map((item) => item.ok)).toEqual([true, false, false]);
+      expect(moves()).toEqual([['r1', 'CRM']]);
+    });
+
     it('keeps the saved status when the task cannot be moved', async () => {
       returnsRepo.findOne.mockResolvedValue(rec({}));
       (service as any).dataSource.query.mockRejectedValue(new Error('down'));

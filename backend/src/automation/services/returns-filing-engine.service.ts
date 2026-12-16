@@ -168,13 +168,17 @@ export class ReturnsFilingEngineService {
           ],
         );
         let [filing] = await manager.query(
-          'SELECT id,status FROM compliance_returns WHERE client_id=$1 AND branch_id=$2 AND return_type=$3 AND period_year=$4 AND period_month IS NOT DISTINCT FROM $5::int AND is_deleted=false ORDER BY id LIMIT 1',
+          `SELECT id, status, uploaded_by_role, created_by_role
+           FROM compliance_returns
+          WHERE client_id=$1 AND branch_id=$2 AND return_type=$3 AND period_year=$4
+            AND period_month IS NOT DISTINCT FROM $5::int AND is_deleted=false
+          ORDER BY id LIMIT 1 FOR UPDATE`,
           [row.client_id, row.id, master.return_code, year, periodMonth],
         );
         const created = !filing;
         if (!filing)
           [filing] = await manager.query(
-            "INSERT INTO compliance_returns(client_id,branch_id,law_type,return_type,period_year,period_month,period_label,due_date,status,created_by_role) VALUES($1,$2,$3,$4,$5,$6,$7,$8,'PENDING','SYSTEM') RETURNING id,status",
+            "INSERT INTO compliance_returns(client_id,branch_id,law_type,return_type,period_year,period_month,period_label,due_date,status,created_by_role) VALUES($1,$2,$3,$4,$5,$6,$7,$8,'PENDING','SYSTEM') RETURNING id,status,uploaded_by_role,created_by_role",
             [
               row.client_id,
               row.id,
@@ -206,6 +210,7 @@ export class ReturnsFilingEngineService {
                   manager,
                   row.client_id,
                   master.return_code,
+                  filing,
                 ),
                 clientId: row.client_id,
                 branchId: row.id,

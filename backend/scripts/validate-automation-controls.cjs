@@ -758,6 +758,35 @@ async function main() {
     );
     assert.equal((await regenerate()).tasksCreated, 1);
     assert.deepEqual(await filingTasks(), ['CRM'], 'new tasks start there');
+    // A manually created return may already have proof before its first task.
+    for (const [status, creator, uploader, owner] of [
+      ['IN_PROGRESS', 'CLIENT', 'BRANCH', 'BRANCH'],
+      ['IN_PROGRESS', 'SYSTEM', 'BRANCH', 'BRANCH'],
+      ['IN_PROGRESS', 'CLIENT', null, 'BRANCH'],
+      ['IN_PROGRESS', 'CLIENT', 'CRM', 'CRM'],
+      ['IN_PROGRESS', 'CRM', null, 'CRM'],
+      ['PENDING', 'CLIENT', null, 'CRM'],
+    ]) {
+      await ds.query(
+        `DELETE FROM system_tasks t USING compliance_returns r
+         WHERE t.reference_type='COMPLIANCE_RETURN' AND t.reference_id=r.id
+           AND r.branch_id=$1 AND r.return_type='CONTROL_RETURN'`,
+        [id(11)],
+      );
+      await ds.query(
+        `UPDATE compliance_returns SET status=$2, created_by_role=$3, uploaded_by_role=$4
+         WHERE branch_id=$1 AND return_type='CONTROL_RETURN'`,
+        [id(11), status, creator, uploader],
+      );
+      assert.equal((await regenerate()).tasksCreated, 1);
+      assert.deepEqual(
+        await filingTasks(),
+        [owner],
+        [status, creator, uploader].join('/'),
+      );
+      assert.equal((await regenerate()).tasksCreated, 0);
+      assert.deepEqual(await filingTasks(), [owner]);
+    }
     await ds.query('DELETE FROM client_assignments_current WHERE id=$1', [
       id(811),
     ]);

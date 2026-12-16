@@ -25,7 +25,21 @@ export async function newFilingTaskOwner(
   db: Runner,
   clientId: string,
   returnType: string,
+  filing: {
+    status: string;
+    uploaded_by_role: string | null;
+    created_by_role: string | null;
+  },
 ): Promise<'CRM' | 'BRANCH'> {
+  // A manual filing can have proof before its first task. The actual uploader
+  // takes precedence over the creator when CRM files on the branch's behalf.
+  const actor = filing.uploaded_by_role ?? filing.created_by_role;
+  if (
+    filing.status === 'IN_PROGRESS' &&
+    (actor === 'BRANCH' || actor === 'CLIENT')
+  )
+    return 'BRANCH';
+
   const [row] = await db.query(
     `SELECT ${hasCrmSql('$1::uuid')} AND NOT ${isRegisterSql('$2::varchar')} AS crm`,
     [clientId, returnType],

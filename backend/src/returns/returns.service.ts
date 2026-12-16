@@ -1320,7 +1320,8 @@ export class ReturnsService {
         this.validateTransition(rec.status, 'SUBMITTED' as ReturnStatus);
         rec.status = 'SUBMITTED' as ReturnStatus;
         rec.filedDate = filedOn || this.today();
-        await this.returnsRepo.save(rec);
+        const saved = await this.returnsRepo.save(rec);
+        await this.handFilingTask(saved.id, 'CRM');
         this.auditLogs
           .log({
             entityType: 'RETURN_TASK',
