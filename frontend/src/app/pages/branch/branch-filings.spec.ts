@@ -16,7 +16,7 @@ describe('BranchDesk filings', () => {
     listFilings: vi.fn((_filters: any) => of([
       filing('new', 'PENDING'),
       filing('back', 'REJECTED', { ackFilePath: 'uploads/a.pdf', ackNumber: 'A-1', crmLastNote: 'Wrong month' }),
-      filing('ready', 'IN_PROGRESS', { ackFilePath: 'uploads/a.pdf', ackNumber: 'A-1' }),
+      filing('ready', 'IN_PROGRESS', { periodYear: 2025, uploadedByRole: 'CRM', ackFilePath: 'uploads/a.pdf', ackNumber: 'A-1' }),
       filing('sent', 'SUBMITTED', { ackFilePath: 'uploads/a.pdf', ackNumber: 'A-1' }),
       filing('done', 'APPROVED', { ackFilePath: 'uploads/a.pdf', challanFilePath: 'uploads/c.pdf' }),
     ])),
@@ -55,6 +55,20 @@ describe('BranchDesk filings', () => {
 
   it('starts with every branch the user works for', () => {
     expect(api.listFilings.mock.calls[0][0].branchId).toBe('');
+  });
+
+  it('opens a filing of an earlier year from its task', () => {
+    page.filters.branchId = 'b1';
+    page.filters.periodYear = 2026;
+    page.filters.periodMonth = 4;
+    page.focusedFilingId = 'ready';
+    page.loadFilings();
+    expect(api.listFilings.mock.lastCall![0]).toEqual({ filingId: 'ready', branchId: 'b1' });
+    expect(page.visibleFilings.map((f) => f.id)).toEqual(['ready']);
+    expect(tableRow('ready').textContent).toContain('2025');
+    expect(tableRow('ready').textContent).toContain('Proof added by your CRM');
+    page.clearFilingFocus();
+    expect(api.listFilings.mock.lastCall![0]).toMatchObject({ branchId: 'b1', periodYear: 2026, periodMonth: 4 });
   });
 
   it('offers upload and submit only where the server accepts them', () => {
