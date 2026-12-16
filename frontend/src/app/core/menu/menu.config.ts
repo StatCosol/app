@@ -47,6 +47,7 @@ export const APP_MENUS: MenuItem[] = [
   { label: 'Clients', route: '/crm/clients', roles: ['CRM'] },
   { label: 'Compliance Tracker', route: '/crm/compliance-tracker', roles: ['CRM'] },
   { label: 'Returns / Filings', route: '/crm/returns', roles: ['CRM'] },
+  { label: 'Registers', route: '/crm/registers', roles: ['CRM'] },
   { label: 'Schedule Audit', route: '/crm/audits', roles: ['CRM'] },
   { label: 'Helpdesk / Notifications', route: '/crm/helpdesk', roles: ['CRM'] },
   { label: 'Reports', route: '/crm/reports', roles: ['CRM'] },

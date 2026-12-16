@@ -1,3 +1,7 @@
+import {
+  closeReplacedCorrections,
+  syncRegisterTask,
+} from '../register-review';
 import { RegisterIneligibleException } from './register-ineligible.exception';
 import { registerStatusAttendance } from './register-status-attendance';
 import {
@@ -566,6 +570,8 @@ export class RegisterBuilderService {
           [record.id, input.contractorUserId || null],
         );
       }
+      await syncRegisterTask(manager, record, 'PENDING');
+      await closeReplacedCorrections(manager, record.id);
       return { buffer, recordId: record.id };
     });
   }

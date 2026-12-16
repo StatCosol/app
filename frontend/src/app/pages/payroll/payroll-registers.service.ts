@@ -20,6 +20,11 @@ export type RegisterRecordRow = {
   approvalStatus?: string;
   reviewVersion?: string;
   approvedAt?: string | null;
+  branchName?: string | null;
+  generatedAt?: string | null;
+  /** Why the CRM returned it, while it waits for correction. */
+  returnReason?: string | null;
+  canReview?: boolean;
 };
 
 export type BranchTemplateInfo = {
@@ -80,6 +85,10 @@ export class PayrollRegistersService {
           approvalStatus: (r?.approvalStatus ?? r?.approval_status ?? 'PENDING').toUpperCase(),
           approvedAt: r?.approvedAt ?? r?.approved_at ?? null,
           reviewVersion: r?.reviewVersion,
+          branchName: r?.branchName ?? null,
+          generatedAt: r?.generatedAt ?? null,
+          returnReason: r?.returnReason ?? null,
+          canReview: r?.canReview === true,
         })) as RegisterRecordRow[];
       }),
     );

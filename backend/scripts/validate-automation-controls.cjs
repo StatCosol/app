@@ -749,7 +749,20 @@ async function main() {
       "UPDATE compliance_return_master SET category='FACTORY', return_name='Fixture muster roll' WHERE return_code='CONTROL_RETURN'",
     );
     await regenerate();
-    assert.deepEqual(await filingTasks(), ['BRANCH'], 'a register');
+    assert.equal(
+      (
+        await ds.query(
+          "SELECT t.status s FROM system_tasks t JOIN compliance_returns c ON c.id=t.reference_id WHERE c.return_type='CONTROL_RETURN' AND c.branch_id=$1",
+          [id(11)],
+        )
+      )[0].s,
+      'CANCELLED',
+      'a register raises no filing task',
+    );
+    await ds.query(
+      "DELETE FROM system_tasks WHERE reference_type='COMPLIANCE_RETURN'",
+    );
+    assert.equal((await regenerate()).tasksCreated, 0);
     await ds.query(
       "UPDATE compliance_return_master SET category=NULL, return_name='Fixture monthly return' WHERE return_code='CONTROL_RETURN'",
     );

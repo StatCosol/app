@@ -42,10 +42,15 @@ describe('Complete register transfers and concurrent review', () => {
     for (const name of ['where', 'andWhere', 'orderBy', 'limit'])
       qb[name] = jest.fn(() => qb);
     qb.getMany = jest.fn(async () => [row]);
-    const repo = {
+    const repo: any = {
       createQueryBuilder: () => qb,
       findOne: jest.fn(async () => row),
       update: jest.fn(async () => ({ affected: 1 })),
+    };
+    repo.manager = {
+      query: jest.fn(async () => []),
+      getRepository: () => repo,
+      transaction: (run: any) => run(repo.manager),
     };
     const service = new PayrollRegistersService(
       repo as any,
@@ -137,7 +142,7 @@ describe('Complete register transfers and concurrent review', () => {
           : service.rejectRegister(
               reviewer,
               row.id,
-              undefined,
+              'Totals differ',
               await version(),
             ),
       ).rejects.toBeInstanceOf(ConflictException);

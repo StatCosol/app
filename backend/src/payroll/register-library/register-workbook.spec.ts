@@ -736,7 +736,10 @@ describe('Register preparation branch and Act eligibility', () => {
         create: jest.fn((row) => row),
         save: jest.fn(async (row) => row),
       };
-      const manager = { query: jest.fn(), getRepository: () => repo };
+      const manager = {
+        query: jest.fn(async () => []),
+        getRepository: () => repo,
+      };
       ds.transaction = async (fn: any) => fn(manager);
       jest
         .mocked(fs.readFile)
@@ -799,7 +802,10 @@ describe('Register preparation branch and Act eligibility', () => {
         return saved;
       }),
     };
-    const manager = { query: jest.fn(), getRepository: () => repo };
+    const manager = {
+      query: jest.fn(async () => []),
+      getRepository: () => repo,
+    };
     ds.transaction = async (fn: any) => fn(manager);
     jest.mocked(fs.writeFile).mockClear();
     const first = await builder.generate(id('apw', 'V'), validSlip(), {
