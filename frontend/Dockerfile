@@ -1,5 +1,5 @@
 # ── Stage 1: Build ────────────────────────────
-FROM node:22-alpine AS builder
+FROM public.ecr.aws/docker/library/node:22-alpine AS builder
 WORKDIR /app
 COPY package*.json ./
 RUN npm ci --ignore-scripts
@@ -8,7 +8,7 @@ RUN npx ng build --configuration=production --base-href /app/ --deploy-url /app/
 
 # ── Stage 2: Serve with Nginx ────────────────
 # Maintained registry and patched stable release; the nginxinc image is frozen.
-FROM nginx/nginx-unprivileged:1.30.7-alpine@sha256:0c53a1f2890c3526bfd201440f0fd3970e5b78f80630f58284aad0d34b5ec7bd
+FROM public.ecr.aws/nginx/nginx-unprivileged:1.30.7-alpine@sha256:0c53a1f2890c3526bfd201440f0fd3970e5b78f80630f58284aad0d34b5ec7bd
 USER root
 # The upstream image pins optional modules to its Nginx build, preventing
 # apk upgrade from installing security fixes. This app uses none of them.

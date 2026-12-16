@@ -107,12 +107,12 @@ jobs:
           persist-credentials: false
       - name: Trivy filesystem scan
         run: >-
-          docker run --rm -v "$PWD:/workspace" aquasec/trivy:0.74.0 fs
+          docker run --rm -v "$PWD:/workspace" ghcr.io/aquasecurity/trivy:0.74.0 fs
           --scanners vuln,misconfig --severity HIGH,CRITICAL --exit-code 1
           --format json --output /workspace/trivy-fs.json /workspace
       - name: Convert Trivy findings to SARIF
         if: ${{ !cancelled() && hashFiles('trivy-fs.json') != '' }}
-        run: docker run --rm -v "$PWD:/workspace" aquasec/trivy:0.74.0 convert --format sarif --output /workspace/trivy-fs.sarif /workspace/trivy-fs.json
+        run: docker run --rm -v "$PWD:/workspace" ghcr.io/aquasecurity/trivy:0.74.0 convert --format sarif --output /workspace/trivy-fs.sarif /workspace/trivy-fs.json
       - name: Publish filesystem findings
         if: ${{ !cancelled() && hashFiles('trivy-fs.sarif') != '' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')) }}
         uses: github/codeql-action/upload-sarif@v4
@@ -146,11 +146,11 @@ jobs:
       - name: Trivy image scan
         run: >-
           docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:/workspace"
-          aquasec/trivy:0.74.0 image --severity HIGH,CRITICAL --exit-code 1
+          ghcr.io/aquasecurity/trivy:0.74.0 image --severity HIGH,CRITICAL --exit-code 1
           --format json --output /workspace/trivy-image.json scan-target:${{ github.sha }}
       - name: Convert image findings to SARIF
         if: ${{ !cancelled() && hashFiles('trivy-image.json') != '' }}
-        run: docker run --rm -v "$PWD:/workspace" aquasec/trivy:0.74.0 convert --format sarif --output /workspace/trivy-image.sarif /workspace/trivy-image.json
+        run: docker run --rm -v "$PWD:/workspace" ghcr.io/aquasecurity/trivy:0.74.0 convert --format sarif --output /workspace/trivy-image.sarif /workspace/trivy-image.json
       - name: Publish image findings
         if: ${{ !cancelled() && hashFiles('trivy-image.sarif') != '' && (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')) }}
         uses: github/codeql-action/upload-sarif@v4
