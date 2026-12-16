@@ -1295,12 +1295,8 @@ export class PayrollProcessingService {
    *   - essOt:              OT computed from ESS attendance_records (selfMarked
    *                         = true) — i.e. submitted by the employee themself
    *
-   * For each daily record we honour the configured OT rule:
-   *   - One day salary  = GROSS / 26
-   *   - One hour salary = day / 8
-   *   - Anything beyond 9 hours of work counts as OT
-   *   - Minimum 45 minutes (0.75 hr) of extra work needed to earn OT
-   *   - OT wage = 2x normal hourly rate (paid via OT_AMOUNT in engine)
+   * This compares hours only. PayrollEngineService calculates the amount
+   * using the client's separate OT days, hours and multiplier.
    *
    * Rows whose three values disagree are returned so reviewers can investigate
    * or click "Resolve" to snap the attendance-sheet value to a chosen source.

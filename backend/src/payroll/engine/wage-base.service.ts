@@ -22,7 +22,8 @@ export class WageBaseService {
     let gross = 0;
 
     for (const comp of components) {
-      if (comp.componentType !== 'EARNING') {
+      // The engine calculates overtime after proration and adds it once.
+      if (comp.componentType !== 'EARNING' || comp.code === 'OT_AMOUNT') {
         continue;
       }
 

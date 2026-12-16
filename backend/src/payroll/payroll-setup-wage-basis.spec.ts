@@ -79,6 +79,71 @@ describe('payroll wage-basis persistence', () => {
     });
   });
 
+  it('persists single wage and the OT divisor separately from salary proration', async () => {
+    const { service } = fixture({
+      clientId,
+      otMultiplier: '2.00',
+      otHoursPerDay: '8.50',
+      otDaysInMonth: '30.00',
+    });
+    await service.upsertSetup(
+      clientId,
+      await validate({
+        wageBasisDays: 'CALENDAR_DAYS',
+        otMultiplier: 1,
+        otHoursPerDay: 8,
+        otDaysInMonth: 26,
+      }),
+    );
+    await service.upsertSetup(
+      clientId,
+      await validate({ wageBasisDays: 'FIXED_26' }),
+    );
+    expect(await service.getSetup(clientId)).toMatchObject({
+      clientId,
+      otMultiplier: '1',
+      otHoursPerDay: '8',
+      otDaysInMonth: '26',
+      wageBasisDays: 'FIXED_26',
+    });
+  });
+
+  it('keeps another client’s explicitly configured fractional day length', async () => {
+    const { service } = fixture(null);
+    await service.upsertSetup(
+      clientId,
+      await validate({
+        otHoursPerDay: '8.50',
+        otDaysInMonth: 26,
+        otMultiplier: 1.5,
+      }),
+    );
+    await service.upsertSetup(clientId, await validate({ pfEnabled: true }));
+    expect(await service.getSetup(clientId)).toMatchObject({
+      otHoursPerDay: '8.50',
+      otMultiplier: '1.5',
+      otDaysInMonth: '26',
+    });
+  });
+
+  it.each([
+    { otMultiplier: 0 },
+    { otMultiplier: null },
+    { otMultiplier: 4 },
+    { otHoursPerDay: 0 },
+    { otHoursPerDay: 25 },
+    { otHoursPerDay: '8.555' },
+    { otDaysInMonth: '' },
+    { otDaysInMonth: -1 },
+    { otDaysInMonth: 32 },
+  ])('rejects invalid OT settings without saving %j', async (input) => {
+    const { service, repo } = fixture({ clientId, otMultiplier: '1' });
+    await expect(
+      validate(input).then((dto) => service.upsertSetup(clientId, dto)),
+    ).rejects.toThrow();
+    expect(repo.save).not.toHaveBeenCalled();
+  });
+
   it('rejects an unknown basis before persistence', async () => {
     await expect(validate({ wageBasisDays: '31' })).rejects.toThrow();
   });

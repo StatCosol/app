@@ -15,6 +15,7 @@ import { PayrollRunEmployeeEntity } from '../entities/payroll-run-employee.entit
 import { PayrollRunItemEntity } from '../entities/payroll-run-item.entity';
 import { PayrollRunComponentValueEntity } from '../entities/payroll-run-component-value.entity';
 import { PayrollComponentEntity } from '../entities/payroll-component.entity';
+import { calculateOvertime } from './overtime';
 import { PayrollClientSetupEntity } from '../entities/payroll-client-setup.entity';
 import { PayCalcTraceEntity } from '../entities/pay-calc-trace.entity';
 import { PaySalaryStructureItemEntity } from '../entities/pay-salary-structure-item.entity';
@@ -709,6 +710,7 @@ export class PayrollEngineService {
     asOfDate: string;
     workedDays?: number;
     payableDays?: number;
+    otHours?: number;
   }): Promise<Record<string, number>> {
     const { clientId, employeeId, grossAmount, asOfDate } = params;
     let branchId = params.branchId;
@@ -733,6 +735,7 @@ export class PayrollEngineService {
     const values: Record<string, number> = {
       ACTUAL_GROSS: grossAmount,
       WORKED_DAYS: params.workedDays ?? 0,
+      ...(params.otHours != null ? { OT_HOURS: params.otHours } : {}),
       PAYABLE_DAYS: params.payableDays ?? params.workedDays ?? 0,
     };
 
@@ -872,19 +875,12 @@ export class PayrollEngineService {
 
     // ── Overtime (OT) — same rule as full process path. Must run BEFORE
     // statutory so OT folds into ESI base and into GROSS for PT slabs.
-    const otHoursPv = Number(values['OT_HOURS'] ?? 0);
-    const otMultiplierPv = Number(setup.otMultiplier) || 2;
-    const otHoursPerDayPv = Number((setup as any).otHoursPerDay) || 8;
-    const otDaysInMonthPv = Number((setup as any).otDaysInMonth) || 26;
     const otBaseGrossPv = Number(values['ACTUAL_GROSS'] ?? 0) || gross;
-    const otAmountPv =
-      otHoursPv > 0 && otBaseGrossPv > 0
-        ? Math.round(
-            otHoursPv *
-              (otBaseGrossPv / otDaysInMonthPv / otHoursPerDayPv) *
-              otMultiplierPv,
-          )
-        : 0;
+    const { amount: otAmountPv, days: otDaysInMonthPv } = calculateOvertime(
+      setup,
+      otBaseGrossPv,
+      Number(values['OT_HOURS'] ?? 0),
+    );
     values['OT_AMOUNT'] = otAmountPv;
     values['GROSS'] = gross + otAmountPv;
     values['ESI_WAGE'] = esiWage + otAmountPv;
@@ -1690,26 +1686,12 @@ export class PayrollEngineService {
       // included in the ESI wage base (per ESIC: ESI is payable on OT
       // wages even though OT does not raise the coverage ceiling). PF
       // wages remain unchanged.
-      // Rule: OT base wage = ACTUAL_GROSS (registered monthly gross, NOT
-      // post-pro-rata earned gross). 1 day = ACTUAL_GROSS / otDaysInMonth;
-      // 1 hour = day / otHoursPerDay; amount = hours × per-hour × multiplier.
-      // Per-client config:
-      //   ot_days_in_month   (default 26)  – e.g. VEIPL: 26
-      //   ot_hours_per_day   (default 8)   – e.g. VEIPL: 8
-      //   ot_multiplier      (default 2.0) – e.g. VEIPL: 1.0 (single wage)
-      const otHoursEarly = Number(values['OT_HOURS'] ?? 0);
-      const otMultiplierEarly = Number(setup.otMultiplier) || 2;
-      const otHoursPerDay = Number((setup as any).otHoursPerDay) || 8;
-      const otDaysInMonth = Number((setup as any).otDaysInMonth) || 26;
       const otBaseGross = Number(values['ACTUAL_GROSS'] ?? 0) || gross;
-      const otAmountEarly =
-        otHoursEarly > 0 && otBaseGross > 0
-          ? Math.round(
-              otHoursEarly *
-                (otBaseGross / otDaysInMonth / otHoursPerDay) *
-                otMultiplierEarly,
-            )
-          : 0;
+      const { amount: otAmountEarly, days: otDaysInMonth } = calculateOvertime(
+        setup,
+        otBaseGross,
+        Number(values['OT_HOURS'] ?? 0),
+      );
       values['OT_AMOUNT'] = otAmountEarly;
       // Earned-gross convention per business rule:
       //   PT base   = basic + HRA + other allowance + OTHER_EARNINGS + OT
@@ -1844,12 +1826,6 @@ export class PayrollEngineService {
         values['TDS'] = 0;
       }
 
-      // ── Overtime (OT) amount ────────────────────────────────────────────
-      // OT_AMOUNT was computed above (before statutory) so OT is included in
-      // the ESI wage base AND in GROSS (for PT slabs). Re-read the persisted
-      // value here for trace coherence.
-      const otAmount = Number(values['OT_AMOUNT'] ?? 0);
-
       // Compute net pay. GROSS already includes OT, so do NOT add OT again.
       values['NET_PAY'] = this.computeNetPay(values, components);
 
@@ -1869,9 +1845,6 @@ export class PayrollEngineService {
       const deductionsRounded = Math.ceil(Number(totalDeductions));
       const employerRounded = Math.ceil(Number(employerCost));
       const netRounded = Math.max(0, grossRounded - deductionsRounded);
-
-      // Reference otAmount to keep lint happy (kept for future audit/trace).
-      void otAmount;
 
       emp.grossEarnings = String(grossRounded);
       emp.totalDeductions = String(deductionsRounded);
@@ -2045,11 +2018,12 @@ export class PayrollEngineService {
     const grossSource = config.grossSource ?? 'ACTUAL_GROSS';
     const targetGross = values[grossSource] ?? values['ACTUAL_GROSS'] ?? 0;
 
-    // Sum all other earnings computed so far
+    // Overtime is paid on top of monthly gross, even when mapped before this item.
     const otherEarnings = allComponents
       .filter(
         (c) =>
           c.componentType === 'EARNING' &&
+          c.code !== 'OT_AMOUNT' &&
           c.id !== item.componentId &&
           values[c.code] !== undefined,
       )

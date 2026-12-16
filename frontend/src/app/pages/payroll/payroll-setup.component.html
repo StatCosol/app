@@ -29,7 +29,13 @@
   </div>
 }
 
-  @if (!loading && selectedClientId) {
+  @if (!loading && setupLoadFailed) {
+    <div class="card" role="alert">
+      Payroll settings could not be loaded. Retry before making changes.
+      <button class="standard-action btn" type="button" (click)="onClientChange()">Retry</button>
+    </div>
+  }
+  @if (!loading && selectedClientId && !setupLoadFailed) {
 
     <section class="summary-grid">
       <article class="summary-card">
@@ -191,11 +197,27 @@
           <small class="hint">Per-day wage = Gross / divisor; payable salary = per-day x payable days.</small>
         </label>
         <label>
-          Overtime Multiplier
-          <input autocomplete="off" id="ps-ot-mult" type="number" name="otMultiplier" min="1" max="3" step="0.5" [(ngModel)]="setup.otMultiplier" />
+          Overtime days per month
+          <input id="ps-ot-days" type="number" name="otDaysInMonth" min="0.01" max="31" step="0.01" [(ngModel)]="setup.otDaysInMonth" />
+          <small class="hint">Independent of the salary divisor. Also used for approved extra holiday pay.</small>
+        </label>
+        <label>
+          Overtime hours per day
+          <input id="ps-ot-hours" type="number" name="otHoursPerDay" min="0.01" max="24" step="0.01" [(ngModel)]="setup.otHoursPerDay" />
+        </label>
+        <label>
+          Overtime multiplier
+          <input autocomplete="off" id="ps-ot-mult" type="number" name="otMultiplier" min="1" max="3" step="0.01" [(ngModel)]="setup.otMultiplier" />
           <small class="hint">1 = single wage, 2 = double wage.</small>
         </label>
       </div>
+      @if (overtimeDivisor && setup.otMultiplier >= 1 && setup.otMultiplier <= 3) {
+        <p id="ps-ot-summary" aria-live="polite">
+          <strong>Overtime divisor {{ overtimeDivisor }} hours</strong>
+          ({{ setup.otDaysInMonth }} days × {{ setup.otHoursPerDay }} hours).
+          Overtime pay = monthly gross × OT hours ÷ {{ overtimeDivisor }} × {{ setup.otMultiplier }}.
+        </p>
+      }
 
       @if (sectionValidation['pay-cycle'].length) {
 <ul class="validation-list">

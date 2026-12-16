@@ -9,6 +9,7 @@ import { PayrollClientSetupEntity } from './entities/payroll-client-setup.entity
 import { PayrollComponentEntity } from './entities/payroll-component.entity';
 import { PayrollComponentRuleEntity } from './entities/payroll-component-rule.entity';
 import { PayrollComponentSlabEntity } from './entities/payroll-component-slab.entity';
+import { overtimeBasis } from './engine/overtime';
 import { SaveSlabsDto } from './dto/payroll-setup.dto';
 
 @Injectable()
@@ -220,6 +221,11 @@ export class PayrollSetupService {
     copy('esiWageCeiling');
     copy('payCycle');
     copy('wageBasisDays');
+    // Validate even partial API updates, but only persist explicitly supplied fields.
+    overtimeBasis(dto);
+    copy('otDaysInMonth');
+    copy('otHoursPerDay');
+    copy('otMultiplier');
     copy('effectiveFrom');
     copy('cycleStartDay');
     copy('payoutDay');
