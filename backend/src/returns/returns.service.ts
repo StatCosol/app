@@ -22,6 +22,7 @@ import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import type { AuditAction } from '../audit-logs/entities/audit-log.entity';
 import { ComplianceNotificationCenterService } from './services/compliance-notification-center.service';
 import { isFiling, isFilingSql } from './filing-scope';
+import { moveFilingTask } from './filing-task-owner';
 import { ClientAssignmentCurrentEntity } from '../assignments/entities/client-assignment-current.entity';
 import { BranchEntity } from '../branches/entities/branch.entity';
 import * as fs from 'fs';
@@ -688,7 +689,9 @@ export class ReturnsService {
     rec.filedByUserId = user.userId;
     rec.filedDate = rec.filedDate ?? this.today();
 
-    return this.returnsRepo.save(rec);
+    const saved = await this.returnsRepo.save(rec);
+    await this.handFilingTask(saved.id, 'CRM');
+    return saved;
   }
 
   // --------- CRM ---------
@@ -840,6 +843,12 @@ export class ReturnsService {
     }
     const saved = await this.returnsRepo.save(rec);
 
+    if (dto.status === 'SUBMITTED') {
+      await this.handFilingTask(saved.id, 'CRM');
+    } else if (dto.status === 'REJECTED' && saved.uploadedByRole !== 'CRM') {
+      await this.handFilingTask(saved.id, 'BRANCH');
+    }
+
     // Auto-close related system tasks when filing reaches terminal state
     if (dto.status === 'APPROVED' || dto.status === 'NOT_APPLICABLE') {
       this.autoCloseFilingTask(saved.id).catch((e) =>
@@ -890,7 +899,8 @@ export class ReturnsService {
     const note = (message || '').trim();
 
     // Only a true "return to branch" should change workflow state.
-    if (action === 'RETURN' && rec.status !== 'APPROVED') {
+    const returned = action === 'RETURN' && rec.status !== 'APPROVED';
+    if (returned) {
       rec.status = 'IN_PROGRESS';
     }
 
@@ -911,6 +921,7 @@ export class ReturnsService {
     }
 
     const saved = await this.returnsRepo.save(rec);
+    if (returned) await this.handFilingTask(saved.id, 'BRANCH');
 
     const actionMap: Record<string, string> = {
       RETURN: 'RETURNED_FOR_CORRECTION',
@@ -1029,6 +1040,16 @@ export class ReturnsService {
   }
 
   // --------- Helpers ---------
+  /** The filing is already saved; a task that fails to move must not undo it. */
+  private async handFilingTask(
+    filingId: string,
+    to: 'CRM' | 'BRANCH',
+  ): Promise<void> {
+    await moveFilingTask(this.dataSource, filingId, to).catch((e) =>
+      this.logger.warn(`Moving the filing task to ${to} failed`, e?.message),
+    );
+  }
+
   private async autoCloseFilingTask(filingId: string): Promise<void> {
     await this.dataSource.query(
       `UPDATE system_tasks

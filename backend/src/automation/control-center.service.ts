@@ -67,7 +67,8 @@ export const CONTROL_RULES = [
     name: 'Periodic filings',
     description:
       'Create filings and tasks from the configured return calendar.',
-    routing: 'Branch work queue',
+    routing:
+      'Company CRM; the branch for registers, corrections and companies without a CRM',
     window: 'Current calendar period; existing return master dates',
   },
   {
