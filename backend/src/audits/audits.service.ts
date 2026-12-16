@@ -12,6 +12,11 @@ import {
   fieldworkBlocksSubmission,
   fieldworkScore,
 } from './audit-fieldwork-report';
+import {
+  assertSchedulable,
+  lockClientSchedule,
+  nextAuditCode,
+} from './audit-scheduling';
 import { requestAuditAction } from './audit-action-approval';
 import { tellCcoActionRequested } from './cco-audit-notices';
 import { randomUUID } from 'crypto';
@@ -155,28 +160,6 @@ export class AuditsService implements OnModuleInit {
     return t;
   }
 
-  /**
-   * Generate a human-readable audit code: AUD-YYYY-NNN
-   * e.g. AUD-2026-001, AUD-2026-002
-   */
-  private async generateAuditCode(year: number): Promise<string> {
-    const prefix = `AUD-${year}-`;
-    const latest = await this.repo
-      .createQueryBuilder('a')
-      .select('a.auditCode', 'auditCode')
-      .where('a.auditCode LIKE :p', { p: `${prefix}%` })
-      .orderBy('a.auditCode', 'DESC')
-      .limit(1)
-      .getRawOne<{ auditCode: string }>();
-
-    let seq = 1;
-    if (latest?.auditCode) {
-      const num = parseInt(latest.auditCode.replace(prefix, ''), 10);
-      if (!isNaN(num)) seq = num + 1;
-    }
-    return `${prefix}${String(seq).padStart(3, '0')}`;
-  }
-
   async createForCrm(user: ReqUser, dto: CreateAuditDto) {
     this.assertCrm(user);
 
@@ -251,7 +234,12 @@ export class AuditsService implements OnModuleInit {
       branchId = dto.branchId;
     }
 
-    const auditCode = await this.generateAuditCode(Number(dto.periodYear));
+    await assertSchedulable(this.dataSource, {
+      clientId: dto.clientId,
+      branchId,
+      contractorUserId,
+      assignedAuditorId: dto.assignedAuditorId,
+    });
 
     // Item #9: auto-derive the upload-lock window from the audit's due date.
     // Convention: dueDate marks the day the audit is to be conducted, so we
@@ -262,7 +250,6 @@ export class AuditsService implements OnModuleInit {
     );
 
     const entity = this.repo.create({
-      auditCode,
       clientId: dto.clientId,
       branchId,
       contractorUserId,
@@ -291,10 +278,7 @@ export class AuditsService implements OnModuleInit {
         entity.frequency,
         entity.periodCode,
       ];
-      await manager.query(
-        'SELECT pg_advisory_xact_lock(hashtextextended($1,0))',
-        [JSON.stringify(['audit-schedule', ...scope])],
-      );
+      await lockClientSchedule(manager, entity);
       const [existing] = await manager.query(
         `SELECT a.audit_code FROM audits a
           WHERE a.client_id=$1 AND a.branch_id IS NOT DISTINCT FROM $2::uuid
@@ -309,6 +293,7 @@ export class AuditsService implements OnModuleInit {
         throw new ConflictException(
           `This audit is already scheduled for ${entity.periodCode} (${existing.audit_code || 'no audit code'}). Open it, or cancel it before scheduling again.`,
         );
+      entity.auditCode = await nextAuditCode(manager, entity.periodYear);
       return manager.getRepository(AuditEntity).save(entity);
     });
 
@@ -1804,14 +1789,13 @@ export class AuditsService implements OnModuleInit {
     const sch = schedRows[0];
 
     const now = new Date();
-    const auditCode = await this.generateAuditCode(now.getFullYear());
-
     const periodCode = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
     const { uploadLockFrom, uploadLockUntil } = this.deriveUploadLockWindow(
       sch.due_date || null,
     );
-    const inserted = await this.dataSource.query(
-      `INSERT INTO audits
+    const inserted = await this.dataSource.transaction(async (manager) =>
+      manager.query(
+        `INSERT INTO audits
        (audit_code, client_id, branch_id, contractor_user_id,
         frequency, audit_type, period_year, period_code,
         assigned_auditor_id, created_by_user_id,
@@ -1826,20 +1810,21 @@ export class AuditsService implements OnModuleInit {
         $11, $12,
         NOW(), NOW())
        RETURNING id`,
-      [
-        auditCode,
-        sch.client_id,
-        sch.branch_id || null,
-        sch.contractor_id || null,
-        sch.audit_type,
-        now.getFullYear(),
-        periodCode,
-        sch.auditor_user_id || userId,
-        sch.due_date || null,
-        scheduleId,
-        uploadLockFrom,
-        uploadLockUntil,
-      ],
+        [
+          await nextAuditCode(manager, now.getFullYear()),
+          sch.client_id,
+          sch.branch_id || null,
+          sch.contractor_id || null,
+          sch.audit_type,
+          now.getFullYear(),
+          periodCode,
+          sch.auditor_user_id || userId,
+          sch.due_date || null,
+          scheduleId,
+          uploadLockFrom,
+          uploadLockUntil,
+        ],
+      ),
     );
 
     // Mark schedule IN_PROGRESS

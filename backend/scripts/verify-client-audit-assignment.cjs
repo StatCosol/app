@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const {PGlite} = require(process.argv[2] || '@electric-sql/pglite');
 const {ClientAuditAssignmentService} = require('../dist/src/audits/client-audit-assignment.service');
 const {AUDIT_PROGRAMME_DDL} = require('../dist/src/audits/audit-programme.schema');
+const {nextAuditCode,assertSchedulable} = require('../dist/src/audits/audit-scheduling');
 const {actualAuditSql,actualContractorDocumentSql} = require('../dist/src/common/actual-records');
 const {carryForwardAuditDocuments} = require('../dist/src/audits/audit-document-carry-forward');
 const id = n => `00000000-0000-0000-0000-${String(n).padStart(12,'0')}`;
@@ -126,6 +127,27 @@ const id = n => `00000000-0000-0000-0000-${String(n).padStart(12,'0')}`;
         assert.equal((await db.query("SELECT COUNT(*)::int n FROM audits WHERE period_code='2099-11'")).rows[0].n,3);
       } finally { await connection.end(); }
     }
+    // A contractor added to a branch later joins the schedule that holds the others.
+    await db.query('INSERT INTO branch_contractor VALUES($1,$2,$3)',[id(10),id(13),id(101)]);
+    const later=await service.preview(actor,nextActual);assert.equal(later.createCount,1);assert.equal(later.existingCount,3);
+    const added=await service.assign(actor,{...nextActual,previewToken:later.previewToken});
+    assert.equal(added.scheduleId,nextActualSaved.scheduleId);
+    assert.equal((await db.query("SELECT COUNT(*)::int n FROM audit_programmes WHERE period_code='2100-03'")).rows[0].n,1);
+    assert.equal((await db.query('SELECT COUNT(*)::int n FROM audit_programme_members WHERE programme_id=$1',[added.scheduleId])).rows[0].n,4);
+    await db.query('DELETE FROM branch_contractor WHERE branch_id=$1 AND contractor_user_id=$2',[id(13),id(101)]);
+    // Audit numbers are compared as numbers: as text, 999 sorts after 1000.
+    const numbered=(n,code)=>db.query("INSERT INTO audits(id,audit_code,status) VALUES($1,$2,'CANCELLED')",[id(n),code]);
+    assert.equal(await nextAuditCode(adapter(db),2098),'AUD-2098-001');
+    await numbered(900,'AUD-2098-999');assert.equal(await nextAuditCode(adapter(db),2098),'AUD-2098-1000');
+    await numbered(901,'AUD-2098-1000');await numbered(902,'AUD-2098-OLD');
+    assert.equal(await nextAuditCode(adapter(db),2098),'AUD-2098-1001');
+    // Only an active auditor, and an active contractor who works at the branch.
+    const pair={clientId:id(10),branchId:id(12),contractorUserId:id(101),assignedAuditorId:id(2)};
+    await assertSchedulable(adapter(db),pair);
+    await assertSchedulable(adapter(db),{...pair,contractorUserId:null});
+    await assert.rejects(assertSchedulable(adapter(db),{...pair,contractorUserId:id(102)}),/not assigned to the selected branch/);
+    await assert.rejects(assertSchedulable(adapter(db),{...pair,branchId:id(13),contractorUserId:id(103)}),/active contractor/);
+    await assert.rejects(assertSchedulable(adapter(db),{...pair,assignedAuditorId:id(103)}),/active auditor/);
     // A disappearing assignment invalidates the preview before any inserts.
     await db.query('DELETE FROM branch_contractor WHERE branch_id=$1 AND contractor_user_id=$2',[id(11),id(102)]);
     await assert.rejects(service.assign(actor,{...input,previewToken:repeat.previewToken}),/changed/);

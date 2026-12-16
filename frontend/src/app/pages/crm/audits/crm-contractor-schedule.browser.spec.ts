@@ -3,6 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
 import { provideRouter } from '@angular/router';
+import { of } from 'rxjs';
 import { page } from 'vitest/browser';
 import { AuditsService } from '../../../core/audits.service';
 import { CrmClientsApi } from '../../../core/api/crm-clients.api';
@@ -16,7 +17,7 @@ async function setup(){
   const toast={error:vi.fn(),success:vi.fn(),warning:vi.fn()};
   await TestBed.configureTestingModule({imports:[CrmAuditManagementPageComponent],providers:[
     provideRouter([]),provideHttpClient(withInterceptors([errorInterceptor])),provideHttpClientTesting(),AuditsService,
-    {provide:CrmClientsApi,useValue:{}},{provide:CrmComplianceTrackerApi,useValue:{}},{provide:ToastService,useValue:toast},
+    {provide:CrmClientsApi,useValue:{listBranchContractors:(id:string)=>of(id==='branch-a'?[{userId:'vendor'}]:[])}},{provide:CrmComplianceTrackerApi,useValue:{}},{provide:ToastService,useValue:toast},
   ]}).compileComponents();
   const fixture=TestBed.createComponent(CrmAuditManagementPageComponent),vm=fixture.componentInstance;
   vi.spyOn(vm as any,'loadInitialData').mockImplementation(()=>{});
@@ -91,6 +92,9 @@ it('clears a previous contractor on branch changes and keeps non-contractor all-
   const t=await setup();
   await t.change('camp-branch-id','branch-a');await t.change('camp-contractor-user-id','vendor');
   await t.change('camp-branch-id','branch-b');expect(t.vm.scheduleModel.contractorUserId).toBe('');expect(t.button().disabled).toBe(true);
+  // Only contractors working at the chosen branch are offered.
+  expect(t.root.querySelector('#camp-contractor-user-id')?.textContent).not.toContain('Synthetic contractor');
+  expect(t.root.textContent).toContain('No active contractor is assigned to this branch.');
   await t.change('camp-audit-type','SAFETY');await t.change('camp-branch-id','');
   expect(t.root.querySelector('#camp-branch-id')?.textContent).toContain('All branches');
   expect(t.root.querySelector('label[for="camp-contractor-user-id"]')?.textContent).toContain('Optional');
