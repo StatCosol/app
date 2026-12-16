@@ -3,6 +3,8 @@ import {
   ConflictException,
   ForbiddenException,
 } from '@nestjs/common';
+import { validate } from 'class-validator';
+import { BulkAcknowledgePrecheckDto } from './precheck.dto';
 import { PayrollPrecheckService } from './payroll-precheck.service';
 import { PayrollPrecheckController } from './payroll-precheck.controller';
 import { PayrollApprovalService } from '../payroll-approval.service';
@@ -239,9 +241,15 @@ describe('PayrollPrecheckService — acknowledgement', () => {
       employee_code: 'E001',
       message: 'short',
     };
-    const inner = { query: jest.fn().mockResolvedValue([]) };
+    const inner = {
+      query: jest
+        .fn()
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([finding])
+        .mockResolvedValue([]),
+    };
     const ds = {
-      query: jest.fn().mockResolvedValueOnce([finding]).mockResolvedValue([]),
+      query: jest.fn().mockResolvedValue([]),
       transaction: jest.fn(async (fn: any) => fn(inner)),
     };
     const { svc, audit } = makeService({ ds });
@@ -253,7 +261,7 @@ describe('PayrollPrecheckService — acknowledgement', () => {
       user,
     );
     // the ack row is bound to the finding's current figures (signature)
-    expect(inner.query.mock.calls[0][1]).toEqual(
+    expect(inner.query.mock.calls[2][1]).toEqual(
       expect.arrayContaining([
         finding.fingerprint,
         finding.signature,
@@ -276,6 +284,123 @@ describe('PayrollPrecheckService — acknowledgement', () => {
       }),
       inner,
     );
+  });
+});
+
+describe('Selected payroll acknowledgement', () => {
+  const reason = 'Verified using the supporting records';
+  const row = (id: string) => ({
+    id,
+    client_id: CLIENT,
+    employee_code: id,
+    rule_code: 'BANK_MISSING',
+    severity: 'HIGH',
+    message: 'Missing',
+    fingerprint: 'BANK|' + id,
+    signature: 'missing',
+  });
+  function batch(ids: string[]) {
+    const m = {
+      query: jest
+        .fn()
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce(ids.map(row))
+        .mockResolvedValue([]),
+    };
+    const ds = {
+      transaction: jest.fn((fn) => fn(m)),
+      query: jest.fn().mockResolvedValue([]),
+    };
+    const { svc, audit } = makeService({ ds });
+    return { svc, audit, m, ds };
+  }
+
+  it('locks the run and records each selected finding with the same trimmed remark', async () => {
+    const { svc, audit, m } = batch(['a', 'b']);
+    await svc.acknowledgeSelected(
+      RUN,
+      CLIENT,
+      ['a', 'b'],
+      '  ' + reason + ' ',
+      user,
+    );
+    expect(m.query).toHaveBeenNthCalledWith(
+      1,
+      expect.stringContaining('pg_advisory_xact_lock'),
+      [`payroll-precheck:EMPLOYEE_RUN:${RUN}`],
+    );
+    expect(m.query).toHaveBeenNthCalledWith(
+      2,
+      expect.stringContaining('a.signature=f.signature'),
+      ['EMPLOYEE_RUN', RUN, ['a', 'b'], CLIENT],
+    );
+    expect(audit.log).toHaveBeenCalledTimes(2);
+    for (const id of ['a', 'b'])
+      expect(audit.log).toHaveBeenCalledWith(
+        expect.objectContaining({
+          reason,
+          entityId: RUN,
+          performedBy: user.id,
+          meta: expect.objectContaining({ findingId: id, employeeCode: id }),
+        }),
+        m,
+      );
+  });
+
+  it('refuses the entire selection when one row is no longer open or belongs to another run', async () => {
+    const { svc, audit, m } = batch(['a']);
+    await expect(
+      svc.acknowledgeSelected(RUN, CLIENT, ['a', 'b'], reason, user),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(m.query).toHaveBeenCalledTimes(2);
+    expect(audit.log).not.toHaveBeenCalled();
+  });
+
+  it('requires distinct UUIDs, a nonempty bounded batch and a valid trimmed reason', async () => {
+    for (const findingIds of [
+      [],
+      [RUN, RUN],
+      ['invalid'],
+      Array(501).fill(RUN),
+      [RUN],
+    ]) {
+      const dto = Object.assign(new BulkAcknowledgePrecheckDto(), {
+        findingIds,
+        reason,
+      });
+      expect((await validate(dto)).length === 0).toBe(
+        findingIds.length === 1 && findingIds[0] === RUN,
+      );
+    }
+    const { svc, ds } = batch([]);
+    await expect(
+      svc.acknowledgeSelected(RUN, CLIENT, [RUN], '         ok ', user),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(ds.transaction).not.toHaveBeenCalled();
+  });
+
+  it('checks client access before passing the selected IDs to the service', async () => {
+    const { svc } = batch([]);
+    const save = jest
+      .spyOn(svc, 'acknowledgeSelected')
+      .mockResolvedValue(report());
+    const access = {
+      assertClientAllowed: jest
+        .fn()
+        .mockRejectedValueOnce(new ForbiddenException()),
+    };
+    const controller = new PayrollPrecheckController(
+      svc,
+      access as any,
+      { query: jest.fn().mockResolvedValue([{ client_id: CLIENT }]) } as any,
+    );
+    const input = { findingIds: [RUN], reason };
+    await expect(
+      controller.acknowledgeSelected(RUN, input, user),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(save).not.toHaveBeenCalled();
+    await controller.acknowledgeSelected(RUN, input, user);
+    expect(save).toHaveBeenCalledWith(RUN, CLIENT, [RUN], reason, user);
   });
 });
 
