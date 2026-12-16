@@ -80,7 +80,7 @@ export class TableCellDirective {
       </div>
       <!-- Table -->
       <div class="table-scroll overflow-x-auto" role="region" [attr.aria-label]="tableLabel" tabindex="0" [attr.aria-busy]="loading">
-        <table class="table table-hover w-full table-fixed" [style.min-width]="minWidth">
+        <table class="table table-hover w-full table-fixed" [style.min-width]="minWidth" [style.--table-floor]="smallScreenFloor">
           <thead>
             <tr>
               @for (col of visibleColumns; track col) {
@@ -240,7 +240,14 @@ export class TableCellDirective {
       </div>
 }
     </div>
-  `
+  `,
+  styles: [`
+    /* Scroll sideways rather than cut every value to two letters. */
+    @media (max-width: 1023.98px) {
+      table { min-width: var(--table-floor) !important; }
+      td { white-space: normal; overflow-wrap: anywhere; }
+    }
+  `],
 })
 export class DataTableComponent {
   @Input() columns: TableColumn[] = [];
@@ -292,6 +299,14 @@ export class DataTableComponent {
    * overridable ("0") where the column count does not need the floor.
    */
   @Input() minWidth = '600px';
+  /** Phones and tablets: room for each column, unless the table opted out with "0". */
+  get smallScreenFloor(): string {
+    // A column with a fixed width takes exactly that; the others need a readable share.
+    const columns = this.visibleColumns.map((c) => (/^[\d.]+(px|rem)$/.test(c.width ?? '') ? c.width : '8.5rem'));
+    return parseFloat(this.minWidth) === 0
+      ? '0px'
+      : `max(${this.minWidth}, ${columns.join(' + ') || '0px'})`;
+  }
   @Input() clickable = false;
   /** When set, an "Export CSV" button is shown that downloads the current rows as <name>.csv */
   @Input() exportFileName = '';
