@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -22,6 +23,7 @@ import { MinimumWageService } from './minimum-wage.service';
 
 import {
   normalizeWageClassification,
+  validateNotifiedWage,
   WageClassification,
 } from '../../common/minimum-wage-classification';
 
@@ -126,6 +128,11 @@ export class MinimumWageController {
       source: dto.source ?? null,
       notes: dto.notes ?? null,
     });
+    validateNotifiedWage(row);
+    if (row.skillCategory === 'NOTIFIED_CATEGORY') {
+      row.stateCode = row.stateCode.trim();
+      row.scheduledEmployment = row.scheduledEmployment!.trim();
+    }
     return this.repo.save(row);
   }
 
@@ -150,6 +157,11 @@ export class MinimumWageController {
       row.effectiveTo = dto.effectiveTo ?? null;
     if (dto.source !== undefined) row.source = dto.source ?? null;
     if (dto.notes !== undefined) row.notes = dto.notes ?? null;
+    validateNotifiedWage(row);
+    if (row.skillCategory === 'NOTIFIED_CATEGORY') {
+      row.stateCode = row.stateCode.trim();
+      row.scheduledEmployment = row.scheduledEmployment!.trim();
+    }
     return this.repo.save(row);
   }
 
@@ -171,6 +183,40 @@ export class MinimumWageController {
   @Roles('ADMIN')
   async bulkImport(@Body() body: { rows: UpsertWageDto[]; dryRun?: boolean }) {
     const rows = Array.isArray(body?.rows) ? body.rows : [];
+    const notified = rows.filter(
+      (r) =>
+        String(r?.skillCategory).trim().toUpperCase() === 'NOTIFIED_CATEGORY',
+    );
+    if (!notified.length)
+      return this.importRows(rows, !!body?.dryRun, this.repo);
+    if (notified.length !== rows.length)
+      throw new BadRequestException(
+        'Import notified grades separately from generic skills',
+      );
+    // Revalidate inside the write transaction. A conflicting notification must
+    // never partially replace a previously prepared schedule.
+    return this.repo.manager.transaction(async (manager) => {
+      const result = await this.importRows(
+        rows,
+        !!body.dryRun,
+        manager.getRepository(MinimumWageEntity),
+      );
+      if (!body.dryRun && result.errors) {
+        const error = result.results.find((r) => r.outcome === 'error');
+        throw new BadRequestException(
+          'No notified rates saved. ' + error?.message,
+        );
+      }
+      return result;
+    });
+  }
+
+  private async importRows(
+    rows: UpsertWageDto[],
+    dryRun: boolean,
+    repo: Repository<MinimumWageEntity>,
+  ) {
+    const notifiedKeys = new Set<string>();
     if (!rows.length) {
       return {
         total: 0,
@@ -181,7 +227,6 @@ export class MinimumWageController {
         results: [],
       };
     }
-    const dryRun = !!body.dryRun;
     const results: Array<{
       index: number;
       stateCode?: string;
@@ -215,9 +260,13 @@ export class MinimumWageController {
           .toUpperCase()
           .trim() as MinimumWageSkill;
         if (
-          !['UNSKILLED', 'SEMI_SKILLED', 'SKILLED', 'HIGHLY_SKILLED'].includes(
-            skillCategory,
-          )
+          ![
+            'UNSKILLED',
+            'SEMI_SKILLED',
+            'SKILLED',
+            'HIGHLY_SKILLED',
+            'NOTIFIED_CATEGORY',
+          ].includes(skillCategory)
         ) {
           throw new Error(`invalid skillCategory: ${r.skillCategory}`);
         }
@@ -225,11 +274,43 @@ export class MinimumWageController {
         if (!Number.isFinite(monthlyWage) || monthlyWage <= 0) {
           throw new Error(`invalid monthlyWage: ${r.monthlyWage}`);
         }
-        const scheduledEmployment = r.scheduledEmployment ?? null;
+        const notified = skillCategory === 'NOTIFIED_CATEGORY';
+        const scheduledEmployment = notified
+          ? r.scheduledEmployment?.trim()
+          : (r.scheduledEmployment ?? null);
         const classification = normalizeWageClassification(r);
 
+        if (notified) {
+          validateNotifiedWage({
+            ...r,
+            ...classification,
+            skillCategory,
+            scheduledEmployment,
+          });
+          if (
+            !stateCode ||
+            stateCode.length > 8 ||
+            scheduledEmployment!.length > 120 ||
+            r.source!.length > 255
+          )
+            throw new BadRequestException(
+              'Invalid state, schedule or source length',
+            );
+          const key = JSON.stringify([
+            stateCode,
+            scheduledEmployment,
+            classification.zone,
+            classification.occupation,
+            classification.rateType,
+            r.effectiveFrom,
+          ]).toLowerCase();
+          if (notifiedKeys.has(key))
+            throw new BadRequestException('Duplicate notified grade in import');
+          notifiedKeys.add(key);
+        }
+
         // Find existing row for the natural key.
-        const qb = this.repo
+        const qb = repo
           .createQueryBuilder('mw')
           .where('mw.state_code = :sc', { sc: stateCode })
           .andWhere('mw.skill_category = :sk', { sk: skillCategory })
@@ -237,9 +318,14 @@ export class MinimumWageController {
         if (scheduledEmployment === null) {
           qb.andWhere('mw.scheduled_employment IS NULL');
         } else {
-          qb.andWhere('mw.scheduled_employment = :se', {
-            se: scheduledEmployment,
-          });
+          qb.andWhere(
+            notified
+              ? 'LOWER(mw.scheduled_employment) = LOWER(:se)'
+              : 'mw.scheduled_employment = :se',
+            {
+              se: scheduledEmployment,
+            },
+          );
         }
         qb.andWhere(
           'LOWER(mw.zone) IS NOT DISTINCT FROM LOWER(CAST(:zone AS text))',
@@ -282,6 +368,10 @@ export class MinimumWageController {
             });
             continue;
           }
+          if (notified)
+            throw new BadRequestException(
+              'Conflicting notified rate for this period. Review the existing rate separately.',
+            );
           if (!dryRun) {
             const draft = this.editableDraft(existing);
             draft.monthlyWage = monthlyWage;
@@ -289,7 +379,7 @@ export class MinimumWageController {
             draft.effectiveTo = r.effectiveTo ?? null;
             draft.source = r.source ?? null;
             draft.notes = r.notes ?? null;
-            await this.repo.save(draft);
+            await repo.save(draft);
             existing.id = draft.id;
           }
           updated++;
@@ -304,7 +394,7 @@ export class MinimumWageController {
         } else {
           let savedId: string | undefined;
           if (!dryRun) {
-            const row = this.repo.create({
+            const row = repo.create({
               ...classification,
               stateCode,
               skillCategory,
@@ -316,7 +406,7 @@ export class MinimumWageController {
               source: r.source ?? null,
               notes: r.notes ?? null,
             });
-            const saved = await this.repo.save(row);
+            const saved = await repo.save(row);
             savedId = saved.id;
           }
           inserted++;

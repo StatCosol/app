@@ -13,7 +13,7 @@ describe('Minimum wages read-only CRM page', () => {
   const row: any = { id: 'test-rate', stateCode: 'TS', skillCategory: 'UNSKILLED', monthlyWage: 10000, effectiveFrom: '2026-11-01' };
   afterEach(() => TestBed.resetTestingModule());
   async function setup(role: string) {
-    const api = { clients: vi.fn(() => of([])), publications: vi.fn(() => of([])), publish: vi.fn(() => of({})), list: vi.fn(() => of({ data: [row] })), create: vi.fn(() => of(row)), update: vi.fn(() => of(row)), remove: vi.fn(() => of({})) };
+    const api = { importNotified: vi.fn(() => of({ inserted: 1, skipped: 0, errors: 0, results: [] })), clients: vi.fn(() => of([])), publications: vi.fn(() => of([])), publish: vi.fn(() => of({})), list: vi.fn(() => of({ data: [row] })), create: vi.fn(() => of(row)), update: vi.fn(() => of(row)), remove: vi.fn(() => of({})) };
     const confirm = vi.fn(async () => true);
     await TestBed.configureTestingModule({ imports: [CrmMinimumWagesComponent], providers: [
       { provide: CrmMinimumWagesService, useValue: api },
@@ -27,6 +27,25 @@ describe('Minimum wages read-only CRM page', () => {
     fixture.detectChanges();
     return { fixture, component: fixture.componentInstance, api, confirm, host: fixture.nativeElement as HTMLElement };
   }
+  it('previews notified grades before saving drafts and never posts them one by one', async () => {
+    const { component, api, confirm } = await setup('ADMIN');
+    const rate = { ...row, skillCategory: 'NOTIFIED_CATEGORY', zone: 'Centre 1', occupation: 'Grade B',
+      rateType: 'TOTAL', scheduledEmployment: 'Test schedule', source: 'Test only' };
+    expect(component.canPublish(rate)).toBe(true);
+    for (const change of [{ zone: 'ALL' }, { occupation: '' }, { scheduledEmployment: null }, { rateType: 'BASIC_ONLY' }])
+      expect(component.canPublish({ ...rate, ...change })).toBe(false);
+    confirm.mockResolvedValueOnce(false);
+    await (component as any).bulkUpload([rate]);
+    expect(api.importNotified).toHaveBeenCalledTimes(1);
+    expect(api.importNotified).toHaveBeenCalledWith([expect.objectContaining({ occupation: 'Grade B' })], true);
+    await (component as any).bulkUpload([rate]);
+    expect(api.importNotified).toHaveBeenLastCalledWith([expect.objectContaining({ zone: 'Centre 1' })], false);
+    await (component as any).bulkUpload([row, rate]);
+    expect(api.importNotified).toHaveBeenCalledTimes(3);
+    expect(api.create).not.toHaveBeenCalled();
+    expect(api.publish).not.toHaveBeenCalled();
+  });
+
   it('shows rates and export without mutation controls for CRM', async () => {
     const { host, component, api } = await setup('CRM');
     expect(host.textContent).toContain('10,000.00');

@@ -36,6 +36,7 @@ const SKILL_OPTIONS: MinimumWageSkill[] = [
   'SEMI_SKILLED',
   'SKILLED',
   'HIGHLY_SKILLED',
+  'NOTIFIED_CATEGORY',
 ];
 
 interface FormState extends UpsertWagePayload {
@@ -177,7 +178,7 @@ interface FormState extends UpsertWagePayload {
               <option value="UNSPECIFIED">Unverified</option><option value="BASIC_ONLY">Basic only</option><option value="TOTAL">Total minimum wage including applicable VDA</option>
             </select>
           </div>
-          <p class="text-sm md:col-span-2">Publishing requires a verified total, zone and occupation. Enter ALL only where the notification explicitly applies to all zones or occupations.</p>
+          <p class="text-sm md:col-span-2">Publishing requires a verified total, zone and occupation. For notified grades, enter the exact schedule, zone and occupation. ALL is only available for generic skills where explicitly notified.</p>
           <div>
             <label class="block text-sm font-medium text-gray-700 mb-1">Monthly Wage *</label>
             <input type="number" min="0" step="0.01" [(ngModel)]="form.monthlyWage"
@@ -265,6 +266,8 @@ export class CrmMinimumWagesComponent implements OnInit, OnDestroy {
   }
 
   canPublish(row: MinimumWageRow): boolean {
+    if (row.skillCategory === 'NOTIFIED_CATEGORY' && (!row.source?.trim() ||
+      ![row.scheduledEmployment, row.zone, row.occupation].every(v => v?.trim() && v.trim().toUpperCase() !== 'ALL'))) return false;
     return row.rateType === 'TOTAL' && !!row.zone?.trim() && !!row.occupation?.trim();
   }
 
@@ -484,6 +487,8 @@ export class CrmMinimumWagesComponent implements OnInit, OnDestroy {
 
   private async bulkUpload(rows: any[]): Promise<void> {
     if (!this.canManageRates) return;
+    const notified = rows.some(r => String(r?.skillCategory || '').trim().toUpperCase().replace(/[\s-]+/g, '_') === 'NOTIFIED_CATEGORY');
+    const grades: UpsertWagePayload[] = [];
     let ok = 0;
     let failed = 0;
     const errors: string[] = [];
@@ -516,6 +521,13 @@ export class CrmMinimumWagesComponent implements OnInit, OnDestroy {
         errors.push(`Row ${i + 2}: missing stateCode, effectiveFrom, or monthlyWage`);
         continue;
       }
+      if (notified) {
+        if (skill !== 'NOTIFIED_CATEGORY' || (r.effectiveTo && !payload.effectiveTo)) {
+          failed++;
+          errors.push(`Row ${i + 2}: check the end date and import notified grades separately`);
+        } else grades.push(payload);
+        continue;
+      }
       try {
         await this.api.create(payload).toPromise();
         ok++;
@@ -523,6 +535,38 @@ export class CrmMinimumWagesComponent implements OnInit, OnDestroy {
         failed++;
         errors.push(`Row ${i + 2}: ${err?.error?.message || err?.message || 'create failed'}`);
       }
+    }
+    if (notified) {
+      try {
+        if (failed || grades.length !== rows.length) {
+          this.toast.warning(errors[0] || 'Incomplete notified rate sheet');
+          return;
+        }
+        const preview = await this.api.importNotified(grades, true).toPromise();
+        if (!preview) throw new Error('No preview received');
+        if (preview.errors) {
+          const first = preview.results.find(r => r.outcome === 'error');
+          this.toast.warning(`Nothing saved. Row ${(first?.index ?? 0) + 2} — ${first?.message || 'check notified grade'}`);
+          return;
+        }
+        if (!preview.inserted) {
+          this.toast.success('All notified rates already exist');
+          return;
+        }
+        const confirmed = await this.dialog.confirm('Prepare notified grades',
+          `${preview.inserted} new drafts and ${preview.skipped} unchanged rates. Publishing and client application are separate steps.`);
+        if (!confirmed || !this.canManageRates) return;
+        const saved = await this.api.importNotified(grades, false).toPromise();
+        if (!saved || saved.errors) throw new Error('Check the import results');
+        this.toast.success(`Prepared ${saved.inserted} notified rates. Skipped ${saved.skipped} unchanged rates.`);
+        this.load();
+      } catch (e: any) {
+        this.toast.error(e?.error?.message || e?.message || 'Rate import failed');
+      } finally {
+        this.loading = false;
+        this.cdr.markForCheck();
+      }
+      return;
     }
     this.loading = false;
     this.cdr.markForCheck();
@@ -536,6 +580,10 @@ export class CrmMinimumWagesComponent implements OnInit, OnDestroy {
 
   private normaliseDate(v: any): string {
     if (!v) return '';
+    if (typeof v === 'number') {
+      const d = XLSX.SSF.parse_date_code(v);
+      return d ? [d.y, String(d.m).padStart(2, '0'), String(d.d).padStart(2, '0')].join('-') : '';
+    }
     if (v instanceof Date) return v.toISOString().slice(0, 10);
     const s = String(v).trim();
     if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;

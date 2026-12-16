@@ -12,10 +12,13 @@ import {
   MinimumWageSkill,
 } from './entities/minimum-wage.entity';
 import {
+  exactWageDimension,
   normalizeWageClassification,
   WageClassification,
 } from '../../common/minimum-wage-classification';
 
+// The generic law-tracker revision path has no notified period end.
+// Period-specific grades use the classified Admin import instead.
 export const MINIMUM_WAGE_SKILLS: MinimumWageSkill[] = [
   'UNSKILLED',
   'SEMI_SKILLED',
@@ -86,6 +89,14 @@ export class MinimumWageService {
         ? String(scheduledEmployment).trim()
         : null;
 
+    if (skill === 'NOTIFIED_CATEGORY') {
+      if (!exactWageDimension(sched))
+        return { ok: true, reason: 'schedule required' };
+      if (!exactWageDimension(zone))
+        return { ok: true, reason: 'zone required' };
+      if (!exactWageDimension(occupation))
+        return { ok: true, reason: 'occupation required' };
+    }
     const applied = await appliedMinimumWage(
       (sql, params) => this.repo.manager.query(sql, params),
       {
@@ -107,6 +118,9 @@ export class MinimumWageService {
         source: applied.source,
         scheduledEmployment: applied.scheduled_employment,
       };
+
+    if (skill === 'NOTIFIED_CATEGORY')
+      return { ok: true, reason: 'no matching published application' };
 
     // Prefer an exact schedule-of-employment match, fall back to a NULL
     // (wildcard / default) row. Order ensures schedule-specific rows win,

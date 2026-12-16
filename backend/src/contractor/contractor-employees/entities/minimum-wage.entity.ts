@@ -12,7 +12,8 @@ export type MinimumWageSkill =
   | 'UNSKILLED'
   | 'SEMI_SKILLED'
   | 'SKILLED'
-  | 'HIGHLY_SKILLED';
+  | 'HIGHLY_SKILLED'
+  | 'NOTIFIED_CATEGORY';
 
 @Entity('minimum_wages')
 @Index('idx_mw_state_skill_sched_eff', [
