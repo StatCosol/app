@@ -30,6 +30,8 @@ import {
 } from '../../shared/ui';
 
 interface CcoDashboardData {
+  reportsToReview: number;
+  auditActionRequests: number;
   pendingApprovals: number;
   totalCrms: number;
   overdueTasks: number;
@@ -83,6 +85,8 @@ export class CcoDashboardComponent implements OnInit, OnDestroy {
   private loadSeq = 0;
 
   data: CcoDashboardData = {
+    reportsToReview: 0,
+    auditActionRequests: 0,
     pendingApprovals: 0,
     totalCrms: 0,
     overdueTasks: 0,
@@ -163,6 +167,14 @@ export class CcoDashboardComponent implements OnInit, OnDestroy {
 
   goToApprovals(): void {
     this.router.navigate(['/cco/approvals']);
+  }
+
+  goToReportReviews(): void {
+    this.router.navigate(['/cco/report-quality']);
+  }
+
+  goToAuditActions(): void {
+    this.router.navigate(['/cco/audit-action-approvals']);
   }
 
   goToPayrollApprovals(): void {

@@ -92,10 +92,15 @@ The fixes named below count as tested on their own branch; they reach users only
 
 | Workflow | State | Evidence |
 |---|---|---|
-| Sample selection and verification | Partly | UI specs only. #1059 |
-| Recalled report checked again | Partly | Database script. #1059 |
-| Approval end to end, live | Not tested |  |
-| Screens | Not tested |  |
+| Sample selection | Verified | Live: several non-compliances, an auditor's first reports, correction. Random share checked on 200 reports in a rolled-back transaction. High or critical findings not run live |
+| Review before publication | Verified | Live: publishing is blocked, one review per revision, invalid scores and stale revisions refused, held reports refused |
+| Corrections requested, then checked again | Verified | Live. #1059 |
+| Recall after publication | Verified | Live: the client keeps the issued PDF until the correction is published; both issues are kept |
+| CCO is told what is waiting | Verified | Live: notice and dashboard count, for the responsible CCO only |
+| Full report opened by the CCO | Verified | Live, and on screen at 375px and 1366px |
+| Cancel and delete requests | Verified | Live: request, approve, reject; the CRM is told the decision |
+| Other roles and other CCOs refused | Verified | Live: six roles and a second CCO |
+| Screens | Partly | Dashboard and report review used live. Layout only for the other pages |
 
 ## Screens (all modules)
 
@@ -137,5 +142,7 @@ The fixes named below count as tested on their own branch; they reach users only
 - BranchDesk monthly compliance and uploads on a phone: long document names are cut short in the list.
 - Message pop-ups cover the Logout button until they close.
 - A few filters stay narrow: CRM heatmap client, branch observations severity (tablet).
+- Deleting an audit whose workspace was opened is refused only when the CCO approves it, because its checklist already exists. Cancel it instead.
+- Reports approved through Ask StatCo also tell the CCO; unit tested with the other approval paths, not run live.
 - Safety page opens the first branch only.
 - Search results in CRM and LegitX open general lists, not the record.

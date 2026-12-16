@@ -54,6 +54,10 @@
         @if (detail) {
           <div class="report" data-testid="qa-report">
             <h3>Report{{ detail.reportNumber ? ' ' + detail.reportNumber : '' }} · revision {{ detail.versionNo }}</h3>
+            <div class="actions">
+              <ui-button variant="secondary" [disabled]="previewBusy" (clicked)="openReport(row)">{{ previewBusy ? 'Opening...' : 'Open full report (PDF)' }}</ui-button>
+            </div>
+            <p class="hint">The full report lists every audit point with its remarks and evidence files. Read it before you score.</p>
             @if (detail.score !== null && detail.score !== undefined) { <p>Score: {{ detail.score }}</p> }
             @if (detail.executiveSummary) { <h4>Summary</h4><p class="text">{{ detail.executiveSummary }}</p> }
             @if (detail.scope) { <h4>Scope</h4><p class="text">{{ detail.scope }}</p> }
@@ -120,4 +124,5 @@
       <p data-testid="qa-empty">{{ rows.length ? 'No reports match these filters.' : 'No reports are in your sample yet.' }}</p>
     }
   }
+  @if (preview) { <app-audit-file-preview [request]="preview" (closed)="preview = null" /> }
 </section>
