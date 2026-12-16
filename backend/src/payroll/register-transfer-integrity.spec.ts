@@ -53,7 +53,7 @@ describe('Complete register transfers and concurrent review', () => {
       transaction: (run: any) => run(repo.manager),
     };
     const service = new PayrollRegistersService(
-      repo as any,
+      repo,
       {} as any,
       {} as any,
       {} as any,
@@ -146,7 +146,7 @@ describe('Complete register transfers and concurrent review', () => {
               await version(),
             ),
       ).rejects.toBeInstanceOf(ConflictException);
-      const [criteria, changes] = repo.update.mock.calls[0] as any;
+      const [criteria, changes] = repo.update.mock.calls[0];
       expect(criteria).toEqual({
         id: row.id,
         filePath: file,

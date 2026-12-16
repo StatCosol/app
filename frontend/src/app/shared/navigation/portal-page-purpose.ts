@@ -198,6 +198,9 @@ add('cco', {
 add('ceo', {
   'monthly-reports': ['Approved monthly portfolio report', 'Read the month in three paragraphs with portfolio facts, top and bottom clients and CRM performance. Reports appear here after the CCO approves them.'],
 });
+add('crm', {
+  'registers': ['Check registers before they are published', 'Download each register and compare it with its source records for the branch and month. Approve it when it is right, or return it and tell Payroll what to correct.'],
+});
 
 export function portalPagePurpose(url: string): PagePurpose | undefined {
   const detail = detailPagePurpose(url);

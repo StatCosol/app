@@ -1,7 +1,4 @@
-import {
-  closeReplacedCorrections,
-  syncRegisterTask,
-} from '../register-review';
+import { closeReplacedCorrections, syncRegisterTask } from '../register-review';
 import { RegisterIneligibleException } from './register-ineligible.exception';
 import { registerStatusAttendance } from './register-status-attendance';
 import {
