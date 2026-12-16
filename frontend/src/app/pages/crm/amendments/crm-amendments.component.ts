@@ -21,6 +21,7 @@ import {
   DueKpis,
   DueTab,
 } from '../../../shared/models/crm-due-items.model';
+import { ProtectedFileService } from '../../../shared/files/services/protected-file.service';
 import { ToastService } from '../../../shared/toast/toast.service';
 import { ConfirmDialogService } from '../../../shared/ui/confirm-dialog/confirm-dialog.service';
 import {
@@ -102,7 +103,8 @@ export class CrmAmendmentsComponent implements OnInit, OnDestroy {
   private readonly destroy$ = new Subject<void>();
 
   tab: DueTab = 'OVERDUE';
-  month = new Date().toISOString().slice(0, 7);
+  /** Empty: every month, so work overdue from an earlier one is not hidden. */
+  month = '';
   clientId = '';
   branchId = '';
   q = '';
@@ -132,6 +134,7 @@ export class CrmAmendmentsComponent implements OnInit, OnDestroy {
     private readonly toast: ToastService,
     private readonly dialog: ConfirmDialogService,
     private readonly router: Router,
+    private readonly files: ProtectedFileService,
     private readonly cdr: ChangeDetectorRef,
   ) {}
 
@@ -169,7 +172,7 @@ export class CrmAmendmentsComponent implements OnInit, OnDestroy {
     if (this.q) params['q'] = this.q;
 
     forkJoin([
-      this.svc.getKpis({ month: this.month, category: 'AMENDMENT', clientId: this.clientId }),
+      this.svc.getKpis({ month: this.month, category: 'AMENDMENT', clientId: this.clientId, branchId: this.branchId, q: this.q }),
       this.svc.list(params),
     ])
       .pipe(
@@ -193,8 +196,16 @@ export class CrmAmendmentsComponent implements OnInit, OnDestroy {
       });
   }
 
+  openFile(path: string | null | undefined): void {
+    if (!path) return;
+    this.files
+      .open(path)
+      .pipe(takeUntil(this.destroy$))
+      .subscribe({ error: (err) => this.toast.error(err?.error?.message || 'Unable to open file.') });
+  }
+
   clearFilters(): void {
-    this.month = new Date().toISOString().slice(0, 7);
+    this.month = '';
     this.clientId = '';
     this.branchId = '';
     this.q = '';
@@ -737,7 +748,7 @@ export class CrmAmendmentsComponent implements OnInit, OnDestroy {
       timeline.push({
         title: 'Amendment due date tracked',
         timestamp: dueAt || '',
-        note: `Due date: ${new Date(dueAt || '').toLocaleDateString()}`,
+        note: `Due date: ${new Date(dueAt || '').toLocaleDateString('en-IN')}`,
         kind: 'ACTION',
       });
     }
