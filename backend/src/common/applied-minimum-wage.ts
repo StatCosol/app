@@ -1,3 +1,5 @@
+import { exactWageDimension } from './minimum-wage-classification';
+
 export interface AppliedWageScope {
   clientId?: string | null;
   branchId?: string | null;
@@ -21,6 +23,13 @@ export async function appliedMinimumWage(
   scheduled_employment: string | null;
 } | null> {
   if (!scope.clientId || !scope.stateCode || !scope.skillCategory) return null;
+  if (
+    scope.skillCategory.toUpperCase() === 'NOTIFIED_CATEGORY' &&
+    ![scope.scheduledEmployment, scope.zone, scope.occupation].every(
+      exactWageDimension,
+    )
+  )
+    return null;
   const rows = await query(
     `SELECT (p.snapshot->>'monthly_wage')::numeric AS monthly_wage,
             (p.snapshot->>'daily_wage')::numeric AS daily_wage,
@@ -34,6 +43,11 @@ export async function appliedMinimumWage(
         AND (NULLIF(p.snapshot->>'effective_to','') IS NULL OR (p.snapshot->>'effective_to')::date >= $3::date)
         AND UPPER(p.snapshot->>'state_code')=UPPER($4)
         AND p.snapshot->>'skill_category'=UPPER($5)
+        AND (UPPER($5) <> 'NOTIFIED_CATEGORY' OR (
+          p.snapshot->>'rate_type' = 'TOTAL'
+          AND LOWER(p.snapshot->>'scheduled_employment')=LOWER($6)
+          AND LOWER(p.snapshot->>'zone')=LOWER($7)
+          AND LOWER(p.snapshot->>'occupation')=LOWER($8)))
         AND COALESCE(p.snapshot->>'rate_type','UNSPECIFIED') <> 'BASIC_ONLY'
         AND COALESCE(p.snapshot->>'notes','') !~* 'BASIC_ONLY|VDA.{0,20}(unverified|pending)|unverified.{0,20}VDA'
         AND (NULLIF(p.snapshot->>'zone','') IS NULL OR UPPER(p.snapshot->>'zone')='ALL'
