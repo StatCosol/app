@@ -28,6 +28,7 @@ type Filing = {
   ackNumber?: string | null;
   ackFilePath?: string | null;
   challanFilePath?: string | null;
+  crmLastNote?: string | null;
 };
 
 @Component({
@@ -86,7 +87,7 @@ export class ClientReturnsComponent implements OnDestroy {
     const user = this.auth.getUser();
     if (user) {
       this.complianceContext.setContext({
-        role: 'CLIENT',
+        role: this.route.snapshot.data?.['portal'] === 'branch' ? 'BRANCH' : 'CLIENT',
         clientId: user.clientId || null,
         clientCode: user.clientName || null,
         branchId: null,
@@ -168,9 +169,6 @@ export class ClientReturnsComponent implements OnDestroy {
           this.filters.branchId = userBranchIds[0];
           this.newFiling.branchId = userBranchIds[0];
           this.singleBranch = true;
-        } else if (!this.isMasterUser && !this.filters.branchId && this.branches.length) {
-          this.filters.branchId = this.branches[0].id;
-          this.newFiling.branchId = this.branches[0].id;
         }
         if (!this.newFiling.branchId && this.filters.branchId) {
           this.newFiling.branchId = this.filters.branchId;
@@ -275,10 +273,15 @@ export class ClientReturnsComponent implements OnDestroy {
     const input = event.target as HTMLInputElement;
     const file = input?.files?.[0];
     if (!file) return;
+    if (kind === 'ack' && !filing.ackNumber?.trim()) {
+      input.value = '';
+      this.toast.info('Enter the acknowledgement number first. Your CRM needs it to approve the filing.');
+      return;
+    }
     const entry = (this.uploading[filing.id] = this.uploading[filing.id] || {});
     entry[kind] = true;
     const obs = kind === 'ack'
-      ? this.returnsSvc.uploadAck(filing.id, file, filing.ackNumber || undefined)
+      ? this.returnsSvc.uploadAck(filing.id, file, filing.ackNumber?.trim())
       : this.returnsSvc.uploadChallan(filing.id, file);
 
     obs
@@ -331,6 +334,26 @@ export class ClientReturnsComponent implements OnDestroy {
   /** The server accepts proof and submission from branch users only. */
   canUpload(): boolean {
     return !this.isMasterUser;
+  }
+
+  /** Proof stays as sent while the CRM reviews it, and once the filing is closed. */
+  canAddProof(f: Filing, path: string | null | undefined): boolean {
+    if (!this.canUpload() || ['APPROVED', 'NOT_APPLICABLE'].includes(f.status)) return false;
+    return f.status !== 'SUBMITTED' || !path;
+  }
+
+  /** The server accepts a submission only from In progress, which the first upload sets. */
+  submitHint(f: Filing): string {
+    if (f.status === 'PENDING') return 'Upload proof to submit';
+    if (f.status === 'REJECTED') return 'Replace the proof to resubmit';
+    if (f.status === 'SUBMITTED') return f.ackFilePath ? 'With your CRM for review' : 'With your CRM. Acknowledgement still needed';
+    if (f.status === 'APPROVED') return 'Approved';
+    if (f.status === 'NOT_APPLICABLE') return 'Not applicable';
+    return '';
+  }
+
+  returnName(f: Filing): string {
+    return this.types.find((t) => t.code === f.returnType)?.label || f.returnType;
   }
 
   openFile(path: string | null | undefined): void {

@@ -211,12 +211,11 @@ export class MonthlyCloseComponent implements OnInit {
       return routes[area] ?? null;
     }
     const branch = this.portal === 'branch';
-    if (branch && area === 'returns') return null;
     const routes: Record<CloseArea, string> = {
       attendance: branch ? '/branch/attendance' : '/client/attendance',
       payroll: branch ? '/branch/payroll' : '/client/payroll',
       documents: branch ? '/branch/contractors' : `/client/contractors/branch/${this.branchId}`,
-      returns: '/client/compliance/returns',
+      returns: branch ? '/branch/returns-filings' : '/client/compliance/returns',
     };
     return routes[area];
   }

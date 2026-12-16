@@ -20,6 +20,7 @@ import { BranchAccessService } from '../auth/branch-access.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import type { AuditAction } from '../audit-logs/entities/audit-log.entity';
 import { ComplianceNotificationCenterService } from './services/compliance-notification-center.service';
+import { isFiling, isFilingSql } from './filing-scope';
 import { ClientAssignmentCurrentEntity } from '../assignments/entities/client-assignment-current.entity';
 import { BranchEntity } from '../branches/entities/branch.entity';
 import * as fs from 'fs';
@@ -441,9 +442,19 @@ export class ReturnsService {
       order: { lawArea: 'ASC', returnCode: 'ASC' },
     });
 
+    const filingsOnly =
+      user?.roleCode === 'CLIENT' &&
+      !!user.clientId &&
+      (await this.branchAccess.getAllowedBranchIds(
+        user.userId,
+        user.clientId,
+      )) !== 'ALL';
+
     return rows
-      .filter((r) =>
-        this.isTypeApplicableForState(r.stateCode, branchStateCode),
+      .filter(
+        (r) =>
+          this.isTypeApplicableForState(r.stateCode, branchStateCode) &&
+          (!filingsOnly || isFiling(r.category, r.returnName)),
       )
       .map((r) => ({
         code: r.returnCode,
@@ -465,12 +476,26 @@ export class ReturnsService {
       return [];
     }
 
-    if (q?.branchId && q?.periodYear) {
-      await this.ensureCombinedFilingsForBranch(
-        user.clientId,
-        q.branchId,
-        Number(q.periodYear),
-      );
+    const allowed = await this.branchAccess.getAllowedBranchIds(
+      user.userId,
+      user.clientId,
+    );
+    if (q?.periodYear) {
+      // "All branches" for a branch user is the few branches they work for.
+      const branchIds = q.branchId
+        ? allowed === 'ALL' || allowed.includes(q.branchId)
+          ? [q.branchId]
+          : []
+        : allowed === 'ALL'
+          ? []
+          : allowed;
+      for (const branchId of branchIds) {
+        await this.ensureCombinedFilingsForBranch(
+          user.clientId,
+          branchId,
+          Number(q.periodYear),
+        );
+      }
     }
 
     const qb = this.returnsRepo
@@ -481,6 +506,12 @@ export class ReturnsService {
 
     await this.applyBranchScope(qb, user);
     this.applyFilters(qb, q);
+    if (allowed !== 'ALL') {
+      qb.andWhere(
+        `NOT EXISTS (SELECT 1 FROM compliance_return_master m
+            WHERE m.return_code = r.returnType AND NOT ${isFilingSql('m.category', 'm.return_name')})`,
+      );
+    }
 
     qb.orderBy('r.dueDate', 'DESC', 'NULLS LAST').addOrderBy(
       'r.createdAt',
@@ -558,6 +589,7 @@ export class ReturnsService {
       if (!rec.branchId)
         throw new ForbiddenException('Branch ID missing for filing');
       await this.branchAccess.assertBranchUserOnly(user.userId, rec.branchId);
+      this.assertBranchCanAddProof(rec, kind);
     } else {
       throw new ForbiddenException(
         'Only CRM and CLIENT roles can upload proofs',
@@ -579,7 +611,11 @@ export class ReturnsService {
     }
 
     rec.filedByUserId = user.userId;
-    rec.status = rec.status === 'PENDING' ? 'IN_PROGRESS' : rec.status;
+    // A rejected filing can only be submitted again from In progress.
+    const restarts =
+      rec.status === 'PENDING' ||
+      (rec.status === 'REJECTED' && user.roleCode === 'CLIENT');
+    rec.status = restarts ? 'IN_PROGRESS' : rec.status;
 
     // Tag on-behalf metadata when CRM uploads
     if (user?.roleCode === 'CRM') {
@@ -608,6 +644,24 @@ export class ReturnsService {
       );
 
     return saved;
+  }
+
+  /** Proof the CRM is reviewing, or has approved, must stay as it was sent. */
+  private assertBranchCanAddProof(
+    rec: ComplianceReturnEntity,
+    kind: ReturnKind,
+  ): void {
+    if (rec.status === 'APPROVED' || rec.status === 'NOT_APPLICABLE') {
+      throw new BadRequestException(
+        'This filing is closed, so its proof cannot be changed',
+      );
+    }
+    const current = kind === 'ack' ? rec.ackFilePath : rec.challanFilePath;
+    if (rec.status === 'SUBMITTED' && current) {
+      throw new BadRequestException(
+        'This proof is with your CRM for review. Ask them to return the filing if it must be replaced',
+      );
+    }
   }
 
   async submit(user: ReqUser, id: string) {
@@ -721,10 +775,7 @@ export class ReturnsService {
 
     // Exclude register-type items (e.g. attendance registers, safety registers).
     // Only actual returns, renewals, and statutory filings should appear in the CRM Returns Queue.
-    qb.andWhere(
-      '(master.category IS NULL OR master.category NOT IN (:...regCategories))',
-      { regCategories: ['FACTORY', 'LABOUR', 'SAFETY', 'ATTENDANCE_WAGE'] },
-    );
+    qb.andWhere(isFilingSql('master.category', 'master.returnName'));
 
     this.applyFilters(qb, q);
     qb.orderBy('r.dueDate', 'DESC', 'NULLS LAST').addOrderBy(
