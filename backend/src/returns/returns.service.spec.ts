@@ -397,6 +397,8 @@ describe('ReturnsService', () => {
         clientId: 'c1',
         branchId: 'b1',
         status,
+        uploadedByRole: 'CRM',
+        actingOnBehalf: true,
         ackFilePath: 'uploads/old.pdf',
         challanFilePath: null,
       });
@@ -431,6 +433,8 @@ describe('ReturnsService', () => {
       const saved = await upload('REJECTED');
       expect(saved.status).toBe('IN_PROGRESS');
       expect(saved.ackFilePath).toBe('uploads/new.pdf');
+      expect(saved.uploadedByRole).toBe('BRANCH');
+      expect(saved.actingOnBehalf).toBe(false);
       returnsRepo.findOne.mockResolvedValue(saved);
       expect((await service.submit(branchUser, 'r1')).status).toBe('SUBMITTED');
     });
@@ -451,6 +455,49 @@ describe('ReturnsService', () => {
         'ALL',
       );
       expect(await codes()).toEqual(['PF', 'ESI', 'REG']);
+    });
+
+    it('opens only the assigned filing without generating or filtering by year', async () => {
+      const filingId = '695cd169-9849-40c8-a9d7-e17d2c27a93c';
+      const ensure = jest.spyOn(
+        service as any,
+        'ensureCombinedFilingsForBranch',
+      );
+      (service as any).branchAccess.getAllowedBranchIds.mockResolvedValue([
+        'b1',
+      ]);
+      await service.listForClient(branchUser, {
+        filingId,
+        branchId: 'b1',
+        periodYear: '2026',
+        periodMonth: '4',
+      });
+      const qb = returnsRepo.createQueryBuilder.mock.results[0].value;
+      expect(ensure).not.toHaveBeenCalled();
+      expect(qb.where).toHaveBeenCalledWith('r.clientId = :ownerClientId', {
+        ownerClientId: 'c1',
+      });
+      expect(qb.andWhere).toHaveBeenCalledWith(
+        'r.branchId IN (:...branchIds)',
+        { branchIds: ['b1'] },
+      );
+      expect(qb.andWhere).toHaveBeenCalledWith('r.id = :filingId', {
+        filingId,
+      });
+      expect(qb.andWhere).toHaveBeenCalledWith('r.branchId = :branchId', {
+        branchId: 'b1',
+      });
+      expect(qb.andWhere).toHaveBeenCalledWith('r.isDeleted = false');
+      expect(
+        qb.andWhere.mock.calls.map(([clause]: string[]) => clause).join(' '),
+      ).not.toMatch(/periodYear|periodMonth/);
+    });
+
+    it('does not fall back to listing all filings for a malformed task ID', async () => {
+      expect(
+        await service.listForClient(branchUser, { filingId: 'bad-id' }),
+      ).toEqual([]);
+      expect(returnsRepo.createQueryBuilder).not.toHaveBeenCalled();
     });
 
     it('creates yearly filings only for branches the user works for', async () => {
