@@ -158,6 +158,88 @@ describe('Regular payroll from approved attendance', () => {
     return { svc, emp, manager, values };
   }
 
+  it.each([4, 5])(
+    'keeps the single rate on full and individual reruns in month %i',
+    async (month) => {
+      const { svc, values } = fixture({
+        present: month === 4 ? 30 : 31,
+        calendar: true,
+        basic: 15600,
+        otHours: 24.5,
+        month,
+        esi: true,
+      });
+      const setup = await svc.setupRepo.findOne();
+      Object.assign(setup, {
+        otMultiplier: '1.00',
+        otHoursPerDay: '8.00',
+        otDaysInMonth: '26.00',
+      });
+      await svc.processWithEngine('run');
+      const expected = {
+        OT_HOURS: 24.5,
+        OT_AMOUNT: 1838,
+        ESI_WAGES: 17438,
+        GROSS: 17438,
+      };
+      expect(values()).toMatchObject(expected);
+      await svc.processSpecificEmployees('run', ['E001']);
+      await svc.processWithEngine('run');
+      expect(svc.persistComponentValues).toHaveBeenCalledTimes(3);
+      for (const call of svc.persistComponentValues.mock.calls)
+        expect(call[3]).toMatchObject(expected);
+    },
+  );
+
+  it('uses registered monthly gross for overtime even with partial attendance', async () => {
+    const { svc, values } = fixture({
+      present: 15,
+      calendar: true,
+      basic: 20800,
+      otHours: 10,
+      month: 4,
+    });
+    const setup = await svc.setupRepo.findOne();
+    Object.assign(setup, {
+      otMultiplier: '1',
+      otHoursPerDay: '8',
+      otDaysInMonth: '26',
+    });
+    await svc.processWithEngine('run');
+    expect(values()).toMatchObject({
+      BASIC: 10400,
+      OT_AMOUNT: 1000,
+      GROSS: 11400,
+    });
+  });
+
+  it('counts single-rate overtime once even when OT_AMOUNT is listed as an earning', async () => {
+    const { svc, values, emp } = fixture({
+      present: 26,
+      basic: 15600,
+      esi: true,
+      otHours: 10,
+    });
+    Object.assign(await svc.setupRepo.findOne(), {
+      otMultiplier: '1',
+      otHoursPerDay: '8',
+      otDaysInMonth: '26',
+    });
+    const components = await svc.compRepo.find();
+    components.push({
+      code: 'OT_AMOUNT',
+      componentType: 'EARNING',
+      affectsEsiWage: true,
+    });
+    await svc.processWithEngine('run');
+    expect(values()).toMatchObject({
+      OT_AMOUNT: 750,
+      GROSS: 16350,
+      ESI_WAGES: 16350,
+    });
+    expect(emp.grossEarnings).toBe('16350');
+  });
+
   function attendanceReader() {
     const processRange = jest.fn();
     const qb: any = {};

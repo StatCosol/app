@@ -38,6 +38,8 @@ export type PayrollClientSetup = {
   recoveryOrder: string;
   wageBasisDays: 'FIXED_26' | 'CALENDAR_DAYS' | 'WORKING_DAYS';
   otMultiplier: number;
+  otHoursPerDay: number;
+  otDaysInMonth: number;
 };
 
 export type PayrollComponent = {

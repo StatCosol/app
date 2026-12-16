@@ -560,6 +560,10 @@
         Payable Days (sample)
         <input id="ps-preview-payable-days" name="previewPayableDays" type="number" min="0" max="31" step="0.5" [(ngModel)]="previewForm.payableDays" (ngModelChange)="clearPreview()" />
       </label>
+      <label>
+        Overtime hours (sample)
+        <input id="ps-preview-ot-hours" name="previewOtHours" type="number" min="0" max="744" step="0.01" [(ngModel)]="previewForm.otHours" (ngModelChange)="clearPreview()" />
+      </label>
       <button type="button" class="standard-action btn btn-primary" [disabled]="previewLoading || !selectedStructure" (click)="runPreview()" title="Run Preview" aria-label="Run Preview" data-action-label="Run Preview" data-action-icon="eye"><ui-icon name="eye" [size]="20" /><span class="compact-action-label">
         {{ previewLoading ? 'Running...' : 'Run Preview' }}
       </span></button>
