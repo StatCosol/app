@@ -280,11 +280,11 @@ export class MyWorkComponent implements OnInit, OnDestroy {
     )
       return `/${this.portal}/compliance/status`;
     if (
-      this.portal === 'client' &&
+      ['client', 'branch'].includes(this.portal) &&
       item.module === 'RETURNS' &&
       this.auth.hasModule('EMPLOYEE_COMPLIANCE')
     )
-      return '/client/compliance/returns';
+      return this.portal === 'branch' ? '/branch/returns-filings' : '/client/compliance/returns';
     return null;
   }
 }

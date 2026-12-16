@@ -379,4 +379,96 @@ describe('ReturnsService', () => {
       expect(created.dueDate).toBe('2026-03-15');
     });
   });
+
+  describe('proof uploaded by a branch', () => {
+    const branchUser: ReqUser = {
+      ...crmUser,
+      id: 'b-user',
+      userId: 'b-user',
+      roleCode: 'CLIENT',
+      userType: 'BRANCH',
+      branchIds: ['b1'],
+    };
+    const file = { mimetype: 'application/pdf', originalname: 'ack.pdf' };
+    const upload = (status: string, kind: 'ack' | 'challan' = 'ack') => {
+      jest.spyOn(service as any, 'saveFile').mockReturnValue('uploads/new.pdf');
+      returnsRepo.findOne.mockResolvedValue({
+        id: 'r1',
+        clientId: 'c1',
+        branchId: 'b1',
+        status,
+        ackFilePath: 'uploads/old.pdf',
+        challanFilePath: null,
+      });
+      return service.uploadProof(
+        branchUser,
+        'r1',
+        kind,
+        file as never,
+        'ACK-2',
+      );
+    };
+
+    it.each([
+      ['APPROVED', 'ack'],
+      ['APPROVED', 'challan'],
+      ['NOT_APPLICABLE', 'ack'],
+      ['SUBMITTED', 'ack'],
+    ] as const)(
+      'cannot change the proof of a filing that is %s (%s)',
+      async (status, kind) => {
+        await expect(upload(status, kind)).rejects.toThrow(BadRequestException);
+        expect(returnsRepo.save).not.toHaveBeenCalled();
+      },
+    );
+
+    it('can still add proof that is missing while the CRM reviews', async () => {
+      const saved = await upload('SUBMITTED', 'challan');
+      expect(saved.status).toBe('SUBMITTED');
+    });
+
+    it('lets a rejected filing be corrected and submitted again', async () => {
+      const saved = await upload('REJECTED');
+      expect(saved.status).toBe('IN_PROGRESS');
+      expect(saved.ackFilePath).toBe('uploads/new.pdf');
+      returnsRepo.findOne.mockResolvedValue(saved);
+      expect((await service.submit(branchUser, 'r1')).status).toBe('SUBMITTED');
+    });
+
+    it('is not offered registers, which the CRM never reviews as filings', async () => {
+      masterRepo.find.mockResolvedValue([
+        { returnCode: 'PF', returnName: 'PF Pack', category: 'PF_ESI' },
+        { returnCode: 'ESI', returnName: 'ESI Challan', category: 'LABOUR' },
+        { returnCode: 'REG', returnName: 'OT Register', category: 'FACTORY' },
+      ]);
+      jest
+        .spyOn(service as any, 'ensureCombinedReturnMasters')
+        .mockResolvedValue(undefined);
+      const codes = async () =>
+        (await service.getReturnTypes(branchUser)).map((t) => t.code);
+      expect(await codes()).toEqual(['PF', 'ESI']);
+      (service as any).branchAccess.getAllowedBranchIds.mockResolvedValue(
+        'ALL',
+      );
+      expect(await codes()).toEqual(['PF', 'ESI', 'REG']);
+    });
+
+    it('creates yearly filings only for branches the user works for', async () => {
+      const ensure = jest
+        .spyOn(service as any, 'ensureCombinedFilingsForBranch')
+        .mockResolvedValue(undefined);
+      (service as any).branchAccess.getAllowedBranchIds.mockResolvedValue([
+        'b1',
+        'b2',
+      ]);
+      await service.listForClient(branchUser, { periodYear: '2026' });
+      expect(ensure.mock.calls.map((c) => c[1])).toEqual(['b1', 'b2']);
+      ensure.mockClear();
+      await service.listForClient(branchUser, {
+        periodYear: '2026',
+        branchId: 'b9',
+      });
+      expect(ensure).not.toHaveBeenCalled();
+    });
+  });
 });
