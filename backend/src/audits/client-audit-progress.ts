@@ -5,7 +5,7 @@
  * auditor's working score, which changes while a revision is being prepared.
  */
 export const ISSUED_REPORT_JOIN = `LEFT JOIN LATERAL (
-  SELECT r.id, p.assessment_score
+  SELECT r.id, p.report_id AS archived_report_id, p.assessment_score
   FROM audit_reports r
   LEFT JOIN audit_report_publications p ON p.report_id = r.id
   WHERE r.audit_id = a.id AND r.status = 'PUBLISHED'
@@ -15,7 +15,13 @@ export const ISSUED_REPORT_JOIN = `LEFT JOIN LATERAL (
 
 /** Both need ISSUED_REPORT_JOIN in the same query, with the audit aliased `a`. */
 export const CLIENT_AUDIT_FINISHED = `(a.status IN ('COMPLETED','CLOSED') OR (a.status = 'SUBMITTED' AND issued.id IS NOT NULL))`;
-export const CLIENT_AUDIT_SCORE = `CASE WHEN ${CLIENT_AUDIT_FINISHED} THEN COALESCE(issued.assessment_score, a.score) END`;
+/**
+ * A report can be issued without a score (no point applied), so an archived empty score
+ * stays empty. Only reports published before archiving began use the audit's own score.
+ */
+export const CLIENT_AUDIT_SCORE = `CASE WHEN NOT ${CLIENT_AUDIT_FINISHED} THEN NULL
+  WHEN issued.archived_report_id IS NOT NULL THEN issued.assessment_score
+  ELSE a.score END`;
 
 export function isClientAuditFinished(audit: {
   status: string;
