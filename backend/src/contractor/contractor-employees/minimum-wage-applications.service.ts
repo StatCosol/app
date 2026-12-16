@@ -1,3 +1,4 @@
+import { exactWageDimension } from '../../common/minimum-wage-classification';
 import {
   BadRequestException,
   ForbiddenException,
@@ -57,9 +58,13 @@ export class MinimumWageApplicationsService {
             Number(rate.daily_wage) <= 0)) ||
         !String(rate.source || '').trim() ||
         !String(rate.state_code || '').trim() ||
-        !['UNSKILLED', 'SEMI_SKILLED', 'SKILLED', 'HIGHLY_SKILLED'].includes(
-          rate.skill_category,
-        ) ||
+        ![
+          'UNSKILLED',
+          'SEMI_SKILLED',
+          'SKILLED',
+          'HIGHLY_SKILLED',
+          'NOTIFIED_CATEGORY',
+        ].includes(rate.skill_category) ||
         !rate.effective_from ||
         (rate.effective_to && rate.effective_to < rate.effective_from)
       )
@@ -75,6 +80,10 @@ export class MinimumWageApplicationsService {
           'Verify the complete wage and allowance before publishing',
         );
       if (
+        (rate.skill_category === 'NOTIFIED_CATEGORY' &&
+          ![rate.scheduled_employment, rate.zone, rate.occupation].every(
+            exactWageDimension,
+          )) ||
         rate.rate_type !== 'TOTAL' ||
         !String(rate.zone || '').trim() ||
         !String(rate.occupation || '').trim()
@@ -154,6 +163,10 @@ export class MinimumWageApplicationsService {
       if (!publication) throw new NotFoundException('Published rate not found');
       const rate = publication.snapshot;
       if (
+        (rate.skill_category === 'NOTIFIED_CATEGORY' &&
+          ![rate.scheduled_employment, rate.zone, rate.occupation].every(
+            exactWageDimension,
+          )) ||
         rate.rate_type !== 'TOTAL' ||
         !String(rate.zone || '').trim() ||
         !String(rate.occupation || '').trim()

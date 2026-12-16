@@ -36,6 +36,8 @@ async function main() {
   await ds.query(migration); await ds.query(migration);
   const classificationMigration = fs.readFileSync(path.join(__dirname,'../migrations/20261130_minimum_wage_classification.sql'),'utf8');
   await ds.query(classificationMigration); await ds.query(classificationMigration);
+  const gradeMigration = fs.readFileSync(path.join(__dirname,'../migrations/20261216_minimum_wage_notified_categories.sql'),'utf8');
+  await ds.query(gradeMigration); await ds.query(gradeMigration);
   assert.equal((await ds.query('SELECT publication_required FROM minimum_wages WHERE id=$1',[legacyId]))[0].publication_required,false,'Migration preserves legacy-only fallback');
   const client=randomUUID(),other=randomUUID(),branch=randomUUID(),foreign=randomUUID(),ka=randomUUID(),rateId=randomUUID();
   const admin={id:randomUUID(),roleCode:'ADMIN'}, crm={id:randomUUID(),roleCode:'CRM'};
@@ -153,6 +155,35 @@ async function main() {
   digestRates=await digestService.latestMinimumWageRevisions(new Date(today));
   assert.equal(digestRates.length,161,'The combined digest must not silently truncate a published schedule');
   assert.ok(digestService.renderMinimumWageDigest(digestRates).includes('Digest category 160'));
+  const grade={stateCode:'TS',skillCategory:'NOTIFIED_CATEGORY',scheduledEmployment:'Test schedule',zone:'Centre 1',occupation:'Grade A',rateType:'TOTAL',monthlyWage:13001,dailyWage:500.04,effectiveFrom:today,effectiveTo:today,source:'Test notification'};
+  const grades=[grade,{...grade,zone:'Centre 2',monthlyWage:14500},{...grade,rateType:'BASIC_ONLY',monthlyWage:9999}];
+  const preview=await controller.bulkImport({rows:grades,dryRun:true});
+  assert.equal(preview.inserted,3);
+  assert.equal((await controller.list('TS','NOTIFIED_CATEGORY')).total,0);
+  for(const change of [{zone:'ALL'},{occupation:null},{scheduledEmployment:''},{source:null},{rateType:'UNSPECIFIED'},{effectiveTo:'2025-02-29'}])
+    await assert.rejects(controller.create({...grade,...change}));
+  await assert.rejects(controller.bulkImport({rows:[grade,{...grade,zone:'centre 1'}]}),/Duplicate/);
+  assert.equal((await controller.list('TS','NOTIFIED_CATEGORY')).total,0,'No partial grade import');
+  const imported=await controller.bulkImport({rows:grades});
+  assert.equal(imported.inserted,3);
+  assert.equal((await controller.bulkImport({rows:grades.map(r=>({...r,scheduledEmployment:'TEST SCHEDULE'}))})).skipped,3);
+  await assert.rejects(controller.bulkImport({rows:[{...grade,monthlyWage:1}]}),/Conflicting/);
+  await assert.rejects(svc.publish(admin,imported.results[2].id),/total rate/);
+  const exact=(z='Centre 1',occ='Grade A',s='Test schedule',cl=client,br=branch,date=today)=>classifiedLookup.lookup('TS','NOTIFIED_CATEGORY',date,s,cl,br,z,occ);
+  assert.equal((await exact()).minimumMonthlyWage,undefined);
+  for(const {id} of imported.results.slice(0,2)){
+    const pub=await svc.publish(admin,id);
+    await svc.apply(crm,{...input,publicationId:pub.id});
+  }
+  assert.equal((await exact('centre 1','grade a')).minimumMonthlyWage,13001);
+  assert.equal((await exact('Centre 2')).minimumMonthlyWage,14500);
+  assert.equal((await exact('')).reason,'zone required');
+  assert.equal((await exact('Centre 1','')).reason,'occupation required');
+  for(const args of [['ALL'],['Centre 3'],['Centre 1','Grade B'],['Centre 1','Grade A','other'],
+    ['Centre 1','Grade A','Test schedule',other,foreign],['Centre 1','Grade A','Test schedule',client,ka],
+    ['Centre 1','Grade A','Test schedule',client,branch,'2099-12-31']])
+    assert.equal((await exact(...args)).minimumMonthlyWage,undefined);
+  console.log('PASS: Exact grades, transactional preview/import, conflict rollback, total basis, dates, scope and duplicate protections');
   assert.equal(Number((await ds.query('SELECT amount FROM payroll_sentinel'))[0].amount),12345);
   console.log('PASS: Classification migration, nine-category idempotent import, case-insensitive keys, unpublished-rate isolation, exact zone/occupation matching, BASIC_ONLY denial, legacy preservation, Admin publication, current CRM assignment, cross-client/branch denial, single-connection transactions, state/skill/schedule/date matching, immutable snapshots, revisions, idempotent application, branch precedence, retained history and unchanged payroll sentinel.');
 }
