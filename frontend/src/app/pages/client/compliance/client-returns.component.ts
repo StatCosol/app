@@ -9,6 +9,7 @@ import { PageHeaderComponent, EmptyStateComponent, LoadingSpinnerComponent, Stat
 import { ReturnsService } from '../../../core/returns.service';
 import { ClientComplianceService } from '../../../core/client-compliance.service';
 import { AuthService } from '../../../core/auth.service';
+import { ProtectedFileService } from '../../../shared/files/services/protected-file.service';
 import { ToastService } from '../../../shared/toast/toast.service';
 import { ComplianceContextService } from '../../../core/services/compliance-context.service';
 
@@ -75,6 +76,7 @@ export class ClientReturnsComponent implements OnDestroy {
     private readonly complianceSvc: ClientComplianceService,
     private readonly auth: AuthService,
     private readonly toast: ToastService,
+    private readonly files: ProtectedFileService,
     private readonly route: ActivatedRoute,
     private readonly router: Router,
     private readonly cdr: ChangeDetectorRef,
@@ -326,8 +328,17 @@ export class ClientReturnsComponent implements OnDestroy {
     return `${name} ${f.periodYear}`;
   }
 
+  /** The server accepts proof and submission from branch users only. */
   canUpload(): boolean {
-    return true;
+    return !this.isMasterUser;
+  }
+
+  openFile(path: string | null | undefined): void {
+    if (!path) return;
+    this.files
+      .open(path)
+      .pipe(takeUntil(this.destroy$))
+      .subscribe({ error: (err) => this.toast.error(err?.error?.message || 'Unable to open file.') });
   }
 
   branchName(f: Filing): string {

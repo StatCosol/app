@@ -66,7 +66,11 @@ import {
 }
 
       <!-- Task List -->
-      @if (!loading && tasks.length === 0) {
+      @if (!loading && loadError) {
+<p role="alert" class="text-sm text-red-700">Expiry tasks could not be loaded. <button type="button" class="underline" (click)="loadKpi(); loadTasks()">Retry</button></p>
+}
+
+      @if (!loading && !loadError && tasks.length === 0) {
 <div>
         <ui-empty-state message="No expiry tasks found." icon="calendar"></ui-empty-state>
       </div>
@@ -109,6 +113,7 @@ import {
 })
 export class CrmExpiryTasksComponent implements OnInit, OnDestroy {
   loading = true;
+  loadError = false;
   tasks: any[] = [];
   kpi: any = null;
   statusFilter = '';
@@ -135,8 +140,9 @@ export class CrmExpiryTasksComponent implements OnInit, OnDestroy {
 
   loadTasks() {
     this.loading = true;
+    this.loadError = false;
     this.expiryService.crmList({ status: this.statusFilter || undefined })
-      .pipe(takeUntil(this.destroy$), catchError(() => of([])))
+      .pipe(takeUntil(this.destroy$), catchError(() => { this.loadError = true; return of([]); }))
       .subscribe(tasks => {
         this.tasks = tasks;
         this.loading = false;

@@ -103,7 +103,7 @@
                 }
               </fieldset>
               @if (card.verdict === 'RECALL_REQUESTED') {
-                <p class="hint">{{ row.status === 'APPROVED' ? 'Publication will be blocked until CRM returns the report and a revised version passes review.' : 'This asks the CRM to recall the report from the audit. The report stays published until they do.' }}</p>
+                <p class="hint">{{ row.status === 'APPROVED' ? 'Publication will be blocked until CRM returns the report and a revised version passes review.' : 'This asks the auditor to start a correction revision. The published report stays available until the revision is approved, passes your review and is published.' }}</p>
               }
               <label>Note to the auditor and CRM
                 <textarea name="note" rows="3" maxlength="4000" [(ngModel)]="card.note" placeholder="What was good, what to improve, or which corrections are required"></textarea>

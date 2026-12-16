@@ -20,6 +20,9 @@ export interface DueItemRow {
   period?: string;
   dueDate: string;
   status: DueItemStatus;
+  /** Why the server would refuse an approval now; null when it can be approved. */
+  approvalBlockedReason?: string | null;
+  canReject?: boolean;
   assigneeRole?: 'BRANCH' | 'CRM' | 'CLIENT';
   ownerAssigned?: string | null;
   lastReminderAt?: string | null;

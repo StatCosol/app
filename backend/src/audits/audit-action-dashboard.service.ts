@@ -203,12 +203,31 @@ export function auditActions(
       'Correct report',
     );
 
+  // Fieldwork is done and the auditor's own report is what everyone waits for.
+  const reportDue =
+    facts.auditStatus === 'SUBMITTED' &&
+    !(facts.returned && facts.reportStatus === 'DRAFT');
+  if (reportDue)
+    add(
+      'REPORT',
+      'Fieldwork submitted. Prepare and submit the report so CRM can review it.',
+      'submit',
+      'Prepare report',
+    );
+
   // After submission the entry is read-only: there is nothing to start or
   // select, so those lines would send the auditor to a page that refuses.
   const editable =
     !facts.auditStatus ||
     ['PLANNED', 'ASSIGNED', 'IN_PROGRESS'].includes(facts.auditStatus);
-  if (editable && facts.templateCount && !items.length && !finishDue)
+  // A statutory checklist in use is the audit: it has been started.
+  if (
+    editable &&
+    facts.templateCount &&
+    !items.length &&
+    !finishDue &&
+    !facts.entryConfigured
+  )
     add(
       'CHECKLIST',
       `Audit not started. ${facts.templateCount} checklist points are already available for this audit type.`,
@@ -283,6 +302,27 @@ export function auditActions(
       'Review uploads',
     );
 
+  if (editable && +facts.entryUploads)
+    add(
+      'UPLOAD',
+      `${facts.entryUploads} document(s) uploaded for statutory points - auditor review pending.`,
+      'statutory',
+      'Review statutory uploads',
+    );
+
+  // Submission is refused until every received document has a decision, also
+  // one that matches no checklist point. Without a line nobody could tell why.
+  const unmatched = docs.filter(
+    (d) => d.status === 'SUBMITTED' && !mapped.has(`${d.sourceTable}:${d.id}`),
+  ).length;
+  if (unmatched && facts.auditStatus !== 'SUBMITTED')
+    add(
+      'REVIEW',
+      `${unmatched} other uploaded document(s) match no checklist point and still need your decision before submission.`,
+      'documents',
+      'Review other uploads',
+    );
+
   const missing = evidenceItems.filter(
     (i) =>
       i.isRequired &&
@@ -341,6 +381,8 @@ export function auditActions(
     );
   else if (
     items.length > 0 &&
+    !reportDue &&
+    !unmatched &&
     !reviewPending.length &&
     !uploaded &&
     !+facts.resubmitted &&
@@ -494,6 +536,13 @@ export class AuditActionDashboardService {
               `SELECT
                s.audit_id AS "auditId",
                s.categories,
+               (SELECT COUNT(*)::int FROM audit_entry_documents d
+                 WHERE d.audit_id = s.audit_id AND d.review_status = 'PENDING'
+                   AND NOT EXISTS (
+                     SELECT 1 FROM audit_entry_documents newer
+                      WHERE newer.audit_id = d.audit_id
+                        AND newer.item_id = d.item_id
+                        AND newer.revision > d.revision)) AS uploads,
                COALESCE((
                  SELECT array_agg(w.item_id::text)
                  FROM audit_entry_answers w
@@ -621,12 +670,10 @@ export class AuditActionDashboardService {
 
             return {
               ...a,
-              // With no report row, a submitted audit is waiting on others.
+              // Until its report is submitted, an audit waits for its auditor.
               deadlineActionable:
                 !facts.held &&
-                (facts.reportStatus
-                  ? facts.reportStatus === 'DRAFT'
-                  : a.status !== 'SUBMITTED'),
+                (!facts.reportStatus || facts.reportStatus === 'DRAFT'),
               actions: auditActions(items, docs, {
                 ...facts,
                 auditStatus: a.status,
@@ -641,6 +688,7 @@ export class AuditActionDashboardService {
                   files: 0,
                 })),
                 factoryCatalogue,
+                entryUploads: statutory?.uploads || 0,
                 crmQueries: crmQueriesByAudit.get(a.auditId) || 0,
                 entryAiReady: entryDraftsByAudit.get(a.auditId)?.ready || 0,
                 entryAiFailed: entryDraftsByAudit.get(a.auditId)?.failed || 0,

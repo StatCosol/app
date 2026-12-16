@@ -101,4 +101,32 @@ describe('ReturnListService', () => {
       done: ['APPROVED', 'SUBMITTED', 'NOT_APPLICABLE'],
     });
   });
+
+  it('exports every row and says what blocks an approval', async () => {
+    const base = {
+      clientId: 'c1',
+      returnType: 'Licence renewal',
+      dueDate: '2099-01-01',
+      updatedAt: new Date('2026-01-01T00:00:00Z'),
+    };
+    const ack = { ackFilePath: 'uploads/a.pdf' };
+    qb.getMany = jest.fn().mockResolvedValue([
+      { ...base, id: 'a', status: 'PENDING' },
+      { ...base, id: 'b', status: 'SUBMITTED' },
+      { ...base, id: 'c', status: 'SUBMITTED', ...ack },
+      { ...base, id: 'd', status: 'SUBMITTED', ...ack, ackNumber: '1' },
+    ]);
+    const rows = await service.exportRows(
+      { id: 'u1', roleCode: 'CRM' } as ReqUser,
+      { limit: 25 } as any,
+    );
+    expect(qb.take).not.toHaveBeenCalled();
+    expect(rows.map((r) => r.approvalBlockedReason)).toEqual([
+      'Only a submitted filing can be approved',
+      'Upload the acknowledgement before approving',
+      'Enter the acknowledgement number before approving',
+      null,
+    ]);
+    expect(rows.map((r) => r.canReject)).toEqual([false, true, true, true]);
+  });
 });

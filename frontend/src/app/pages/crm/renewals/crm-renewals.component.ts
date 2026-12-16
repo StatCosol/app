@@ -7,7 +7,7 @@ import {
   OnDestroy,
   OnInit,
 } from '@angular/core';
-import { Router } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Subject, forkJoin } from 'rxjs';
@@ -15,6 +15,7 @@ import { finalize, takeUntil } from 'rxjs/operators';
 
 import { CrmDueItemsService } from '../../../core/crm-due-items.service';
 import { DueItemRow, DueKpis, DueTab } from '../../../shared/models/crm-due-items.model';
+import { ProtectedFileService } from '../../../shared/files/services/protected-file.service';
 import { ToastService } from '../../../shared/toast/toast.service';
 import { ConfirmDialogService } from '../../../shared/ui/confirm-dialog/confirm-dialog.service';
 import {
@@ -57,6 +58,7 @@ interface BranchPendingRow {
   imports: [IconComponent, CrmScopeFilterComponent,
     CommonModule,
     FormsModule,
+    RouterLink,
     PageHeaderComponent,
     StatCardComponent,
     StatusBadgeComponent,
@@ -72,7 +74,8 @@ export class CrmRenewalsComponent implements OnInit, OnDestroy {
   private readonly destroy$ = new Subject<void>();
 
   tab: DueTab = 'OVERDUE';
-  month = new Date().toISOString().slice(0, 7);
+  /** Empty: every month, so work overdue from an earlier one is not hidden. */
+  month = '';
   clientId = '';
   branchId = '';
   q = '';
@@ -101,6 +104,7 @@ export class CrmRenewalsComponent implements OnInit, OnDestroy {
     private readonly toast: ToastService,
     private readonly dialog: ConfirmDialogService,
     private readonly router: Router,
+    private readonly files: ProtectedFileService,
     private readonly cdr: ChangeDetectorRef,
   ) {}
 
@@ -138,7 +142,7 @@ export class CrmRenewalsComponent implements OnInit, OnDestroy {
     if (this.q) params['q'] = this.q;
 
     forkJoin([
-      this.svc.getKpis({ month: this.month, category: 'RENEWAL', clientId: this.clientId }),
+      this.svc.getKpis({ month: this.month, category: 'RENEWAL', clientId: this.clientId, branchId: this.branchId, q: this.q }),
       this.svc.list(params),
     ])
       .pipe(
@@ -162,8 +166,16 @@ export class CrmRenewalsComponent implements OnInit, OnDestroy {
       });
   }
 
+  openFile(path: string | null | undefined): void {
+    if (!path) return;
+    this.files
+      .open(path)
+      .pipe(takeUntil(this.destroy$))
+      .subscribe({ error: (err) => this.toast.error(err?.error?.message || 'Unable to open file.') });
+  }
+
   clearFilters(): void {
-    this.month = new Date().toISOString().slice(0, 7);
+    this.month = '';
     this.clientId = '';
     this.branchId = '';
     this.q = '';
@@ -229,6 +241,8 @@ export class CrmRenewalsComponent implements OnInit, OnDestroy {
     if (this.clientId) params['clientId'] = this.clientId;
     if (this.branchId) params['branchId'] = this.branchId;
     if (this.month) params['month'] = this.month;
+    if (this.q) params['q'] = this.q;
+    params['tab'] = this.tab;
 
     this.svc
       .exportRenewalsXlsx(params)
@@ -284,7 +298,7 @@ export class CrmRenewalsComponent implements OnInit, OnDestroy {
           this.toast.success('Renewal approved.');
           this.load(this.page);
         },
-        error: () => this.toast.error('Approve failed.'),
+        error: (err) => this.toast.error(err?.error?.message || 'Approve failed.'),
       });
   }
 
@@ -321,7 +335,7 @@ export class CrmRenewalsComponent implements OnInit, OnDestroy {
           this.toast.success('Renewal rejected.');
           this.load(this.page);
         },
-        error: () => this.toast.error('Reject failed.'),
+        error: (err) => this.toast.error(err?.error?.message || 'Reject failed.'),
       });
   }
 
@@ -632,7 +646,7 @@ export class CrmRenewalsComponent implements OnInit, OnDestroy {
       timeline.push({
         title: 'Renewal due date tracked',
         timestamp: item.dueDate,
-        note: `Due date: ${new Date(item.dueDate).toLocaleDateString()}`,
+        note: `Due date: ${new Date(item.dueDate).toLocaleDateString('en-IN')}`,
         kind: 'ACTION',
       });
     }

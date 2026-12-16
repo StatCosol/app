@@ -372,15 +372,15 @@
                 Record Follow-up
               </ui-button>
               @if (item.evidenceUrl) {
-                <a [href]="item.evidenceUrl" target="_blank" class="compact-action evidence-link" title="Open Evidence" aria-label="Open Evidence" data-action-label="Open Evidence" data-action-icon="eye"><ui-icon name="eye" [size]="20" /></a>
+                <button type="button" (click)="openFile(item.evidenceUrl)" class="compact-action evidence-link" title="Open Evidence" aria-label="Open Evidence" data-action-label="Open Evidence" data-action-icon="eye"><ui-icon name="eye" [size]="20" /></button>
               }
               @if (selectedDetail?.ackFilePath) {
-                <a [href]="$safeNavigationMigration(selectedDetail?.ackFilePath)" target="_blank" class="compact-action evidence-link"
-                   title="Open Ack" aria-label="Open Ack" data-action-label="Open Ack" data-action-icon="eye"><ui-icon name="eye" [size]="20" /></a>
+                <button type="button" (click)="openFile(selectedDetail?.ackFilePath)" class="compact-action evidence-link"
+                   title="Open Ack" aria-label="Open Ack" data-action-label="Open Ack" data-action-icon="eye"><ui-icon name="eye" [size]="20" /></button>
               }
               @if (selectedDetail?.challanFilePath) {
-                <a [href]="$safeNavigationMigration(selectedDetail?.challanFilePath)" target="_blank" class="compact-action evidence-link"
-                   title="Open Challan" aria-label="Open Challan" data-action-label="Open Challan" data-action-icon="eye"><ui-icon name="eye" [size]="20" /></a>
+                <button type="button" (click)="openFile(selectedDetail?.challanFilePath)" class="compact-action evidence-link"
+                   title="Open Challan" aria-label="Open Challan" data-action-label="Open Challan" data-action-icon="eye"><ui-icon name="eye" [size]="20" /></button>
               }
             </div>
 

@@ -62,7 +62,8 @@ const sampleSql = `WITH published AS (
  SELECT s.*, q.id AS review_id, q.verdict, q.note,
  COALESCE(q.sample_reason, CASE
  WHEN EXISTS (SELECT 1 FROM audit_report_qa_reviews prior_review
-              WHERE prior_review.report_id=s.report_id AND prior_review.version_no<s.version_no
+              -- By audit: correcting a published report starts a new report row.
+              WHERE prior_review.audit_id=s.audit_id AND prior_review.version_no<s.version_no
                 AND prior_review.verdict='RECALL_REQUESTED') THEN 'CORRECTION'
  WHEN s.high_risk THEN 'HIGH_RISK'
  WHEN s.nc_count >= $3 THEN 'MANY_NCS'
@@ -104,7 +105,7 @@ export function reportQaQueue(
   return db.query(
     `${sampleSql}
      SELECT s.report_id AS "reportId", s.audit_id AS "auditId", s.version_no AS "versionNo",
-            s.published_date AS "publishedDate", r.blended_score AS "score",
+            s.published_date AS "publishedDate", COALESCE(r.blended_score, (SELECT p.assessment_score FROM audit_report_publications p WHERE p.report_id = r.id), a.score) AS "score",
             s.audit_code AS "auditCode", s.audit_type AS "auditType", s.period_code AS "periodCode",
             s.client_id AS "clientId", c.client_name AS "clientName", b.branchname AS "branchName",
             au.name AS "auditorName", v.name AS "contractorName",
@@ -115,6 +116,7 @@ export function reportQaQueue(
             q.brief_professionalism AS "briefProfessionalism", q.ai_override_accuracy AS "aiOverrideAccuracy",
             rv.name AS "reviewedByName"
        FROM candidates s JOIN audit_reports r ON r.id=s.report_id
+       JOIN audits a ON a.id = s.audit_id
        LEFT JOIN clients c ON c.id = s.client_id
        LEFT JOIN client_branches b ON b.id = s.branch_id
        LEFT JOIN users au ON au.id = s.assigned_auditor_id
@@ -122,6 +124,10 @@ export function reportQaQueue(
        LEFT JOIN audit_report_qa_reviews q ON q.report_id = s.report_id AND q.version_no = s.version_no
        LEFT JOIN users rv ON rv.id = q.reviewed_by
       WHERE s.reason IS NOT NULL
+        -- An approved report replaced by a later revision will never be issued.
+        AND NOT (s.status = 'APPROVED' AND EXISTS (
+          SELECT 1 FROM audit_reports later
+           WHERE later.audit_id = s.audit_id AND COALESCE(later.version_no, 1) > s.version_no))
       ORDER BY (s.status='APPROVED' AND q.id IS NULL) DESC, (q.id IS NULL) DESC, s.high_risk DESC, s.published_date DESC, s.report_id`,
     sampleArgs(clientIds, reportId),
   );
@@ -262,7 +268,7 @@ export function qaNotice(result: Awaited<ReturnType<typeof recordReportQa>>) {
         ? 'The CCO reviewed this published report and marked it as a good example.'
         : result.verdict === 'COACHING_NOTE'
           ? 'The CCO reviewed this published report and left a note. The report stays published.'
-          : 'The CCO reviewed this published report and asks for it to be recalled and corrected. CRM: recall the report from the audit, then return it to the auditor.',
+          : 'The CCO reviewed this published report and asks for it to be corrected. Auditor: open the audit and choose Start correction revision. The published report stays available until the revision is approved, checked by the CCO and published.',
     `Scores (1 to 5): statutory citations ${s.citation}, evidence clarity ${s.evidence}, wording of findings ${s.brief}` +
       (s.aiOverride == null ? '.' : `, AI overrides ${s.aiOverride}.`),
     result.note ? `Note: ${result.note}` : '',
@@ -281,7 +287,8 @@ export async function reportQaDetail(
             COALESCE(r.version_no, 1) AS "versionNo", r.report_number AS "reportNumber",
             r.executive_summary AS "executiveSummary", r.scope, r.methodology,
             r.findings, r.recommendations, r.published_date AS "publishedDate",
-            r.doc_score AS "docScore", r.obs_score AS "obsScore", r.blended_score AS "score",
+            r.doc_score AS "docScore", r.obs_score AS "obsScore",
+            COALESCE(r.blended_score, (SELECT p.assessment_score FROM audit_report_publications p WHERE p.report_id = r.id), a.score) AS "score",
             r.selected_observation_ids AS "selectedObservationIds",
             a.client_id AS "clientId", a.audit_code AS "auditCode"
        FROM audit_reports r

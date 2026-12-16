@@ -304,12 +304,15 @@
               </div>
             }
 
+            @if (item.approvalBlockedReason; as reason) {
+              <p class="approval-note">{{ reason }}.@if (item.status !== 'APPROVED') { <a routerLink="/crm/returns" [queryParams]="{ filingId: item.id }">Open filing</a> }</p>
+            }
             <div class="actions-block">
               <ui-button
                 variant="primary"
                 size="sm"
                 (clicked)="approve(item)"
-                [disabled]="actionBusy || item.status === 'APPROVED'"
+                [disabled]="actionBusy || !!item.approvalBlockedReason"
                icon="check-circle" [iconOnly]="true" label="Approve">
                 Approve
               </ui-button>
@@ -325,12 +328,12 @@
                 variant="danger"
                 size="sm"
                 (clicked)="reject(item)"
-                [disabled]="actionBusy || item.status === 'REJECTED'"
+                [disabled]="actionBusy || item.canReject === false"
                icon="x-circle" [iconOnly]="true" label="Reject">
                 Reject
               </ui-button>
               @if (item.evidenceUrl) {
-                <a [href]="item.evidenceUrl" target="_blank" class="compact-action evidence-link" title="Open Evidence" aria-label="Open Evidence" data-action-label="Open Evidence" data-action-icon="eye"><ui-icon name="eye" [size]="20" /></a>
+                <button type="button" (click)="openFile(item.evidenceUrl)" class="compact-action evidence-link" title="Open Evidence" aria-label="Open Evidence" data-action-label="Open Evidence" data-action-icon="eye"><ui-icon name="eye" [size]="20" /></button>
               }
             </div>
 
