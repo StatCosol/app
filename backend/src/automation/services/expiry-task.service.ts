@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
+import { REGISTRATION_EXPIRY_SOURCE } from '../registration-expiry.sql';
 
 @Injectable()
 export class ExpiryTaskService {
@@ -14,10 +15,11 @@ export class ExpiryTaskService {
   ): Promise<any[]> {
     let sql = `
       SELECT ret.*, b.branchname AS branch_name, c.client_name AS client_name
-      FROM registration_expiry_tasks ret
+      FROM ${REGISTRATION_EXPIRY_SOURCE} ret
       JOIN client_branches b ON b.id = ret.branch_id
       JOIN clients c ON c.id = ret.client_id
-      JOIN client_assignments cac ON cac.client_id = ret.client_id AND cac.crm_user_id = $1
+      JOIN client_assignments_current cac ON cac.client_id = ret.client_id
+        AND cac.assignment_type = 'CRM' AND cac.assigned_to_user_id = $1
       WHERE 1=1
     `;
     const params: unknown[] = [crmUserId];
@@ -28,7 +30,7 @@ export class ExpiryTaskService {
       params.push(filters.status);
     }
     if (filters?.daysThreshold) {
-      sql += ` AND ret.expiry_date <= NOW() + INTERVAL '1 day' * $${idx++}`;
+      sql += ` AND ret.days_before_expiry <= $${idx++}`;
       params.push(filters.daysThreshold);
     }
 
@@ -43,7 +45,7 @@ export class ExpiryTaskService {
     if (!branchIds.length) return [];
     return this.dataSource.query(
       `SELECT ret.*, b.branchname AS branch_name
-       FROM registration_expiry_tasks ret
+       FROM ${REGISTRATION_EXPIRY_SOURCE} ret
        JOIN client_branches b ON b.id = ret.branch_id
        WHERE ret.branch_id = ANY($1)
        ORDER BY ret.expiry_date ASC`,
@@ -57,7 +59,7 @@ export class ExpiryTaskService {
   async listForClient(clientId: string): Promise<any[]> {
     return this.dataSource.query(
       `SELECT ret.*, b.branchname AS branch_name
-       FROM registration_expiry_tasks ret
+       FROM ${REGISTRATION_EXPIRY_SOURCE} ret
        JOIN client_branches b ON b.id = ret.branch_id
        WHERE ret.client_id = $1
        ORDER BY ret.expiry_date ASC`,
@@ -89,12 +91,12 @@ export class ExpiryTaskService {
           whereClause += ' AND 1 = 0';
         } else {
           params.push(branchIds);
-          whereClause += ` AND ret.branch_id = ANY(${params.length})`;
+          whereClause += ` AND ret.branch_id = ANY($${params.length}::uuid[])`;
         }
       }
     } else if (crmUserId) {
       whereClause =
-        'WHERE EXISTS (SELECT 1 FROM client_assignments cac WHERE cac.client_id = ret.client_id AND cac.crm_user_id = $1)';
+        "WHERE EXISTS (SELECT 1 FROM client_assignments_current cac WHERE cac.client_id = ret.client_id AND cac.assignment_type = 'CRM' AND cac.assigned_to_user_id = $1)";
       params.push(crmUserId);
     }
 
@@ -105,9 +107,9 @@ export class ExpiryTaskService {
          COUNT(*) FILTER (WHERE ret.status = 'IN_PROGRESS')::int AS in_progress,
          COUNT(*) FILTER (WHERE ret.status = 'COMPLETED')::int AS completed,
          COUNT(*) FILTER (WHERE ret.status = 'OVERDUE')::int AS overdue,
-         COUNT(*) FILTER (WHERE ret.expiry_date <= NOW() + INTERVAL '7 days' AND ret.status NOT IN ('COMPLETED','CANCELLED'))::int AS expiring_7d,
-         COUNT(*) FILTER (WHERE ret.expiry_date <= NOW() + INTERVAL '30 days' AND ret.status NOT IN ('COMPLETED','CANCELLED'))::int AS expiring_30d
-       FROM registration_expiry_tasks ret
+         COUNT(*) FILTER (WHERE ret.days_before_expiry BETWEEN 0 AND 7 AND ret.status NOT IN ('COMPLETED','CANCELLED'))::int AS expiring_7d,
+         COUNT(*) FILTER (WHERE ret.days_before_expiry BETWEEN 0 AND 30 AND ret.status NOT IN ('COMPLETED','CANCELLED'))::int AS expiring_30d
+       FROM ${REGISTRATION_EXPIRY_SOURCE} ret
        ${whereClause}`,
       params,
     );

@@ -5,6 +5,7 @@ const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { Client } = require('pg');
 require('ts-node/register/transpile-only');
+const { TaskCenterService } = require('../src/task-center/task-center.service');
 const {
   StatutoryAuditEntryService,
 } = require('../src/audits/statutory-audit-entry.service');
@@ -26,9 +27,10 @@ async function main() {
     await db.query(`SET search_path TO ${schema},public`);
     // Parent fixtures isolate this feature from unrelated application migrations.
     await db.query(`CREATE TABLE roles(id uuid PRIMARY KEY, code text NOT NULL);
-      CREATE TABLE users(id uuid PRIMARY KEY, role_id uuid REFERENCES roles(id), client_id uuid, is_active boolean DEFAULT true, deleted_at timestamptz, created_at timestamptz DEFAULT now());
-      CREATE TABLE user_branches(user_id uuid REFERENCES users(id), branch_id uuid);
-      CREATE TABLE audits(id uuid PRIMARY KEY, client_id uuid, branch_id uuid, assigned_auditor_id uuid, contractor_user_id uuid, audit_type text DEFAULT 'FACTORY', status text DEFAULT 'PLANNED', score numeric, score_calculated_at timestamptz, submitted_at timestamptz, final_remark text);
+      CREATE TABLE users(id uuid PRIMARY KEY, role_id uuid REFERENCES roles(id), client_id uuid, user_type varchar(20), is_active boolean DEFAULT true, deleted_at timestamptz, created_at timestamptz DEFAULT now());
+      CREATE TABLE user_branches(user_id uuid REFERENCES users(id), branch_id uuid NOT NULL);
+      CREATE TABLE audits(id uuid PRIMARY KEY, client_id uuid, branch_id uuid, assigned_auditor_id uuid, contractor_user_id uuid, audit_type text DEFAULT 'FACTORY', status text DEFAULT 'PLANNED', score numeric, score_calculated_at timestamptz, submitted_at timestamptz, final_remark text, notes text, audit_code text);
+      CREATE TABLE system_tasks(contractor_id uuid,id uuid PRIMARY KEY DEFAULT gen_random_uuid(),task_type text,module text,title text,description text,reference_id uuid,reference_type text,priority text,assigned_role text,assigned_user_id uuid,client_id uuid,branch_id uuid,due_date date,status text,closed_at timestamptz,created_at timestamp,updated_at timestamp);
       CREATE TABLE audit_reports(id uuid PRIMARY KEY, audit_id uuid REFERENCES audits(id), status text, held_at timestamptz, updated_at timestamptz DEFAULT now());
       CREATE TABLE audit_checklist_items(audit_id uuid REFERENCES audits(id),status text, automated_remarks text,automation_reviewed boolean DEFAULT false);
       CREATE TABLE audit_non_compliances(id uuid DEFAULT gen_random_uuid() PRIMARY KEY, audit_id uuid REFERENCES audits(id), document_name varchar(512), remark text, requested_to_role text, requested_to_user_id uuid, status text, published_at timestamptz, closed_at timestamptz, due_date date, vendor_window_until date, updated_at timestamptz);
@@ -169,9 +171,10 @@ async function main() {
     const first = category.items[0];
     for (const mode of ['PHYSICAL', 'ONLINE']) {
       const id = randomUUID();
+      const branchId = randomUUID();
       await db.query(
-        'INSERT INTO audits(id,client_id,assigned_auditor_id) VALUES($1,$2,$3)',
-        [id, auditee.clientId, auditor.userId],
+        'INSERT INTO audits(id,client_id,assigned_auditor_id,branch_id) VALUES($1,$2,$3,$4)',
+        [id, auditee.clientId, auditor.userId, branchId],
       );
       await service.configure(auditor, id, {
         unitType: 'FACTORY',
@@ -328,6 +331,56 @@ async function main() {
         const again = await service.submit(auditor, id);
         assert.deepEqual([again.status, again.score], ['SUBMITTED', 0]);
         assert.equal(await finding(), 'ACCEPTED', 'a corrected, unchanged finding stays corrected');
+        // A Non-complied workspace point raises no statutory finding, so the branch
+        // is told by one task, which closes when the point is settled.
+        const pointTasks = async () => (await db.query("SELECT status,assigned_role,assigned_user_id FROM system_tasks WHERE reference_type='AUDIT_CHECKPOINTS' AND reference_id=$1", [id])).rows;
+        assert.deepEqual(await pointTasks(), []);
+        await db.query("UPDATE audit_checklist_items SET status='NON_COMPLIED' WHERE audit_id=$1", [id]);
+        for (let i = 0; i < 2; i++) {
+          await reopen();
+          assert.equal((await service.submit(auditor, id)).status, 'CORRECTION_PENDING');
+        }
+        const [pointTask, ...extra] = await pointTasks();
+        // No user is mapped to this branch yet, so a company user stands in and the
+        // task must be in the company queue, the only one that user can see.
+        assert.deepEqual([pointTask.status, pointTask.assigned_role, extra.length], ['OPEN', 'CLIENT', 0]);
+        assert.equal(pointTask.assigned_user_id, auditee.userId);
+        const work = new TaskCenterService(ds);
+        const visible = async (scope) => {
+          const rows = await work.getMyItems({
+            clientId: auditee.clientId,
+            status: 'OPEN',
+            ...scope,
+          });
+          return rows.filter((t) =>
+            t.reference_type === 'AUDIT_CHECKPOINTS' && t.reference_id === id
+          ).length;
+        };
+        const company = { role: 'CLIENT', userId: auditee.userId };
+        assert.equal(await visible(company), 1);
+        assert.equal(await visible({ ...company, userId: randomUUID() }), 0);
+        assert.equal(await visible({ ...company, clientId: randomUUID() }), 0);
+        assert.equal(await visible({ ...company, role: 'BRANCH' }), 0);
+
+        // A separate mapped user must take priority over the company fallback.
+        const branch = { role: 'BRANCH', userId: randomUUID(), branchIds: [branchId] };
+        await db.query('INSERT INTO users(id, role_id, client_id) VALUES($1,$2,$3)',
+          [branch.userId, clientRoleId, auditee.clientId]);
+        await db.query('INSERT INTO user_branches VALUES($1,$2)', [branch.userId, branchId]);
+        await db.query("DELETE FROM system_tasks WHERE reference_type='AUDIT_CHECKPOINTS' AND reference_id=$1", [id]);
+        await reopen();
+        assert.equal((await service.submit(auditor, id)).status, 'CORRECTION_PENDING');
+        assert.deepEqual((await pointTasks()).map((t) => t.assigned_role), ['BRANCH']);
+        assert.equal(await visible(branch), 1);
+        assert.equal(await visible(company), 0);
+        assert.equal(await visible({ ...branch, branchIds: [randomUUID()] }), 0);
+        assert.equal(await visible({ ...branch, userId: randomUUID() }), 0);
+        assert.equal(await visible({ ...branch, role: 'CLIENT' }), 0);
+        await db.query("UPDATE audit_checklist_items SET status='COMPLIED' WHERE audit_id=$1", [id]);
+        await reopen();
+        assert.equal((await service.submit(auditor, id)).status, 'SUBMITTED');
+        assert.deepEqual((await pointTasks()).map((t) => t.status), ['CLOSED']);
+        assert.equal(await visible(branch), 0);
         await reopen();
         const saved = (await service.read(auditor, id)).answers.find((a) => a.item_id === first.id);
         await service.save(auditor, id, first.id, { answer: 'Unsigned again', status: 'NON_COMPLIED', remarks: 'Signature missing on the new copy', version: saved.version });

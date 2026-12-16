@@ -7,6 +7,7 @@ import {
   BadRequestException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -147,8 +148,20 @@ const STATE_COMBINED_RETURN_SEEDS: ReturnMasterSeed[] = [
   },
 ];
 
+/** Also true for documents the daily check had marked OVERDUE after their review. */
+function isReturnedForCorrection(doc: ComplianceDocumentEntity): boolean {
+  const status = doc.status as ComplianceDocStatus;
+  return (
+    status === ComplianceDocStatus.REUPLOAD_REQUIRED ||
+    (status === ComplianceDocStatus.OVERDUE &&
+      !!doc.reviewedAt &&
+      !!doc.uploadedFileUrl)
+  );
+}
+
 @Injectable()
 export class BranchComplianceService {
+  private readonly logger = new Logger(BranchComplianceService.name);
   private readonly allowedMimeTypes = new Set([
     'application/pdf',
     'image/png',
@@ -733,12 +746,12 @@ export class BranchComplianceService {
       existing.version = existing.version + 1;
       existing.remarks = null;
       existing.uploaderRemarks = dto.remarks || null;
+      const wasReturned = isReturnedForCorrection(existing);
       existing.reviewedByUserId = null;
       existing.reviewedAt = null;
       existing.dueDate = dueDate;
 
-      const existingStatus = existing.status as ComplianceDocStatus;
-      if (existingStatus === ComplianceDocStatus.REUPLOAD_REQUIRED) {
+      if (wasReturned) {
         existing.status = ComplianceDocStatus.RESUBMITTED;
       } else {
         existing.status = ComplianceDocStatus.SUBMITTED;
@@ -886,6 +899,7 @@ export class BranchComplianceService {
       existing.version = existing.version + 1;
       existing.remarks = null;
       existing.uploaderRemarks = dto.remarks || null;
+      const wasReturned = isReturnedForCorrection(existing);
       existing.reviewedByUserId = null;
       existing.reviewedAt = null;
       existing.dueDate = dueDate;
@@ -894,8 +908,7 @@ export class BranchComplianceService {
       existing.actingOnBehalf = true;
       existing.originalOwnerRole = 'BRANCH';
 
-      const existingStatus = existing.status as ComplianceDocStatus;
-      if (existingStatus === ComplianceDocStatus.REUPLOAD_REQUIRED) {
+      if (wasReturned) {
         existing.status = ComplianceDocStatus.RESUBMITTED;
       } else {
         existing.status = ComplianceDocStatus.SUBMITTED;
@@ -1149,7 +1162,7 @@ export class BranchComplianceService {
       const rows = await this.dataSource.query(
         `SELECT u.email AS email, b.branchname AS branch_name
            FROM users u
-           LEFT JOIN branches b ON b.id = $2::uuid
+           LEFT JOIN client_branches b ON b.id = $2::uuid
           WHERE u.id = $1::uuid AND u.deleted_at IS NULL
           LIMIT 1`,
         [doc.uploadedByUserId, doc.branchId],
@@ -1174,8 +1187,9 @@ export class BranchComplianceService {
         correctionRequired: remarks ?? null,
         dueDate: doc.dueDate ? String(doc.dueDate) : null,
       });
-    } catch {
-      // swallow — mail must never break the review tx
+    } catch (e: any) {
+      // Mail must never break the review, but a failure must be visible.
+      this.logger.warn(`Correction email not sent: ${e?.message || e}`);
     }
   }
 
@@ -1493,7 +1507,9 @@ export class BranchComplianceService {
     const result = await this.dataSource.query(
       `UPDATE compliance_documents
        SET status = 'OVERDUE', updated_at = NOW()
-       WHERE status IN ('NOT_UPLOADED', 'REUPLOAD_REQUIRED')
+       -- A returned document stays REUPLOAD_REQUIRED: the reviewer's request and
+       -- the resubmission it leads to matter more than the passed date.
+       WHERE status = 'NOT_UPLOADED'
          AND COALESCE(uploaded_file_name, '') !~* '^TEST([ _-]|$)'
          AND due_date IS NOT NULL
          AND due_date < $1`,

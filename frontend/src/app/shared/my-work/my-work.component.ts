@@ -219,6 +219,10 @@ export class MyWorkComponent implements OnInit, OnDestroy {
       return 'The date for this correction has passed and no corrected document has been accepted. Open the audit\'s corrections to follow up.';
     if (item.reference_type === 'NOTIFICATION_THREAD')
       return 'This query is assigned to you and the last message is not yours. Open Notifications to read it and reply.';
+    if (item.reference_type === 'AUDIT_CHECKPOINTS')
+      return this.portal === 'auditor'
+        ? 'New evidence was uploaded for points you marked Non-complied. Open the checklist, check it and record your decision.'
+        : 'Open the audit evidence page, read the remarks on each Non-complied point and upload the corrected evidence.';
     if (item.status === 'AWAITING_REUPLOAD')
       return 'Read the reviewer remarks in the source record, correct the evidence and resubmit for review.';
     if (item.status === 'REUPLOADED')
@@ -235,19 +239,25 @@ export class MyWorkComponent implements OnInit, OnDestroy {
       if (item.reference_type === 'AUDIT') return 'Open audit';
       if (['AUDIT_OVERDUE_NC', 'AUDIT_NON_COMPLIANCE'].includes(item.reference_type || '')) return 'Open corrections';
     }
+    if (item.reference_type === 'AUDIT_CHECKPOINTS') return this.portal === 'auditor' ? 'Open checklist' : 'Open audit evidence';
     if (item.reference_type === 'NOTIFICATION_THREAD') return 'Open Notifications';
     return 'Open work area';
   }
-  workContext(item: WorkItem): { tab?: string; clientId?: string | null; branchId?: string | null; filingId?: string | null } {
+  workContext(item: WorkItem): { tab?: string; auditId?: string | null; clientId?: string | null; branchId?: string | null; filingId?: string | null } {
     if (this.portal === 'auditor' && item.audit_id) {
       if (item.reference_type === 'AUDIT') return {};
       if (['AUDIT_OVERDUE_NC', 'AUDIT_NON_COMPLIANCE'].includes(item.reference_type || '')) return { tab: 'corrected' };
     }
+    if (item.reference_type === 'AUDIT_CHECKPOINTS') return this.portal === 'auditor' ? { tab: 'checklist' } : { auditId: item.audit_id };
     if (item.reference_type === 'NOTIFICATION_THREAD') return {};
     return { clientId: item.client_id, branchId: item.branch_id,
       filingId: ['COMPLIANCE_RETURN', 'RENEWAL_FILING'].includes(item.reference_type || '') ? item.reference_id : null };
   }
   workArea(item: WorkItem): string | null {
+    if (item.reference_type === 'AUDIT_CHECKPOINTS' && item.audit_id) {
+      if (this.portal === 'auditor') return `/auditor/audits/${item.audit_id}/workspace`;
+      if (['branch', 'client'].includes(this.portal)) return `/${this.portal}/audits`;
+    }
     if (this.portal === 'auditor') {
       if (['AUDIT', 'AUDIT_OVERDUE_NC'].includes(item.reference_type || '') && item.audit_id) return `/auditor/audits/${item.audit_id}/workspace`;
       if (item.reference_type === 'NOTIFICATION_THREAD') return '/auditor/notifications';

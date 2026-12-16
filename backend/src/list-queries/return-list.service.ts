@@ -56,6 +56,23 @@ export class ReturnListService {
     user: ReqUser,
     q: ScopedListQueryDto,
   ): Promise<Page<Record<string, unknown>>> {
+    const page = await paginate(await this.listQuery(user, q), q.page, q.limit);
+    return {
+      ...page,
+      items: page.items.map((row) => this.toDueItemRow(row)),
+    };
+  }
+
+  /** Every matching row: a download must not stop at one screen page. */
+  async exportRows(
+    user: ReqUser,
+    q: ScopedListQueryDto,
+  ): Promise<Record<string, unknown>[]> {
+    const rows = await (await this.listQuery(user, q)).getMany();
+    return rows.map((row) => this.toDueItemRow(row));
+  }
+
+  private async listQuery(user: ReqUser, q: ScopedListQueryDto) {
     const scopeResult = await this.scope.getScope(user);
     const qb = this.ds
       .getRepository(ComplianceReturnEntity)
@@ -85,12 +102,7 @@ export class ReturnListService {
 
     applySearch(qb, q.q, this.searchFields);
     applySort(qb, q.sort, q.order, this.sortConfig);
-    const page = await paginate(qb, q.page, q.limit);
-
-    return {
-      ...page,
-      items: page.items.map((row) => this.toDueItemRow(row)),
-    };
+    return qb;
   }
 
   async kpis(user: ReqUser, q: ScopedListQueryDto): Promise<DueKpis> {
@@ -196,7 +208,10 @@ export class ReturnListService {
       title: row.returnType,
       period,
       dueDate: row.dueDate,
+      filedDate: row.filedDate,
       status,
+      approvalBlockedReason: this.approvalBlockedReason(row),
+      canReject: ['IN_PROGRESS', 'SUBMITTED'].includes(row.status),
       assigneeRole: row.crmOwner ? 'CRM' : 'BRANCH',
       evidenceUrl: row.ackFilePath || row.challanFilePath || null,
       remarks: row.crmLastNote || null,
@@ -212,6 +227,17 @@ export class ReturnListService {
             ? String(row.crmLastReminderAt)
             : null,
     };
+  }
+
+  /** Same conditions ReturnsService checks when a CRM approves. */
+  private approvalBlockedReason(row: ComplianceReturnEntity): string | null {
+    if (row.status === 'APPROVED') return 'Already approved';
+    if (row.status !== 'SUBMITTED')
+      return 'Only a submitted filing can be approved';
+    if (!row.ackFilePath) return 'Upload the acknowledgement before approving';
+    if (!row.ackNumber)
+      return 'Enter the acknowledgement number before approving';
+    return null;
   }
 
   private inferCategory(

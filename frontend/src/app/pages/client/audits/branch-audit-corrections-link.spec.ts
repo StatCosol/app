@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
-import { provideRouter } from '@angular/router';
+import { ActivatedRoute, provideRouter } from '@angular/router';
 import { of } from 'rxjs';
 import { ClientAuditsComponent } from './client-audits.component';
 import { ClientAuditsService } from '../../../core/client-audits.service';
@@ -36,5 +36,21 @@ describe('Corrections link on the BranchDesk audit list', () => {
 
   it('is not offered in LegitX, where corrections are not uploaded', async () => {
     expect(await links('/client/audits')).toEqual([]);
+  });
+});
+
+describe('Audit list opened from a task', () => {
+  it('goes straight to the evidence page of that audit', () => {
+    TestBed.overrideComponent(ClientAuditsComponent, { set: { template: '', imports: [] } });
+    TestBed.configureTestingModule({
+      imports: [ClientAuditsComponent],
+      providers: [
+        { provide: ClientAuditsService, useValue: { list: () => of([]) } },
+        { provide: ActivatedRoute, useValue: { snapshot: { queryParamMap: new Map([['auditId', 'a1']]) } } },
+      ],
+    });
+    const fixture = TestBed.createComponent(ClientAuditsComponent);
+    fixture.detectChanges();
+    expect(fixture.componentInstance.selectedAudit).toEqual({ id: 'a1' });
   });
 });

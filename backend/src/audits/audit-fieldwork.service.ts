@@ -1,3 +1,4 @@
+import { syncCheckpointTask } from './audit-checkpoint-task';
 import { resolveStoredUploadPath } from '../common/stored-upload-path';
 import { AuditDocumentReviewService } from './audit-document-review.service';
 import {
@@ -297,6 +298,7 @@ export class AuditFieldworkService {
           `UPDATE audit_checklist_items SET status='UPLOADED',evidence_revision=$2,reviewed_by=NULL,reviewed_at=NULL,automation_reviewed=FALSE,updated_at=now() WHERE id=$1`,
           [itemId, revision],
         );
+        await syncCheckpointTask(db, id);
         return e;
       });
     } catch (error) {
@@ -443,6 +445,7 @@ export class AuditFieldworkService {
             user.userId || user.id,
           ],
         );
+        await syncCheckpointTask(db, id);
         return { saved: true };
       });
     } catch (error) {
