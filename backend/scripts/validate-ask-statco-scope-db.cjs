@@ -25,7 +25,9 @@ async function main() {
       CREATE TABLE clients(id uuid PRIMARY KEY, client_name text);
       CREATE TABLE client_branches(id uuid PRIMARY KEY, clientid uuid, branchname text, isdeleted boolean DEFAULT false);
       CREATE TABLE user_branches(user_id uuid, branch_id uuid);
-      CREATE TABLE system_tasks(id uuid DEFAULT gen_random_uuid(), module text, title text, priority text, assigned_role text, assigned_user_id uuid, client_id uuid, branch_id uuid, contractor_id uuid, due_date date, status text, created_at timestamptz DEFAULT now());
+      CREATE TABLE compliance_returns(id uuid PRIMARY KEY, client_id uuid, branch_id uuid, return_type text, is_deleted boolean DEFAULT false);
+    CREATE TABLE compliance_return_master(return_code text PRIMARY KEY, category text, return_name text);
+    CREATE TABLE system_tasks(id uuid DEFAULT gen_random_uuid(), reference_type text, reference_id uuid, module text, title text, priority text, assigned_role text, assigned_user_id uuid, client_id uuid, branch_id uuid, contractor_id uuid, due_date date, status text, created_at timestamptz DEFAULT now());
       CREATE TABLE compliance_tasks(id serial, client_id uuid, branch_id uuid, title text, status text, due_date date);
       CREATE TABLE branch_registrations(id uuid DEFAULT gen_random_uuid(), client_id uuid, branch_id uuid, type text, registration_number text, authority text, status text, expiry_date date);
       CREATE TABLE branch_documents(id uuid DEFAULT gen_random_uuid(), client_id uuid, branch_id uuid, category text, doc_type text, file_name text, status text, period_year int, period_month int, created_at timestamptz DEFAULT now());

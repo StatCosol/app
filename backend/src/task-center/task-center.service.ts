@@ -1,3 +1,4 @@
+import { currentFilingTaskSql } from '../returns/filing-task-owner';
 import { WorkQueryDto } from './work-query.dto';
 import { actualAuditSql } from '../common/actual-records';
 import { BadRequestException, Injectable } from '@nestjs/common';
@@ -156,6 +157,7 @@ export class TaskCenterService {
   }
   private itemsQuery(params: Parameters<TaskCenterService['getMyItems']>[0]) {
     const where: string[] = [
+      currentFilingTaskSql,
       params.assignedRoles !== undefined
         ? 't.assigned_role = ANY($1::text[])'
         : 't.assigned_role = $1',

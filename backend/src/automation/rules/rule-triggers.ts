@@ -1,4 +1,8 @@
 import {
+  currentFilingTaskSql,
+  isRegisterSql,
+} from '../../returns/filing-task-owner';
+import {
   actualAuditNcDocumentSql,
   actualAuditSql,
   actualContractorDocumentSql,
@@ -63,6 +67,7 @@ export const TRIGGER_SQL: Record<RuleTrigger['type'], string> = {
     SELECT ${COLS(`'return:' || cr.id || ':' || cr.due_date`, `'RETURN'`, 'cr.id', 'cr.client_id', 'cr.branch_id', 'NULL', 'cr.law_type', 'cr.return_type', 'NULL', `cr.return_type || COALESCE(' ' || cr.period_label, '')`, 'cr.due_date', 'NULL', 'NULL')}
     FROM compliance_returns cr
     WHERE cr.status IN ('PENDING','IN_PROGRESS') AND cr.is_deleted = false
+      AND NOT ${isRegisterSql('cr.return_type')}
       AND cr.due_date BETWEEN $1::date AND $1::date + $2::int
     UNION ALL
     SELECT ${COLS(`'compliance-task:' || ct.id || ':' || ct.due_date`, `'COMPLIANCE_TASK'`, 'ct.id', 'ct.client_id', 'ct.branch_id', 'NULL', 'ct.frequency', 'ct.title', 'NULL', 'ct.title', 'ct.due_date', 'ct.assigned_to_user_id', 'NULL')}
@@ -73,6 +78,7 @@ export const TRIGGER_SQL: Record<RuleTrigger['type'], string> = {
     SELECT ${COLS(`'return:' || cr.id || ':' || cr.due_date`, `'RETURN'`, 'cr.id', 'cr.client_id', 'cr.branch_id', 'NULL', 'cr.law_type', 'cr.return_type', 'NULL', `cr.return_type || COALESCE(' ' || cr.period_label, '')`, 'cr.due_date', 'NULL', 'NULL')}
     FROM compliance_returns cr
     WHERE cr.status IN ('PENDING','IN_PROGRESS') AND cr.is_deleted = false
+      AND NOT ${isRegisterSql('cr.return_type')}
       AND cr.due_date < $1::date AND cr.due_date <= $1::date - $2::int
     UNION ALL
     SELECT ${COLS(`'compliance-task:' || ct.id || ':' || ct.due_date`, `'COMPLIANCE_TASK'`, 'ct.id', 'ct.client_id', 'ct.branch_id', 'NULL', 'ct.frequency', 'ct.title', 'NULL', 'ct.title', 'ct.due_date', 'ct.assigned_to_user_id', 'NULL')}
@@ -104,6 +110,7 @@ export const TRIGGER_SQL: Record<RuleTrigger['type'], string> = {
     WHERE t.status IN ('OPEN','IN_PROGRESS','AWAITING_REUPLOAD')
       AND t.client_id IS NOT NULL
       AND t.reference_type IS DISTINCT FROM 'AUTOMATION_RULE'
+      AND ${currentFilingTaskSql}
       AND t.due_date < $1::date AND t.due_date <= $1::date - $2::int`,
 
   PAYROLL_NOT_RELEASED: `

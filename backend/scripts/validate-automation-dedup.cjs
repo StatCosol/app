@@ -36,6 +36,9 @@ const {
 const {
   TaskEngineService,
 } = require('../dist/src/automation/services/task-engine.service');
+const {
+  ComplianceReturnMasterEntity,
+} = require('../dist/src/branch-compliance/entities/compliance-return-master.entity');
 const connection = {
   host: '127.0.0.1',
   port: Number(process.env.AUTOMATION_TEST_PORT || 55439),
@@ -70,6 +73,7 @@ async function main() {
       NotificationMessageEntity,
       ComplianceNotificationCenterEntity,
       ComplianceReturnEntity,
+      ComplianceReturnMasterEntity,
       BranchRegistrationEntity,
       ContractorDocumentEntity,
       BranchDocumentEntity,

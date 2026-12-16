@@ -55,6 +55,8 @@ async function main(){
   const tasks=await status.getTasks({...scope,status:'OVERDUE',limit:1,offset:1});
   assert.equal(tasks.length,1);assert.equal(tasks[0].taskId,2);
   const all=await status.getTasks({...scope,status:'OVERDUE',limit:10});assert.equal(all.length,2);
+  await db.query(`CREATE TABLE compliance_returns(id uuid PRIMARY KEY, client_id uuid, branch_id uuid, return_type text, is_deleted boolean DEFAULT false);
+    CREATE TABLE compliance_return_master(return_code text PRIMARY KEY, category text, return_name text);`);
   await db.query('CREATE TABLE system_tasks(id uuid,module text,title text,description text,reference_id uuid,reference_type text,priority text,assigned_role text,assigned_user_id uuid,client_id uuid,branch_id uuid,contractor_id uuid,due_date date,status text,created_at timestamptz DEFAULT now())');
   await db.query("INSERT INTO system_tasks(id,title,priority,assigned_role,client_id,branch_id,status) VALUES($1,'One','HIGH','BRANCH',$5,$6,'OPEN'),($2,'Two','HIGH','BRANCH',$5,$7,'OPEN'),($3,'Unassigned','HIGH','BRANCH',$5,$8,'OPEN'),($4,'Foreign','HIGH','BRANCH',$9,$10,'OPEN')",[id(51),id(52),id(53),id(54),id(10),id(1),id(2),id(4),id(20),id(3)]);
   await db.query('CREATE TABLE audit_non_compliances(id uuid PRIMARY KEY,audit_id uuid,document_name text)');
