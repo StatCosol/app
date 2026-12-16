@@ -1305,7 +1305,7 @@ svg {
     .role-fab-payroll,
     .role-fab-sales
   ) {
-    right: calc(1.5rem + env(safe-area-inset-right)) !important;
+    left: calc(1.5rem + env(safe-area-inset-left)) !important; right: auto !important;
     bottom: calc(1.5rem + env(safe-area-inset-bottom)) !important;
   }
 }
