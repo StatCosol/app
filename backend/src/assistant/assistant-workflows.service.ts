@@ -17,6 +17,7 @@ import { HelpdeskAction, HelpdeskCreateAction } from './helpdesk-actions';
 import { HelpdeskService } from '../helpdesk/helpdesk.service';
 import { PreferenceAction, readPreferences } from './preference-action';
 import { AuditReviewAction, AdminItemAction } from './governance-actions';
+import { NotificationsService } from '../notifications/notifications.service';
 import { PayrollDraftAction } from './payroll-draft-action';
 import { PayrollDecisionAction } from './payroll-decision-action';
 import { PayrollApprovalService } from '../payroll/payroll-approval.service';
@@ -49,6 +50,7 @@ export class AssistantWorkflowsService {
     @Optional() entitlements?: ServiceEntitlementsService,
     @Optional()
     private readonly contractorAttendance?: ContractorComputationService,
+    @Optional() notifications?: NotificationsService,
   ) {
     // Without the entitlement service the module cannot be confirmed: refuse.
     const employeeCompliance = (clientId: string) =>
@@ -61,7 +63,7 @@ export class AssistantWorkflowsService {
     const adapters = [
       new InvoicePaymentAction(payments),
       new PreferenceAction(),
-      new AuditReviewAction(),
+      new AuditReviewAction(notifications),
       new AdminItemAction(),
       new ComplianceAction(),
       new LeaveDecisionAction(employeeCompliance),

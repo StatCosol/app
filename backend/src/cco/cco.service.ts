@@ -1,3 +1,4 @@
+import { ccoAuditWork } from '../audits/audit-report-qa';
 import {
   Injectable,
   NotFoundException,
@@ -432,7 +433,10 @@ export class CcoService {
       [ccoId],
     );
 
+    const auditWork = await ccoAuditWork(this.dataSource, ccoId);
+
     return {
+      ...auditWork,
       pendingApprovals,
       totalCrms,
       overdueTasks,

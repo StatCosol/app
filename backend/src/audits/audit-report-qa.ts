@@ -133,6 +133,29 @@ export function reportQaQueue(
   );
 }
 
+/** What waits for this CCO's decision, counted as their two audit pages list it. */
+export async function ccoAuditWork(db: Db, ccoUserId: string) {
+  const clients = await db.query(
+    `SELECT c.id FROM clients c JOIN users crm ON crm.id = c.assigned_crm_id
+      WHERE crm.owner_cco_id = $1 AND crm.deleted_at IS NULL
+        AND (c.is_deleted = false OR c.is_deleted IS NULL)`,
+    [ccoUserId],
+  );
+  const ids = clients.map((c: { id: string }) => c.id);
+  if (!ids.length) return { reportsToReview: 0, auditActionRequests: 0 };
+  const queue = await reportQaQueue(db, ids);
+  const [requests] = await db.query(
+    `SELECT count(*)::int AS n FROM audit_action_requests
+      WHERE status = 'PENDING_CCO' AND client_id = ANY($1::uuid[])`,
+    [ids],
+  );
+  return {
+    reportsToReview: queue.filter((r: { reviewId: unknown }) => !r.reviewId)
+      .length as number,
+    auditActionRequests: (requests?.n ?? 0) as number,
+  };
+}
+
 const rating = (value: unknown, label: string): number => {
   if (
     !Number.isInteger(value) ||

@@ -393,7 +393,7 @@ async function main() {
           await ds.query('UPDATE audit_reports SET held_at=NOW() WHERE id=$1',[report.id]);
           return ds.transaction(fn);
         },
-      });
+      }, { notifyUser: async () => {} });
       await assert.rejects(
         action === 'approve'
           ? controller.approveAuditReport(report.id, crm)
@@ -430,6 +430,9 @@ async function main() {
       AuditOutputEngineService,
     } = require('../dist/src/automation/services/audit-output-engine.service');
     const {
+      NotificationsService,
+    } = require('../dist/src/notifications/notifications.service');
+    const {
       createGlobalValidationPipe,
     } = require('../dist/src/common/validators/global-validation-pipe');
     const facade = Object.assign(Object.create(AuditsService.prototype), {
@@ -448,6 +451,10 @@ async function main() {
         { provide: DataSource, useValue: ds },
         { provide: BranchAccessService, useValue: {} },
         { provide: AuditOutputEngineService, useValue: {} },
+        {
+          provide: NotificationsService,
+          useValue: { notifyUser: async () => {} },
+        },
         {
           provide: AssignmentsService,
           useValue: { isClientAssignedToAuditor: async () => true },
