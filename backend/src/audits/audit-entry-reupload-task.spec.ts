@@ -22,6 +22,7 @@ describe('Returned checklist documents in My Work', () => {
     clientId: 'c',
     branchId: 'b',
     contractorId: null,
+    uploadsOpen: true,
   };
 
   it('tells the contractor of a contractor audit', async () => {
@@ -49,6 +50,7 @@ describe('Returned checklist documents in My Work', () => {
   it.each([
     ['nothing is returned any more', audit, 0],
     ['the audit was submitted', { ...audit, status: 'CORRECTION_PENDING' }, 1],
+    ['uploads are closed', { ...audit, uploadsOpen: false }, 1],
     ['it is a test audit', { ...audit, notes: 'TEST ONLY' }, 1],
   ])('closes the task when %s', async (_name, row, open) => {
     const t = setup(row, open);

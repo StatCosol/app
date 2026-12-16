@@ -32,7 +32,8 @@ async function main() {
     CREATE TABLE audit_observation_categories(id uuid PRIMARY KEY,name text);
     CREATE TABLE audit_observations(id uuid PRIMARY KEY,audit_id uuid,category_id uuid,sequence_number int,observation text,clause text,risk text,status text,recommendation text,consequences text,compliance_requirements text,elaboration text,evidence_file_paths text,created_at timestamptz DEFAULT now());
     CREATE TABLE audit_checklist_items(id uuid PRIMARY KEY,audit_id uuid,item_label text,status text,remarks text,sort_order int,created_at timestamptz DEFAULT now());
-    CREATE TABLE audit_entry_sessions(audit_id uuid PRIMARY KEY,submitted_at timestamptz,updated_at timestamptz);
+    CREATE TABLE audit_entry_sessions(audit_id uuid PRIMARY KEY,submitted_at timestamptz,updated_at timestamptz,audit_mode text);
+    CREATE TABLE system_tasks(reference_type text,reference_id uuid,status text,closed_at timestamptz,updated_at timestamptz);
     CREATE TABLE audit_item_evidence(id uuid,item_id uuid,file_name text,uploaded_role text,revision int,description text,location text,created_at timestamptz);
     CREATE TABLE audit_entry_answers(audit_id uuid,item_id text,answer text,status text,remarks text);
     CREATE TABLE audit_entry_evidence(audit_id uuid,item_id text,filename text,captured_at timestamptz,latitude double precision,longitude double precision,accuracy_m integer);

@@ -1,3 +1,4 @@
+import { syncReuploadTask } from './audit-entry-reupload-task';
 import { operationalDate } from '../common/operational-date';
 import {
   BadRequestException,
@@ -441,6 +442,7 @@ export class AuditNcService {
       ) {
         audit.status = 'IN_PROGRESS';
         await auditRepo.save(audit);
+        await syncReuploadTask(manager, nc.auditId);
       }
       const event = decision === 'COMPLIED' ? 'NC_ACCEPTED' : 'NC_REJECTED';
       const jobId = await this.followUps.enqueue(manager, {

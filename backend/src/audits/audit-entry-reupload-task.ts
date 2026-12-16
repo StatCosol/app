@@ -8,8 +8,9 @@ export const REUPLOAD_TASK = 'AUDIT_ENTRY_REUPLOAD';
  * During an online audit the auditor can return a document uploaded against a
  * checklist point. One task per audit tells the contractor or branch; it closes
  * when every returned document is replaced, or when the audit leaves fieldwork
- * (after submission a point is corrected through its finding). Call inside the
- * transaction that changed the documents or the audit.
+ * (a point is then corrected through its finding). It opens again when the audit
+ * returns to fieldwork with a document still returned. Call inside the transaction
+ * that changed the documents or the audit's status.
  */
 export async function syncReuploadTask(
   em: EntityManager,
@@ -18,7 +19,10 @@ export async function syncReuploadTask(
   const [audit] = await em.query(
     `SELECT id, status::text AS status, notes, audit_code AS "auditCode",
             client_id AS "clientId", branch_id AS "branchId",
-            contractor_user_id AS "contractorId"
+            contractor_user_id AS "contractorId",
+            EXISTS(SELECT 1 FROM audit_entry_sessions s
+                    WHERE s.audit_id=audits.id AND s.audit_mode='ONLINE'
+                      AND (s.submitted_at IS NULL OR audits.submitted_at IS NULL)) AS "uploadsOpen"
        FROM audits WHERE id=$1 FOR UPDATE`,
     [auditId],
   );
@@ -32,6 +36,7 @@ export async function syncReuploadTask(
   );
   const waiting =
     ['PLANNED', 'IN_PROGRESS'].includes(audit.status) &&
+    audit.uploadsOpen &&
     !isTestAudit(audit) &&
     returned?.open > 0;
   if (!waiting) {
