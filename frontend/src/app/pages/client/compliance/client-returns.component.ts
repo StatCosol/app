@@ -201,7 +201,9 @@ export class ClientReturnsComponent implements OnDestroy {
     this.loading = true;
     this.returnsSvc
       // A task names one filing, which can belong to any year.
-      .listFilings(this.focusedFilingId ? { ...this.filters, periodYear: '', periodMonth: '' } : this.filters)
+      .listFilings(this.focusedFilingId
+        ? { filingId: this.focusedFilingId, branchId: this.filters.branchId }
+        : this.filters)
       .pipe(
         takeUntil(this.destroy$),
         finalize(() => {

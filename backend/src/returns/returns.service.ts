@@ -1,3 +1,4 @@
+import { isUUID } from 'class-validator';
 import { operationalDate } from '../common/operational-date';
 import {
   BadRequestException,
@@ -480,7 +481,10 @@ export class ReturnsService {
       user.userId,
       user.clientId,
     );
-    if (q?.periodYear) {
+    // Opening a task is a scoped read, even if the link carries an old filter.
+    const filingId = q?.filingId;
+    if (filingId !== undefined && !isUUID(filingId)) return [];
+    if (!filingId && q?.periodYear) {
       // "All branches" for a branch user is the few branches they work for.
       const branchIds = q.branchId
         ? allowed === 'ALL' || allowed.includes(q.branchId)
@@ -502,10 +506,15 @@ export class ReturnsService {
       .createQueryBuilder('r')
       .leftJoinAndSelect('r.client', 'client')
       .leftJoinAndSelect('r.branch', 'branch')
-      .where('r.clientId = :clientId', { clientId: user.clientId });
+      .where('r.clientId = :ownerClientId', { ownerClientId: user.clientId });
 
     await this.applyBranchScope(qb, user);
-    this.applyFilters(qb, q);
+    if (filingId) {
+      qb.andWhere('r.id = :filingId', { filingId });
+      this.applyFilters(qb, { branchId: q.branchId });
+    } else {
+      this.applyFilters(qb, q);
+    }
     if (allowed !== 'ALL') {
       qb.andWhere(
         `NOT EXISTS (SELECT 1 FROM compliance_return_master m
