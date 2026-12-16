@@ -1,7 +1,7 @@
 import { ProtectedFileService } from '../../../shared/files/services/protected-file.service';
 import { SmartUploadComponent } from '../../../shared/smart-upload/smart-upload.component';
 import { ContractorEvidenceCorrectionsComponent } from './contractor-evidence-corrections.component';
-import { ChecklistAuditsNoticeComponent } from '../../../shared/statutory-audit-entry/checklist-audits-notice.component';
+import { ChecklistAudit, ChecklistAuditsNoticeComponent } from '../../../shared/statutory-audit-entry/checklist-audits-notice.component';
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
 import {
   ChangeDetectionStrategy,
@@ -87,6 +87,9 @@ interface AuditNonComplianceRow {
   auditCode: string;
   auditType: string;
   branchName: string;
+  documentId: string | null;
+  deadline: string | null;
+  point: { category: string; serial: number; requirement: string } | null;
 }
 
 interface AuditDocTemplate {
@@ -149,6 +152,8 @@ export class ContractorTasksComponent implements OnInit, OnDestroy {
   selectedTaskHistory: TimelineEvent[] = [];
   relatedReuploads: UnifiedWorkRow[] = [];
   auditNonCompliances: AuditNonComplianceRow[] = [];
+  /** Audits whose points are on the checklist screen instead of this page's document list. */
+  checklistAudits: ChecklistAudit[] = [];
 
   loading = false;
   loadErrors: string[] = [];
@@ -262,7 +267,7 @@ export class ContractorTasksComponent implements OnInit, OnDestroy {
   auditDocActiveSection = '';
 
   // Already-uploaded docs for the selected audit
-  auditUploadedDocs: { id: string; docType: string; title: string; status: string; uploadedAt: string }[] = [];
+  auditUploadedDocs: { id: string; docType: string; title: string; status: string; uploadedAt: string; reviewNotes?: string; fileName?: string; filePath?: string }[] = [];
   auditUploadedDocsLoading = false;
 
   // Upload lock for the selected audit
@@ -271,7 +276,7 @@ export class ContractorTasksComponent implements OnInit, OnDestroy {
 
   get isAuditUploadLocked(): boolean {
     if (!this.auditUploadLockFrom || !this.auditUploadLockUntil) return false;
-    const today = new Date().toISOString().slice(0, 10);
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
     return today >= this.auditUploadLockFrom && today <= this.auditUploadLockUntil;
   }
 
@@ -616,8 +621,40 @@ export class ContractorTasksComponent implements OnInit, OnDestroy {
   }
 
   /** Returns all rejected uploaded docs for the current audit */
-  get auditRejectedDocs(): { id: string; docType: string; title: string; uploadedAt: string }[] {
+  get auditRejectedDocs(): { id: string; docType: string; title: string; uploadedAt: string; reviewNotes?: string }[] {
     return this.auditUploadedDocs.filter((d) => d.status === 'REJECTED');
+  }
+
+  /** The checklist of the selected audit, when the auditor has set one. */
+  get selectedChecklist(): ChecklistAudit | null {
+    const row = this.selectedRow;
+    return row?.rowType === 'AUDIT'
+      ? this.checklistAudits.find((a) => a.id === row.id) || null
+      : null;
+  }
+
+  /** Corrections the contractor still has to send; a sent one waits for the auditor. */
+  get correctionsToSend(): AuditNonComplianceRow[] {
+    return this.auditNonCompliances.filter((nc) => this.awaitsFile(nc));
+  }
+
+  awaitsFile(nc: AuditNonComplianceRow): boolean {
+    return ['NC_RAISED', 'AWAITING_REUPLOAD'].includes(nc.status);
+  }
+
+  /** What happens next for a rejected document, from its correction request. */
+  rejectedDocStep(docId: string): string {
+    const nc = this.auditNonCompliances.find((row) => row.documentId === docId);
+    if (!nc) return 'You can send a corrected file here once the auditor sends the findings.';
+    return this.awaitsFile(nc)
+      ? 'Send the corrected file under Documents requiring correction below.'
+      : 'Corrected file sent. Waiting for the auditor.';
+  }
+
+  downloadAuditDoc(doc: { filePath?: string; fileName?: string }): void {
+    if (!doc.filePath || !this.injector) return;
+    this.injector.get(ProtectedFileService).download(doc.filePath, doc.fileName)
+      .pipe(takeUntil(this.destroy$)).subscribe({ error: () => this.toast.error('Download failed', 'Refresh the document list and try again.') });
   }
 
   /** Progress for the current audit: { uploaded, total, rejected } based on visible required templates */
@@ -731,7 +768,7 @@ export class ContractorTasksComponent implements OnInit, OnDestroy {
     this.workSubscription = forkJoin({
       tasks: this.auditRecordScope === 'TEST' ? of([]) : this.api.getContractorTasks({}).pipe(catchError(() => failed('Tasks'))),
       reuploads: this.auditRecordScope === 'TEST' ? of([]) : this.api.contractorGetReuploadRequests({}).pipe(catchError(() => failed('Reupload requests'))),
-      audits: this.auditsApi.contractorListAudits({ recordScope: this.auditRecordScope }).pipe(catchError(() => failed('Audits'))),
+      audits: this.auditsApi.contractorListAudits({ recordScope: this.auditRecordScope, pageSize: 250 }).pipe(catchError(() => failed('Audits'))),
       profile: this.contractorProfileApi.getContractorBranches().pipe(catchError(() => failed('Branches'))),
     })
       .pipe(
@@ -1156,7 +1193,9 @@ export class ContractorTasksComponent implements OnInit, OnDestroy {
   useAuditDocTemplate(template: AuditDocTemplate): void {
     if (this.auditDocUploading) return;
     this.auditDocType = template.docType;
-    if (!this.auditDocTitle.trim()) {
+    // A title suggested for another document type must not follow the new one.
+    const title = this.auditDocTitle.trim();
+    if (!title || this.auditDocTemplates.some((t) => t.titleHint === title)) {
       this.auditDocTitle = template.titleHint;
     }
     this.cdr.markForCheck();
@@ -1279,6 +1318,11 @@ export class ContractorTasksComponent implements OnInit, OnDestroy {
       if (row.auditType === 'CONTRACTOR' && (!row.branchId || !row.contractorUserId)) {
         return 'Assignment incomplete — contact CRM before uploading';
       }
+      if (row.status === 'CORRECTION_PENDING') return 'Send the corrected files';
+      if (row.status === 'REVERIFICATION_PENDING') return 'Corrections sent, waiting for the auditor';
+      const checklist = this.checklistAudits.find((a) => a.id === row.id);
+      if (checklist?.reuploadRequested) return `${checklist.reuploadRequested} checklist document(s) to upload again`;
+      if (checklist) return checklist.mode === 'PHYSICAL' ? 'On-site audit: keep the checklist records ready' : 'Upload documents on the checklist';
       if (row.status === 'PLANNED') return 'Upload your compliance docs';
       if (row.status === 'IN_PROGRESS') return 'Audit in progress';
       if (row.status === 'COMPLETED') return 'Audit completed';
@@ -1453,6 +1497,9 @@ export class ContractorTasksComponent implements OnInit, OnDestroy {
             title: d.title ?? '',
             status: d.status ?? 'PENDING_REVIEW',
             uploadedAt: d.createdAt ?? d.created_at ?? '',
+            reviewNotes: d.reviewNotes ?? d.review_notes ?? '',
+            fileName: d.fileName ?? d.file_name ?? '',
+            filePath: d.filePath ?? d.file_path ?? '',
           }));
         },
         error: () => {
@@ -1888,7 +1935,7 @@ export class ContractorTasksComponent implements OnInit, OnDestroy {
     const auditorFirst = audit?.assignedAuditor?.firstName || '';
     const auditorLast = audit?.assignedAuditor?.lastName || '';
     const auditorName = [auditorFirst, auditorLast].filter(Boolean).join(' ') ||
-      (this.firstDefined(audit?.auditorName, '') as string) || '-';
+      (this.firstDefined(audit?.assignedAuditor?.name, audit?.auditorName, '') as string) || '-';
     const rawScore = audit?.score;
     const score = rawScore !== null && rawScore !== undefined ? Number(rawScore) : null;
     return {
@@ -1936,6 +1983,9 @@ export class ContractorTasksComponent implements OnInit, OnDestroy {
       auditCode: String(this.firstDefined(row?.auditCode, '-')),
       auditType: String(this.firstDefined(row?.auditType, '-')),
       branchName: String(this.firstDefined(row?.branchName, '-')),
+      documentId: row?.documentId ?? null,
+      deadline: row?.vendorWindowUntil ?? null,
+      point: row?.point ?? null,
     };
   }
 

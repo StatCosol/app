@@ -1,11 +1,11 @@
 <main class="entry-page">
   <header>
     <div>
-      <p class="eyebrow">ONLINE / VIRTUAL AUDITS</p>
+      <p class="eyebrow">AUDIT CHECKLIST</p>
       <h1>Audit documents</h1>
       <p>
-        Upload supporting documents for each requirement. Your auditor will review them and share
-        feedback here.
+        See each point the auditor will check. For an online audit, upload a document against each
+        point and read the auditor's feedback here.
       </p>
     </div>
   </header>
@@ -25,10 +25,11 @@
         (ngModelChange)="selectAudit($event)"
         [disabled]="busy || loading"
       >
-        <option value="">Select an online audit</option>
+        <option value="">Select an audit</option>
         @for (a of audits; track a.id) {
           <option [value]="a.id">
-            {{ a.auditCode || a.id }} · {{ a.branchName || 'Company-wide' }} · {{ a.periodCode }}
+            {{ a.auditCode || a.id }} · {{ a.branchName || 'Company-wide' }} · {{ a.periodCode
+            }}{{ a.mode === 'PHYSICAL' ? ' · On-site audit' : a.mode ? ' · Online audit' : '' }}
           </option>
         }
       </select></label
@@ -39,24 +40,50 @@
   </section>
   @if (!loading && !audits.length) {
     <p class="notice">
-      No online or virtual audits are available. The auditor must first choose Online / Virtual mode
-      and set the checklist scope.
+      No audit has a checklist yet. It appears here once the auditor chooses what will be checked.
     </p>
   }
   @if (auditId && items.length) {
     <section class="context">
       <span
         >Auditee <strong>{{ auditeeName }}</strong></span
-      ><span
-        ><strong>{{ uploaded }} / {{ items.length }}</strong> requirements with documents</span
       >
+      @if (mode === 'ONLINE') {
+        <span><strong>{{ uploaded }} / {{ items.length }}</strong> requirements with documents</span>
+      } @else {
+        <span><strong>{{ items.length }}</strong> requirements</span>
+      }
     </section>
-    @if (readonly) {
-      <p class="notice">
-        This audit has been submitted. Documents are available to download; further submissions use
-        the audit correction workflow.
+    @if (correctionCount) {
+      <p class="notice" role="status">
+        <strong
+          >{{ correctionCount }} correction{{ correctionCount === 1 ? '' : 's' }} waiting for a
+          file.</strong
+        >
+        @if (correctionsLink; as link) {
+          <a [routerLink]="link">Open corrections</a>
+        } @else {
+          The branch sends these from its own login.
+        }
       </p>
-    } @else if (locked) {
+    } @else if (submitted) {
+      <p class="notice">
+        This audit has been submitted. No correction is waiting for you. Documents stay available to
+        download.
+      </p>
+    } @else if (mode === 'PHYSICAL') {
+      <p class="notice">
+        This audit is carried out on site. Keep the records for these points ready for the auditor;
+        nothing is uploaded here.
+      </p>
+    }
+    @if (!submitted && reuploads) {
+      <p class="notice" role="status">
+        The auditor asked for {{ reuploads }} document{{ reuploads === 1 ? '' : 's' }} again.
+        <button type="button" (click)="status = 'REJECTED'; page = 1">Show them</button>
+      </p>
+    }
+    @if (!readonly && locked) {
       <p class="notice">
         Uploads are temporarily locked during auditor review. You can still view your documents and
         feedback.
@@ -79,10 +106,15 @@
       ><label
         >Document status<select [(ngModel)]="status" (ngModelChange)="page = 1">
           <option value="">All requirements</option>
-          <option value="MISSING">Not uploaded</option>
-          <option value="PENDING">Awaiting review</option>
-          <option value="APPROVED">Accepted</option>
-          <option value="REJECTED">Re-upload requested</option>
+          @if (mode === 'ONLINE') {
+            <option value="MISSING">Not uploaded</option>
+            <option value="PENDING">Awaiting review</option>
+            <option value="APPROVED">Accepted</option>
+            <option value="REJECTED">Re-upload requested</option>
+          }
+          @if (corrections.size) {
+            <option value="CORRECTION">Correction waiting</option>
+          }
         </select></label
       >
     </section>
@@ -92,6 +124,9 @@
           <div>
             <p class="eyebrow">{{ p.category }} · POINT {{ p.serial }}</p>
             <h2>{{ p.description }}</h2>
+            @if (corrections.has(p.id)) {
+              <p><strong>Correction waiting for a file</strong></p>
+            }
           </div>
         </header>
         <dl>
@@ -129,9 +164,10 @@
               <p><strong>Auditor feedback:</strong> {{ doc.review_remarks }}</p>
             }
           </section>
-        } @else {
+        } @else if (mode === 'ONLINE') {
           <p>No document uploaded yet.</p>
         }
+        @if (!readonly) {
         <label
           >{{ documents[p.id] ? 'Upload a new version' : 'Upload supporting document'
           }}<input
@@ -143,6 +179,7 @@
           >Up to 10 MB per file. Upload saves immediately. New versions retain earlier evidence and
           require fresh review.</small
         >
+        }
       </article>
     } @empty {
       <p class="notice">No requirements match these filters.</p>

@@ -48,6 +48,28 @@ describe('Checklist documents for a contractor’s online audit', () => {
     ]);
   });
 
+  it('says what each audit needs, and does not ask for uploads to a physical one', async () => {
+    const { fixture, el, notice } = await render();
+    const loaded: any[] = [];
+    fixture.componentInstance.loaded.subscribe((rows) => loaded.push(rows));
+    request().flush([
+      { id: 'a1', auditCode: 'ON', status: 'IN_PROGRESS', mode: 'ONLINE', points: 66, uploaded: 3, reuploadRequested: 2 },
+      { id: 'a2', auditCode: 'SITE', status: 'IN_PROGRESS', mode: 'PHYSICAL', points: 44 },
+      { id: 'a3', auditCode: 'FIX', status: 'CORRECTION_PENDING', mode: 'ONLINE', submitted: true, corrections: 1 },
+      { id: 'a4', auditCode: 'DONE', status: 'SUBMITTED', mode: 'ONLINE', submitted: true },
+    ]);
+    fixture.detectChanges();
+    const rows = [...el.querySelectorAll('li')].map((li) => li.textContent?.replace(/\s+/g, ' ').trim());
+    expect(rows).toHaveLength(3);
+    expect(rows[0]).toContain('3 of 66 points have a document · 2 to upload again');
+    expect(rows[0]).toContain('Upload checklist documents');
+    expect(rows[1]).toContain('44 points · the auditor checks these on site');
+    expect(rows[1]).toContain('View checklist');
+    expect(rows[2]).toContain('1 correction waiting for you');
+    expect(notice()?.textContent).toContain('An online audit asks');
+    expect(loaded[0].map((a: any) => a.id)).toEqual(['a1', 'a2', 'a3', 'a4']);
+  });
+
   it('words a single audit in the singular', async () => {
     const { fixture, notice } = await render();
     request().flush([{ id: 'a1', auditCode: 'TEST-1', status: 'IN_PROGRESS' }]);
@@ -80,6 +102,8 @@ describe('Checklist documents for a contractor’s online audit', () => {
         { id: 'a', status: 'CLOSED' },
         { id: 'b', status: 'CANCELLED' },
         { id: 'c', status: 'CORRECTION_PENDING' },
+        { id: 'd', status: 'SUBMITTED' },
+        { id: 'e', status: 'COMPLETED' },
         { status: 'PLANNED' },
         null,
       ]).map((a) => a.id),

@@ -1058,6 +1058,21 @@ export class AuditsService implements OnModuleInit {
     }
     if (openNcs.length > 0) {
       await this.ncRepo.save(openNcs);
+      // My Work must show the same deadline as the correction page. The findings
+      // are already sent, so a failure here is logged, not returned.
+      try {
+        await this.dataSource.query(
+          `UPDATE system_tasks SET due_date = $2::date, updated_at = NOW()
+            WHERE reference_type = 'AUDIT_NON_COMPLIANCE'
+              AND reference_id = ANY($1::uuid[])
+              AND status NOT IN ('CLOSED', 'CANCELLED')`,
+          [openNcs.map((n) => n.id), deadlineStr],
+        );
+      } catch (e: any) {
+        this.logger.warn(
+          `Correction task dates not updated for audit ${auditId}: ${e?.message}`,
+        );
+      }
     }
 
     audit.preliminaryPublishedAt = now;

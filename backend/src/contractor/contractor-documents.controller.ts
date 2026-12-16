@@ -4,6 +4,7 @@ import {
   Controller,
   Get,
   Param,
+  ParseUUIDPipe,
   Post,
   Query,
   UploadedFile,
@@ -92,7 +93,7 @@ export class ContractorDocumentsController {
   @UseInterceptors(FileInterceptor('file', fileUploadOptions))
   reupload(
     @CurrentUser() user: ReqUser,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: ContractorDocumentReuploadDto,
     @UploadedFile() file: Express.Multer.File,
   ) {

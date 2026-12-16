@@ -27,6 +27,7 @@
   @if (filters.recordScope === 'TEST') {
     <div role="status" class="mb-4 rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-900">Test audits only. These records and totals are separate from actual client audits.</div>
   }
+  @if (filters.recordScope === 'ACTUAL') { <app-checklist-audits-notice [link]="checklistLink" /> }
   <!-- Summary Cards -->
   <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
     <div class="client-kpi client-kpi--blue">
@@ -133,7 +134,7 @@
       [data]="audits"
       [loading]="loading"
       emptyMessage="No audits found for the selected filters.">
-      <ng-template uiTableCell="auditType" let-row><strong class="whitespace-normal" [title]="row.auditType">{{ row.auditType.replaceAll('_', ' ') }}</strong></ng-template>
+      <ng-template uiTableCell="auditType" let-row><strong class="whitespace-normal" [title]="row.auditType">{{ typeLabel(row.auditType) }}</strong></ng-template>
       <ng-template uiTableCell="branchName" let-row><span class="whitespace-normal" [title]="row.branchName">{{row.branchName}}</span>@if(row.auditType === 'CONTRACTOR' && row.contractor !== 'Not recorded'){<small class="block text-gray-500">{{row.contractor}}</small>}</ng-template>
       <ng-template uiTableCell="report" let-row>
         @if (row.publishedReportAvailable) {
