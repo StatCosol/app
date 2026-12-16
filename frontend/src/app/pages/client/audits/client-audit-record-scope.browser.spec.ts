@@ -1,3 +1,4 @@
+import { provideRouter } from '@angular/router';
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { of, Subject } from 'rxjs';
@@ -14,7 +15,7 @@ describe('Client audit record scope', () => {
       list: vi.fn((filters: any) => of(filters.recordScope === 'TEST' ? [test] : [actual])),
       publishedReport: vi.fn(() => of(new Blob())),
     };
-    const component = new ClientAuditsComponent(api as any, { markForCheck: vi.fn() } as any);
+    const component = new ClientAuditsComponent(api as any, { markForCheck: vi.fn() } as any, { snapshot: { queryParamMap: new Map() } } as any);
     return { api, component };
   }
 
@@ -50,7 +51,7 @@ describe('Client audit record scope', () => {
   it.each([390, 768, 1440])('shows explicit scope and isolated totals at %s px', async width => {
     await page.viewport(width, 1000);
     const t = setup();
-    await TestBed.configureTestingModule({ imports: [ClientAuditsComponent], providers: [provideHttpClient(), { provide: ClientAuditsService, useValue: t.api }] }).compileComponents();
+    await TestBed.configureTestingModule({ imports: [ClientAuditsComponent], providers: [provideHttpClient(), provideRouter([]), { provide: ClientAuditsService, useValue: t.api }] }).compileComponents();
     const fixture = TestBed.createComponent(ClientAuditsComponent);
     fixture.detectChanges(); await fixture.whenStable();
     const root: HTMLElement = fixture.nativeElement;

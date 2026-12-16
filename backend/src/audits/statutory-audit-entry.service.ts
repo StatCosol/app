@@ -1,3 +1,4 @@
+import { syncCheckpointTask } from './audit-checkpoint-task';
 import { branchCorrectionRecipient } from './audit-correction-recipient';
 import { NonComplianceEngineService } from '../automation/services/non-compliance-engine.service';
 import { createHash } from 'crypto';
@@ -1282,6 +1283,7 @@ export class StatutoryAuditEntryService {
       status,
       ...(finalRemark?.trim() ? { finalRemark: finalRemark.trim() } : {}),
     });
+    await syncCheckpointTask(em, id);
     const [answered] = await em.query(
       'SELECT count(*)::int AS count FROM audit_entry_answers WHERE audit_id=$1',
       [id],
@@ -1382,6 +1384,7 @@ export class StatutoryAuditEntryService {
         submittedAt: new Date(),
         finalRemark: finalRemark?.trim() || null,
       });
+      await syncCheckpointTask(em, id);
       return {
         auditId: id,
         status,

@@ -51,7 +51,16 @@ describe('AuditsService', () => {
         AuditsService,
         {
           provide: DataSource,
-          useValue: { query: jest.fn().mockResolvedValue([]) },
+          useValue: {
+            query: jest.fn().mockResolvedValue([]),
+            transaction: jest.fn((work: (em: unknown) => unknown) =>
+              work({
+                query: jest.fn().mockResolvedValue([]),
+                getRepository: (entity: unknown) =>
+                  entity === AuditEntity ? audits : checklist,
+              }),
+            ),
+          },
         },
         { provide: getRepositoryToken(AuditEntity), useValue: repoMock() },
         {

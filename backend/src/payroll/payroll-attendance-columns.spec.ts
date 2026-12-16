@@ -63,6 +63,7 @@ describe('payroll attendance upload — column handling', () => {
       }),
     };
     svc.runEmpRepo = {
+      existsBy: async () => (await svc.runEmpRepo.find()).length > 0,
       find: async () => [runEmp],
       create: (v: any) => v,
       save: async (v: any) => {
@@ -72,6 +73,7 @@ describe('payroll attendance upload — column handling', () => {
     };
     // Attendance writes component values straight through the query builder.
     svc.compValRepo = {
+      delete: jest.fn(),
       createQueryBuilder: () => ({
         insert: () => ({
           values: (v: any) => {
@@ -82,16 +84,87 @@ describe('payroll attendance upload — column handling', () => {
       }),
     };
     svc.empRepo = { find: async () => [] };
-    svc.ds = {
-      getRepository: () => ({ findOne: async () => ({ wageBasisDays }) }),
+    const manager = {
+      findOne: jest.fn(() => svc.runRepo.findOne()),
+      getRepository: (entity: { name: string }) => {
+        switch (entity.name) {
+          case 'PayrollRunEmployeeEntity':
+            return svc.runEmpRepo;
+          case 'PayrollRunComponentValueEntity':
+            return svc.compValRepo;
+          case 'EmployeeEntity':
+            return svc.empRepo;
+          case 'PayrollClientSetupEntity':
+            return { findOne: async () => ({ wageBasisDays }) };
+          default:
+            throw new Error(entity.name);
+        }
+      },
     };
-    return { svc, saved, upserts, runEmp };
+    svc.ds = { transaction: jest.fn((write) => write(manager)) };
+    return { svc, saved, upserts, runEmp, manager };
   }
 
   const valueOf = (
     upserts: Array<{ code: string; amount: number }>,
     code: string,
   ) => upserts.find((u) => u.code === code)?.amount;
+
+  it('checks the locked run again after the draft file has been read', async () => {
+    const { svc, manager, saved } = makeService();
+    const path = await writeSheet(
+      ['Employee Code', 'Working Days'],
+      [['E001', 22]],
+    );
+    manager.findOne.mockResolvedValueOnce({ status: 'APPROVED' });
+    await expect(
+      svc.uploadAttendance('run-1', { path }, { draftOnly: true }),
+    ).rejects.toThrow(/locked/);
+    expect(manager.findOne).toHaveBeenCalledWith(expect.anything(), {
+      where: { id: 'run-1' },
+      lock: { mode: 'pessimistic_write' },
+    });
+    expect(saved).toEqual([]);
+  });
+
+  it('uses one transaction for all attendance rows and propagates late leave failures', async () => {
+    const { svc, runEmp, manager } = makeService();
+    const path = await writeSheet(
+      ['Employee Code', 'Working Days'],
+      [
+        ['E002', 18],
+        ['E001', 22],
+      ],
+    );
+    const employees = ['E001', 'E002'].map((code) => ({
+      ...runEmp,
+      id: 'run-' + code,
+      employeeCode: code,
+      employeeId: code,
+    }));
+    const scopedEmployees = { ...svc.runEmpRepo, find: async () => employees };
+    const scopedComponents = svc.compValRepo;
+    svc.runEmpRepo = {};
+    svc.compValRepo = {};
+    manager.getRepository = (entity: { name: string }) =>
+      entity.name === 'PayrollRunEmployeeEntity'
+        ? scopedEmployees
+        : scopedComponents;
+    svc.syncEmployeePaidLeave = jest.fn(async (em, employeeId) => {
+      expect(em).toBe(manager);
+      if (employeeId === 'E002') throw new Error('conflicting leave');
+    });
+    await expect(svc.uploadAttendance('run-1', { path })).rejects.toThrow(
+      'conflicting leave',
+    );
+    expect(svc.ds.transaction).toHaveBeenCalledTimes(1);
+    expect(svc.syncEmployeePaidLeave).toHaveBeenCalledTimes(2);
+    expect(scopedComponents.delete).toHaveBeenCalledWith({
+      runId: 'run-1',
+      runEmployeeId: 'run-E001',
+      componentCode: 'EL_LV_DISMISSED',
+    });
+  });
 
   it('imports draft days, OT and deductions without touching employee leave balances', async () => {
     const path = await writeSheet(

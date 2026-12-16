@@ -139,7 +139,7 @@
           </tr>
         </thead>
         <tbody>
-          @for (f of visibleFilings; track f) {
+          @for (f of visibleFilings; track f.id) {
 <tr
             class="border-t border-gray-100 text-sm"
             [ngClass]="{ 'bg-sky-50': isFocusedFiling(f) }">

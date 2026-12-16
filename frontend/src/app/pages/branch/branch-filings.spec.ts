@@ -65,6 +65,7 @@ describe('BranchDesk filings', () => {
   });
 
   it('asks for the acknowledgement number the CRM needs, then sends both', () => {
+    const otherRow = tableRow('ready');
     const file = new File(['x'], 'ack.pdf', { type: 'application/pdf' });
     const event = { target: { files: [file], value: 'x' } } as any;
     page.upload('ack', page.filings[0], event);
@@ -73,5 +74,6 @@ describe('BranchDesk filings', () => {
     page.filings[0].ackNumber = ' ACK-9 ';
     page.upload('ack', page.filings[0], event);
     expect(api.uploadAck).toHaveBeenCalledWith('new', file, 'ACK-9');
+    expect(tableRow('ready')).toBe(otherRow);
   });
 });

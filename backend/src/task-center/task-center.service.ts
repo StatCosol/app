@@ -296,6 +296,23 @@ export class TaskCenterService {
           WHERE own.reference_type = 'AUDIT_NON_COMPLIANCE' AND own.reference_id = nc.id
             AND own.assigned_role = 'AUDITOR' AND own.status NOT IN ('CLOSED', 'CANCELLED'))
       UNION ALL
+      SELECT a.id, 'AUDIT'::varchar,
+        ('Verify corrected evidence ' || COALESCE(a.audit_code, ''))::varchar,
+        (p.count || ' audit point(s) have new evidence. Check it and record your decision.')::text,
+        a.id, 'AUDIT_CHECKPOINTS'::varchar, 'HIGH'::varchar,
+        'AUDITOR'::varchar, a.assigned_auditor_id,
+        a.client_id, a.branch_id, a.contractor_user_id,
+        NULL::text,
+        'REUPLOADED'::varchar, p.since, a.id
+      FROM audits a
+      JOIN LATERAL (
+        SELECT count(*)::int AS count, max(i.updated_at)::timestamp AS since
+        FROM audit_checklist_items i
+        WHERE i.audit_id = a.id AND i.status = 'UPLOADED' AND i.evidence_revision > 0) p ON p.count > 0
+      WHERE a.assigned_auditor_id = ${me}::uuid
+        AND a.status::text IN ('CORRECTION_PENDING', 'REVERIFICATION_PENDING')
+        AND ${actualAuditSql('a')}
+      UNION ALL
       SELECT n.id, 'QUERY'::varchar,
         ('Reply to query: ' || n.subject)::varchar,
         NULL::text,
@@ -427,6 +444,9 @@ export class TaskCenterService {
     const auditTasks = (result?.items || []).filter(
       (item) => item.reference_type === 'AUDIT_NON_COMPLIANCE',
     );
+    for (const item of result?.items || [])
+      if (item.reference_type === 'AUDIT_CHECKPOINTS')
+        item.audit_id = item.reference_id;
     if (auditTasks.length) {
       const contexts = await this.dataSource.query(
         `SELECT t.id, a.id AS audit_id

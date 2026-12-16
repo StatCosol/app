@@ -1,3 +1,4 @@
+import { syncCheckpointTask } from './audit-checkpoint-task';
 import { observationScore, submissionScore } from './audit-score';
 import { operationalDate } from '../common/operational-date';
 import { carryForwardAuditDocuments } from './audit-document-carry-forward';
@@ -1260,7 +1261,10 @@ export class AuditsService implements OnModuleInit {
     } else {
       audit.status = 'SUBMITTED';
     }
-    await this.repo.save(audit);
+    await this.dataSource.transaction(async (em) => {
+      await em.getRepository(AuditEntity).save(audit);
+      await syncCheckpointTask(em, auditId);
+    });
 
     // Update linked audit schedule status
     await this.updateScheduleStatusOnSubmit(auditId);
@@ -1592,7 +1596,10 @@ export class AuditsService implements OnModuleInit {
       item.linkedDocTable = body.linkedDocTable || 'contractor_documents';
     }
 
-    await this.checklistRepo.save(item);
+    await this.dataSource.transaction(async (em) => {
+      await em.getRepository(AuditChecklistItemEntity).save(item);
+      await syncCheckpointTask(em, auditId);
+    });
     return item;
   }
 
@@ -1616,7 +1623,13 @@ export class AuditsService implements OnModuleInit {
       );
     }
 
-    const result = await this.checklistRepo.delete({ id: itemId, auditId });
+    const result = await this.dataSource.transaction(async (em) => {
+      const deleted = await em
+        .getRepository(AuditChecklistItemEntity)
+        .delete({ id: itemId, auditId });
+      await syncCheckpointTask(em, auditId);
+      return deleted;
+    });
     if (result.affected === 0)
       throw new NotFoundException('Checklist item not found');
     return { deleted: true };

@@ -11,7 +11,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, EntityManager, Repository } from 'typeorm';
 import * as ExcelJS from 'exceljs';
 import { PayrollRunEntity } from './entities/payroll-run.entity';
 import { PayrollRunEmployeeEntity } from './entities/payroll-run-employee.entity';
@@ -28,6 +28,7 @@ import { LeaveApplicationEntity } from '../ess/entities/leave-application.entity
 import { AttendanceEntity } from '../attendance/entities/attendance.entity';
 import { StatutoryCalculatorService } from './services/statutory-calculator.service';
 import { StateStatutoryService } from './services/state-statutory.service';
+import { assertPayrollRunEditable } from './payroll-run-state';
 import { payrollCategory } from './payroll-category';
 import { evaluateFormula } from './engine/expression';
 
@@ -452,21 +453,60 @@ export class PayrollProcessingService {
     unrecognisedHeaders?: string[];
     balanceSync?: 'DEFERRED';
   }> {
-    const run = await this.runRepo.findOne({ where: { id: runId } });
-    if (!run) throw new NotFoundException('Run not found');
+    // Reject an invalid draft before reading the file, then recheck under lock.
+    if (options.draftOnly) {
+      const draft = await this.runRepo.findOne({ where: { id: runId } });
+      if (!draft) throw new NotFoundException('Run not found');
+      if (draft.status !== 'DRAFT')
+        throw new BadRequestException(
+          'Draft-only attendance requires a DRAFT run',
+        );
+      if (!(await this.runEmpRepo.existsBy({ runId })))
+        throw new BadRequestException(
+          'Select the draft employees before uploading attendance',
+        );
+    }
 
+    const wb = new ExcelJS.Workbook();
+    const ext = (file.originalname || '').split('.').pop()?.toLowerCase();
+    if (ext === 'csv') {
+      await wb.csv.readFile(file.path);
+    } else {
+      await wb.xlsx.readFile(file.path);
+    }
+    const ws = wb.worksheets[0];
+    if (!ws) throw new BadRequestException('Empty workbook');
+
+    return this.ds.transaction((manager) =>
+      this.persistAttendance(manager, runId, ws, options),
+    );
+  }
+
+  private async lockEditableRun(manager: EntityManager, runId: string) {
+    const run = await manager.findOne(PayrollRunEntity, {
+      where: { id: runId },
+      lock: { mode: 'pessimistic_write' },
+    });
+    if (!run) throw new NotFoundException('Payroll run not found');
+    assertPayrollRunEditable(run);
+    return run;
+  }
+
+  // A conflict anywhere in the sheet must roll back earlier employees too.
+  private async persistAttendance(
+    manager: EntityManager,
+    runId: string,
+    ws: ExcelJS.Worksheet,
+    options: { draftOnly?: boolean },
+  ) {
+    const run = await this.lockEditableRun(manager, runId);
     if (options.draftOnly && run.status !== 'DRAFT')
       throw new BadRequestException(
         'Draft-only attendance requires a DRAFT run',
       );
-
-    if (run.status === 'APPROVED' || run.status === 'SUBMITTED') {
-      throw new BadRequestException(
-        `Cannot upload attendance for a ${run.status} payroll run`,
-      );
-    }
-
-    let employees = await this.runEmpRepo.find({ where: { runId } });
+    const runEmpRepo = manager.getRepository(PayrollRunEmployeeEntity);
+    const components = manager.getRepository(PayrollRunComponentValueEntity);
+    let employees = await runEmpRepo.find({ where: { runId } });
     if (options.draftOnly && !employees.length)
       throw new BadRequestException(
         'Select the draft employees before uploading attendance',
@@ -480,7 +520,7 @@ export class PayrollProcessingService {
         payrollCategory: payrollCategory(run.payrollCategory),
       };
       if (run.branchId) whereClause.branchId = run.branchId;
-      const candidates = await this.empRepo.find({
+      const candidates = await manager.getRepository(EmployeeEntity).find({
         where: whereClause,
         order: { employeeCode: 'ASC' },
       });
@@ -493,7 +533,7 @@ export class PayrollProcessingService {
         );
       }
       const seedEntities = masterEmps.map((emp) =>
-        this.runEmpRepo.create({
+        runEmpRepo.create({
           runId,
           clientId: run.clientId,
           branchId: emp.branchId ?? run.branchId ?? null,
@@ -506,24 +546,14 @@ export class PayrollProcessingService {
           stateCode: emp.stateCode ?? null,
         }),
       );
-      await this.runEmpRepo.save(seedEntities);
-      employees = await this.runEmpRepo.find({ where: { runId } });
+      await runEmpRepo.save(seedEntities);
+      employees = await runEmpRepo.find({ where: { runId } });
     }
 
     const empMap = new Map<string, (typeof employees)[0]>();
     for (const e of employees) {
       empMap.set(e.employeeCode.toLowerCase(), e);
     }
-
-    const wb = new ExcelJS.Workbook();
-    const ext = (file.originalname || '').split('.').pop()?.toLowerCase();
-    if (ext === 'csv') {
-      await wb.csv.readFile(file.path);
-    } else {
-      await wb.xlsx.readFile(file.path);
-    }
-    const ws = wb.worksheets[0];
-    if (!ws) throw new BadRequestException('Empty workbook');
 
     // Exports may include a title or blank rows before the table.
     let headerRow = 1;
@@ -726,7 +756,7 @@ export class PayrollProcessingService {
     // payable value is attendance, not a reliable measure of the period.
     let internTotalDays: number | undefined;
     if (run.payrollCategory === 'INTERN') {
-      const setup = await this.ds
+      const setup = await manager
         .getRepository(PayrollClientSetupEntity)
         .findOne({ where: { clientId: run.clientId } });
       internTotalDays =
@@ -743,6 +773,10 @@ export class PayrollProcessingService {
         }
       }
     }
+    // Acquire employee/year locks in a consistent order across overlapping runs.
+    parsedAttendance.sort((a, b) =>
+      (a.emp.employeeId || '').localeCompare(b.emp.employeeId || ''),
+    );
     for (const att of parsedAttendance) {
       const {
         emp,
@@ -760,7 +794,7 @@ export class PayrollProcessingService {
       emp.lopDays = lopDays;
       emp.ncpDays = lopDays;
       emp.otHours = otHours;
-      await this.runEmpRepo.save(emp);
+      await runEmpRepo.save(emp);
 
       const upserts: Array<{ code: string; amount: number }> = [
         { code: 'LOP_DAYS', amount: lopDays },
@@ -783,7 +817,7 @@ export class PayrollProcessingService {
         upserts.push({ code: 'OTHER_DEDUCTIONS', amount: otherDeductions });
 
       for (const { code, amount } of upserts) {
-        await this.compValRepo
+        await components
           .createQueryBuilder()
           .insert()
           .values({
@@ -797,9 +831,17 @@ export class PayrollProcessingService {
           .execute();
       }
 
+      // A previous resolution only covered the previous sheet.
+      await components.delete({
+        runId,
+        runEmployeeId: emp.id,
+        componentCode: 'EL_LV_DISMISSED',
+      });
+
       // ── Sync EL paid leave to leave_ledger + leave_balances ──
       if (emp.employeeId && !options.draftOnly) {
         await this.syncEmployeePaidLeave(
+          manager,
           emp.employeeId,
           run.clientId,
           run.periodYear,
@@ -834,6 +876,7 @@ export class PayrollProcessingService {
    * fresh debit per leave type and rebuilds the year-to-date balance row.
    */
   private async syncEmployeePaidLeave(
+    manager: EntityManager,
     employeeId: string,
     clientId: string,
     year: number,
@@ -876,36 +919,35 @@ export class PayrollProcessingService {
       },
     ];
 
-    await this.ds.transaction(async (manager) => {
-      const ledger = manager.getRepository(LeaveLedgerEntity);
-      const balances = manager.getRepository(LeaveBalanceEntity);
-      const components = manager.getRepository(PayrollRunComponentValueEntity);
-      for (const b of buckets) {
-        await clearRunLeave(
-          manager,
-          { id: runId, clientId, periodYear: year, periodMonth: month },
-          employeeId,
-          b.ledgerType,
-          true,
+    const ledger = manager.getRepository(LeaveLedgerEntity);
+    const balances = manager.getRepository(LeaveBalanceEntity);
+    const components = manager.getRepository(PayrollRunComponentValueEntity);
+    for (const b of buckets) {
+      await clearRunLeave(
+        manager,
+        { id: runId, clientId, periodYear: year, periodMonth: month },
+        employeeId,
+        b.ledgerType,
+        true,
+      );
+      if (b.days > 0) {
+        await ledger.save(
+          ledger.create({
+            employeeId,
+            clientId,
+            leaveType: b.ledgerType,
+            entryDate,
+            qty: String(-b.days),
+            refType: b.refType,
+            refId: runId,
+            remarks: `${b.label} paid leave for ${monthStr}: ${b.days} days (attendance upload)`,
+          }),
         );
-        if (b.days > 0) {
-          await ledger.save(
-            ledger.create({
-              employeeId,
-              clientId,
-              leaveType: b.ledgerType,
-              entryDate,
-              qty: String(-b.days),
-              refType: b.refType,
-              refId: runId,
-              remarks: `${b.label} paid leave for ${monthStr}: ${b.days} days (attendance upload)`,
-            }),
-          );
-        }
+      }
 
-        // Rebuild leave_balances row for this calendar year + leave type
-        await balances.query(
-          `INSERT INTO leave_balances (id, employee_id, client_id, year, leave_type, opening, accrued, used, lapsed, available, created_at)
+      // Rebuild leave_balances row for this calendar year + leave type
+      await balances.query(
+        `INSERT INTO leave_balances (id, employee_id, client_id, year, leave_type, opening, accrued, used, lapsed, available, created_at)
            VALUES (gen_random_uuid(), $1, $2, $3::int, $4::varchar, 0,
                    COALESCE((SELECT SUM(ABS(qty)) FROM leave_ledger
                              WHERE employee_id = $1 AND leave_type = $4::varchar AND ref_type = $5
@@ -937,47 +979,39 @@ export class PayrollProcessingService {
                                        WHERE employee_id = $1 AND leave_type = $4::varchar AND ref_type = $6
                                          AND EXTRACT(YEAR FROM entry_date::date) = $3::int), 0), 0),
                          last_updated_at = NOW()`,
-          [
-            employeeId,
-            clientId,
-            year,
-            b.ledgerType,
-            b.accrualRefType,
-            b.refType,
-          ],
-        );
+        [employeeId, clientId, year, b.ledgerType, b.accrualRefType, b.refType],
+      );
 
-        // Persist accrued + balance as component values so payslip & leave
-        // register can render them per-bucket without re-querying the ledger.
-        if (runEmployeeId) {
-          const balRow = await balances.findOne({
-            where: { employeeId, year, leaveType: b.ledgerType },
-          });
-          const accrued = balRow ? parseFloat(balRow.accrued) || 0 : 0;
-          const available = balRow ? parseFloat(balRow.available) || 0 : 0;
-          for (const cv of [
-            { code: b.accruedComp, amount: accrued },
-            { code: b.balanceComp, amount: available },
-          ]) {
-            await components
-              .createQueryBuilder()
-              .insert()
-              .values({
-                runId,
-                runEmployeeId,
-                componentCode: cv.code,
-                amount: String(cv.amount),
-                source: 'CALCULATED' as const,
-              })
-              .orUpdate(
-                ['amount', 'source'],
-                ['run_employee_id', 'component_code'],
-              )
-              .execute();
-          }
+      // Persist accrued + balance as component values so payslip & leave
+      // register can render them per-bucket without re-querying the ledger.
+      if (runEmployeeId) {
+        const balRow = await balances.findOne({
+          where: { employeeId, year, leaveType: b.ledgerType },
+        });
+        const accrued = balRow ? parseFloat(balRow.accrued) || 0 : 0;
+        const available = balRow ? parseFloat(balRow.available) || 0 : 0;
+        for (const cv of [
+          { code: b.accruedComp, amount: accrued },
+          { code: b.balanceComp, amount: available },
+        ]) {
+          await components
+            .createQueryBuilder()
+            .insert()
+            .values({
+              runId,
+              runEmployeeId,
+              componentCode: cv.code,
+              amount: String(cv.amount),
+              source: 'CALCULATED' as const,
+            })
+            .orUpdate(
+              ['amount', 'source'],
+              ['run_employee_id', 'component_code'],
+            )
+            .execute();
         }
       }
-    });
+    }
   }
 
   // ── Leave validation: compare attendance EL_PAID_LEAVE_DAYS to ESS approved ──
@@ -988,7 +1022,10 @@ export class PayrollProcessingService {
    * run period). Returns rows where the two values differ so reviewers can
    * investigate or click "Resolve" to snap attendance to the ESS-approved figure.
    */
-  async leaveValidation(runId: string): Promise<{
+  async leaveValidation(
+    runId: string,
+    manager: EntityManager = this.leaveAppRepo.manager,
+  ): Promise<{
     runId: string;
     periodYear: number;
     periodMonth: number;
@@ -1010,10 +1047,14 @@ export class PayrollProcessingService {
       }>;
     }>;
   }> {
-    const run = await this.runRepo.findOne({ where: { id: runId } });
+    const run = await manager
+      .getRepository(PayrollRunEntity)
+      .findOne({ where: { id: runId } });
     if (!run) throw new NotFoundException('Payroll run not found');
 
-    const employees = await this.runEmpRepo.find({ where: { runId } });
+    const employees = await manager
+      .getRepository(PayrollRunEmployeeEntity)
+      .find({ where: { runId } });
     const employeeIds = employees
       .map((e) => e.employeeId)
       .filter((id): id is string => !!id);
@@ -1025,7 +1066,8 @@ export class PayrollProcessingService {
 
     // Pull all approved leave applications overlapping this month for these employees
     const apps = employeeIds.length
-      ? await this.leaveAppRepo
+      ? await manager
+          .getRepository(LeaveApplicationEntity)
           .createQueryBuilder('la')
           .where('la.employee_id IN (:...empIds)', { empIds: employeeIds })
           .andWhere('la.status = :status', { status: 'APPROVED' })
@@ -1048,7 +1090,8 @@ export class PayrollProcessingService {
     // Only consider UPLOADED rows (and OVERRIDE from Resolve action). CALCULATED rows
     // are engine-derived auto-debits against EL balance and must not be confused with
     // "leave approved on the attendance sheet" — that conflation caused phantom rows.
-    const compRows = await this.compValRepo
+    const compRows = await manager
+      .getRepository(PayrollRunComponentValueEntity)
       .createQueryBuilder('cv')
       .where('cv.run_id = :runId', { runId })
       .andWhere('cv.component_code = :code', { code: 'EL_PAID_LEAVE_DAYS' })
@@ -1062,7 +1105,8 @@ export class PayrollProcessingService {
     // Pull dismissal markers \u2014 employees the user has explicitly resolved
     // (either by snapping to ESS or by accepting the sheet as truth) so we
     // hide them from subsequent validations.
-    const dismissedRows = await this.compValRepo
+    const dismissedRows = await manager
+      .getRepository(PayrollRunComponentValueEntity)
       .createQueryBuilder('cv')
       .where('cv.run_id = :runId', { runId })
       .andWhere('cv.component_code = :code', { code: 'EL_LV_DISMISSED' })
@@ -1150,22 +1194,82 @@ export class PayrollProcessingService {
     empCode: string,
     source: 'ESS' | 'SHEET' = 'ESS',
   ): Promise<{ empCode: string; updated: number; source: 'ESS' | 'SHEET' }> {
-    const run = await this.runRepo.findOne({ where: { id: runId } });
-    if (!run) throw new NotFoundException('Payroll run not found');
+    return this.ds.transaction(async (manager) => {
+      const run = await this.lockEditableRun(manager, runId);
+      const components = manager.getRepository(PayrollRunComponentValueEntity);
+      const emp = await manager
+        .getRepository(PayrollRunEmployeeEntity)
+        .findOne({
+          where: { runId, employeeCode: empCode },
+        });
+      if (!emp) throw new NotFoundException('Employee not found in run');
+      if (!emp.employeeId)
+        throw new BadRequestException('Employee not linked to master record');
 
-    const emp = await this.runEmpRepo.findOne({
-      where: { runId, employeeCode: empCode },
-    });
-    if (!emp) throw new NotFoundException('Employee not found in run');
-    if (!emp.employeeId)
-      throw new BadRequestException('Employee not linked to master record');
+      const validation = await this.leaveValidation(runId, manager);
+      const row = validation.rows.find((r) => r.empCode === empCode);
+      if (!row) {
+        // Already in sync OR previously dismissed — record/refresh dismissal
+        // marker so the row stays out of subsequent validation results.
+        await components
+          .createQueryBuilder()
+          .insert()
+          .values({
+            runId,
+            runEmployeeId: emp.id,
+            componentCode: 'EL_LV_DISMISSED',
+            amount: '1',
+            source: 'OVERRIDE' as const,
+          })
+          .orUpdate(['amount', 'source'], ['run_employee_id', 'component_code'])
+          .execute();
+        return { empCode, updated: 0, source };
+      }
 
-    const validation = await this.leaveValidation(runId);
-    const row = validation.rows.find((r) => r.empCode === empCode);
-    if (!row) {
-      // Already in sync OR previously dismissed — record/refresh dismissal
-      // marker so the row stays out of subsequent validation results.
-      await this.compValRepo
+      // For ESS the canonical value is what was approved on the ESS portal.
+      // For SHEET we keep the attendance-sheet value as the authoritative one
+      // and just sync the ledger to it (dismissal marker stops re-flagging).
+      const newValue =
+        source === 'ESS' ? row.essApprovedLeave : row.attendanceLeave;
+
+      await components
+        .createQueryBuilder()
+        .insert()
+        .values({
+          runId,
+          runEmployeeId: emp.id,
+          componentCode: 'EL_PAID_LEAVE_DAYS',
+          amount: String(newValue),
+          source: 'OVERRIDE' as const,
+        })
+        .orUpdate(['amount', 'source'], ['run_employee_id', 'component_code'])
+        .execute();
+
+      // Preserve any prior SL_DAYS entry for this run so re-syncing only
+      // adjusts the PL/EL bucket (which is what Leave Validation overrides).
+      const slRow = await components
+        .createQueryBuilder('cv')
+        .where('cv.run_employee_id = :reid', { reid: emp.id })
+        .andWhere('cv.component_code = :code', { code: 'SL_DAYS' })
+        .getOne();
+      const existingSlDays = slRow ? Number(slRow.amount) || 0 : 0;
+
+      await this.syncEmployeePaidLeave(
+        manager,
+        emp.employeeId,
+        run.clientId,
+        run.periodYear,
+        run.periodMonth,
+        run.id,
+        newValue,
+        existingSlDays,
+        emp.id,
+      );
+
+      // Persist a dismissal marker so re-running validation hides this row
+      // (especially relevant for SHEET, where attendanceLeave vs ESS still
+      // differs but the user has accepted the sheet as truth).
+      await components
         .createQueryBuilder()
         .insert()
         .values({
@@ -1177,65 +1281,9 @@ export class PayrollProcessingService {
         })
         .orUpdate(['amount', 'source'], ['run_employee_id', 'component_code'])
         .execute();
-      return { empCode, updated: 0, source };
-    }
 
-    // For ESS the canonical value is what was approved on the ESS portal.
-    // For SHEET we keep the attendance-sheet value as the authoritative one
-    // and just sync the ledger to it (dismissal marker stops re-flagging).
-    const newValue =
-      source === 'ESS' ? row.essApprovedLeave : row.attendanceLeave;
-
-    await this.compValRepo
-      .createQueryBuilder()
-      .insert()
-      .values({
-        runId,
-        runEmployeeId: emp.id,
-        componentCode: 'EL_PAID_LEAVE_DAYS',
-        amount: String(newValue),
-        source: 'OVERRIDE' as const,
-      })
-      .orUpdate(['amount', 'source'], ['run_employee_id', 'component_code'])
-      .execute();
-
-    // Preserve any prior SL_DAYS entry for this run so re-syncing only
-    // adjusts the PL/EL bucket (which is what Leave Validation overrides).
-    const slRow = await this.compValRepo
-      .createQueryBuilder('cv')
-      .where('cv.run_employee_id = :reid', { reid: emp.id })
-      .andWhere('cv.component_code = :code', { code: 'SL_DAYS' })
-      .getOne();
-    const existingSlDays = slRow ? Number(slRow.amount) || 0 : 0;
-
-    await this.syncEmployeePaidLeave(
-      emp.employeeId,
-      run.clientId,
-      run.periodYear,
-      run.periodMonth,
-      run.id,
-      newValue,
-      existingSlDays,
-      emp.id,
-    );
-
-    // Persist a dismissal marker so re-running validation hides this row
-    // (especially relevant for SHEET, where attendanceLeave vs ESS still
-    // differs but the user has accepted the sheet as truth).
-    await this.compValRepo
-      .createQueryBuilder()
-      .insert()
-      .values({
-        runId,
-        runEmployeeId: emp.id,
-        componentCode: 'EL_LV_DISMISSED',
-        amount: '1',
-        source: 'OVERRIDE' as const,
-      })
-      .orUpdate(['amount', 'source'], ['run_employee_id', 'component_code'])
-      .execute();
-
-    return { empCode, updated: 1, source };
+      return { empCode, updated: 1, source };
+    });
   }
 
   // ── OT validation: compare attendance-sheet OT vs daily attendance OT ──
