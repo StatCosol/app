@@ -28,7 +28,8 @@ let app,db,source;let checks=0;const check=message=>{checks++;console.log('PASS 
  CREATE TABLE client_branches(id uuid PRIMARY KEY,clientid uuid,branchname text,isactive boolean,isdeleted boolean);
  CREATE TABLE user_branches(user_id uuid,branch_id uuid);
  CREATE TABLE users(id uuid PRIMARY KEY,name text);
- CREATE TABLE audits(id uuid PRIMARY KEY,audit_code text,client_id uuid,branch_id uuid,contractor_user_id uuid,audit_type text,status text,period_code text,due_date date,assigned_auditor_id uuid);
+ CREATE TABLE audits(id uuid PRIMARY KEY,audit_code text,client_id uuid,branch_id uuid,contractor_user_id uuid,audit_type text,status text,period_code text,due_date date,assigned_auditor_id uuid,notes text);
+ CREATE TABLE system_tasks(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),task_type text,module text,title text,description text,reference_id uuid,reference_type text,priority text,assigned_role text,assigned_user_id uuid,client_id uuid,branch_id uuid,due_date date,status text,closed_at timestamptz,created_at timestamp,updated_at timestamp);
  CREATE TABLE audit_reports(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),audit_id uuid,status text,held_at timestamptz,created_at timestamptz DEFAULT now(),updated_at timestamptz DEFAULT now());
  CREATE TABLE audit_checklist_items(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),audit_id uuid,item_label varchar(255),doc_type text,linked_doc_id uuid,linked_doc_table text,status text,is_required boolean,sort_order int,remarks text,automated_remarks text,automation_reviewed boolean NOT NULL DEFAULT false,reviewed_by uuid,reviewed_at timestamptz,created_at timestamptz DEFAULT now(),updated_at timestamptz DEFAULT now());
  CREATE TABLE contractor_required_documents(contractor_user_id uuid,client_id uuid,doc_type text,is_required boolean);`);
