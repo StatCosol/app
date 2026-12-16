@@ -41,7 +41,15 @@ export class ClientAuditsComponent implements OnDestroy {
   columns: TableColumn[] = [
     { key: 'auditCode', header: 'Audit', sortable: true },
     { key: 'branchName', header: 'Branch / unit', sortable: true },
-    { key: 'report', header: 'Published report', sortable: false },
+    {
+      key: 'report', header: 'Published report', sortable: false,
+      matchesSearch: (row, term) => {
+        const query = term.replace(/\s+/g, ' ');
+        // A search for the positive status must not match the negative label.
+        if (query === 'published') return !!row.publishedReportAvailable;
+        return (row.publishedReportAvailable ? 'view published report' : 'not published').includes(query);
+      },
+    },
     { key: 'auditType', header: 'Audit Type', sortable: true },
     { key: 'period', header: 'Period', sortable: false },
     { key: 'auditor', header: 'Auditor', sortable: false },
