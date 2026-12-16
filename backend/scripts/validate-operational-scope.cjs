@@ -17,12 +17,14 @@ const {operationalDate,addCalendarDays}=require('../dist/src/common/operational-
 const connection={host:'127.0.0.1',port: Number(process.env.AUTOMATION_TEST_PORT || 55439),user: process.env.AUTOMATION_TEST_USER || 'monthly_close_test', password: process.env.AUTOMATION_TEST_PASSWORD || undefined,database: process.env.AUTOMATION_TEST_DATABASE || 'postgres'};
 const schema=`operational_test_${Date.now()}`;
 const id=n=>`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
+const { ComplianceReturnEntity } = require('../dist/src/returns/entities/compliance-return.entity');
+const { ComplianceReturnMasterEntity } = require('../dist/src/branch-compliance/entities/compliance-return-master.entity');
 async function main(){
  const admin=new Client(connection);await admin.connect();let ds;
  try{
   await admin.query(`CREATE SCHEMA "${schema}"`);
   ds=new DataSource({type:'postgres',...connection,username:connection.user,schema,extra:{options:`-c search_path=${schema},public`},entities:[path.join(__dirname,'../dist/src/**/*.entity.js')],synchronize:false});await ds.initialize();
-  const runner=ds.createQueryRunner();try{for(const entity of [SlaTaskEntity,EscalationEntity,SystemTaskEntity,AuditEntity,AuditNonComplianceEntity])await runner.createTable(Table.create(ds.getMetadata(entity),ds.driver),true);}finally{await runner.release();}
+  const runner=ds.createQueryRunner();try{for(const entity of [SlaTaskEntity,EscalationEntity,SystemTaskEntity,AuditEntity,AuditNonComplianceEntity, ComplianceReturnEntity, ComplianceReturnMasterEntity])await runner.createTable(Table.create(ds.getMetadata(entity),ds.driver),true);}finally{await runner.release();}
   const access={getScope:async u=>u.roleCode==='ADMIN'?{level:'all'}:u.roleCode==='BRANCH_DESK'?{level:'branches',clientId:id(1),branchIds:u.branchIds}:{level:'clients',clientIds:[id(1)]},getCcoClientIds:async()=>[id(1)],assertClientAllowed:async()=>{},assertBranchAllowed:async()=>{},assertCcoClientAllowed:async()=>{},assertCcoBranchAllowed:async()=>{}};
   const scope=new OperationalScopeService(access),sr=ds.getRepository(SlaTaskEntity),er=ds.getRepository(EscalationEntity),tr=ds.getRepository(SystemTaskEntity);
   const sla=new SlaService(sr,scope),esc=new EscalationsService(er,scope);

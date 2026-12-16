@@ -1,3 +1,4 @@
+import { currentFilingTaskSql } from '../returns/filing-task-owner';
 import { Injectable, Optional } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { actualAuditSql } from '../common/actual-records';
@@ -331,6 +332,7 @@ export class AssistantToolsService {
       `t.assigned_role = ANY(${add(queueRoles)}::text[])`,
       `(t.assigned_user_id = ${add(scope.userId)}::uuid OR t.assigned_user_id IS NULL)`,
       `t.status NOT IN ('CLOSED', 'CANCELLED')`,
+      currentFilingTaskSql,
     ];
     if (scope.role === 'PAYROLL') where.push(`t.module = 'PAYROLL'`);
     if (scope.kind === 'CONTRACTOR')

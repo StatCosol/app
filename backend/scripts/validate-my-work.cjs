@@ -39,6 +39,8 @@ const connection = {
 };
 const schema = `work_queue_${Date.now()}`,
   id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const { ComplianceReturnEntity } = require('../dist/src/returns/entities/compliance-return.entity');
+const { ComplianceReturnMasterEntity } = require('../dist/src/branch-compliance/entities/compliance-return-master.entity');
 async function main() {
   const admin = new Client(connection);
   await admin.connect();
@@ -55,7 +57,7 @@ async function main() {
       synchronize: false,
     });
     await ds.initialize();
-    const entities = [UserEntity, ClientEntity, BranchEntity, SystemTaskEntity, AuditEntity, AuditNonComplianceEntity];
+    const entities = [UserEntity, ClientEntity, BranchEntity, SystemTaskEntity, AuditEntity, AuditNonComplianceEntity, ComplianceReturnEntity, ComplianceReturnMasterEntity];
     const runner = ds.createQueryRunner();
     try {
       for (const entity of entities)
