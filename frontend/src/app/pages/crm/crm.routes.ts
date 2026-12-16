@@ -158,6 +158,7 @@ export const CRM_ROUTES: Routes = [
       { path: 'audit-monitoring', loadComponent: CrmAuditMonitoringComponent },
       { path: 'audit-analytics/repeat-ncs', loadComponent: CrmRepeatNcAnalyticsComponent },
       { path: 'expiry-tasks', loadComponent: CrmExpiryTasksComponent },
+      { path: 'registers', loadComponent: () => import('./registers/register-review.component').then(m => m.RegisterReviewComponent) },
       { path: 'returns', loadComponent: CrmReturnsWorkspacePageComponent },
       { path: 'registrations', loadComponent: CrmRegistrationsLandingComponent },
       { path: 'renewals', loadComponent: CrmRenewalsWorkspacePageComponent },

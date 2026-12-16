@@ -4,17 +4,17 @@ import { isFilingSql } from './filing-scope';
 
 /**
  * The CRM files most returns, so a filing task starts in the CRM queue. It moves
- * to the branch only while the branch has something to correct. Registers are not
- * filings, and a company without an active CRM has nobody else to act, so both
- * stay with the branch.
+ * to the branch only while the branch has something to correct, or when the company
+ * has no active CRM. Registers are not filings: Payroll prepares them and the CRM
+ * checks each one (register-review.ts), so they raise no filing task.
  */
-const hasCrmSql = (clientId: string): string =>
+export const hasCrmSql = (clientId: string): string =>
   `EXISTS (SELECT 1 FROM client_assignments_current a
      JOIN users u ON u.id = a.assigned_to_user_id
       AND u.is_active = true AND u.deleted_at IS NULL
      WHERE a.client_id = ${clientId} AND a.assignment_type = 'CRM')`;
 
-const isRegisterSql = (returnType: string): string =>
+export const isRegisterSql = (returnType: string): string =>
   `EXISTS (SELECT 1 FROM compliance_return_master m
      WHERE m.return_code = ${returnType}
        AND NOT ${isFilingSql('m.category', 'm.return_name')})`;
@@ -30,7 +30,13 @@ export async function newFilingTaskOwner(
     uploaded_by_role: string | null;
     created_by_role: string | null;
   },
-): Promise<'CRM' | 'BRANCH'> {
+): Promise<'CRM' | 'BRANCH' | null> {
+  const [row] = await db.query(
+    `SELECT ${hasCrmSql('$1::uuid')} AS crm, ${isRegisterSql('$2::varchar')} AS register`,
+    [clientId, returnType],
+  );
+  if (row?.register) return null;
+
   // A manual filing can have proof before its first task. The actual uploader
   // takes precedence over the creator when CRM files on the branch's behalf.
   const actor = filing.uploaded_by_role ?? filing.created_by_role;
@@ -40,10 +46,6 @@ export async function newFilingTaskOwner(
   )
     return 'BRANCH';
 
-  const [row] = await db.query(
-    `SELECT ${hasCrmSql('$1::uuid')} AND NOT ${isRegisterSql('$2::varchar')} AS crm`,
-    [clientId, returnType],
-  );
   return row?.crm ? 'CRM' : 'BRANCH';
 }
 
@@ -70,7 +72,8 @@ export async function moveFilingTask(
 /**
  * Bring open tasks in line with the rule above: tasks raised before it, and tasks
  * of companies that gained or lost their CRM. Work a branch has started
- * (IN_PROGRESS) or must correct (REJECTED) is left with the branch.
+ * (IN_PROGRESS) or must correct (REJECTED) is left with the branch. Open tasks for
+ * registers are cancelled.
  */
 export async function realignFilingTasks(
   db: DataSource,
@@ -80,9 +83,8 @@ export async function realignFilingTasks(
     db,
     `SELECT o.id, o.client_id, o.branch_id, o.owner FROM (
        SELECT t.id, t.client_id, t.branch_id, t.assigned_role, r.status,
-         CASE WHEN ${hasCrmSql('r.client_id')}
-           AND NOT ${isRegisterSql('r.return_type')}
-           THEN 'CRM' ELSE 'BRANCH' END AS owner
+         CASE WHEN ${isRegisterSql('r.return_type')} THEN 'NONE'
+           WHEN ${hasCrmSql('r.client_id')} THEN 'CRM' ELSE 'BRANCH' END AS owner
        FROM system_tasks t
        JOIN compliance_returns r ON r.id = t.reference_id AND r.is_deleted = false
        WHERE t.reference_type = 'COMPLIANCE_RETURN'
@@ -91,10 +93,19 @@ export async function realignFilingTasks(
          AND t.status NOT IN ('CLOSED', 'CANCELLED')
      ) o
      WHERE o.assigned_role <> o.owner
-       AND (o.owner = 'BRANCH' OR o.status IN ('PENDING', 'SUBMITTED'))`,
+       AND (o.owner <> 'CRM' OR o.status IN ('PENDING', 'SUBMITTED'))`,
     [],
     scope,
   );
+  const registers = rows
+    .filter((r: { owner: string }) => r.owner === 'NONE')
+    .map((r: { id: string }) => r.id);
+  if (registers.length)
+    await db.query(
+      `UPDATE system_tasks SET status = 'CANCELLED', updated_at = NOW()
+       WHERE id = ANY($1::uuid[])`,
+      [registers],
+    );
   for (const owner of ['CRM', 'BRANCH']) {
     const ids = rows
       .filter((r: { owner: string }) => r.owner === owner)

@@ -86,7 +86,7 @@ type RegisterRow = {
             @if (availability.rejected) { <span>Needs correction: {{ availability.rejected }}</span> }
           </div>
           @if (availability.pending) {
-            <p class="meta mt-3">{{ availability.pending }} saved {{ availability.pending === 1 ? 'file awaits' : 'files await' }} Payroll approval. Branch Desk downloads become available after approval.</p>
+            <p class="meta mt-3">{{ availability.pending }} saved {{ availability.pending === 1 ? 'file awaits' : 'files await' }} a check before publishing. Your CRM checks registers; they open here after approval.</p>
           }
         </section>
       }
@@ -396,17 +396,17 @@ export class ClientRegistersComponent implements OnInit, OnDestroy {
   onFiltersChange(): void { this.reload$.next(true); }
 
   get emptyTitle(): string {
-    if (this.isBranch && this.availability?.pending) return 'Registers Awaiting Payroll Approval';
+    if (this.availability?.pending) return 'Registers Awaiting CRM Check';
     if (this.isBranch && this.availability?.rejected) return 'Registers Need Correction';
     return 'No Downloadable Registers';
   }
 
   get emptyDescription(): string {
+    if (this.availability?.pending) return this.availability.pending + ' saved files await a check for these filters. They open here after your CRM approves them.';
     if (!this.isBranch) return 'No registers match these filters. Registers must be prepared for the selected month; payroll approval alone does not create them.';
-    if (this.availability?.pending) return this.availability.pending + ' saved files await Payroll approval for these filters. Ask Payroll to review and approve them to enable Branch Desk downloads.';
     if (this.availability?.rejected) return 'Saved registers need correction in Payroll before they can be approved and downloaded.';
     if (this.availability?.total === 0) return 'No registers have been saved for these filters. Payroll must prepare the registers for this branch and period.';
-    return 'No approved registers were returned. Ask Payroll to check preparation and approval for this branch and period.';
+    return 'No approved registers were returned. Ask your CRM about this branch and period.';
   }
 
   private fetchRegisters$() {

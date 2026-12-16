@@ -306,7 +306,7 @@ export class PayrollController {
   }
 
   // Approve register: PATCH /api/payroll/registers/:id/approve
-  @Roles('PAYROLL', 'ADMIN')
+  @Roles('PAYROLL', 'ADMIN', 'CRM')
   @ApiOperation({ summary: 'Approve Register' })
   @Patch('registers/:id/approve')
   approveRegister(
@@ -318,7 +318,7 @@ export class PayrollController {
   }
 
   // Reject register: PATCH /api/payroll/registers/:id/reject
-  @Roles('PAYROLL', 'ADMIN')
+  @Roles('PAYROLL', 'ADMIN', 'CRM')
   @ApiOperation({ summary: 'Reject Register' })
   @Patch('registers/:id/reject')
   rejectRegister(

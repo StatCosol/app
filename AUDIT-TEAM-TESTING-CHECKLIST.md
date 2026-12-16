@@ -46,6 +46,8 @@ The fixes named below count as tested on their own branch; they reach users only
 | Audit report review, return, approval | Partly | CI database scripts; not run live end to end |
 | Monthly document review, return, approval | Verified | Live. #1061 |
 | Filings queue, totals, Excel, history | Verified | Live, Excel opened and read. #1063 |
+| Filing tasks reach the CRM first, or the branch without a CRM | Verified | Live and CI database script. #1071 |
+| Monthly registers checked before publishing | Verified | Live for each role, CI database scripts, followed in the browser. #1073 |
 | Renewal lists and totals | Verified | Live. #1062 |
 | Add and renew a registration | Verified | Live. #1062 |
 | Amendments | Partly | Specs only. #1063 |
@@ -59,6 +61,7 @@ The fixes named below count as tested on their own branch; they reach users only
 | Users of several branches | Verified | Live on monthly compliance. #1061 |
 | Audit corrections | Verified | Live. #1054 |
 | Audit evidence for returned points | Verified | Live and followed in the browser. #1064 |
+| Returns and filings: upload proof | Verified | Live and followed in the browser. #1067, #1069 |
 | Registrations, renew-by date, worker limit | Partly | Server live; screen by spec. #1062 |
 | Smart upload when the branch changes | Partly | Specs only. #1061 |
 | Safety page for several branches | Not tested | Known limit: opens the first branch only |
@@ -115,13 +118,16 @@ The fixes named below count as tested on their own branch; they reach users only
 | #1062 | Real registration renewals on every portal |
 | #1063 | Filing proof opens; every overdue filing is listed |
 | #1064 | The branch is asked for evidence on Non-complied audit points |
+| #1067, #1069 | The CRM or the branch can upload filing proof |
+| #1068 | Ask StatCo no longer covers the menu on a phone |
+| #1071 | Filing tasks go to the CRM first |
+| #1073 | The CRM checks a monthly register before the company sees it |
 
 ## Decisions needed
 
-1. Who uploads filing proof: the CRM only, or branches too? BranchDesk has no filings page today.
-2. Does recording a new validity date finish the renewal filing, or is an acknowledgement required first?
-3. Should T-5 and T-2 filing reminders also go to the branch? They go to admins only.
-4. What deadline applies to statutory audit findings?
+1. Does recording a new validity date finish the renewal filing, or is an acknowledgement required first?
+2. Should T-5 and T-2 filing reminders also go to the branch? They go to admins only.
+3. What deadline applies to statutory audit findings?
 
 ## Known and not yet fixed
 

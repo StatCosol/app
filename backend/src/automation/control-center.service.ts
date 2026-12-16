@@ -68,7 +68,7 @@ export const CONTROL_RULES = [
     description:
       'Create filings and tasks from the configured return calendar.',
     routing:
-      'Company CRM; the branch for registers, corrections and companies without a CRM',
+      'Company CRM; the branch for corrections and companies without a CRM. Registers raise no filing task',
     window: 'Current calendar period; existing return master dates',
   },
   {

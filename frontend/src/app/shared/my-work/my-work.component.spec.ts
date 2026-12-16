@@ -117,6 +117,21 @@ describe('My Work browser behavior', () => {
     expect(c.workAreaLabel(query)).toBe('Open Notifications');
     f.destroy();
   });
+  it('opens the register check for the CRM and Admin, and the correction for Payroll', () => {
+    const f = mount();
+    http.expectOne((r) => r.url.endsWith('/tasks/workspace')).flush(response);
+    const c = f.componentInstance;
+    const item = { ...response.items[0], reference_type: 'REGISTER_REVIEW', reference_id: 'reg-a', client_id: 'client-a' } as any;
+    for (const portal of ['crm', 'admin']) {
+      router.url = `/${portal}/my-work`;
+      expect(c.workArea(item)).toBe(`/${portal}/registers`);
+      expect(c.workContext(item)).toEqual({ registerId: 'reg-a' });
+    }
+    router.url = '/payroll/my-work';
+    expect(c.workArea(item)).toBe('/payroll/clients/client-a/registers');
+    expect(c.nextStep(item)).toContain('prepare the register again');
+    f.destroy();
+  });
   it('keeps a single client company visible when the task queue is empty', () => {
     router.url = '/client/my-work';
     const f = mount();

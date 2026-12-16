@@ -62,7 +62,7 @@ const STATE_NAMES: Record<string, string> = {
     <div class="page">
       <ui-page-header
         title="Statutory Registers"
-        subtitle="Generate, download, approve, and manage statutory registers for this client">
+        subtitle="Prepare and download statutory registers. The company’s CRM checks each one before it is published">
         <ui-client-context-strip [inline]="true" paramKey="clientId"></ui-client-context-strip>
         <div slot="actions" class="flex items-center gap-3">
           <ui-button variant="secondary" [disabled]="loading" (clicked)="refresh()" icon="refresh" [iconOnly]="true" label="Refresh">
@@ -172,7 +172,7 @@ const STATE_NAMES: Record<string, string> = {
       <!-- Saved files are separate from preparation choices. -->
       <section id="saved-registers" tabindex="-1" aria-labelledby="saved-registers-heading" class="scroll-mt-24 bg-white rounded-xl border border-gray-200 p-5 mb-6 shadow-sm">
         <h3 id="saved-registers-heading" class="text-lg font-semibold mb-2">4. Saved registers — review and download</h3>
-        <p class="text-sm text-gray-600 mb-4">These filters apply to saved files. Branch Desk can download a file after Payroll approval.</p>
+        <p class="text-sm text-gray-600 mb-4">These filters apply to saved files. The company and its branches can open a register after the CRM approves it.</p>
         @if (genResult) { <p role="status" class="text-emerald-800 mb-3">{{ genResult }}</p> }
         <details class="mb-4" [open]="!!filterAct || !!filterRegisterType">
           <summary class="cursor-pointer text-sm font-medium">Filter saved files (optional){{ filterAct || filterRegisterType ? ' — filters active' : '' }}</summary>
@@ -254,6 +254,9 @@ const STATE_NAMES: Record<string, string> = {
           @if (row.registerType) {
 <div class="text-xs text-gray-500">{{ row.legalIdentity?.label || row.registerType }}</div>
 }
+          @if (row.approvalStatus === 'REJECTED' && row.returnReason) {
+            <div class="text-sm text-red-800">CRM returned it: {{ row.returnReason }}</div>
+          }
         </ng-template>
 
         <ng-template uiTableCell="registerType" let-row>
@@ -294,14 +297,14 @@ const STATE_NAMES: Record<string, string> = {
             <button
               class="compact-action inline-flex items-center gap-1 rounded-md bg-white border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 shadow-sm hover:bg-gray-50 transition"
               (click)="download(row)" title="Download" aria-label="Download" data-action-label="Download" data-action-icon="download"><ui-icon name="download" [size]="20" /></button>
-            @if (row.approvalStatus !== 'APPROVED') {
+            @if (row.canReview && row.approvalStatus !== 'APPROVED') {
 <ui-button
 
               size="sm" variant="primary" (clicked)="approve(row)" icon="check-circle" [iconOnly]="true" label="Approve">
               Approve
             </ui-button>
 }
-            @if (row.approvalStatus !== 'REJECTED') {
+            @if (row.canReview && row.approvalStatus !== 'REJECTED') {
 <ui-button
 
               size="sm" variant="danger" (clicked)="reject(row)" icon="x-circle" [iconOnly]="true" label="Reject">

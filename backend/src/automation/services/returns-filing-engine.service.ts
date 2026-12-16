@@ -5,9 +5,11 @@ import { DataSource } from 'typeorm';
 import { TaskEngineService } from './task-engine.service';
 import { AutomationNotificationService } from './automation-notification.service';
 import {
+  isRegisterSql,
   newFilingTaskOwner,
   realignFilingTasks,
 } from '../../returns/filing-task-owner';
+import { realignRegisterTasks } from '../../payroll/register-review';
 
 /**
  * Returns Filing Engine:
@@ -148,6 +150,7 @@ export class ReturnsFilingEngineService {
     scope: AutomationScope = {},
   ) {
     await realignFilingTasks(this.dataSource, scope);
+    await realignRegisterTasks(this.dataSource, scope);
     let filingsCreated = 0,
       tasksCreated = 0,
       skipped = 0;
@@ -197,7 +200,15 @@ export class ReturnsFilingEngineService {
             [filing.id],
           );
           // One task per filing: it changes hands, so match it whoever holds it.
-          if (!existing.length) {
+          const assignedRole = existing.length
+            ? null
+            : await newFilingTaskOwner(
+                manager,
+                row.client_id,
+                master.return_code,
+                filing,
+              );
+          if (assignedRole) {
             await this.taskEngine.createTask(
               {
                 module: 'RETURNS',
@@ -206,12 +217,7 @@ export class ReturnsFilingEngineService {
                 referenceId: filing.id,
                 referenceType: 'COMPLIANCE_RETURN',
                 priority: master.risk_level === 'HIGH' ? 'HIGH' : 'MEDIUM',
-                assignedRole: await newFilingTaskOwner(
-                  manager,
-                  row.client_id,
-                  master.return_code,
-                  filing,
-                ),
+                assignedRole,
                 clientId: row.client_id,
                 branchId: row.id,
                 dueDate: dueDate ? new Date(dueDate) : null,
@@ -243,7 +249,8 @@ export class ReturnsFilingEngineService {
        WHERE cr.status IN ('PENDING', 'IN_PROGRESS')
          AND cr.due_date IS NOT NULL
          AND cr.due_date < $1::date
-         AND cr.is_deleted = false`,
+         AND cr.is_deleted = false
+         AND NOT ${isRegisterSql('cr.return_type')}`,
       [operationalDate()],
       scope,
     );
@@ -254,6 +261,7 @@ export class ReturnsFilingEngineService {
   ): Promise<{ alertsSent: number; failures: number }> {
     this.logger.log('Scanning for overdue filings');
     await realignFilingTasks(this.dataSource, scope);
+    await realignRegisterTasks(this.dataSource, scope);
 
     const overdue = await this.getOverdueFilings(scope);
     let alertsSent = 0,

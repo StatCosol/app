@@ -1,3 +1,8 @@
+import {
+  closeReplacedCorrections,
+  resubmitUnchanged,
+  syncRegisterTask,
+} from '../register-review';
 import { RegisterIneligibleException } from './register-ineligible.exception';
 import { registerStatusAttendance } from './register-status-attendance';
 import {
@@ -512,10 +517,9 @@ export class RegisterBuilderService {
       });
       if (existing) {
         try {
-          return {
-            buffer: await fs.readFile(existing.filePath),
-            recordId: existing.id,
-          };
+          const saved = await fs.readFile(existing.filePath);
+          await resubmitUnchanged(manager, existing);
+          return { buffer: saved, recordId: existing.id };
         } catch (error) {
           if (
             !['ENOENT', 'ENOTDIR'].includes(
@@ -566,6 +570,8 @@ export class RegisterBuilderService {
           [record.id, input.contractorUserId || null],
         );
       }
+      await syncRegisterTask(manager, record, 'PENDING');
+      await closeReplacedCorrections(manager, record.id);
       return { buffer, recordId: record.id };
     });
   }

@@ -87,10 +87,27 @@ module.exports = async function verifyRegisterRoundtrip(ds, factory = false, sel
     } else {
       assert.ok(JSON.stringify(workbook.getWorksheet('Form V').getSheetValues()).includes(input.rows[0].bankAccount));
     }
-    assert.deepEqual((await service.clientListRegistersRecords(master, scope)).map(r => r.id), [generated.recordId]);
+    const reviewTask = async () => (await ds.query("SELECT assigned_role, status FROM system_tasks WHERE reference_type='REGISTER_REVIEW' AND reference_id=$1", [generated.recordId]));
+    assert.deepEqual(await reviewTask(), [{ assigned_role: 'ADMIN', status: 'OPEN' }]);
+    assert.deepEqual(await service.clientListRegistersRecords(master, scope), []);
     assert.deepEqual(await service.clientListRegistersRecords(branch, scope), []);
+    // A register saved before tasks existed gets its check when it is prepared again.
+    await ds.query('DELETE FROM system_tasks WHERE reference_id=$1', [generated.recordId]);
+    assert.equal((await builder.generate(form.id, input, preparer)).recordId, generated.recordId);
+    assert.deepEqual(await reviewTask(), [{ assigned_role: 'ADMIN', status: 'OPEN' }]);
+    // Returned, then prepared again unchanged: it goes back for checking.
+    await service.rejectRegister(reviewer, generated.recordId, 'Check the totals', await reviewVersion(generated.recordId));
+    assert.deepEqual(await reviewTask(), [{ assigned_role: 'PAYROLL', status: 'OPEN' }]);
+    await builder.generate(form.id, input, preparer);
+    assert.equal((await repo.findOneByOrFail({ id: generated.recordId })).approvalStatus, 'PENDING');
+    assert.deepEqual(await reviewTask(), [{ assigned_role: 'ADMIN', status: 'OPEN' }]);
+    await assert.rejects(service.approveRegister(preparer, generated.recordId, await reviewVersion(generated.recordId)), /CRM|Admin/);
     await service.approveRegister(reviewer, generated.recordId, await reviewVersion(generated.recordId));
+    assert.deepEqual((await service.clientListRegistersRecords(master, scope)).map(r => r.id), [generated.recordId]);
     assert.deepEqual((await service.clientListRegistersRecords(branch, scope)).map(r => r.id), [generated.recordId]);
+    await builder.generate(form.id, input, preparer);
+    assert.equal((await repo.findOneByOrFail({ id: generated.recordId })).approvalStatus, 'APPROVED');
+    assert.deepEqual(await reviewTask(), [{ assigned_role: 'ADMIN', status: 'CLOSED' }]);
     assert.deepEqual((await service.downloadRegisterForClient(branch, generated.recordId)).buffer, generated.buffer);
     const response = Object.assign(new PassThrough(), { setHeader: () => {} });
     const chunks = []; response.on('data', chunk => chunks.push(chunk));
@@ -123,9 +140,10 @@ module.exports = async function verifyRegisterRoundtrip(ds, factory = false, sel
     assert.ok(replacement.generatedAt > oldGenerationTime);
     assert.equal(replacement.approvalStatus, 'PENDING');
     assert.equal(replacement.approvedAt, null);
+    assert.deepEqual(await reviewTask(), [{ assigned_role: 'ADMIN', status: 'OPEN' }]);
     assert.deepEqual(await service.clientListRegistersRecords(branch, scope), []);
     assert.equal(await repo.countBy({ clientId }), 1);
-    console.log('PASS ' + form.id + ': generated XLSX persists, appears in master, transfers to branch only after approval, downloads byte-for-byte in ZIP, and missing-file repair resets review while preserving identity');
+    console.log('PASS ' + form.id + ': generated XLSX persists, reaches master and branch only after approval, downloads byte-for-byte in ZIP, and missing-file repair resets review while preserving identity');
   } finally {
     process.chdir(previousDirectory);
     const resolved = path.resolve(temporary);

@@ -223,6 +223,10 @@ export class MyWorkComponent implements OnInit, OnDestroy {
       return this.portal === 'auditor'
         ? 'New evidence was uploaded for points you marked Non-complied. Open the checklist, check it and record your decision.'
         : 'Open the audit evidence page, read the remarks on each Non-complied point and upload the corrected evidence.';
+    if (item.reference_type === 'REGISTER_REVIEW')
+      return this.portal === 'payroll'
+        ? 'Correct the source records, then prepare the register again. It goes back to the CRM for checking.'
+        : 'Download the register, compare it with its source records, then approve it to publish it or return it to Payroll.';
     if (item.status === 'AWAITING_REUPLOAD')
       return 'Read the reviewer remarks in the source record, correct the evidence and resubmit for review.';
     if (item.status === 'REUPLOADED')
@@ -241,19 +245,25 @@ export class MyWorkComponent implements OnInit, OnDestroy {
     }
     if (item.reference_type === 'AUDIT_CHECKPOINTS') return this.portal === 'auditor' ? 'Open checklist' : 'Open audit evidence';
     if (item.reference_type === 'NOTIFICATION_THREAD') return 'Open Notifications';
+    if (item.reference_type === 'REGISTER_REVIEW') return this.portal === 'payroll' ? 'Open registers' : 'Check register';
     return 'Open work area';
   }
-  workContext(item: WorkItem): { tab?: string; auditId?: string | null; clientId?: string | null; branchId?: string | null; filingId?: string | null } {
+  workContext(item: WorkItem): { tab?: string; auditId?: string | null; clientId?: string | null; branchId?: string | null; filingId?: string | null; registerId?: string | null } {
     if (this.portal === 'auditor' && item.audit_id) {
       if (item.reference_type === 'AUDIT') return {};
       if (['AUDIT_OVERDUE_NC', 'AUDIT_NON_COMPLIANCE'].includes(item.reference_type || '')) return { tab: 'corrected' };
     }
     if (item.reference_type === 'AUDIT_CHECKPOINTS') return this.portal === 'auditor' ? { tab: 'checklist' } : { auditId: item.audit_id };
     if (item.reference_type === 'NOTIFICATION_THREAD') return {};
+    if (item.reference_type === 'REGISTER_REVIEW') return this.portal === 'payroll' ? {} : { registerId: item.reference_id };
     return { clientId: item.client_id, branchId: item.branch_id,
       filingId: ['COMPLIANCE_RETURN', 'RENEWAL_FILING'].includes(item.reference_type || '') ? item.reference_id : null };
   }
   workArea(item: WorkItem): string | null {
+    if (item.reference_type === 'REGISTER_REVIEW') {
+      if (['crm', 'admin'].includes(this.portal)) return `/${this.portal}/registers`;
+      if (this.portal === 'payroll' && item.client_id) return `/payroll/clients/${item.client_id}/registers`;
+    }
     if (item.reference_type === 'AUDIT_CHECKPOINTS' && item.audit_id) {
       if (this.portal === 'auditor') return `/auditor/audits/${item.audit_id}/workspace`;
       if (['branch', 'client'].includes(this.portal)) return `/${this.portal}/audits`;

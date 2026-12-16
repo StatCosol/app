@@ -96,6 +96,7 @@ export const ADMIN_ROUTES: Routes = [
       { path: 'automation-rules', loadComponent: () => import('../../shared/automation-rules/automation-rules.component').then(m => m.AutomationRulesComponent) },
       { path: 'automation', loadComponent: () => import('../../shared/automation-control/automation-control.component').then(m => m.AutomationControlComponent) },
       { path: 'my-work', loadComponent: () => import('../../shared/my-work/my-work.component').then(m => m.MyWorkComponent) },
+      { path: 'registers', loadComponent: () => import('../crm/registers/register-review.component').then(m => m.RegisterReviewComponent) },
       { path: 'dashboard', loadComponent: AdminDashboardComponent },
       { path: 'reports', loadComponent: AdminReportsComponent },
       { path: 'users', loadComponent: UsersComponent },
