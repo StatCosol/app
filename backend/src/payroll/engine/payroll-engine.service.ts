@@ -2018,11 +2018,12 @@ export class PayrollEngineService {
     const grossSource = config.grossSource ?? 'ACTUAL_GROSS';
     const targetGross = values[grossSource] ?? values['ACTUAL_GROSS'] ?? 0;
 
-    // Sum all other earnings computed so far
+    // Overtime is paid on top of monthly gross, even when mapped before this item.
     const otherEarnings = allComponents
       .filter(
         (c) =>
           c.componentType === 'EARNING' &&
+          c.code !== 'OT_AMOUNT' &&
           c.id !== item.componentId &&
           values[c.code] !== undefined,
       )

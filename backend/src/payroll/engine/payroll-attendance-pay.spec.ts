@@ -1,6 +1,7 @@
 import { LeaveLedgerEntity } from '../../ess/entities/leave-ledger.entity';
 import { AttendanceService } from '../../attendance/attendance.service';
 import { PayrollEngineService } from './payroll-engine.service';
+import { RoundingService } from './rounding.service';
 import { WageBaseService } from './wage-base.service';
 import { StatutoryCalculatorService } from '../services/statutory-calculator.service';
 import { EmployeeEntity } from '../../employees/entities/employee.entity';
@@ -239,6 +240,64 @@ describe('Regular payroll from approved attendance', () => {
     });
     expect(emp.grossEarnings).toBe('16350');
   });
+
+  it.each([26, 13])(
+    'keeps mapped overtime out of the balancing allowance for %i payable days',
+    async (days) => {
+      const { svc, values } = fixture({
+        present: days,
+        basic: 20800,
+        esi: true,
+      });
+      Object.assign(await svc.setupRepo.findOne(), {
+        otMultiplier: '1',
+        otDaysInMonth: '26',
+        otHoursPerDay: '8',
+      });
+      svc.compValRepo.find.mockResolvedValue([
+        { componentCode: 'OT_HOURS', amount: 10 },
+      ]);
+      svc.compRepo.find.mockResolvedValue(
+        ['BASIC', 'OT_AMOUNT', 'ALLOWANCE'].map((code) => ({
+          id: code,
+          code,
+          componentType: 'EARNING',
+          affectsEsiWage: true,
+        })),
+      );
+      svc.structureResolver.resolve.mockResolvedValue({
+        structure: { id: 'salary' },
+        items: [
+          { componentId: 'BASIC', calcMethod: 'FIXED', fixedAmount: 10400 },
+          { componentId: 'OT_AMOUNT', calcMethod: 'FIXED', fixedAmount: 1000 },
+          { componentId: 'ALLOWANCE', calcMethod: 'BALANCING' },
+        ],
+      });
+      svc.rounding = new RoundingService();
+      svc.rulesetResolver = {
+        resolveAndLoad: jest.fn().mockResolvedValue(null),
+      };
+      svc.resolveWorkStateCode = jest.fn().mockResolvedValue('');
+      const expected = {
+        BASIC: 400 * days,
+        ALLOWANCE: 400 * days,
+        OT_AMOUNT: 1000,
+        GROSS: 800 * days + 1000,
+        ESI_WAGES: 800 * days + 1000,
+      };
+      const preview = await svc.previewEmployee({
+        clientId: 'client',
+        grossAmount: 20800,
+        asOfDate: '2026-07-01',
+        payableDays: days,
+        workedDays: days,
+        otHours: 10,
+      });
+      await svc.processWithEngine('run');
+      expect(values()).toMatchObject(expected);
+      expect(preview).toMatchObject(expected);
+    },
+  );
 
   function attendanceReader() {
     const processRange = jest.fn();
