@@ -1,4 +1,8 @@
-import { closeReplacedCorrections, syncRegisterTask } from '../register-review';
+import {
+  closeReplacedCorrections,
+  resubmitUnchanged,
+  syncRegisterTask,
+} from '../register-review';
 import { RegisterIneligibleException } from './register-ineligible.exception';
 import { registerStatusAttendance } from './register-status-attendance';
 import {
@@ -513,10 +517,9 @@ export class RegisterBuilderService {
       });
       if (existing) {
         try {
-          return {
-            buffer: await fs.readFile(existing.filePath),
-            recordId: existing.id,
-          };
+          const saved = await fs.readFile(existing.filePath);
+          await resubmitUnchanged(manager, existing);
+          return { buffer: saved, recordId: existing.id };
         } catch (error) {
           if (
             !['ENOENT', 'ENOTDIR'].includes(

@@ -91,10 +91,22 @@ module.exports = async function verifyRegisterRoundtrip(ds, factory = false, sel
     assert.deepEqual(await reviewTask(), [{ assigned_role: 'ADMIN', status: 'OPEN' }]);
     assert.deepEqual(await service.clientListRegistersRecords(master, scope), []);
     assert.deepEqual(await service.clientListRegistersRecords(branch, scope), []);
+    // A register saved before tasks existed gets its check when it is prepared again.
+    await ds.query('DELETE FROM system_tasks WHERE reference_id=$1', [generated.recordId]);
+    assert.equal((await builder.generate(form.id, input, preparer)).recordId, generated.recordId);
+    assert.deepEqual(await reviewTask(), [{ assigned_role: 'ADMIN', status: 'OPEN' }]);
+    // Returned, then prepared again unchanged: it goes back for checking.
+    await service.rejectRegister(reviewer, generated.recordId, 'Check the totals', await reviewVersion(generated.recordId));
+    assert.deepEqual(await reviewTask(), [{ assigned_role: 'PAYROLL', status: 'OPEN' }]);
+    await builder.generate(form.id, input, preparer);
+    assert.equal((await repo.findOneByOrFail({ id: generated.recordId })).approvalStatus, 'PENDING');
+    assert.deepEqual(await reviewTask(), [{ assigned_role: 'ADMIN', status: 'OPEN' }]);
     await assert.rejects(service.approveRegister(preparer, generated.recordId, await reviewVersion(generated.recordId)), /CRM|Admin/);
     await service.approveRegister(reviewer, generated.recordId, await reviewVersion(generated.recordId));
     assert.deepEqual((await service.clientListRegistersRecords(master, scope)).map(r => r.id), [generated.recordId]);
     assert.deepEqual((await service.clientListRegistersRecords(branch, scope)).map(r => r.id), [generated.recordId]);
+    await builder.generate(form.id, input, preparer);
+    assert.equal((await repo.findOneByOrFail({ id: generated.recordId })).approvalStatus, 'APPROVED');
     assert.deepEqual(await reviewTask(), [{ assigned_role: 'ADMIN', status: 'CLOSED' }]);
     assert.deepEqual((await service.downloadRegisterForClient(branch, generated.recordId)).buffer, generated.buffer);
     const response = Object.assign(new PassThrough(), { setHeader: () => {} });

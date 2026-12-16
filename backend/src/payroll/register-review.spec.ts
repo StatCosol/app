@@ -6,6 +6,7 @@ import {
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { resubmitUnchanged } from './register-review';
 import { PayrollRegistersService } from './payroll-registers.service';
 
 describe('CRM check before a register is published', () => {
@@ -66,7 +67,7 @@ describe('CRM check before a register is published', () => {
       repo.manager.query.mock.calls.filter(([sql]: string[]) =>
         /INSERT INTO system_tasks|UPDATE system_tasks/.test(sql),
       );
-    return { service, repo, scope, qb, listed, version, tasks };
+    return { row, service, repo, scope, qb, listed, version, tasks };
   }
 
   it('lets the assigned CRM publish, and closes the task', async () => {
@@ -142,6 +143,24 @@ describe('CRM check before a register is published', () => {
       'PAYROLL',
     ]);
   });
+
+  it.each([
+    ['PENDING', false, true],
+    ['REJECTED', true, true],
+    ['APPROVED', false, false],
+  ])(
+    'preparing an unchanged %s register: reset %s, task %s',
+    async (status, reset, task) => {
+      const query = jest.fn(async (sql: string) =>
+        /FOR UPDATE/.test(sql) ? [{ status }] : [],
+      );
+      await resubmitUnchanged({ query } as any, { ...setup().row });
+      const ran = (pattern: RegExp) =>
+        query.mock.calls.some(([sql]) => pattern.test(sql));
+      expect(ran(/UPDATE registers_records/)).toBe(reset);
+      expect(ran(/INSERT INTO system_tasks/)).toBe(task);
+    },
+  );
 
   it('changes no task when the file changed during the check', async () => {
     const t = setup();

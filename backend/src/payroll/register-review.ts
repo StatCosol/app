@@ -110,6 +110,26 @@ export async function syncRegisterTask(
   );
 }
 
+/** Preparing an unchanged register sends it for checking, unless it is published. */
+export async function resubmitUnchanged(
+  db: Runner,
+  row: Register,
+): Promise<void> {
+  // The lock keeps this apart from a decision being saved at the same moment.
+  const [current]: { status: string }[] = await db.query(
+    'SELECT approval_status AS status FROM registers_records WHERE id = $1 FOR UPDATE',
+    [row.id],
+  );
+  if (!current || current.status === 'APPROVED') return;
+  if (current.status === 'REJECTED')
+    await db.query(
+      `UPDATE registers_records SET approval_status = 'PENDING',
+         approved_at = NULL, approved_by_user_id = NULL WHERE id = $1`,
+      [row.id],
+    );
+  await syncRegisterTask(db, row, 'PENDING');
+}
+
 /** A corrected register replaces the returned one, so its correction is done. */
 export async function closeReplacedCorrections(
   db: Runner,
