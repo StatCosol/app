@@ -17,7 +17,10 @@ async function main() {
     await db.ready;
     ds = new DataSource({ type:'postgres', host:'127.0.0.1', port:Number(process.env.AUDITXPERT_TEST_PORT || 55439), username:process.env.AUDITXPERT_TEST_USER || 'monthly_close_test', password:process.env.AUDITXPERT_TEST_PASSWORD, database:db.name, extra:{max:1}, synchronize:true, entities:[AuditDocumentReviewEntity, AuditNonComplianceEntity, AuditResubmissionEntity] });
     await ds.initialize();
-    await ds.query(`CREATE TABLE audits(id uuid PRIMARY KEY, assigned_auditor_id uuid,client_id uuid,branch_id uuid,contractor_user_id uuid,period_code text,status text,updated_at timestamptz);
+    await ds.query(`CREATE TABLE audits(id uuid PRIMARY KEY, assigned_auditor_id uuid,client_id uuid,branch_id uuid,contractor_user_id uuid,period_code text,status text,updated_at timestamptz,notes text,audit_code text,submitted_at timestamptz);
+      CREATE TABLE audit_entry_sessions(audit_id uuid PRIMARY KEY,audit_mode text,submitted_at timestamptz);
+      CREATE TABLE audit_entry_documents(audit_id uuid,item_id text,revision int,review_status text);
+      CREATE TABLE system_tasks(reference_type text,reference_id uuid,status text,closed_at timestamptz,updated_at timestamptz);
       CREATE TABLE audit_reports(audit_id uuid,status text,held_at timestamptz,updated_at timestamptz,created_at timestamptz,saved_pdf text);
       CREATE TABLE contractor_documents(id uuid PRIMARY KEY,client_id uuid,branch_id uuid,contractor_user_id uuid,doc_month text,audit_id uuid,status text,file_name text,review_notes text,reviewed_by_user_id uuid,reviewed_at timestamptz);
       CREATE TABLE branch_documents(id uuid PRIMARY KEY,client_id uuid,branch_id uuid,period_year int,period_month int,status text,file_name text,remarks text,reviewed_by uuid,reviewed_at timestamptz,reviewer_role text);

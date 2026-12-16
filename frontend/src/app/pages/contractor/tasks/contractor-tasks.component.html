@@ -4,7 +4,7 @@
     [description]="typeFilter === 'AUDIT' ? 'Select an assigned audit, confirm its branch and period, then upload evidence or correct a rejected file. Use Monthly uploads for attendance, invoices and inspection records.' : 'Select a branch and month to check invoice requirements, audit documents and inspection records.'"
     icon="clipboard-list">
   </ui-page-header>
-  <app-checklist-audits-notice />
+  <app-checklist-audits-notice (loaded)="checklistAudits = $event" />
   @if (typeFilter === 'AUDIT') {
     <div class="task-center-card filter-panel">
       <label class="filter-field"><span>Audit records</span><select aria-label="Audit records" [ngModel]="auditRecordScope" (ngModelChange)="changeAuditScope($event)" [disabled]="loading || actionBusy || auditDocUploading">
@@ -679,9 +679,7 @@
           <span class="text-base">&#128274;</span>
           <span>
             Document uploads are <strong>locked by the auditor</strong> until <strong>{{ auditUploadLockUntil }}</strong>.
-            You cannot upload or re-upload documents during this period. Uploads will re-open after the lock date.
-            <br />
-            <em>Exception:</em> documents already marked <strong>REJECTED</strong> can still be re-uploaded so you can address auditor-flagged corrections.
+            New documents can be uploaded after that date. A correction the auditor has sent you, listed below, can still be answered.
           </span>
         </div>
 }
@@ -742,6 +740,22 @@
         <!-- Upload audit compliance documents -->
         @if (auditUploadScopeError) {
           <div class="alert alert--warning" role="status">{{ auditUploadScopeError }}</div>
+        } @else if (selectedChecklist) {
+          <div class="action-card" data-testid="audit-checklist-card">
+            <h5>Checklist for this audit</h5>
+            @if (selectedChecklist.mode === 'PHYSICAL') {
+              <p>The auditor checks {{ selectedChecklist.points }} points on site. Read them and keep the records ready.</p>
+            } @else {
+              <p>The auditor checks {{ selectedChecklist.points }} points. {{ selectedChecklist.uploaded }} have a document.</p>
+              @if (selectedChecklist.reuploadRequested) {
+                <p><strong>{{ selectedChecklist.reuploadRequested }} to upload again.</strong> The reason is shown on each point.</p>
+              }
+            }
+            <a class="standard-action" routerLink="/contractor/audit-checklist-documents" [queryParams]="{ auditId: selectedChecklist.id }">Open checklist</a>
+            @if (selectedRow.branchId && selectedRow.periodCode?.length === 7) {
+              <a class="standard-action" routerLink="/contractor/tasks" [queryParams]="{month:selectedRow.periodCode,branchId:selectedRow.branchId}">Open monthly documents</a>
+            }
+          </div>
         } @else {
         <div class="action-card action-card--wizard">
           <div class="wizard-header">
@@ -771,7 +785,7 @@
 }
               @if (auditDocProgress.total - auditDocProgress.uploaded > 0) {
 <span class="wizard-progress__pending">
-                {{ auditDocProgress.total - auditDocProgress.uploaded }} pending
+                {{ auditDocProgress.total - auditDocProgress.uploaded }} not uploaded
               </span>
 }
               @if (auditDocProgress.uploaded > 0 && auditDocProgress.uploaded === auditDocProgress.total && auditDocProgress.rejected === 0) {
@@ -788,7 +802,7 @@
 <div class="wizard-rejection-alert">
             <div class="wizard-rejection-alert__icon">⚠</div>
             <div class="wizard-rejection-alert__body">
-              <strong>{{ auditRejectedDocs.length }} document{{ auditRejectedDocs.length > 1 ? 's' : '' }} rejected</strong> — please re-upload with corrections.
+              <strong>{{ auditRejectedDocs.length }} document{{ auditRejectedDocs.length > 1 ? 's' : '' }} rejected</strong>
               <ul class="wizard-rejection-alert__list">
                 @for (doc of auditRejectedDocs; track doc) {
 <li>
@@ -796,12 +810,28 @@
                   @if (doc.title) {
 <span class="wizard-rejection-alert__title"> — {{ doc.title }}</span>
 }
+                  @if (doc.reviewNotes) { <div>Reason: {{ doc.reviewNotes }}</div> }
+                  <div>{{ rejectedDocStep(doc.id) }}</div>
                 </li>
 }
               </ul>
             </div>
           </div>
 }
+
+          @if (auditUploadedDocs.length) {
+            <details class="uploaded-audit-docs">
+              <summary>Uploaded files ({{ auditUploadedDocs.length }})</summary>
+              <ul>
+                @for (doc of auditUploadedDocs; track doc.id) {
+                  <li>
+                    <button type="button" class="standard-action" [disabled]="!doc.filePath" (click)="downloadAuditDoc(doc)">{{ doc.fileName || doc.title || doc.docType }}</button>
+                    <span>{{ doc.title || doc.docType }} · {{ statusLabel(doc.status) }}</span>
+                  </li>
+                }
+              </ul>
+            </details>
+          }
 
           <!-- Quick-pick panel -->
           <div class="wizard-picker">
@@ -901,7 +931,7 @@
                 <button
                   type="button"
                   class="btn btn--primary wizard-upload-btn"
-                  [disabled]="auditDocUploading || !!aiChecking || !!aiCheck?.pending || !auditDocFile || !auditDocType.trim() || !auditDocTitle.trim() || (availableBranches.length > 1 && !auditDocBranchId)"
+                  [disabled]="isAuditUploadLocked || auditDocUploading || !!aiChecking || !!aiCheck?.pending || !auditDocFile || !auditDocType.trim() || !auditDocTitle.trim() || (availableBranches.length > 1 && !auditDocBranchId)"
                   (click)="uploadAuditDocument()">
                   @if (!auditDocUploading) {
 <span>↑ Upload</span>
@@ -932,28 +962,33 @@
         }
         @if (auditNonCompliances.length) {
 <div class="action-card">
-          <h5>Documents requiring correction ({{ auditNonCompliances.length }})</h5>
+          <h5>Documents requiring correction ({{ correctionsToSend.length }})</h5>
           <div class="linked-reupload-list">
             @for (nc of auditNonCompliances; track nc) {
 <div class="linked-reupload-item">
               <div class="entity-head">
-                <h5>{{ nc.documentName }}</h5>
+                <h5>{{ nc.point?.requirement || nc.documentName }}</h5>
                 <ui-status-badge [status]="nc.status"></ui-status-badge>
               </div>
-              <div class="linked-reupload-item__meta">Raised: {{ nc.raisedAt ? (nc.raisedAt | date: 'medium') : '—' }}</div>
+              @if (nc.point) { <div class="linked-reupload-item__meta">{{ nc.point.category }} · Point {{ nc.point.serial }}</div> }
+              <div class="linked-reupload-item__meta">Raised: {{ nc.raisedAt ? (nc.raisedAt | date: 'medium') : '—' }}@if (nc.deadline) { · Send by {{ nc.deadline | date: 'mediumDate' }} }</div>
               @if (nc.remark) {
 <div class="alert alert--warning">
                 <strong>Auditor remark:</strong> {{ nc.remark }}
               </div>
 }
+              @if (awaitsFile(nc)) {
               <div class="action-row">
-                <input type="file" (change)="onAuditNcFileSelected($event, nc.id)" />
+                <input type="file" accept=".pdf,.png,.jpg,.jpeg,.doc,.docx,.xls,.xlsx,.csv" [attr.aria-label]="'Corrected file for ' + nc.documentName" (change)="onAuditNcFileSelected($event, nc.id)" />
                 <button
                   type="button"
                   class="compact-action btn btn--primary"
                   [disabled]="actionBusy || !auditNcFiles[nc.id]"
                   (click)="uploadAuditNcFile(nc.id)" title="Upload corrected file" aria-label="Upload corrected file" data-action-label="Upload corrected file" data-action-icon="upload"><ui-icon name="upload" [size]="20" /></button>
               </div>
+              } @else {
+                <p role="status">Corrected file sent. Waiting for the auditor.</p>
+              }
             </div>
 }
           </div>

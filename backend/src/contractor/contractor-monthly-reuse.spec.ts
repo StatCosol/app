@@ -36,9 +36,15 @@ describe('contractor monthly evidence reuse', () => {
       {} as any,
       {} as any,
     );
-    await service.contractorList(user, { auditId: 'audit' });
+    await service.contractorList(user, {
+      auditId: '11111111-1111-4111-8111-111111111111',
+    });
     expect(findOne).toHaveBeenCalledWith({
-      where: { id: 'audit', clientId: 'company', contractorUserId: 'vendor' },
+      where: {
+        id: '11111111-1111-4111-8111-111111111111',
+        clientId: 'company',
+        contractorUserId: 'vendor',
+      },
     });
     return qb.andWhere.mock.calls;
   }
@@ -48,7 +54,11 @@ describe('contractor monthly evidence reuse', () => {
       expect.stringContaining(
         'd.audit_id IS NULL AND d.observation_id IS NULL',
       ),
-      { auditId: 'audit', deployment: 'unit', auditMonth: '2026-09' },
+      {
+        auditId: '11111111-1111-4111-8111-111111111111',
+        deployment: 'unit',
+        auditMonth: '2026-09',
+      },
     ]);
     expect(calls.at(-1)[0]).toContain('d.file_name');
   });
@@ -60,7 +70,7 @@ describe('contractor monthly evidence reuse', () => {
   ])('does not supplement ambiguous or test assignments', async (record) => {
     expect((await queryFor(record)).at(-1)).toEqual([
       'd.audit_id = :auditId',
-      { auditId: 'audit' },
+      { auditId: '11111111-1111-4111-8111-111111111111' },
     ]);
   });
   it('does not fall back to file bytes when the supplied saved id is out of scope', async () => {

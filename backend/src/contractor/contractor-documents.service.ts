@@ -15,6 +15,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { AiDocumentCheckService } from '../ai/ai-document-check.service';
+import { isUUID } from 'class-validator';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ContractorDocumentEntity } from './entities/contractor-document.entity';
@@ -24,6 +25,24 @@ import { AuditObservationEntity } from '../audits/entities/audit-observation.ent
 import { AiRiskCacheInvalidatorService } from '../ai/ai-risk-cache-invalidator.service';
 import { ReqUser } from '../access/access-scope.service';
 import * as path from 'path';
+
+/** Stages at which an audit no longer takes documents from the contractor. */
+const AUDIT_UPLOAD_CLOSED = ['SUBMITTED', 'COMPLETED', 'CLOSED', 'CANCELLED'];
+
+/** The upload body is plain-typed, so ids and lengths are checked here, not by the database. */
+function assertIds(values: Record<string, unknown>) {
+  for (const [name, value] of Object.entries(values))
+    if (value && !isUUID(value))
+      throw new BadRequestException(`${name} is not valid`);
+}
+
+function requiredText(value: unknown, name: string): string {
+  const text = typeof value === 'string' ? value.trim() : '';
+  if (!text) throw new BadRequestException(`${name} is required`);
+  if (text.length > 200)
+    throw new BadRequestException(`${name} can have at most 200 characters`);
+  return text;
+}
 
 export type ContractorDocumentCreateDto = {
   clientId?: string; // optional: will default to logged-in user's clientId
@@ -158,6 +177,7 @@ export class ContractorDocumentsService {
         'auditType',
         'notes',
         'auditCode',
+        'status',
       ],
     });
     if (!audit) throw new BadRequestException('Audit not found');
@@ -175,6 +195,12 @@ export class ContractorDocumentsService {
     if (audit.contractorUserId && audit.contractorUserId !== contractorUserId) {
       throw new BadRequestException('Audit is not assigned to this contractor');
     }
+    if (AUDIT_UPLOAD_CLOSED.includes(audit.status))
+      throw new BadRequestException(
+        audit.status === 'CANCELLED'
+          ? 'This audit was cancelled. It does not need any more documents.'
+          : 'This audit has been submitted. Answer any correction request instead of uploading a new document.',
+      );
     if (observationId) {
       const obs = await this.observationRepo.findOne({
         where: { id: observationId },
@@ -232,9 +258,14 @@ export class ContractorDocumentsService {
       throw new BadRequestException('Contractor is not linked to a client');
     }
     if (!dto?.branchId) throw new BadRequestException('branchId is required');
-    if (!dto?.docType) throw new BadRequestException('docType is required');
-    if (!dto?.title) throw new BadRequestException('title is required');
+    const docType = requiredText(dto?.docType, 'docType');
+    const title = requiredText(dto?.title, 'title');
     if (!file) throw new BadRequestException('file is required');
+    assertIds({
+      branchId: dto.branchId,
+      auditId: dto.auditId,
+      observationId: dto.observationId,
+    });
 
     const clientId = dto.clientId ?? user.clientId;
     if (clientId !== user.clientId) {
@@ -282,13 +313,13 @@ export class ContractorDocumentsService {
       contractorUserId: user.id,
       clientId,
       branchId: dto.branchId,
-      docType: dto.docType,
+      docType,
       title:
         audit &&
         isTestAudit(audit) &&
-        !isTestContractorDocument(file.originalname, dto.title)
-          ? `TEST ONLY ${dto.title}`
-          : dto.title,
+        !isTestContractorDocument(file.originalname, title)
+          ? `TEST ONLY ${title}`
+          : title,
       auditId: dto.auditId ?? null,
       observationId: dto.observationId ?? null,
       docMonth,
@@ -335,6 +366,12 @@ export class ContractorDocumentsService {
     if (!user?.clientId) {
       throw new BadRequestException('Contractor is not linked to a client');
     }
+
+    assertIds({
+      branchId: q?.branchId,
+      auditId: q?.auditId,
+      observationId: q?.observationId,
+    });
 
     const qb = this.repo
       .createQueryBuilder('d')

@@ -1,4 +1,5 @@
 import { AuditFieldworkComponent } from '../../../shared/audit-fieldwork/audit-fieldwork.component';
+import { ChecklistAuditsNoticeComponent } from '../../../shared/statutory-audit-entry/checklist-audits-notice.component';
 import { auditTypeLabel } from '../../auditor/audit-context';
 import { AuditFilePreviewComponent, AuditFilePreview } from '../../../shared/files/components/audit-file-preview.component';
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
@@ -15,7 +16,7 @@ import { PageHeaderComponent, DataTableComponent, TableCellDirective, TableColum
 @Component({
   standalone: true,
   selector: 'app-client-audits',
-  imports: [RouterLink, AuditFieldworkComponent, AuditFilePreviewComponent, TableCellDirective, IconComponent, FormsModule, PageHeaderComponent, DataTableComponent, FormSelectComponent, StatusBadgeComponent, FilterBarComponent],
+  imports: [ChecklistAuditsNoticeComponent, RouterLink, AuditFieldworkComponent, AuditFilePreviewComponent, TableCellDirective, IconComponent, FormsModule, PageHeaderComponent, DataTableComponent, FormSelectComponent, StatusBadgeComponent, FilterBarComponent],
   templateUrl: './client-audits.component.html',
   changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['../shared/client-theme.scss', './client-audits.component.scss'],
@@ -82,6 +83,12 @@ export class ClientAuditsComponent implements OnDestroy {
   ];
 
   constructor(private api: ClientAuditsService, private cdr: ChangeDetectorRef, private route: ActivatedRoute) {}
+
+  /** Where this portal shows the audit checklists. */
+  readonly checklistLink = window.location.pathname.includes('/branch/')
+    ? '/branch/audit-documents'
+    : '/client/audit-documents';
+  readonly typeLabel = auditTypeLabel;
 
   /** BranchDesk shows this same page; corrections are uploaded by the branch. */
   awaitsCorrection(audit: { status?: string }): boolean {
@@ -181,9 +188,14 @@ export class ClientAuditsComponent implements OnDestroy {
     return {
       total: this.audits.length,
       planned: this.audits.filter(a => a.status === 'PLANNED').length,
-      inProgress: this.audits.filter(a => a.status === 'IN_PROGRESS').length,
-      completed: this.audits.filter(a => ['COMPLETED','CLOSED'].includes(a.status)).length,
+      inProgress: this.audits.filter(a => !['PLANNED', 'CANCELLED'].includes(a.status) && !this.isFinished(a)).length,
+      completed: this.audits.filter(a => this.isFinished(a)).length,
     };
+  }
+
+  /** A published audit is finished for the client, whatever is left to close internally. */
+  private isFinished(a: any): boolean {
+    return ['COMPLETED', 'CLOSED'].includes(a.status) || (a.status === 'SUBMITTED' && !!a.publishedReportAvailable);
   }
 
   openAuditDetail(audit: any) {

@@ -333,20 +333,79 @@ export class PayrollPrecheckService {
     user: ReqUser,
     userName?: string | null,
   ): Promise<PrecheckReport> {
+    return this.recordAcknowledgements(
+      kind,
+      runId,
+      [findingId],
+      reason,
+      user,
+      userName,
+    );
+  }
+
+  async acknowledgeSelected(
+    runId: string,
+    clientId: string,
+    findingIds: string[],
+    reason: string,
+    user: ReqUser,
+  ): Promise<PrecheckReport> {
+    return this.recordAcknowledgements(
+      'EMPLOYEE_RUN',
+      runId,
+      findingIds,
+      reason,
+      user,
+      null,
+      clientId,
+    );
+  }
+
+  private async recordAcknowledgements(
+    kind: PrecheckRunKind,
+    runId: string,
+    findingIds: string[],
+    reason: string,
+    user: ReqUser,
+    userName?: string | null,
+    clientId?: string,
+  ): Promise<PrecheckReport> {
     const text = String(reason ?? '').trim();
     if (text.length < 10 || text.length > 1000) {
-      throw new BadRequestException(
-        'Give a reason of 10–1000 characters for acknowledging this finding.',
-      );
+      throw new BadRequestException('Give a reason of 10–1000 characters.');
     }
-    const [f] = await this.ds.query(
-      `SELECT * FROM payroll_precheck_findings WHERE id=$1 AND run_kind=$2 AND run_id=$3`,
-      [findingId, kind, runId],
-    );
-    if (!f) throw new NotFoundException('Finding not found for this payroll');
+    if (
+      !findingIds?.length ||
+      findingIds.length > 500 ||
+      new Set(findingIds).size !== findingIds.length
+    ) {
+      throw new BadRequestException('Select 1 to 500 distinct findings.');
+    }
     await this.ds.transaction(async (m) => {
-      await m.query(
-        `INSERT INTO payroll_precheck_acks
+      // Rechecks replace all finding IDs under this same lock. Validate the
+      // complete selection after acquiring it, including concurrent remarks.
+      await m.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
+        `payroll-precheck:${kind}:${runId}`,
+      ]);
+      const rows = await m.query(
+        `SELECT f.* FROM payroll_precheck_findings f
+          WHERE f.run_kind=$1 AND f.run_id=$2 AND f.id=ANY($3::uuid[])
+            AND ($4::uuid IS NULL OR f.client_id=$4)
+            AND NOT EXISTS (
+              SELECT 1 FROM payroll_precheck_acks a
+               WHERE a.run_kind=f.run_kind AND a.run_id=f.run_id
+                 AND a.fingerprint=f.fingerprint AND a.signature=f.signature
+            ) FOR UPDATE OF f`,
+        [kind, runId, findingIds, clientId ?? null],
+      );
+      if (rows.length !== findingIds.length) {
+        throw new ConflictException(
+          'Findings changed or already acknowledged. Refresh the report and select open findings again.',
+        );
+      }
+      for (const f of rows) {
+        await m.query(
+          `INSERT INTO payroll_precheck_acks
            (run_kind, run_id, client_id, fingerprint, signature, rule_code, severity,
             employee_code, reason, acknowledged_by, acknowledged_by_role,
             acknowledged_by_name, acknowledged_at)
@@ -356,42 +415,43 @@ export class PayrollPrecheckService {
            acknowledged_by=EXCLUDED.acknowledged_by,
            acknowledged_by_role=EXCLUDED.acknowledged_by_role,
            acknowledged_by_name=EXCLUDED.acknowledged_by_name, acknowledged_at=now()`,
-        [
-          kind,
-          runId,
-          f.client_id,
-          f.fingerprint,
-          f.signature,
-          f.rule_code,
-          f.severity,
-          f.employee_code,
-          text,
-          user.id,
-          user.roleCode,
-          userName ?? user.email ?? null,
-        ],
-      );
-      await this.audit.log(
-        {
-          entityType:
-            kind === 'EMPLOYEE_RUN' ? 'PAYROLL_RUN' : 'CONTRACTOR_PAYROLL',
-          entityId: runId,
-          action: 'PRECHECK_ACKNOWLEDGED',
-          performedBy: user.id,
-          performedRole: user.roleCode,
-          performedName: userName ?? user.email ?? null,
-          reason: text,
-          meta: {
-            findingId,
-            ruleCode: f.rule_code,
-            severity: f.severity,
-            employeeCode: f.employee_code,
-            message: f.message,
-            signature: f.signature,
+          [
+            kind,
+            runId,
+            f.client_id,
+            f.fingerprint,
+            f.signature,
+            f.rule_code,
+            f.severity,
+            f.employee_code,
+            text,
+            user.id,
+            user.roleCode,
+            userName ?? user.email ?? null,
+          ],
+        );
+        await this.audit.log(
+          {
+            entityType:
+              kind === 'EMPLOYEE_RUN' ? 'PAYROLL_RUN' : 'CONTRACTOR_PAYROLL',
+            entityId: runId,
+            action: 'PRECHECK_ACKNOWLEDGED',
+            performedBy: user.id,
+            performedRole: user.roleCode,
+            performedName: userName ?? user.email ?? null,
+            reason: text,
+            meta: {
+              findingId: f.id,
+              ruleCode: f.rule_code,
+              severity: f.severity,
+              employeeCode: f.employee_code,
+              message: f.message,
+              signature: f.signature,
+            },
           },
-        },
-        m,
-      );
+          m,
+        );
+      }
     });
     return this.getReport(kind, runId);
   }

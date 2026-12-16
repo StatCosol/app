@@ -464,9 +464,13 @@ export class AuditListingService {
 
     const qb = this.repo
       .createQueryBuilder('a')
-      .leftJoinAndSelect('a.client', 'client')
-      .leftJoinAndSelect('a.branch', 'branch')
-      .leftJoinAndSelect('a.assignedAuditor', 'assignedAuditor')
+      // Names only: full rows carry staff phone numbers, account fields and client contacts.
+      .leftJoin('a.client', 'client')
+      .addSelect(['client.id', 'client.clientName', 'client.clientCode'])
+      .leftJoin('a.branch', 'branch')
+      .addSelect(['branch.id', 'branch.branchName', 'branch.branchCode'])
+      .leftJoin('a.assignedAuditor', 'assignedAuditor')
+      .addSelect(['assignedAuditor.id', 'assignedAuditor.name'])
       .leftJoin('a.contractorUser', 'contractor')
       .addSelect(['contractor.id', 'contractor.name'])
       .where(
@@ -592,8 +596,21 @@ export class AuditListingService {
       .addOrderBy('a.createdAt', 'DESC')
       .addOrderBy('a.id', 'DESC');
 
-    const rows = await qb.getMany();
-    return rows;
+    // Names only: the joined records also carry the auditor's phone, email and
+    // account fields. The score and final remark reach the client in the
+    // published report, not while the audit is still being reviewed.
+    return (await qb.getMany()).map(({ score, finalRemark, ...a }) => ({
+      ...a,
+      branch: a.branch && { id: a.branch.id, branchName: a.branch.branchName },
+      contractorUser: a.contractorUser && {
+        id: a.contractorUser.id,
+        name: a.contractorUser.name,
+      },
+      assignedAuditor: a.assignedAuditor && {
+        id: a.assignedAuditor.id,
+        name: a.assignedAuditor.name,
+      },
+    }));
   }
 
   async getSummaryForClient(user: ReqUser) {
@@ -723,10 +740,11 @@ export class AuditListingService {
     this.assertContractor(user);
     const audit = await this.repo.findOne({ where: { id: auditId } });
     if (!audit) throw new NotFoundException('Audit not found');
-    // allow if this contractor is assigned OR if they share the same client
+    // The audits a contractor can list: their own, or their client's not yet assigned.
     if (
-      audit.contractorUserId !== user.userId &&
-      audit.clientId !== user.clientId
+      audit.contractorUserId
+        ? audit.contractorUserId !== user.userId
+        : audit.clientId !== user.clientId
     ) {
       throw new ForbiddenException('Access denied');
     }

@@ -20,6 +20,7 @@ import { RolesGuard } from '../../auth/roles.guard';
 import { PayrollPrecheckService } from './payroll-precheck.service';
 import {
   AcknowledgePrecheckFindingDto,
+  BulkAcknowledgePrecheckDto,
   UpdatePrecheckSettingsDto,
 } from './precheck.dto';
 
@@ -83,6 +84,25 @@ export class PayrollPrecheckController {
       'EMPLOYEE_RUN',
       runId,
       findingId,
+      body.reason,
+      user,
+    );
+  }
+
+  @ApiOperation({
+    summary: 'Acknowledge selected employee payroll findings together',
+  })
+  @Post('runs/:runId/precheck/findings/acknowledge')
+  async acknowledgeSelected(
+    @Param('runId', ParseUUIDPipe) runId: string,
+    @Body() body: BulkAcknowledgePrecheckDto,
+    @CurrentUser() user: ReqUser,
+  ) {
+    const clientId = await this.authorizeRun(user, runId);
+    return this.precheck.acknowledgeSelected(
+      runId,
+      clientId,
+      body.findingIds,
       body.reason,
       user,
     );

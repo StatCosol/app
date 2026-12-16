@@ -66,7 +66,7 @@ describe('Audit correction lifecycle', () => {
       [AuditDocumentReviewEntity, reviewRepo],
     ]);
     const manager = {
-      query: jest.fn(),
+      query: jest.fn(async () => []),
       getRepository: jest.fn((entity) => repositories.get(entity)),
     };
     const transaction = jest.fn(async (callback) => callback(manager));

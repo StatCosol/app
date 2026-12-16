@@ -180,7 +180,7 @@ async function main() {
   );
   await ds.query(migration);
   await ds.query(migration);
-  await ds.query(`CREATE TABLE audit_entry_sessions(audit_id uuid PRIMARY KEY)`);
+  await ds.query(`CREATE TABLE audit_entry_sessions(audit_id uuid PRIMARY KEY,audit_mode text,submitted_at timestamptz)`);
   await ds.query(`CREATE TABLE audit_checklist_items(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),audit_id uuid,linked_doc_id uuid,linked_doc_table text,status text,remarks text,automated_remarks text,automation_reviewed boolean DEFAULT false,evidence_revision int DEFAULT 0,reviewed_by uuid,reviewed_at timestamptz,updated_at timestamptz);
     CREATE TABLE audit_item_reviews(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),item_id uuid);
     CREATE TABLE users(id uuid PRIMARY KEY,name text);
@@ -199,6 +199,7 @@ async function main() {
     CREATE TABLE audit_entry_evidence(audit_id uuid,item_id text,filename text,captured_at timestamptz,latitude double precision,longitude double precision,accuracy_m integer);
     CREATE TABLE audit_entry_voice_notes(audit_id uuid,item_id text,duration_s integer);
     CREATE TABLE audit_entry_site_checkins(audit_id uuid,user_id uuid,latitude double precision,longitude double precision,accuracy_m integer,checked_in_at timestamptz);
+    CREATE TABLE system_tasks(reference_type text,reference_id uuid,status text,closed_at timestamptz,updated_at timestamptz);
     CREATE TABLE audit_entry_documents(audit_id uuid,item_id text,filename text,revision int,review_status text);
   `);
   await ds.query(readFileSync(join(__dirname,'../migrations/20261210c_audit_report_qa_reviews.sql'),'utf8'));
