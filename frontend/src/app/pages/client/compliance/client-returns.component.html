@@ -196,6 +196,9 @@
               @if (!canUpload()) {
 <span class="text-slate-500">Handled by your CRM</span>
 } @else {
+              @if (f.uploadedByRole === 'CRM' && f.status !== 'PENDING') {
+                <p class="text-xs text-slate-600">Proof added by your CRM</p>
+              }
               @if (submitHint(f)) {
                 <span class="text-slate-500">{{ submitHint(f) }}</span>
               } @else {

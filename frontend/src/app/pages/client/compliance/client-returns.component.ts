@@ -29,6 +29,7 @@ type Filing = {
   ackFilePath?: string | null;
   challanFilePath?: string | null;
   crmLastNote?: string | null;
+  uploadedByRole?: string | null;
 };
 
 @Component({
@@ -344,7 +345,7 @@ export class ClientReturnsComponent implements OnDestroy {
 
   /** The server accepts a submission only from In progress, which the first upload sets. */
   submitHint(f: Filing): string {
-    if (f.status === 'PENDING') return 'Upload proof to submit';
+    if (f.status === 'PENDING') return 'No proof yet';
     if (f.status === 'REJECTED') return 'Replace the proof to resubmit';
     if (f.status === 'SUBMITTED') return f.ackFilePath ? 'With your CRM for review' : 'With your CRM. Acknowledgement still needed';
     if (f.status === 'APPROVED') return 'Approved';

@@ -622,6 +622,9 @@ export class ReturnsService {
       rec.uploadedByRole = 'CRM';
       rec.actingOnBehalf = true;
       rec.originalOwnerRole = 'BRANCH';
+    } else {
+      rec.uploadedByRole = 'BRANCH';
+      rec.actingOnBehalf = false;
     }
 
     const saved = await this.returnsRepo.save(rec);

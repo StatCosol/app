@@ -431,6 +431,7 @@ describe('ReturnsService', () => {
       const saved = await upload('REJECTED');
       expect(saved.status).toBe('IN_PROGRESS');
       expect(saved.ackFilePath).toBe('uploads/new.pdf');
+      expect(saved.uploadedByRole).toBe('BRANCH');
       returnsRepo.findOne.mockResolvedValue(saved);
       expect((await service.submit(branchUser, 'r1')).status).toBe('SUBMITTED');
     });
