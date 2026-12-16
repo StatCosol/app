@@ -6,15 +6,15 @@ import { provideRouter } from '@angular/router';
 import { of } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { page } from 'vitest/browser';
-import { AuthService } from '../../core/auth.service';
-import { NewsTickerComponent } from '../news/news-ticker.component';
-import { WorkspaceToolsComponent } from '../components/workspace-tools/workspace-tools.component';
-import { WorkspaceNavigationComponent } from './workspace-navigation.component';
-import { DataTableComponent, TableColumn } from '../ui/data-table/data-table.component';
-import { BranchLayoutComponent } from '../../pages/branch/branch-layout/branch-layout.component';
-import { BranchSidebarComponent } from '../../pages/branch/branch-layout/branch-sidebar.component';
-import { ContractorLayoutComponent } from '../../pages/contractor/contractor-layout/contractor-layout.component';
-import { ContractorSidebarComponent } from '../../pages/contractor/contractor-layout/contractor-sidebar.component';
+import { AuthService } from '../../../core/auth.service';
+import { NewsTickerComponent } from '../../../shared/news/news-ticker.component';
+import { WorkspaceToolsComponent } from '../../../shared/components/workspace-tools/workspace-tools.component';
+import { WorkspaceNavigationComponent } from '../../../shared/navigation/workspace-navigation.component';
+import { DataTableComponent, TableColumn } from '../../../shared/ui/data-table/data-table.component';
+import { BranchLayoutComponent } from './branch-layout.component';
+import { BranchSidebarComponent } from './branch-sidebar.component';
+import { ContractorLayoutComponent } from '../../contractor/contractor-layout/contractor-layout.component';
+import { ContractorSidebarComponent } from '../../contractor/contractor-layout/contractor-sidebar.component';
 
 const SIDEBAR = 248;
 // A wide client logo is the tightest case: 120px at the header's 32px height.
