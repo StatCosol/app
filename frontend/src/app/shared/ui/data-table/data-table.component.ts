@@ -11,6 +11,8 @@ export interface TableColumn {
   exportValue?: (row: any) => unknown;
   /** Text shown by a custom cell, independently of its CSV representation. */
   searchValue?: (row: any) => unknown;
+  /** Override substring matching for a column with overlapping labels. The term is trimmed and lowercased. */
+  matchesSearch?: (row: any, term: string) => boolean;
 }
 
 export interface SortEvent {
@@ -263,6 +265,7 @@ export class DataTableComponent {
     return this.data.map((row, index) => ({ row, index })).filter(({ row }) =>
       !term || this.columns.some(col => {
         if (!col.header) return false;
+        if (col.matchesSearch) return col.matchesSearch(row, term);
         const value = col.searchValue ? col.searchValue(row)
           : col.exportValue ? col.exportValue(row) : row?.[col.key];
         return value != null && String(value).toLocaleLowerCase().includes(term);
