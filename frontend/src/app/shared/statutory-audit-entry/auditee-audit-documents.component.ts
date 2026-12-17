@@ -47,6 +47,10 @@ export class AuditeeAuditDocumentsComponent implements OnInit {
   get categories(): string[] {
     return [...new Set(this.items.map((p) => p.category as string))];
   }
+  /** The picker is too narrow to show period and mode, so the context line repeats them. */
+  get selectedAudit(): any {
+    return this.audits.find((a) => a.id === this.auditId) || null;
+  }
   get uploaded() {
     return Object.keys(this.documents).length;
   }

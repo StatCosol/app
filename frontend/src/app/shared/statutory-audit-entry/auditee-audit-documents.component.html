@@ -45,7 +45,16 @@
   }
   @if (auditId && items.length) {
     <section class="context">
+      @if (selectedAudit; as a) {
+        <span
+          >Audit <strong>{{ a.auditCode || a.id }}</strong></span
+        ><span
+          >Period <strong>{{ a.periodCode }}</strong></span
+        >
+      }
       <span
+        >Mode <strong>{{ mode === 'PHYSICAL' ? 'On-site audit' : 'Online audit' }}</strong></span
+      ><span
         >Auditee <strong>{{ auditeeName }}</strong></span
       >
       @if (mode === 'ONLINE') {
