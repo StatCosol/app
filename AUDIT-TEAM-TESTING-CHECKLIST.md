@@ -110,7 +110,7 @@ The fixes named below count as tested on their own branch; they reach users only
 | Workflow | State | Evidence |
 |---|---|---|
 | Desktop | Partly | Only pages touched by the fixes |
-| Phone | Partly | Layout of every menu page in the six portals measured at 375px. Workflows: monthly compliance, CRM renewals, LegitX renewal tasks |
+| Phone | Partly | Layout of every menu page in the six portals measured at 375px. Workflows: monthly compliance, CRM renewals, LegitX renewal tasks. Pop-up forms and menus open above the Ask StatCo button: `ask-button-layering.browser.spec.ts` |
 | Tablet | Partly | Layout of every menu page in the six portals measured at 768px. No workflow run |
 | Portal headers | Tested | Six portals, 14 widths from 320px to 1920px. `small-screens.browser.spec.ts` |
 

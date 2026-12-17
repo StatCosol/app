@@ -231,7 +231,9 @@ canvas {
      =========================== */
   .role-content {
     @apply w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 min-w-0 overflow-x-hidden;
-    animation: fadeUp 0.4s ease-out both;
+    // Not "both": a kept end frame traps every fixed pop-up inside the page block,
+    // below the header and the Ask StatCo button.
+    animation: fadeUp 0.4s ease-out backwards;
   }
 
   /* Windows laptops (1366x768 etc.) / smaller heights */
@@ -437,7 +439,7 @@ canvas {
   /* Page Layout */
   .page {
     @apply w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 overflow-x-hidden;
-    animation: fadeUp 0.4s ease-out both;
+    animation: fadeUp 0.4s ease-out backwards;
   }
 
   /* Page Top Header (Title + Menu) */

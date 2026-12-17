@@ -173,8 +173,9 @@ export interface AskTurn {
     }
     .sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
     button:focus-visible, textarea:focus-visible { outline: 3px solid var(--ask-focus); outline-offset: 2px; }
+    /* Above page content, below menus (35+) and pop-up forms (45+) so it never covers their buttons. */
     .ask-launcher {
-      position: fixed; right: 20px; bottom: 20px; z-index: 1040; display: inline-flex; align-items: center; gap: 8px;
+      position: fixed; right: 20px; bottom: 20px; z-index: 30; display: inline-flex; align-items: center; gap: 8px;
       padding: 12px 18px; border-radius: 999px; border: 0; cursor: pointer; font: 600 14px/1 inherit;
       background: var(--ask-accent); color: var(--ask-accent-ink); box-shadow: 0 8px 24px rgba(0,0,0,.22);
     }
