@@ -42,7 +42,7 @@ export class ClientAuditsComponent implements OnDestroy {
     { key: 'auditCode', header: 'Audit', sortable: true },
     { key: 'branchName', header: 'Branch / unit', sortable: true },
     {
-      key: 'report', header: 'Published report', sortable: false,
+      key: 'report', header: 'Published report', sortable: false, width: '10rem',
       matchesSearch: (row, term) => {
         const query = term.replace(/\s+/g, ' ');
         // A search for the positive status must not match the negative label.

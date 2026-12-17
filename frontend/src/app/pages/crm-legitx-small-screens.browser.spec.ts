@@ -145,12 +145,22 @@ describe('CRM pop-up windows that are not shared dialogs', () => {
 });
 
 describe('LegitX audits published report link', () => {
-  it.each([375, 768, 1024, 1366])('stays inside its table cell at %s', async (width) => {
+  // Screen width, and the width LegitX leaves for the page beside its menu (686px at 1024).
+  it.each([
+    [375, 0],
+    [768, 0],
+    [1024, 686],
+    [1366, 0],
+  ])('stays inside its table cell at %s', async (width, content) => {
     await page.viewport(width, 800);
     const { root } = await mountPage(ClientAuditsComponent, (c: any) => {
       c.loading = false;
       c.audits = [{ id: 'a1', auditCode: 'AUD-2081-0001', branchName: 'Alpha Factory One', auditType: 'FACTORY', period: 'Jan 2081', auditor: 'Auditor One', status: 'CLOSED', frequency: 'MONTHLY', publishedReportAvailable: true }];
     }, { portal: true });
+    if (content) {
+      root.style.cssText = `display: block; width: ${content}px`;
+      await settle();
+    }
     const button = [...root.querySelectorAll('button')].find((b) => b.textContent!.includes('View published report'))!;
     expect(button).toBeTruthy();
     button.scrollIntoView({ block: 'center', inline: 'nearest' });
