@@ -444,10 +444,10 @@
             <section class="auditee-document">
               <h3>Auditee document</h3>
               @if (documents[p.id]; as doc) {
-                <button type="button" (click)="openDocument(p)">{{ doc.filename }}</button>
+                <button type="button" class="standard-action" (click)="openDocument(p)">{{ doc.filename }}</button>
                 <p>
                   Version {{ doc.revision }} ·
-                  {{ doc.review_status === 'REJECTED' ? 'Re-upload requested' : doc.review_status }}
+                  {{ doc.review_status === 'REJECTED' ? 'Re-upload requested' : doc.review_status === 'APPROVED' ? 'Accepted' : 'Awaiting review' }}
                 </p>
                 <label
                   >Document review feedback<textarea
