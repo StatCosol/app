@@ -7,6 +7,7 @@ describe('Branch safety figures for one branch', () => {
     const svc = {
       getSafetyScore: jest.fn().mockResolvedValue({}),
       getExpiringDocuments: jest.fn().mockResolvedValue([]),
+      isClientBranch: jest.fn((b: string) => Promise.resolve(b !== 'other')),
     };
     const access = { getUserBranchIds: jest.fn().mockResolvedValue(ids) };
     return {
@@ -53,5 +54,19 @@ describe('Branch safety figures for one branch', () => {
       clientId: 'c',
       branchIds: ['z'],
     });
+  });
+
+  it('refuses a master user a branch of another client', async () => {
+    const { ctl, svc } = build([]);
+    const master = { ...user, userType: 'MASTER' };
+    await expect(ctl.getExpiring(master, 'other')).rejects.toThrow(
+      ForbiddenException,
+    );
+    await expect(ctl.getSafetyScore(master, 'other')).rejects.toThrow(
+      ForbiddenException,
+    );
+    expect(svc.isClientBranch).toHaveBeenCalledWith('other', 'c');
+    expect(svc.getSafetyScore).not.toHaveBeenCalled();
+    expect(svc.getExpiringDocuments).not.toHaveBeenCalled();
   });
 });

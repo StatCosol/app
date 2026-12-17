@@ -44,18 +44,27 @@ export class BranchSafetyDocumentsController {
 
   /**
    * The user's branches, or only the one asked for when it is theirs. A master
-   * user has none here; the client filter in the query is what bounds them.
+   * user has none here and may ask for any branch of their own client.
    */
   private async ownBranchIds(
     user: ReqUser,
     branchId?: string,
   ): Promise<string[]> {
     const ids = await this.branchAccess.getUserBranchIds(user.id);
-    if (!branchId || user.userType === 'MASTER') return ids;
-    if (!ids.includes(branchId)) {
+    if (!branchId) return ids;
+    if (user.userType === 'MASTER') {
+      // A master user has every branch of their own client and no other.
+      if (!(await this.svc.isClientBranch(branchId, user.clientId!))) {
+        throw new ForbiddenException('You do not have access to this branch');
+      }
+      return ids;
+    }
+    // An id is the same branch whatever the case of its letters.
+    const own = ids.find((id) => id.toLowerCase() === branchId.toLowerCase());
+    if (!own) {
       throw new ForbiddenException('You do not have access to this branch');
     }
-    return [branchId];
+    return [own];
   }
 
   /** Get master document list (seed data for dropdowns) */

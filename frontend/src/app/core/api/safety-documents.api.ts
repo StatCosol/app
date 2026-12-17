@@ -160,6 +160,11 @@ export class SafetyDocumentsApi {
     return this.http.get<MasterDocument[]>(`${this.base}/branch/safety-documents/master`, { params });
   }
 
+  /** The safety document list for a CRM user filing a document for a branch. */
+  getMasterListCrm(): Observable<MasterDocument[]> {
+    return this.http.get<MasterDocument[]>(`${this.base}/crm/safety-documents/master`);
+  }
+
   getCategories(): Observable<string[]> {
     return this.http.get<string[]>(`${this.base}/branch/safety-documents/categories`);
   }

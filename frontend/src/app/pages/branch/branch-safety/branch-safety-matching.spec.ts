@@ -18,6 +18,11 @@ const MASTERS = [
   master(57, 'Safety Policy', 'Statutory Safety Certificates', 'ANNUAL'),
   master(58, 'Annual Safety Report', 'Statutory Safety Certificates', 'ANNUAL'),
   master(74, 'Factory Safety Policy', 'Statutory Safety Certificates', 'AS_NEEDED'),
+  master(40, 'Safety Training Register', 'Training', 'ANNUAL'),
+  master(41, 'Contractor Safety Training Record', 'Training', 'AS_NEEDED'),
+  master(42, 'Lifting Equipment Inspection Certificate', 'Equipment', 'QUARTERLY'),
+  master(43, 'Fire Drill Report', 'Emergency', 'QUARTERLY'),
+  master(44, 'Machine Operating SOP', 'Equipment', 'AS_NEEDED'),
 ];
 const doc = (id: string, over: object) => ({
   id, branchId: 'a', documentType: '', documentName: '', fileName: id + '.pdf', status: 'ACTIVE',
@@ -77,6 +82,26 @@ describe('Branch safety requirements', () => {
     expect(setup([doc('f', { masterDocumentId: 74, ...over })], { required }).filed()).toEqual({});
     TestBed.resetTestingModule();
     expect(setup([doc('f', over)], { required }).filed()).toEqual({});
+  });
+
+  it('does not guess a requirement from a vague name or one of another frequency', () => {
+    const { filed } = setup([
+      doc('crm-annual', { documentType: 'Safety Training Record', documentName: 'Induction batch 2096', frequency: 'ANNUAL' }),
+      doc('cert', { documentType: 'Other', documentName: 'Certificate', frequency: 'QUARTERLY' }),
+      doc('policy', { documentType: 'Other', documentName: 'Policy', frequency: 'MONTHLY' }),
+      doc('sop', { documentType: 'Other', documentName: 'SOP', frequency: null }),
+      doc('drill', { documentType: 'Other', documentName: 'Drill', frequency: 'QUARTERLY' }),
+      doc('first-aid', { documentType: 'Other', documentName: 'First Aid', frequency: 'MONTHLY' }),
+    ]);
+    expect(filed()).toEqual({});
+  });
+
+  it('still matches an old upload whose name carries the requirement in whole words', () => {
+    const { filed } = setup([
+      doc('drill', { documentType: 'Fire Drill Report', documentName: 'Fire drill March', frequency: 'QUARTERLY' }),
+      doc('as-needed', { documentType: 'Safety Training Record', documentName: 'Contractor batch', frequency: 'AS_NEEDED' }),
+    ]);
+    expect(filed()).toEqual({ 43: 'drill', 41: 'as-needed' });
   });
 
   it('never carries a chosen file over to another requirement', () => {

@@ -474,10 +474,13 @@ export class BranchSafetyComponent implements OnInit, OnDestroy {
   }
 
   /**
-   * The one requirement a document was filed for. Uploads made on this page carry
-   * the requirement's number. Those the CRM files for the branch carry only a name:
-   * the exact name first, then the longest requirement name found in it, then a
-   * shortened name if it can mean only one requirement.
+   * The one requirement a document was filed for. Uploads made on this page, and
+   * those the CRM files against a chosen requirement, carry its number. Older
+   * uploads carry only a name and are matched on whole words within the same
+   * frequency: the exact name, then the longest requirement name found in it,
+   * then a shortened name of two or more words, and at least half the
+   * requirement's words, if it can mean only one
+   * requirement. An "as needed" requirement never matches another frequency.
    */
   private requirementFor(
     doc: SafetyDocument,
@@ -488,27 +491,47 @@ export class BranchSafetyComponent implements OnInit, OnDestroy {
       if (own) return own;
     }
 
-    const text = (value: string | null | undefined) => String(value || '').trim().toLowerCase();
-    const docFreq = this.normalizeFrequency(doc.frequency);
-    const candidates = known.filter((item) => {
-      const freq = this.normalizeFrequency(item.frequency);
-      return !!text(item.documentName) && (freq === docFreq || freq === 'ALL' || docFreq === 'ALL');
+    const words = (value: string | null | undefined) =>
+      String(value || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    const within = (outer: string, inner: string) => ` ${outer} `.includes(` ${inner} `);
+    const docFreq = this.matchFrequency(doc.frequency);
+    const named = known.filter((item) => !!words(item.documentName));
+    // A document with no frequency may still match by name; one with a frequency
+    // only matches requirements of that same frequency.
+    const candidates = named.filter((item) => {
+      const freq = this.matchFrequency(item.frequency);
+      return freq === docFreq || !docFreq || !freq;
     });
-    const names = [text(doc.documentName), text(doc.documentType)].filter(Boolean);
+    const sameFrequency = docFreq
+      ? named.filter((item) => this.matchFrequency(item.frequency) === docFreq)
+      : [];
+    const names = [words(doc.documentName), words(doc.documentType)].filter(Boolean);
 
     for (const name of names) {
-      const exact = candidates.find((item) => text(item.documentName) === name);
+      const exact = candidates.find((item) => words(item.documentName) === name);
       if (exact) return exact;
     }
     for (const name of names) {
       const inside = candidates
-        .filter((item) => name.includes(text(item.documentName)))
-        .sort((x, y) => text(y.documentName).length - text(x.documentName).length);
+        .filter((item) => within(name, words(item.documentName)))
+        .sort((x, y) => words(y.documentName).length - words(x.documentName).length);
       if (inside.length) return inside[0];
-      const shortened = candidates.filter((item) => text(item.documentName).includes(name));
+      const size = name.split(' ').length;
+      if (size < 2) continue;
+      const shortened = sameFrequency.filter(
+        (item) => within(words(item.documentName), name) && size * 2 >= words(item.documentName).split(' ').length,
+      );
       if (shortened.length === 1) return shortened[0];
     }
     return null;
+  }
+
+  /** Frequency as compared when matching by name; '' when none was recorded. */
+  private matchFrequency(value: string | null | undefined): string {
+    const normalized = String(value || '').trim().toUpperCase().replace(/[-\s]+/g, '_');
+    if (!normalized) return '';
+    const tab = this.normalizeFrequency(normalized);
+    return tab === 'ALL' ? normalized : tab;
   }
 
   private extractRequiredPayload(requiredRaw: unknown): SafetyRequiredDocPayload[] {
