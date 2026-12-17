@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { AuditDocumentReviewService } from './audit-document-review.service';
 import { AuditDocumentReviewEntity } from './entities/audit-document-review.entity';
 
@@ -60,15 +61,32 @@ describe('Audit approval reversal', () => {
         return [];
       }),
     };
+    const observations = {
+      create: jest.fn((x) => x),
+      save: jest.fn(async (x) => {
+        if (over.observationRefused) throw new Error('read-only');
+        return x;
+      }),
+    };
+    // Outside the transaction: the reads behind the generated observation.
+    const query = jest.fn(async (sql: string) => {
+      if (sql.includes('FROM contractor_documents WHERE id'))
+        return [{ docType: 'PF_CHALLAN', fileName: 'pf.pdf' }];
+      if (sql.includes('FROM branch_documents WHERE id'))
+        return [{ docType: 'PF_CHALLAN', fileName: 'pf.pdf' }];
+      if (sql.startsWith('SELECT id FROM audit_observations'))
+        return over.observed ? [{ id: 'earlier' }] : [];
+      return [];
+    });
     const engine = { createTaskForNc: jest.fn().mockResolvedValue(undefined) };
     const transaction = jest.fn((callback) => callback(manager));
     const service = new AuditDocumentReviewService(
       {} as any,
+      observations as any,
       {} as any,
       {} as any,
       {} as any,
-      {} as any,
-      { transaction } as any,
+      { transaction, query } as any,
       engine as any,
       {} as any,
       {} as any,
@@ -86,8 +104,92 @@ describe('Audit approval reversal', () => {
         'approved-review',
         reason,
       );
-    return { run, previous, reviews, ncs, manager, engine, transaction };
+    const statuses = () =>
+      manager.query.mock.calls
+        .map(([sql]) => sql)
+        .filter((sql) => sql.startsWith('UPDATE audits SET status'));
+    return {
+      run,
+      previous,
+      reviews,
+      ncs,
+      manager,
+      engine,
+      transaction,
+      observations,
+      statuses,
+    };
   }
+
+  it.each(['PLANNED', 'IN_PROGRESS'])(
+    'keeps a %s audit in fieldwork and shows the correction at once',
+    async (status) => {
+      const h = setup({ audit: { status } });
+      await h.run();
+      expect(h.statuses()).toEqual([]);
+      expect(h.ncs.save).toHaveBeenCalledWith(
+        expect.objectContaining({ publishedAt: expect.any(Date) }),
+      );
+    },
+  );
+
+  it.each([
+    { status: 'CORRECTION_PENDING' },
+    { status: 'REVERIFICATION_PENDING' },
+    { status: 'IN_PROGRESS', submitted_at: new Date() },
+  ])('asks for correction on an audit already submitted: %j', async (audit) => {
+    const h = setup({ audit });
+    await h.run();
+    expect(h.statuses()).toHaveLength(1);
+    expect(h.statuses()[0]).toContain("'CORRECTION_PENDING'");
+    expect(h.ncs.save).toHaveBeenCalledWith(
+      expect.objectContaining({ publishedAt: expect.any(Date) }),
+    );
+  });
+
+  it('publishes only its own correction, and none that raises no task', async () => {
+    const h = setup();
+    await h.run();
+    expect(
+      h.manager.query.mock.calls.some(([sql]) =>
+        sql.includes('audit_non_compliances'),
+      ),
+    ).toBe(false);
+    const test = setup({ audit: { notes: 'TEST ONLY isolated audit' } });
+    await test.run();
+    expect(test.ncs.save).toHaveBeenCalledWith(
+      expect.objectContaining({ publishedAt: null }),
+    );
+  });
+
+  it('leaves the same observation as a plain rejection, once', async () => {
+    const h = setup({ audit: { audit_type: 'CONTRACTOR' } });
+    await h.run();
+    expect(h.observations.save).toHaveBeenCalledTimes(1);
+    expect(h.observations.save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        auditId: 'audit',
+        observation:
+          'PF_CHALLAN found Non-Compliant. Incorrect period verified',
+        complianceRequirements: 'CLRA Act, 1970',
+        recordedByUserId: 'auditor',
+      }),
+    );
+    const again = setup({ observed: true });
+    await again.run();
+    expect(again.observations.save).not.toHaveBeenCalled();
+  });
+
+  it('stands even when the database refuses the observation', async () => {
+    const warning = jest.spyOn(Logger, 'warn').mockImplementation(() => {});
+    try {
+      const h = setup({ observationRefused: true });
+      await expect(h.run()).resolves.toMatchObject({ status: 'REJECTED' });
+      expect(warning).toHaveBeenCalledTimes(1);
+    } finally {
+      warning.mockRestore();
+    }
+  });
 
   it.each(['branch_documents', 'contractor_documents'])(
     'preserves approval and creates one new correction for %s',

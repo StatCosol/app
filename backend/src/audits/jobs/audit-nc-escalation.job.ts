@@ -13,6 +13,9 @@ import { NotificationsService } from '../../notifications/notifications.service'
 import { AuditLogsService } from '../../audit-logs/audit-logs.service';
 import { NonComplianceEngineService } from '../../automation/services/non-compliance-engine.service';
 
+const branchRemoved = (column: string) =>
+  `EXISTS (SELECT 1 FROM client_branches rb WHERE rb.id = ${column} AND (rb.isactive = false OR rb.deletedat IS NOT NULL))`;
+
 /**
  * Phase 5: daily escalator that finds NCs whose vendor closure window has
  * elapsed without acceptance and notifies the auditor + CRM.
@@ -69,6 +72,7 @@ export class AuditNcEscalationJob {
           AND nc.published_at IS NOT NULL
           AND a.status NOT IN ('COMPLETED','CLOSED','CANCELLED')
           AND COALESCE(c.is_deleted, false) = false
+          AND NOT ${branchRemoved('a.branch_id')}
           AND NOT EXISTS (
             SELECT 1 FROM system_tasks t
              WHERE t.reference_type = 'AUDIT_NON_COMPLIANCE'
@@ -121,13 +125,16 @@ export class AuditNcEscalationJob {
       })
       .andWhere('nc.vendorWindowUntil IS NOT NULL')
       .andWhere('nc.vendorWindowUntil < :today', { today })
-      // Skip NCs whose client was soft-deleted or whose audit was cancelled
-      // (cancellations before NCs were retired at cancel left them open).
+      // Skip NCs whose client or branch was removed, and those of an audit that
+      // is over: finishing one needs every correction resolved and it accepts
+      // none afterwards, so a leftover row (older data) has nobody to act on it.
       .andWhere(
         `nc.auditId NOT IN (
            SELECT a.id FROM audits a
            JOIN clients c ON c.id = a.client_id
-           WHERE COALESCE(c.is_deleted, false) = true OR a.status = 'CANCELLED'
+           WHERE COALESCE(c.is_deleted, false) = true
+              OR a.status IN ('COMPLETED','CLOSED','CANCELLED')
+              OR ${branchRemoved('a.branch_id')}
          )`,
       )
       .getMany();
