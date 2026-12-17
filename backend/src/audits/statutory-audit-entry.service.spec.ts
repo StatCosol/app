@@ -795,7 +795,7 @@ describe('Statutory audit entry', () => {
         }),
       };
       const ai = {
-        complete: jest.fn(async () =>
+        completeWithTracking: jest.fn(async () =>
           reply === null ? null : { content: reply, model: 'test-model' },
         ),
       };
@@ -822,7 +822,7 @@ describe('Statutory audit entry', () => {
       const result = await svc.scrutinizePoint(auditor, 'audit', point.id, {
         answer: 'Register seen onsite',
       });
-      expect(ai.complete).toHaveBeenCalledTimes(1);
+      expect(ai.completeWithTracking).toHaveBeenCalledTimes(1);
       expect(result).toMatchObject({
         mode: 'PHYSICAL',
         suggestedStatus: 'COMPLIED',
@@ -835,7 +835,7 @@ describe('Statutory audit entry', () => {
       await expect(
         svc.scrutinizePoint(auditor, 'audit', point.id, { answer: 'x' }),
       ).rejects.toBeInstanceOf(ConflictException);
-      expect(ai.complete).not.toHaveBeenCalled();
+      expect(ai.completeWithTracking).not.toHaveBeenCalled();
     });
     it('reports an unreadable reply instead of suggesting non-compliance', async () => {
       const { svc } = scrutinyService('Sorry, I cannot help with that.');
@@ -859,7 +859,7 @@ describe('Statutory audit entry', () => {
         return hit === undefined ? original(sql, params) : Promise.resolve(hit);
       });
       const ai = {
-        complete: jest.fn(async () =>
+        completeWithTracking: jest.fn(async () =>
           reply === null ? null : { content: reply, model: 'test-model' },
         ),
       };
@@ -931,7 +931,7 @@ describe('Statutory audit entry', () => {
         buffer: Buffer.from('x'),
       } as any);
       await (svc as any).draftChain;
-      expect(ai.complete).toHaveBeenCalledTimes(1);
+      expect(ai.completeWithTracking).toHaveBeenCalledTimes(1);
       // First the point is marked as queued, then the draft replaces it.
       const ready = stored().find((p: any[]) => p[2] === 'READY');
       expect(ready).toEqual(
@@ -973,7 +973,7 @@ describe('Statutory audit entry', () => {
       await expect(
         svc.scrutinizePoint(auditor, 'audit', point.id, {}),
       ).rejects.toThrow('password protected');
-      expect(ai.complete).not.toHaveBeenCalled();
+      expect(ai.completeWithTracking).not.toHaveBeenCalled();
       expect(stored()[0]).toEqual(
         expect.arrayContaining(['FAILED', 'MANUAL', 'UNREADABLE']),
       );
@@ -1001,7 +1001,7 @@ describe('Statutory audit entry', () => {
         alreadyDrafted: 0,
       });
       await (svc as any).draftChain;
-      expect(ai.complete).toHaveBeenCalledTimes(1);
+      expect(ai.completeWithTracking).toHaveBeenCalledTimes(1);
       const ready = stored().find((p: any[]) => p[2] === 'READY');
       expect(ready).toEqual(
         expect.arrayContaining([point.id, 'READY', 'BULK']),
@@ -1010,6 +1010,114 @@ describe('Statutory audit entry', () => {
       const queuedRow = stored().find((p: any[]) => p.length === 4);
       expect(queuedRow).toEqual(['audit', point.id, 'BULK', ready[4]]);
       expect(queuedRow[3]).toMatch(/^ev:\d+:/);
+    });
+    describe('a run over many points', () => {
+      const run = (ai: any) => {
+        session.audit_mode = 'ONLINE';
+        readContent.mockResolvedValue({ mode: 'TEXT', text: 'Licence valid' });
+        const t = withAi(draftReply, (sql) =>
+          sql.startsWith('SELECT id, filename') ? [document] : undefined,
+        );
+        (t.svc as any).aiCore = { completeWithTracking: ai };
+        const ids = category.items.slice(0, 5).map((i: any) => i.id);
+        (t.svc as any).queueDrafts('audit', ids, 'BULK', true);
+        return { ...t, ids, done: (t.svc as any).draftChain as Promise<void> };
+      };
+      const sqlCalls = (text: string) =>
+        em.query.mock.calls.filter(([sql]: [string]) => sql.includes(text));
+      const refuse = (kind: string) =>
+        jest.fn(async (_s: any, _u: any, _c: any, opts: any) => {
+          opts.report.failure = kind;
+          return null;
+        });
+
+      it('asks once when the AI account is the problem, and says so on the rest', async () => {
+        const ai = refuse('ACCOUNT');
+        const { ids, done } = run(ai);
+        await done;
+        expect(ai).toHaveBeenCalledTimes(1);
+        const [, params] = sqlCalls("state='FAILED',failure_code")[0];
+        expect(params.slice(0, 3)).toEqual([
+          'audit',
+          ids.slice(1),
+          'AI_UNAVAILABLE',
+        ]);
+        expect(params[3]).toContain('administrator');
+        expect(params[3]).not.toContain('ACCOUNT');
+      });
+      it('stops after two points in a row get no answer', async () => {
+        const ai = refuse('TEMPORARY');
+        const { ids, done } = run(ai);
+        await done;
+        expect(ai).toHaveBeenCalledTimes(2);
+        expect(sqlCalls("state='FAILED',failure_code")[0][1][1]).toEqual(
+          ids.slice(2),
+        );
+      });
+      it('keeps the points still waiting marked as in progress', async () => {
+        const { ids, done } = run(
+          jest.fn(async () => ({ content: draftReply, model: 'm' })),
+        );
+        await done;
+        const refreshed = sqlCalls('unnest($1::uuid[]').map(
+          ([, p]: any) => p[1],
+        );
+        expect(refreshed[0]).toEqual(ids);
+        expect(refreshed[4]).toEqual(ids.slice(4));
+      });
+    });
+    it('never lets a failed retry replace a draft about the same file', async () => {
+      session.audit_mode = 'ONLINE';
+      readContent.mockResolvedValue({ mode: 'TEXT', text: 'Licence valid' });
+      const { svc } = withAi(null, (sql) =>
+        sql.startsWith('SELECT id, filename') ? [document] : undefined,
+      );
+      await expect(
+        svc.scrutinizePoint(auditor, 'audit', point.id, {}),
+      ).rejects.toThrow('not configured');
+      const insert = em.query.mock.calls.find(([sql]: [string]) =>
+        sql.trim().startsWith('INSERT INTO audit_entry_ai_drafts'),
+      )[0];
+      expect(insert).toMatch(
+        /WHERE NOT \(EXCLUDED\.state='FAILED' AND audit_entry_ai_drafts\.state='READY' AND audit_entry_ai_drafts\.source_token=EXCLUDED\.source_token\)/,
+      );
+    });
+    it.each(['ONLINE', 'PHYSICAL'])(
+      'keeps the UAN in an already masked %s extract and masks new prompt fields',
+      async (mode) => {
+        session.audit_mode = mode;
+        const row = 'Ravi | 100234567891 | XXXXXXXXXX6789 | HDFC0001234';
+        readContent.mockResolvedValue({ mode: 'TEXT', text: row });
+        const { svc, ai } = withAi(draftReply, (sql) =>
+          sql.startsWith('SELECT id, filename') ||
+          sql.startsWith('SELECT filename, mime_type')
+            ? [{ ...document, filename: 'Account 50100123456789.pdf' }]
+            : undefined,
+        );
+        await svc.scrutinizePoint(auditor, 'audit', point.id, {
+          artifactBrief: 'Aadhaar 234123412346',
+          remarks: 'Bank account 50100123456789',
+        });
+        const sent = (ai.completeWithTracking as jest.Mock).mock.calls[0][1];
+        expect(sent).toContain(row);
+        expect(sent).toContain('Account XXXXXXXXXX6789.pdf');
+        expect(sent).not.toMatch(/50100123456789|234123412346/);
+      },
+    );
+    it('masks an identity number in a file name and in the notes sent to the AI', async () => {
+      session.audit_mode = 'ONLINE';
+      readContent.mockResolvedValue({ mode: 'TEXT', text: 'Licence valid' });
+      const { svc, ai } = withAi(draftReply, (sql) =>
+        sql.startsWith('SELECT id, filename')
+          ? [{ ...document, filename: 'Aadhaar 2341 2341 2346.pdf' }]
+          : undefined,
+      );
+      await svc.scrutinizePoint(auditor, 'audit', point.id, {
+        remarks: 'Aadhaar 2341 2341 2346 seen',
+      });
+      const sent = (ai.completeWithTracking as jest.Mock).mock.calls[0][1];
+      expect(sent).toContain('Auditor Current Remarks');
+      expect(sent).not.toContain('2341 2341');
     });
     it('shows a queued point as in progress and does not queue it twice', async () => {
       session.audit_mode = 'ONLINE';
@@ -1033,7 +1141,7 @@ describe('Statutory audit entry', () => {
         alreadyDrafted: 1,
       });
       await (svc as any).draftChain;
-      expect(ai.complete).not.toHaveBeenCalled();
+      expect(ai.completeWithTracking).not.toHaveBeenCalled();
       expect(stored()).toHaveLength(0);
     });
     it('queues an upload with the token of the document just uploaded', async () => {

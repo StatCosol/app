@@ -9,6 +9,13 @@ import { AiCostTrackingService } from './ai-cost-tracking.service';
 import { AiFailureKind, aiFailureKind } from './ai-failure';
 import { DEV_AI_ENCRYPTION_PASSPHRASE } from '../config/runtime.constants';
 
+/**
+ * Longest wait for one reply, retried twice by the client. Its own default is
+ * ten minutes, which kept a user, and every queued check, waiting half an hour
+ * when the provider stopped answering.
+ */
+export const AI_REPLY_TIMEOUT_MS = 60_000;
+
 const ALGO = 'aes-256-gcm';
 const IV_LEN = 12;
 const TAG_LEN = 16;
@@ -177,7 +184,7 @@ export class AiCoreService {
       }
     }
     this.keyErrorLogged = false;
-    this.openaiClient = new OpenAI({ apiKey });
+    this.openaiClient = new OpenAI({ apiKey, timeout: AI_REPLY_TIMEOUT_MS });
     return this.openaiClient;
   }
 
