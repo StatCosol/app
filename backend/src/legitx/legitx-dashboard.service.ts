@@ -405,20 +405,34 @@ export class LegitxDashboardService {
       fallback,
     );
 
-    // If no contractor_employees records exist yet, fall back to the declared
-    // contractorcount stored on the branch record (entered at branch creation).
-    if (row.total === 0 && scope.branchId) {
-      const branchRow = await this.safeOne<{ contractorcount: number }>(
-        `SELECT contractorcount FROM client_branches WHERE id = $1`,
-        [scope.branchId],
-        { contractorcount: 0 },
-      );
-      if (branchRow.contractorcount > 0) {
-        return { total: branchRow.contractorcount, male: 0, female: 0 };
-      }
+    // A branch with no contractor_employees records yet counts with the number
+    // declared on the branch record (entered at branch creation), so the total for
+    // all branches is the sum of what each branch shows.
+    if (scope.contractorId) return row;
+    const declaredParams: unknown[] = [];
+    const declaredWhere = ['b.isdeleted = false', 'b.isactive = true'];
+    if (scope.clientId) {
+      declaredParams.push(scope.clientId);
+      declaredWhere.push(`b.clientid = $${declaredParams.length}`);
     }
+    if (scope.branchId) {
+      declaredParams.push(scope.branchId);
+      declaredWhere.push(`b.id = $${declaredParams.length}`);
+    } else if (scope.allowedBranchIds && scope.allowedBranchIds !== 'ALL') {
+      declaredParams.push(scope.allowedBranchIds);
+      declaredWhere.push(`b.id = ANY($${declaredParams.length}::uuid[])`);
+    }
+    const declared = await this.safeOne(
+      `SELECT COALESCE(SUM(b.contractorcount), 0)::int AS total
+       FROM client_branches b
+       WHERE ${declaredWhere.join(' AND ')}
+         AND NOT EXISTS (SELECT 1 FROM contractor_employees ce
+           WHERE ce.branch_id = b.id AND ce.is_active = true)`,
+      declaredParams,
+      { total: 0 },
+    );
 
-    return row;
+    return { ...row, total: row.total + declared.total };
   }
 
   private async getContractorDocsBuckets(scope: LegitxDashboardScope) {
@@ -817,7 +831,7 @@ export class LegitxDashboardService {
           COUNT(CASE WHEN cr.status IN ('SUBMITTED','APPROVED') THEN 1 END)::int AS returns_filed,
           COUNT(CASE WHEN cr.status IN ('PENDING','IN_PROGRESS') THEN 1 END)::int AS returns_pending,
           COUNT(CASE WHEN cr.status = 'REJECTED' THEN 1 END)::int AS amendments_open,
-          COUNT(CASE WHEN cr.due_date < NOW() AND cr.status NOT IN ('SUBMITTED','APPROVED') THEN 1 END)::int AS renewals_overdue
+          COUNT(CASE WHEN cr.due_date < NOW() AND cr.status NOT IN ('SUBMITTED','APPROVED','NOT_APPLICABLE') THEN 1 END)::int AS renewals_overdue
         FROM compliance_returns cr
         WHERE cr.period_month = $1 AND cr.period_year = $2 AND cr.is_deleted = false
           ${returnScopeFilter}
@@ -850,8 +864,12 @@ export class LegitxDashboardService {
     return { labels: [label], done: [0], pending: [0], overdue: [0] };
   }
 
+  /**
+   * Share of each branch's tasks of the month that are done, as the compliance tiles
+   * count them. A branch without tasks has no percentage and is left out.
+   */
   private async getBranchComplianceRanking(scope: LegitxDashboardScope) {
-    const params: unknown[] = [];
+    const params: unknown[] = [scope.year, scope.month];
     const conditions = ['b.isdeleted = false', 'b.isactive = true'];
     if (scope.clientId) {
       params.push(scope.clientId);
@@ -869,18 +887,15 @@ export class LegitxDashboardService {
       `SELECT
          b.id,
          COALESCE(b.branchname, 'Branch') AS name,
-         COALESCE(
-           ROUND(
-             (COUNT(CASE WHEN bc.status = 'COMPLIANT' THEN 1 END)::numeric / NULLIF(COUNT(bc.*), 0)) * 100,
-             2
-           ),
-           0
-         ) AS percent
+         ROUND(COUNT(*) FILTER (WHERE ct.status IN ('APPROVED', 'COMPLETED', 'SUBMITTED'))
+           * 100.0 / COUNT(*)) AS percent
        FROM client_branches b
-       LEFT JOIN branch_compliances bc ON bc.branch_id = b.id
+       JOIN compliance_tasks ct ON ct.branch_id = b.id
+         AND ct.period_year = $1 AND ct.period_month = $2
+         AND ct.status <> 'NOT_APPLICABLE'
        WHERE ${conditions.join(' AND ')}
        GROUP BY b.id, b.branchname
-       ORDER BY percent ASC NULLS LAST`,
+       ORDER BY percent ASC, name`,
       params,
       [],
     );
