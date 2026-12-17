@@ -68,7 +68,7 @@
       </label>
       <label class="search-box">
         Search
-        <input autocomplete="off" id="bao-search-term" type="text" name="searchTerm" [(ngModel)]="searchTerm" (ngModelChange)="applyFilters()" placeholder="Ref, category, description" />
+        <input autocomplete="off" id="bao-search-term" type="text" name="searchTerm" [(ngModel)]="searchTerm" (ngModelChange)="applyFilters()" placeholder="Ref, audit, category, description" />
       </label>
       <button type="button" class="inline-flex items-center gap-1.5 btn btn-ghost" (click)="clearFilters()" aria-label="Clear"><ui-icon name="undo" [size]="15" /><span>Clear</span></button>
     </div>
@@ -108,7 +108,7 @@
               [class.selected]="selectedObservation?.id === obs.id"
               (click)="selectObservation(obs)"
             >
-              <td class="mono strong">{{ obs.observationRef }}</td>
+              <td class="mono strong">{{ obs.observationRef }}@if (obs.auditCode) { <div class="due-text">{{ obs.auditCode }}</div> }</td>
               <td>{{ obs.category }}</td>
               <td class="truncate">{{ obs.description }}</td>
               <td>
@@ -132,7 +132,7 @@
           <ui-status-chip [status]="obs.status"></ui-status-chip>
         </div>
         <div class="kv-grid">
-          <div><span>Reference</span><strong class="mono">{{ obs.observationRef }}</strong></div>
+          <div><span>Reference</span><strong class="mono">{{ obs.auditCode ? obs.auditCode + ' / ' : '' }}{{ obs.observationRef }}</strong></div>
           <div><span>Severity</span><strong><ui-status-chip [status]="obs.severity"></ui-status-chip></strong></div>
           <div><span>Raised Date</span><strong>{{ obs.raisedDate }}</strong></div>
           <div><span>Due Date</span><strong><ui-due-date-badge [dueDate]="obs.dueDateIso"></ui-due-date-badge></strong></div>

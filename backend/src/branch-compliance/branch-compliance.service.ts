@@ -1024,7 +1024,7 @@ export class BranchComplianceService {
       { testMarker: '^TEST([ _-]|$)' },
     );
 
-    qb.orderBy('d.createdAt', 'DESC')
+    qb.orderBy({ 'd.createdAt': 'DESC', 'd.id': 'DESC' })
       .skip((page - 1) * pageSize)
       .take(pageSize);
 
