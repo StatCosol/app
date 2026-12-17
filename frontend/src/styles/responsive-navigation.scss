@@ -56,3 +56,8 @@ app-crm-payroll-status .payroll-runs-table {
     .portal-nav-toggle + app-statco-wordmark img { width: 100%; min-width: 0; max-width: 132px; }
   }
 }
+
+/* These two headers carry one more button (the language picker), so their buttons sit closer on the narrowest phones. */
+@media (max-width: 359.98px) {
+  :is(app-branch-layout, app-contractor-layout) header.sticky > div > div > div:last-child { gap: 2px; }
+}

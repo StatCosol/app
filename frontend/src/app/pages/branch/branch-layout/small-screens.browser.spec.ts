@@ -74,7 +74,9 @@ describe('Portal headers on small screens', () => {
       const client = f.nativeElement.querySelector('img[alt="Client logo"]') as HTMLImageElement | null;
       if (client) await client.decode();
       const header: HTMLElement = f.nativeElement.querySelector('header');
-      const logo = header.querySelector('app-statco-wordmark img')!;
+      const logo = header.querySelector<HTMLImageElement>('app-statco-wordmark img')!;
+      // The first test can measure before the logo file has loaded.
+      await logo.decode();
       const boxes = [logo, ...(client ? [client] : []), ...header.querySelectorAll('button, app-language-switcher label')]
         .map((e) => ({ name: e.getAttribute('aria-label') || e.getAttribute('title') || e.tagName, r: e.getBoundingClientRect() }))
         .filter((b) => b.r.width > 0)
