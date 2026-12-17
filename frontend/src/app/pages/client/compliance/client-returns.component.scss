@@ -9,7 +9,7 @@
 .table th, .table td { @apply align-middle; }
 
 .ack-number { @apply w-32 rounded-md border border-slate-300 bg-white px-2 py-1 text-xs; }
-.upload-proof { @apply relative cursor-pointer border border-slate-300; }
+.upload-proof { @apply relative cursor-pointer border border-slate-300; min-height: 2.25rem; }
 .upload-proof:focus-within { @apply ring-2 ring-brand-600; }
 .crm-note { @apply mt-1 max-w-xs text-xs text-slate-600; overflow-wrap: anywhere; }
 
