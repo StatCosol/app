@@ -229,8 +229,26 @@ describe('auditor returns a document to its owner', () => {
       repo() as any,
       repo() as any,
       repo([
-        { id: 'branch-a', clientId: 'c1', branchName: 'North' },
-        { id: 'branch-other', clientId: 'c2', branchName: 'Elsewhere' },
+        { id: 'branch-a', clientId: 'c1', branchName: 'North', isActive: true },
+        {
+          id: 'branch-other',
+          clientId: 'c2',
+          branchName: 'Elsewhere',
+          isActive: true,
+        },
+        {
+          id: 'branch-off',
+          clientId: 'c1',
+          branchName: 'Closed',
+          isActive: false,
+        },
+        {
+          id: 'branch-gone',
+          clientId: 'c1',
+          branchName: 'Removed',
+          isActive: true,
+          deletedAt: new Date(),
+        },
       ]) as any,
       {
         getAssignedClientsForAuditor: jest.fn(async () => [{ id: 'c1' }]),
@@ -291,6 +309,14 @@ describe('auditor returns a document to its owner', () => {
     });
     await expect(send()).rejects.toThrow('does not belong');
     expect(requests.rows).toHaveLength(0);
+  });
+
+  it('refuses an inactive or removed branch, where nobody would see it', async () => {
+    for (const branchId of ['branch-off', 'branch-gone']) {
+      const { requests, send } = create({ id: 5, clientId: 'c1', branchId });
+      await expect(send()).rejects.toThrow('inactive or removed');
+      expect(requests.rows).toHaveLength(0);
+    }
   });
 
   it('does not return the same document twice while a request is open', async () => {

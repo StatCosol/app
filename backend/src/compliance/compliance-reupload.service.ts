@@ -794,6 +794,11 @@ export class ComplianceReuploadService {
           'Task branch does not belong to its client',
         );
       }
+      if (!branch.isActive || branch.isDeleted || branch.deletedAt) {
+        throw new BadRequestException(
+          'This branch is inactive or removed, so nobody there can re-upload the file',
+        );
+      }
       targetRole = 'BRANCH';
     }
 
