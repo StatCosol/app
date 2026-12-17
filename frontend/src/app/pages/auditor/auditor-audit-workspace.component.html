@@ -1097,8 +1097,8 @@
 <div class="empty-mini">No non-compliances found.</div>
 }
         @if (!loadingNc && ncLoaded && nonCompliances.length > 0) {
-<div class="table-wrap">
-          <table>
+<div class="table-wrap corrections-wrap">
+          <table class="corrections-table">
             <thead>
               <tr>
                 <th>Document</th>
@@ -1112,13 +1112,13 @@
             <tbody>
               @for (nc of nonCompliances; track nc) {
 <tr>
-                <td>
+                <td data-label="Document">
                   <div class="strong">{{ nc.documentName || nc.document_name || '-' }}</div>
                   <div class="minor">Raised {{ formatDate(nc.raisedAt || nc.raised_at) }}</div>
                 </td>
-                <td><span [class]="statusClass(nc.status)">{{ formatLabel(nc.status) }}</span></td>
-                <td class="text-xs">{{ nc.remark || '-' }}</td>
-                <td>
+                <td data-label="Status"><span [class]="statusClass(nc.status)">{{ formatLabel(nc.status) }}</span></td>
+                <td class="text-xs" data-label="Auditor Remark">{{ nc.remark || '-' }}</td>
+                <td data-label="Corrected Upload">
                   @if (getCorrectedFileUrl(nc); as correctedUrl) {
 
                     <button type="button" class="standard-action link" (click)="openEvidenceFile(correctedUrl, nc.correctedFileName || 'corrected-file')" title="Open corrected file" aria-label="Open corrected file" data-action-label="Open corrected file" data-action-icon="eye"><ui-icon name="eye" [size]="20" /><span class="audit-action-label">
@@ -1135,7 +1135,7 @@
 }
 
                 </td>
-                <td>
+                <td data-label="Review Remark">
                   <input
                     type="text"
                     [ngModel]="correctedRemarks[nc.id] || ''"
@@ -1144,12 +1144,12 @@
                     class="text-xs px-2 py-1 border border-gray-300 rounded-md w-full min-w-[160px]"
                     [disabled]="!getCorrectedFileUrl(nc) || statusKey(nc.status) === 'ACCEPTED' || statusKey(nc.status) === 'CLOSED'" />
                 </td>
-                <td class="text-right whitespace-nowrap">
+                <td class="text-right correction-actions" data-label="Action">
                   @if (getCorrectedFileUrl(nc) && statusKey(nc.status) !== 'ACCEPTED' && statusKey(nc.status) !== 'CLOSED') {
 <button
 
                     type="button"
-                    class="standard-action btn btn-primary text-[11px] px-2.5 py-0.5 mr-1"
+                    class="standard-action btn btn-primary text-[11px] px-2.5 py-0.5"
                     [disabled]="busy"
                     (click)="reviewCorrectedDocument(nc, 'COMPLIED')" title="Approve" aria-label="Approve" data-action-label="Approve" data-action-icon="check-circle"><ui-icon name="check-circle" [size]="20" /> <span>Approve</span></button>
 }
