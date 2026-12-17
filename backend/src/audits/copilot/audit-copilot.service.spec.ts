@@ -216,7 +216,7 @@ describe('online and offline evidence drafts', () => {
   it('uses current point artifacts and the brief for an offline draft without saving a checklist decision', async () => {
     const t = setup({ evidence: [artifact] }, true);
     jest.spyOn(evidenceReader, 'readAuditEvidence').mockResolvedValue({
-      text: 'Emergency exit obstructed by stored material',
+      text: 'Emergency exit obstructed by stored material\nRavi | 100234567891 | XXXXXXXXXX6789 | HDFC0001234',
       hash: 'hash1',
       limitation: 'Limited extract',
     });
@@ -245,6 +245,9 @@ describe('online and offline evidence drafts', () => {
     const payload = JSON.parse(t.aiCore.completeWithTracking.mock.calls[0][1]);
     expect(payload.mode).toBe('OFFLINE');
     expect(payload.items[0].evidence[0].content).toContain('obstructed');
+    expect(payload.items[0].evidence[0].content).toContain(
+      'Ravi | 100234567891 | XXXXXXXXXX6789 | HDFC0001234',
+    );
     expect(payload.items[0].auditorBrief).toContain('site visit');
     expect(result.suggestions[0].documents).toEqual([
       { id: 'artifact-1', name: 'site.pdf', source: 'audit_item_evidence' },
@@ -320,7 +323,7 @@ describe('online and offline evidence drafts', () => {
     const reader = jest
       .spyOn(evidenceReader, 'readAuditEvidence')
       .mockResolvedValue({
-        text: 'PF receipt for the selected period',
+        text: 'Ravi | 100234567891 | XXXXXXXXXX6789 | HDFC0001234',
         hash: 'hash',
         limitation: 'Limited',
       });
@@ -331,6 +334,10 @@ describe('online and offline evidence drafts', () => {
     await t.service.suggestChecklist(AUDITOR, AUDIT_ID, { mode: 'ONLINE' });
     expect(reader).toHaveBeenCalledTimes(1);
     expect(reader).toHaveBeenCalledWith('uploads/scoped.pdf');
+    const payload = JSON.parse(t.aiCore.completeWithTracking.mock.calls[0][1]);
+    expect(payload.items[0].documents[0].content).toBe(
+      'Ravi | 100234567891 | XXXXXXXXXX6789 | HDFC0001234',
+    );
     expect(t.fieldwork.review).not.toHaveBeenCalled();
   });
 });
@@ -611,8 +618,37 @@ describe('AuditCopilotService checklist pre-fill', () => {
       }),
     });
     const res = await service.suggestChecklist(AUDITOR, AUDIT_ID);
-    expect(res).toMatchObject({ aiEnabled: false, aiFailed: true });
-    expect(res.suggestions[0].verdict).toBe('NEEDS_EVIDENCE');
+    // The AI answered and was overruled: that is not an AI failure to retry.
+    expect(res).toMatchObject({ aiEnabled: true, aiFailed: false });
+    expect(res.suggestions[0]).toMatchObject({
+      verdict: 'NEEDS_EVIDENCE',
+      source: 'RULES',
+    });
+  });
+
+  it('masks identity numbers on the way to the AI and in its reasons', async () => {
+    const { service, aiCore } = setup({}, true);
+    aiCore.completeWithTracking.mockResolvedValue({
+      model: 'gpt-test',
+      content: JSON.stringify({
+        items: [
+          {
+            itemId: ITEM_ID,
+            verdict: 'NON_COMPLIED',
+            reason: 'Aadhaar 2341 2341 2346 is missing from the register',
+          },
+        ],
+      }),
+    });
+    const res = await service.suggestChecklist(AUDITOR, AUDIT_ID, {
+      brief: 'Worker with Aadhaar 2341 2341 2346 was on site',
+    } as any);
+    const sent: string = aiCore.completeWithTracking.mock.calls[0][1];
+    expect(sent).toContain('was on site');
+    expect(sent).toContain(ITEM_ID);
+    expect(sent).not.toContain('2341 2341');
+    expect(res.suggestions[0].reason).toContain('is missing from the register');
+    expect(res.suggestions[0].reason).not.toContain('2341 2341');
   });
 
   it('brings what the AI document check found into the suggestion', async () => {

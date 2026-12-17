@@ -8,14 +8,14 @@ The fixes named below count as tested on their own branch; they reach users only
 
 | Module | Verified | Partly | Not tested | Complete |
 |---|---|---|---|---|
-| AuditXpert (Auditor) | 8 | 7 | 1 | 72% |
+| AuditXpert (Auditor) | 9 | 7 | 0 | 78% |
 | CRM | 7 | 2 | 1 | 80% |
 | BranchDesk | 6 | 2 | 2 | 70% |
 | LegitX | 4 | 3 | 1 | 69% |
 | ConTrack (audit documents and corrections only) | 4 | 1 | 0 | 90% |
 | CCO (audit samples) | 8 | 1 | 0 | 94% |
 | Screens (all modules) | 1 | 3 | 0 | 63% |
-| **All** | | | | **77%** |
+| **All** | | | | **78%** |
 
 ## AuditXpert (Auditor)
 
@@ -27,7 +27,7 @@ The fixes named below count as tested on their own branch; they reach users only
 | Checklist preparation, mapping, versioning | Partly | Scope changes and stale catalogue and answer edits tested locally. Migration of saved answers to a newer catalogue remains untested. |
 | Online contractor document mapping | Partly | Rejection and correction routing run live |
 | Evidence upload and site inspection | Partly | Upload and review live; offline queue not tested |
-| AI verification and remarks | Not tested | No external AI calls are made in testing; states still to test with a stub |
+| AI verification and remarks | Verified | Run live against a stand-in AI service: good, refused, failed, unusable and missing replies; point drafts, cross-register check, workspace suggestions, observation and summary. The quality of a real model's remarks was not tested |
 | Scores | Verified | Independently recomputed both weighted factory scores and checked persisted totals after simulated corrections. Prior checks covered revision. |
 | Finding, correction, resubmission, verification | Verified | Live for branch findings, documents and workspace points. #1054, #1064 |
 | Approval reversal with history | Partly | CI database script only; reported missing observation not reproduced |
@@ -143,7 +143,9 @@ The fixes named below count as tested on their own branch; they reach users only
 | #1077 | The CCO is told what is waiting and can read the full report |
 | #1079 | Contractor, branch and client portals follow the auditor's checklist |
 | #1081 | LegitX counts published audits as completed and shows the published score |
-| `codex/audit-team-multi-audit` | Audits for several branches and contractors can be scheduled together |
+| #1082 | Audits for several branches and contractors can be scheduled together |
+| #1083 | Pop-up forms and menus open above the Ask StatCo button |
+| #1085 | AI checks stop waiting, keep good drafts, explain failures and hide identity numbers |
 
 ## Decisions needed
 
@@ -162,5 +164,6 @@ The fixes named below count as tested on their own branch; they reach users only
 - Reports approved through Ask StatCo also tell the CCO; unit tested with the other approval paths, not run live.
 - The CCO's report screens can show a later score for a report that was published without one.
 - Contractors hear about a correction only through My Work, not through a notification.
+- On a site audit, changing an artifact's brief makes its AI draft out of date, but the dashboard still counts that draft as waiting.
 - Safety page opens the first branch only.
 - Search results in CRM and LegitX open general lists, not the record.

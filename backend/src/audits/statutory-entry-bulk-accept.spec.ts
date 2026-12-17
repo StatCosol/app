@@ -172,7 +172,7 @@ describe('Statutory audit entry: identity numbers in AI drafts', () => {
       images: ['data:image/png;base64,AAAA'],
     });
     const ai = {
-      complete: jest.fn(async () => ({
+      completeWithTracking: jest.fn(async () => ({
         model: 'test-model',
         content: JSON.stringify({
           suggestedStatus: 'COMPLIED',

@@ -16,6 +16,13 @@ const ACCOUNT_CODES = new Set([
   'invalid_api_key',
 ]);
 
+/** The same, in words for the person who was waiting for the result. */
+export function aiFailureText(kind: string): string {
+  return kind === 'ACCOUNT'
+    ? 'The AI service account needs attention (key or credit), so trying again will not help yet. Tell your StatCo administrator.'
+    : 'The AI service did not answer. Try again in a few minutes.';
+}
+
 export function aiFailureKind(err: unknown): AiFailureKind {
   const e = (err ?? {}) as { status?: unknown; code?: unknown; type?: unknown };
   const status = Number(e.status);
