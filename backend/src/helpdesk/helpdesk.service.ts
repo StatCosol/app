@@ -55,6 +55,10 @@ export class UpdateTicketStatusDto {
   @IsIn(['OPEN', 'IN_PROGRESS', 'AWAITING_CLIENT', 'RESOLVED', 'CLOSED'])
   status: string;
 
+  @IsOptional()
+  @IsIn(['OPEN', 'IN_PROGRESS', 'AWAITING_CLIENT', 'RESOLVED', 'CLOSED'])
+  expectedStatus?: string;
+
   /** Required to close a registration request the CRM has not approved. */
   @IsOptional() @IsString() @MaxLength(5000) reason?: string;
 }
@@ -735,7 +739,16 @@ export class HelpdeskService {
       this.assertPfTeamScope(t, user.id, true);
       this.assertPfStatusTransition(t.status, dto.status);
     }
-    // ADMIN allowed unconditionally
+    // Check the reviewer's displayed state as well as the conditional write below.
+    if (
+      (dto.expectedStatus !== undefined && dto.expectedStatus !== t.status) ||
+      (isRegistrationRequest(t) &&
+        dto.status === 'CLOSED' &&
+        t.status === 'RESOLVED' &&
+        reason)
+    ) {
+      throw new ConflictException('Request changed. Reload before reviewing.');
+    }
     if (previewOnly) return t;
     if (note) {
       const withNote = async (tx: EntityManager) => {

@@ -133,7 +133,7 @@ describe('Admin on a registration request', () => {
     expect(button('Close request').disabled).toBe(true);
     admin.closeReason = '  Raised twice by mistake '; f.detectChanges();
     button('Close request').click(); f.detectChanges();
-    expect(api.updateStatus).toHaveBeenCalledWith('ticket', 'CLOSED', 'Raised twice by mistake');
+    expect(api.updateStatus).toHaveBeenCalledWith('ticket', 'CLOSED', 'Raised twice by mistake', request.status);
     expect(admin.ticket?.status).toBe('CLOSED'); expect(admin.closeReasonOpen).toBe(false);
     expect(api.getMessages).toHaveBeenCalledTimes(2);
   });
@@ -147,9 +147,24 @@ describe('Admin on a registration request', () => {
     expect(button('Ask for correction').disabled).toBe(true);
     admin.closeReason = ' Upload the signed form '; f.detectChanges();
     button('Ask for correction').click(); f.detectChanges();
-    expect(api.updateStatus).toHaveBeenCalledWith('ticket', 'AWAITING_CLIENT', 'Upload the signed form');
+    expect(api.updateStatus).toHaveBeenCalledWith('ticket', 'AWAITING_CLIENT', 'Upload the signed form', status);
     expect(admin.ticket?.status).toBe('AWAITING_CLIENT');
   });
+  it('clears the pending correction and reason when switching tickets', async () => {
+    const { c, api } = await setup(false, { ...request, status: 'OPEN' });
+    const admin = c as AdminHelpdeskDetailComponent;
+    admin.changeStatus('AWAITING_CLIENT');
+    expect(admin.closeReasonOpen).toBe(true);
+    admin.closeReason = 'Private details for previous branch';
+    api.getTicket.mockReturnValue(of({ ...request, id: 'second' }));
+    (admin as any).ticketId = 'second';
+    admin.loadTicket();
+    expect(admin.ticket?.id).toBe('second');
+    expect([admin.closeReasonOpen, admin.closeReason, admin.reasonStatus]).toEqual([false, '', 'CLOSED']);
+    admin.closeWithReason();
+    expect(api.updateStatus).not.toHaveBeenCalled();
+  });
+
   it('closes an approved request without asking again', async () => {
     const { c, api } = await setup(false, { ...request, status: 'RESOLVED' });
     c.changeStatus('CLOSED');

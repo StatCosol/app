@@ -34,6 +34,6 @@ export class RegistrationRequestsApi {
     return this.http.post<RegistrationTicket>(`${this.base}/${ticket.id}/actions`, { recordScope, action, remarks, expectedStatus: ticket.status });
   }
   decline(ticket: RegistrationTicket, reason: string) {
-    return this.http.patch<RegistrationTicket>(`${environment.apiBaseUrl}/api/v1/helpdesk/tickets/${ticket.id}/status`, { status: 'CLOSED', reason });
+    return this.http.patch<RegistrationTicket>(`${environment.apiBaseUrl}/api/v1/helpdesk/tickets/${ticket.id}/status`, { status: 'CLOSED', reason, expectedStatus: ticket.status });
   }
 }

@@ -374,6 +374,24 @@ describe('Registration request isolation and review', () => {
       }
     },
   );
+  it.each(['RESOLVED', 'AWAITING_CLIENT'])(
+    'rejects a stale decline after the request moved to %s',
+    async (status) => {
+      const h = setup();
+      Object.assign(h.ticket, { isTest: false, status });
+      await expect(
+        h.svc.updateTicketStatusScoped(crm, 'test', {
+          status: 'CLOSED',
+          expectedStatus: 'IN_PROGRESS',
+          reason: 'Duplicate',
+        }),
+      ).rejects.toThrow('Request changed');
+      expect(h.ticket.status).toBe(status);
+      expect(h.manager.save).not.toHaveBeenCalled();
+      expect(h.repo.update).not.toHaveBeenCalled();
+    },
+  );
+
   it('lets an approved request be closed, and leaves other compliance tickets alone', async () => {
     const h = setup();
     Object.assign(h.ticket, { isTest: false, status: 'IN_PROGRESS' });

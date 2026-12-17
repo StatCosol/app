@@ -245,6 +245,9 @@ export class AdminHelpdeskDetailComponent implements OnInit, OnDestroy {
     this.contextRequests = new Subscription();
     this.messageRequest?.unsubscribe();
     this.ticket = null;
+    this.closeReasonOpen = false;
+    this.closeReason = '';
+    this.reasonStatus = 'CLOSED';
     this.messages = [];
     this.messagesError = '';
     this.messagesLoading = false;
@@ -358,7 +361,7 @@ export class AdminHelpdeskDetailComponent implements OnInit, OnDestroy {
     }
     this.actionError = '';
     this.updatingStatus = true;
-    this.contextRequests.add((reason ? this.api.updateStatus(this.ticket.id, status, reason) : this.api.updateStatus(this.ticket.id, status)).subscribe({
+    this.contextRequests.add((reason ? this.api.updateStatus(this.ticket.id, status, reason, this.ticket.status) : this.api.updateStatus(this.ticket.id, status)).subscribe({
       next: (updated) => {
         this.ticket!.status = updated.status ?? status;
         this.updatingStatus = false;
