@@ -29,6 +29,9 @@ const id = n => `00000000-0000-0000-0000-${String(n).padStart(12,'0')}`;
         doc_type text,title text,audit_id uuid,observation_id uuid,file_name text,file_path text,file_type text,file_size int,
         uploaded_by_user_id uuid,status text,doc_month date,expiry_date date,reviewed_by_user_id uuid,reviewed_at timestamp,
         review_notes text,uploaded_by_role text,acting_on_behalf boolean,original_owner_role text);
+      CREATE TABLE audit_resubmissions(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),audit_id uuid,document_id uuid,source_table text,file_path text,
+        file_name text,mime_type text,file_size bigint,resubmitted_by uuid,resubmitted_at timestamptz,reviewed_at timestamptz,created_at timestamptz DEFAULT now());
+      CREATE TABLE audit_logs(entity_type text,entity_id uuid,action text,created_at timestamptz DEFAULT now());
     `);
     for(const sql of AUDIT_PROGRAMME_DDL) await db.query(sql);
     await db.query("INSERT INTO users(id,name,is_active) VALUES($1,'Synthetic CRM',true)",[id(1)]);
@@ -93,11 +96,15 @@ const id = n => `00000000-0000-0000-0000-${String(n).padStart(12,'0')}`;
     for(const [title,file] of [['Prior approved evidence','approved.pdf'],['TEST ONLY mixed evidence','TEST_evidence.pdf']]) await db.query(`INSERT INTO contractor_documents
       (audit_id,client_id,branch_id,contractor_user_id,doc_type,title,file_name,file_path,status)
       VALUES ($1,$2,$3,$4,'APPROVED',$5,$6,$6,'APPROVED')`,[actualSource,id(10),id(11),id(101),title,file]);
+    // The auditor accepted a corrected file for it; a later one is not reviewed yet.
+    for(const [file,at,reviewed] of [['rejected-again.pdf','2099-01-01','2099-01-02'],['corrected.pdf','2099-01-03','2099-01-04'],['unreviewed.pdf','2099-01-05',null]]) await db.query(`INSERT INTO audit_resubmissions
+      (audit_id,document_id,source_table,file_path,file_name,mime_type,file_size,resubmitted_by,resubmitted_at,reviewed_at)
+      SELECT audit_id,id,'contractor_documents',$2,$2,'application/pdf',12,$3,$4,$5 FROM contractor_documents WHERE audit_id=$1 AND file_name='approved.pdf'`,[actualSource,file,id(101),at,reviewed]);
     const nextActual={...actualCarry,periodCode:'2100-03'};
     const nextActualPreview=await service.preview(actor,nextActual);
     const nextActualSaved=await service.assign(actor,{...nextActual,previewToken:nextActualPreview.previewToken});
     const actualCopies=(await db.query('SELECT * FROM contractor_documents WHERE audit_id=ANY($1::uuid[])',[nextActualSaved.created.map(a=>a.id)])).rows;
-    assert.equal(actualCopies.length,1);assert.equal(actualCopies[0].status,'APPROVED');assert.equal(actualCopies[0].file_name,'approved.pdf');
+    assert.equal(actualCopies.length,1);assert.equal(actualCopies[0].status,'APPROVED');assert.equal(actualCopies[0].file_name,'corrected.pdf');assert.equal(actualCopies[0].file_path,'corrected.pdf');assert.equal(actualCopies[0].uploaded_by_user_id,id(101));
     const copyFailureInput={...actualCarry,periodCode:'2100-04'};
     const copyFailurePreview=await service.preview(actor,copyFailureInput);
     const copyFailure=new ClientAuditAssignmentService({transaction:(...args)=>db.transaction(tx=>args.at(-1)({query:async(sql,params)=>{
