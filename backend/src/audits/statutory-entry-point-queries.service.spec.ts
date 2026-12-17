@@ -233,7 +233,9 @@ describe('CRM queries on statutory checklist points', () => {
     );
     expect(scored).toBeGreaterThan(-1);
     expect(
-      sql.findIndex((q) => q.includes('statco.audit_query_correction')),
+      sql.findIndex((q) =>
+        q.includes("set_config('statco.audit_query_correction', id::text"),
+      ),
     ).toBe(scored - 1);
     expect(notices[1]).toMatchObject({ to: 'crm-1' });
     await expect(

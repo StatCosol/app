@@ -456,8 +456,10 @@ export class StatutoryEntryPointQueriesService {
           );
           // A submitted score is locked in the database; this transaction may
           // change it for this audit only (20261217_audit_query_correction_score.sql).
+          // The id is read back from the row: the rule compares it as text, and
+          // the id in the address may be typed in capitals.
           await em.query(
-            `SELECT set_config('statco.audit_query_correction', $1, true)`,
+            `SELECT set_config('statco.audit_query_correction', id::text, true) FROM audits WHERE id=$1`,
             [id],
           );
           await em.query(
