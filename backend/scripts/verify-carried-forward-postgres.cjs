@@ -18,18 +18,19 @@ const {
 } = require('../src/audits/carried-forward-document');
 const { Client } = require('pg');
 const client = new Client({ connectionString });
+const CLIENT = '00000000-0000-0000-0000-0000000000c1';
 const id = (n) => `00000000-0000-0000-0000-${String(n).padStart(12, '0')}`;
-const [A1, A2, A3, VENDOR, RESUB] = [1, 2, 3, 4, 5].map(id);
+const [A1, A2, A3, VENDOR, RESUB, OTHER] = [1, 2, 3, 4, 5, 6].map(id);
 (async () => {
   await client.connect();
   try {
     await client.query('BEGIN');
     await client.query(`SET LOCAL search_path=pg_temp,public;
-      CREATE TEMP TABLE contractor_documents(id uuid PRIMARY KEY,contractor_user_id uuid,audit_id uuid,file_path text,created_at timestamptz);
+      CREATE TEMP TABLE contractor_documents(id uuid PRIMARY KEY,contractor_user_id uuid,client_id uuid,doc_type text,doc_month text,audit_id uuid,file_path text,created_at timestamptz);
       CREATE TEMP TABLE audit_resubmissions(id uuid PRIMARY KEY,audit_id uuid);
       CREATE TEMP TABLE audit_logs(entity_type varchar,entity_id uuid,action varchar,snapshot jsonb);`);
     const rows = [
-      // name, id, audit, path, days ago
+      // name, id, audit, path, days ago, contractor, document type
       ['original in audit 1', 10, A1, 'contractor-documents/wages.pdf', 9],
       ['same-path copy in audit 2', 11, A2, 'contractor-documents/wages.pdf', 5],
       ['copy carried again into audit 3', 12, A3, 'contractor-documents/wages.pdf', 1],
@@ -39,14 +40,17 @@ const [A1, A2, A3, VENDOR, RESUB] = [1, 2, 3, 4, 5].map(id);
       ['fresh upload in audit 2', 16, A2, 'contractor-documents/esi.pdf', 4],
       ['same file uploaded twice: first', 17, A2, 'contractor-documents/muster-a.pdf', 4],
       ['same file uploaded twice: second', 18, A2, 'contractor-documents/muster-b.pdf', 3],
-      ['original re-uploaded after the carry', 19, A1, 'contractor-documents/bonus-new.pdf', 9],
-      ['copy of the file it held before', 20, A2, 'contractor-documents/bonus-old.pdf', 5],
+      ['original re-uploaded after the carry', 19, A1, 'contractor-documents/bonus-new.pdf', 9, VENDOR, 'BONUS'],
+      ['copy of the file it held before', 20, A2, 'contractor-documents/bonus-old.pdf', 5, VENDOR, 'BONUS'],
+      ['another contractor holding the same file', 22, A2, 'contractor-documents/wages.pdf', 5, OTHER],
+      ['another contractor holding a re-uploaded file', 23, A2, 'contractor-documents/bonus-old.pdf', 5, OTHER, 'BONUS'],
+      ['copy-shaped name that is not an id', 24, A2, `contractor-documents/${A2}-not-a-correction-id-at-all-xxxxx.pdf`, 4],
       ['name shaped like a copy, no correction', 21, A2, `contractor-documents/${A2}-${id(99)}.pdf`, 4],
     ];
-    for (const [, n, audit, file, ago] of rows)
+    for (const [, n, audit, file, ago, who = VENDOR, type = 'REGISTER'] of rows)
       await client.query(
-        `INSERT INTO contractor_documents VALUES($1,$2,$3,$4,now()-make_interval(days=>$5))`,
-        [id(n), VENDOR, audit, file, ago],
+        `INSERT INTO contractor_documents VALUES($1,$2,$3,$4,'2082-03',$5,$6,now()-make_interval(days=>$7))`,
+        [id(n), who, CLIENT, type, audit, file, ago],
       );
     await client.query(`INSERT INTO audit_resubmissions VALUES($1,$2)`, [RESUB, A1]);
     await client.query(
