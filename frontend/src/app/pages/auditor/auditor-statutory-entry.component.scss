@@ -59,6 +59,24 @@ a,
 .checklist-filters {
   grid-template-columns: 2fr 2fr 1fr;
 }
+/* Audit pickers take as many columns as the page has room for, not as the
+   window is wide: a tablet held sideways leaves about 700px beside the
+   sidebar, and four columns there cut off the audit code and period. */
+.filters:not(.checklist-filters) {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+}
+/* Branch / contractor / client audit documents: one audit picker and its
+   Refresh button. The picker takes the row so the code, branch and period
+   show; the button keeps its words on one line inside it. */
+@media (min-width: 601px) {
+  .filters:not(.checklist-filters):has(> button) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+  }
+}
+.filters > button {
+  white-space: nowrap;
+}
 label {
   display: block;
   font-size: 13px;
