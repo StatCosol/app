@@ -74,6 +74,10 @@
     </div>
   </section>
 
+  @if (!loading && respondedButUnpublished) {
+<div class="empty-state" role="status">Findings not yet published: you responded to an observation from an audit whose findings the auditor has not published yet, so it is not shown here. You will see the outcome once the findings are published.</div>
+}
+
   @if (loading) {
 <div class="loader">Loading audit observations...</div>
 }
