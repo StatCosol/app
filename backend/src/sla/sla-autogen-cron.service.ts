@@ -111,7 +111,8 @@ export class SlaAutogenCronService {
               ? 'MEDIUM'
               : 'LOW';
 
-      const dueDate = days < 0 ? this.toISODate(today) : this.toISODate(exp);
+      // Always the expiry date: today's date made a new task every day.
+      const dueDate = this.toISODate(exp);
       const title =
         days < 0
           ? `Renew expired registration: ${r.type}`

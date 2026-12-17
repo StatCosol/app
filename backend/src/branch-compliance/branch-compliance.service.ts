@@ -1846,7 +1846,11 @@ export class BranchComplianceService {
        FROM compliance_documents
        WHERE due_date = $1
          AND COALESCE(uploaded_file_name, '') !~* '^TEST([ _-]|$)'
-         AND status IN ('NOT_UPLOADED', 'REUPLOAD_REQUIRED', 'SUBMITTED', 'RESUBMITTED')`,
+         -- A submitted document waits for review, not for the branch.
+         AND status IN ('NOT_UPLOADED', 'REUPLOAD_REQUIRED')
+         AND EXISTS (SELECT 1 FROM client_branches b JOIN clients c ON c.id = b.clientid
+           WHERE b.id = compliance_documents.branch_id AND b.isactive = true AND b.deletedat IS NULL
+             AND c.is_deleted = false)`,
       [dateStr],
     );
   }

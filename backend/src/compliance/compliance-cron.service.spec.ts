@@ -9,6 +9,7 @@ import { UserEntity } from '../users/entities/user.entity';
 import { NotificationsService } from '../notifications/notifications.service';
 import { EmailService } from '../email/email.service';
 import { CronLoggerService } from '../common/services/cron-logger.service';
+import { AuditLogsService } from '../audit-logs/audit-logs.service';
 
 const mockRepo = () => ({
   createQueryBuilder: jest.fn().mockReturnValue({
@@ -48,6 +49,7 @@ describe('ComplianceCronService', () => {
           useValue: { createTicket: jest.fn(), notifyUser: jest.fn() },
         },
         { provide: EmailService, useValue: { send: jest.fn() } },
+        { provide: AuditLogsService, useValue: { log: jest.fn() } },
         {
           provide: DataSource,
           useValue: { query: jest.fn().mockResolvedValue([]) },
@@ -77,5 +79,114 @@ describe('ComplianceCronService', () => {
       0,
     );
     expect((service as any).cronLogger.fail).not.toHaveBeenCalled();
+  });
+
+  describe('reminders', () => {
+    const LIVE = /b\.isactive = true AND l?b\.deletedat IS NULL/;
+    const queries = () =>
+      (service as any).dataSource.query.mock.calls.map(
+        ([sql, params]: [string, unknown[]]) => ({ sql, params }),
+      );
+
+    afterEach(() => jest.useRealTimers());
+
+    it('claims each 01:00 notice once a day and only for live branches', async () => {
+      // The database hands a task over once; a second run on the day gets none.
+      const claimed = new Set<string>();
+      const notifyUser = (service as any).notifications.notifyUser;
+      (service as any).findAdminUserId = async () => 'admin';
+      (service as any).dataSource.query.mockImplementation(
+        async (sql: string, params: string[]) => {
+          if (!/SET last_notified_at = now\(\)/.test(sql)) return [];
+          const key = String(params);
+          if (claimed.has(key)) return [];
+          claimed.add(key);
+          return [
+            {
+              id: claimed.size,
+              clientId: 'c',
+              branchId: 'b',
+              assignedByUserId: 'crm',
+              assignedToUserId: 'vendor',
+              dueDate: params[0],
+            },
+          ];
+        },
+      );
+      await service.sendSlaReminders();
+      // due soon: contractor; due today: contractor and CRM; 3 days late: admin
+      expect(notifyUser.mock.calls.map(([to]: [string]) => to)).toEqual([
+        'vendor',
+        'vendor',
+        'crm',
+        'admin',
+      ]);
+      await service.sendSlaReminders();
+      expect(notifyUser).toHaveBeenCalledTimes(4);
+
+      const claims = queries();
+      expect(claims).toHaveLength(6);
+      for (const { sql } of claims) expect(sql).toMatch(LIVE);
+      expect(claims[0].sql).toContain('t.last_notified_at IS NULL AND');
+      for (const { sql } of claims.slice(1, 3))
+        expect(sql).toContain("last_notified_at < now() - interval '20 hours'");
+    });
+
+    it('does not mark or notify overdue tasks of a removed branch', async () => {
+      await service.markOverdueAndNotify();
+      expect(queries()[0].sql).toMatch(LIVE);
+    });
+
+    it.each([
+      ['sendMcdReminders', '2026-12-26T04:30:00Z', 1],
+      ['escalateOverdueMcd', '2027-01-01T02:30:00Z', 2],
+    ] as const)(
+      '%s is sent once a day, for live branches and unfinished tasks',
+      async (job, now, perRun) => {
+        jest.useFakeTimers({ now: new Date(now) });
+        const sent: Array<{ entityId: string; action: string }> = [];
+        (service as any).findAdminUserId = async () => 'admin';
+        (service as any).auditLogs.log.mockImplementation(async (x: any) =>
+          sent.push(x),
+        );
+        (service as any).dataSource.query.mockImplementation(
+          async (sql: string, params: string[]) =>
+            /FROM audit_logs/.test(sql)
+              ? sent.filter(
+                  (x) => x.entityId === params[0] && x.action === params[1],
+                )
+              : [
+                  {
+                    branchId: 'b',
+                    branchName: 'Unit 1',
+                    clientId: 'c',
+                    pendingCount: 2,
+                    crmUserId: 'crm',
+                  },
+                ],
+        );
+        await service[job]();
+        const notifyUser = (service as any).notifications.notifyUser;
+        expect(notifyUser).toHaveBeenCalledTimes(perRun);
+        await service[job]();
+        expect(notifyUser).toHaveBeenCalledTimes(perRun);
+        const { sql } = queries()[0];
+        expect(sql).toMatch(LIVE);
+        expect(sql).toContain(
+          "ct.status NOT IN ('APPROVED', 'NOT_APPLICABLE')",
+        );
+      },
+    );
+
+    it('leaves removed branches out of the re-upload and contractor document reminders', async () => {
+      const find = jest.fn().mockResolvedValue([]);
+      (service as any).reuploadReqRepo.find = find;
+      await service.sendReuploadReminders();
+      expect(find).toHaveBeenCalledTimes(2);
+      for (const [{ where }] of find.mock.calls)
+        expect(where.unitId.getSql('r.unit_id')).toMatch(LIVE);
+      await service.notifyNonCompliantAuditDocuments();
+      expect(queries().at(-1).sql).toMatch(LIVE);
+    });
   });
 });
