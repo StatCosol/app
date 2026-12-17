@@ -131,7 +131,10 @@ function setup() {
     requests as any,
     versions as any,
     repo() as any,
-    repo() as any,
+    repo([
+      { id: 'branch-a', branchName: 'North' },
+      { id: 'branch-b', branchName: 'South' },
+    ]) as any,
     { getAssignedClientsForCrm: jest.fn(async () => []) } as any,
     {
       notifyUser: jest.fn(async () => undefined),
@@ -184,6 +187,7 @@ describe('re-upload inboxes', () => {
     ).data.find((r: any) => r.id === 'rA');
     expect(row.latestFileUrl).toBe('uploads/compliance/a.pdf');
     expect(row.latestFileName).toBe('a.pdf');
+    expect(row.unitName).toBe('North');
     expect(row.latestUpload).toBeNull();
 
     await service.branchReuploadFile(branchUser, 'rA', file);

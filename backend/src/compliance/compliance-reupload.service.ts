@@ -61,8 +61,8 @@ export class ComplianceReuploadService {
   }
 
   /**
-   * What the uploader needs on each row: the document's current file (to
-   * download it) and whether a corrected file was already uploaded for this
+   * What the uploader needs on each row: the branch it belongs to, the
+   * document's current file (to download it) and whether a corrected file was already uploaded for this
    * request (Submit is only possible after that).
    */
   private async withUploadState(rows: DocumentReuploadRequest[]) {
@@ -78,6 +78,13 @@ export class ComplianceReuploadService {
       where: { reuploadRequestId: In(rows.map((r) => r.id)) },
       order: { versionNo: 'DESC' },
     });
+    const unitIds = [
+      ...new Set(rows.map((r) => r.unitId).filter((id): id is string => !!id)),
+    ];
+    const units = unitIds.length
+      ? await this.branches.find({ where: { id: In(unitIds) } })
+      : [];
+    const unitName = new Map(units.map((b) => [String(b.id), b.branchName]));
     const uploadByRequest = new Map<string, DocumentVersion>();
     for (const v of versions) {
       const key = String(v.reuploadRequestId);
@@ -88,6 +95,7 @@ export class ComplianceReuploadService {
       const upload = uploadByRequest.get(String(r.id));
       return {
         ...r,
+        unitName: (r.unitId && unitName.get(String(r.unitId))) || null,
         latestFileUrl: doc?.filePath || null,
         latestFileName: doc?.fileName || null,
         latestUpload: upload
