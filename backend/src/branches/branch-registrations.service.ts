@@ -46,6 +46,7 @@ interface RegistrationSummaryRow {
 export interface AuditObservationRow {
   id: string;
   observationRef: string;
+  auditCode: string | null;
   category: string;
   description: string;
   raisedDate: string;
@@ -411,6 +412,7 @@ export class BranchRegistrationsService {
           LPAD(ao.sequence_number::text, 3, '0'),
           'AO-' || SUBSTRING(ao.id::text, 1, 8)
         ) AS "observationRef",
+        a.audit_code                 AS "auditCode",
         COALESCE(c.name, 'General')  AS "category",
         ao.observation               AS "description",
         TO_CHAR(ao.created_at, 'DD Mon YYYY') AS "raisedDate",

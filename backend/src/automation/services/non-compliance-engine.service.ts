@@ -253,6 +253,9 @@ export class NonComplianceEngineService {
       this.dataSource,
       `SELECT nc.id, a.client_id, a.branch_id FROM audit_non_compliances nc
       JOIN audits a ON a.id=nc.audit_id WHERE nc.closed_at IS NULL
+      AND a.status NOT IN ('COMPLETED','CLOSED','CANCELLED')
+      AND NOT EXISTS (SELECT 1 FROM client_branches b WHERE b.id=a.branch_id
+        AND (b.isactive=false OR b.deletedat IS NOT NULL))
       AND ${actualAuditSql('a')}
       AND ${actualAuditNcDocumentSql('nc')}
       AND nc.status IN ('NC_RAISED','AWAITING_REUPLOAD','REUPLOADED','REVERIFICATION_PENDING')`,

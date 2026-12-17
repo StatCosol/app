@@ -10,6 +10,7 @@ import { catchError, finalize, takeUntil } from 'rxjs/operators';
 import { ClientBranchesService } from '../../../core/client-branches.service';
 import { ClientComplianceService } from '../../../core/client-compliance.service';
 import { ClientAuditsService } from '../../../core/client-audits.service';
+import { auditTypeLabel } from '../../auditor/audit-context';
 import { ClientContractorsService } from '../../../core/client-contractors.service';
 import { ReturnsService } from '../../../core/returns.service';
 import { ReportsService } from '../../../core/reports.service';
@@ -74,6 +75,7 @@ interface MonthTrendRow {
 })
 export class BranchDetailComponent implements OnInit, OnDestroy {
   private readonly destroy$ = new Subject<void>();
+  readonly typeLabel = auditTypeLabel;
 
   branchId = '';
   branch: any | null = null;

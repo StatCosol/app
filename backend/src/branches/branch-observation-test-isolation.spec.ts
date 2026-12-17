@@ -40,6 +40,8 @@ describe('branch observation test isolation', () => {
     expect(sql).toContain('a.branch_id = $1');
     expect(sql).toContain('a.client_id = $2');
     expect(sql).toContain(actualAuditSql('a'));
+    // References restart in every audit; the code tells them apart on screen.
+    expect(sql).toContain('AS "auditCode"');
     expect(sql).toContain(actualAuditObservationSql('ao'));
   });
   it('rejects a foreign branch before listing observations', async () => {

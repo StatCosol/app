@@ -7,6 +7,9 @@ import { LoadingSpinnerComponent } from '../../../shared/ui/loading-spinner/load
 import { EmptyStateComponent } from '../../../shared/ui/empty-state/empty-state.component';
 import { FilterBarComponent } from '../../../shared/ui/filter-bar/filter-bar.component';
 import { NoticesService, Notice, NoticeKpis } from '../../../core/notices.service';
+import { ProtectedFileService } from '../../../shared/files/services/protected-file.service';
+import { downloadErrorMessage } from '../../../shared/files/utils/download-error';
+import { ToastService } from '../../../shared/toast/toast.service';
 
 @Component({
   standalone: true,
@@ -110,7 +113,7 @@ import { NoticesService, Notice, NoticeKpis } from '../../../core/notices.servic
               <span class="text-xs font-semibold text-gray-500">Documents</span>
               @for (d of detail.documents; track d) {
 <div class="text-xs text-brand-600 hover:underline mt-0.5">
-                <a [href]="d.fileUrl" target="_blank">{{ d.fileName }}</a>
+                <button type="button" class="standard-action text-left break-words" (click)="$event.stopPropagation(); openDocument(d)">{{ d.fileName }}</button>
               </div>
 }
             </div>
@@ -146,7 +149,7 @@ export class ClientNoticesComponent implements OnInit, OnDestroy {
   statuses = ['RECEIVED', 'UNDER_REVIEW', 'ACTION_REQUIRED', 'RESPONSE_DRAFTED', 'RESPONSE_SUBMITTED', 'CLOSED', 'ESCALATED'];
   severities = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'];
 
-  constructor(private api: NoticesService, private zone: NgZone, private cdr: ChangeDetectorRef) {}
+  constructor(private api: NoticesService, private zone: NgZone, private cdr: ChangeDetectorRef, private files: ProtectedFileService, private toast: ToastService) {}
   ngOnInit() { this.load(); this.loadKpis(); }
   loadKpis() {
     this.kpiRequest?.unsubscribe();
@@ -218,6 +221,12 @@ export class ClientNoticesComponent implements OnInit, OnDestroy {
         this.detailError = 'Notice details could not be loaded. Retry to refresh this notice.';
         this.cdr.markForCheck();
       },
+    });
+  }
+
+  openDocument(document: { fileUrl: string; fileName: string }) {
+    this.files.open(document.fileUrl, document.fileName).pipe(takeUntil(this.destroy$)).subscribe({
+      error: async (err) => this.toast.error(await downloadErrorMessage(err, 'Unable to open this document. Please try again.')),
     });
   }
 

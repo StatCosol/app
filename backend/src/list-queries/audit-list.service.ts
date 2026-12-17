@@ -10,6 +10,7 @@ import {
   SortConfig,
 } from '../common/db/paginate-qb';
 import { AuditEntity } from '../audits/entities/audit.entity';
+import { actualAuditSql } from '../common/actual-records';
 
 @Injectable()
 export class AuditListService {
@@ -53,6 +54,9 @@ export class AuditListService {
     if (cid) qb.andWhere('a.clientId = :cid', { cid });
     const bid = this.scope.resolveBranchId(user, q.branchId);
     if (bid) qb.andWhere('a.branchId = :bid', { bid });
+
+    // As in the client's own audit list: test audits are not theirs to see.
+    if (user.roleCode === 'CLIENT') qb.andWhere(actualAuditSql('a'));
 
     if (q.status) qb.andWhere('a.status = :s', { s: q.status.toUpperCase() });
     if (q.month) {
