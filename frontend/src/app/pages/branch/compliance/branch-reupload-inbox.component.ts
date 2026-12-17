@@ -3,9 +3,9 @@ import { ChangeDetectorRef, Component, DestroyRef, EventEmitter, Input, NgZone, 
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { Subscription, finalize, forkJoin } from 'rxjs';
+import { EMPTY, Subscription, expand, finalize, forkJoin, reduce } from 'rxjs';
 import { AuthService } from '../../../core/auth.service';
-import { BranchComplianceDocService } from '../../../core/branch-compliance-doc.service';
+import { BranchComplianceDocService, ComplianceDoc } from '../../../core/branch-compliance-doc.service';
 import { ComplianceApiService } from '../../../shared/services/compliance-api.service';
 import { ToastService } from '../../../shared/toast/toast.service';
 import { ConfirmDialogService } from '../../../shared/ui/confirm-dialog/confirm-dialog.service';
@@ -79,6 +79,22 @@ export class BranchReuploadInboxComponent implements OnInit {
     this.loadReturned();
   }
 
+  private returnedForBranch(branchId: string) {
+    const pageSize = 200;
+    const fetchPage = (page: number) => this.docs.listBranchDocs({
+      branchId, frequency: 'MONTHLY', status: 'REUPLOAD_REQUIRED', page, pageSize,
+    });
+    return fetchPage(1).pipe(
+      expand(({ data, total }, index) =>
+        data.length && (index + 1) * pageSize < total ? fetchPage(index + 2) : EMPTY,
+      ),
+      reduce((docs, page) => {
+        for (const doc of page.data) docs.set(doc.id, doc);
+        return docs;
+      }, new Map<string, ComplianceDoc>()),
+    );
+  }
+
   loadReturned() {
     this.returnedRequest?.unsubscribe();
     this.returnedError = '';
@@ -86,14 +102,12 @@ export class BranchReuploadInboxComponent implements OnInit {
     if (!branchIds.length) { this.returned = []; return; }
     this.returnedLoading = true;
     this.returnedRequest = forkJoin(
-      branchIds.map((branchId) =>
-        this.docs.listBranchDocs({ branchId, frequency: 'MONTHLY', status: 'REUPLOAD_REQUIRED', page: 1, pageSize: 200 }),
-      ),
+      branchIds.map((branchId) => this.returnedForBranch(branchId)),
     ).pipe(takeUntilDestroyed(this.destroyRef), finalize(() => { this.returnedLoading = false; this.cdr.markForCheck(); }))
       .subscribe({
         next: (answers) => {
           this.returned = answers
-            .flatMap((answer, i) => (answer?.data || []).map((doc) => ({
+            .flatMap((answer, i) => Array.from(answer.values()).map((doc) => ({
               id: doc.id,
               branchId: branchIds[i],
               branchName: branchIds.length > 1 ? doc.branch?.branchName || '' : '',

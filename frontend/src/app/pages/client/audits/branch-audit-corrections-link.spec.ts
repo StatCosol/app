@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
-import { ActivatedRoute, provideRouter } from '@angular/router';
-import { of } from 'rxjs';
+import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
+import { BehaviorSubject, of } from 'rxjs';
 import { ClientAuditsComponent } from './client-audits.component';
 import { ClientAuditsService } from '../../../core/client-audits.service';
 
@@ -41,16 +41,20 @@ describe('Corrections link on the BranchDesk audit list', () => {
 
 describe('Audit list opened from a task', () => {
   it('goes straight to the evidence page of that audit', () => {
+    const params = new BehaviorSubject(convertToParamMap({ auditId: 'a1' }));
     TestBed.overrideComponent(ClientAuditsComponent, { set: { template: '', imports: [] } });
     TestBed.configureTestingModule({
       imports: [ClientAuditsComponent],
       providers: [
         { provide: ClientAuditsService, useValue: { list: () => of([]) } },
-        { provide: ActivatedRoute, useValue: { snapshot: { queryParamMap: new Map([['auditId', 'a1']]) } } },
+        { provide: ActivatedRoute, useValue: { queryParamMap: params } },
       ],
     });
     const fixture = TestBed.createComponent(ClientAuditsComponent);
     fixture.detectChanges();
     expect(fixture.componentInstance.selectedAudit).toEqual({ id: 'a1' });
+    // A second search while the page is open.
+    params.next(convertToParamMap({ auditId: 'a2' }));
+    expect(fixture.componentInstance.selectedAudit).toEqual({ id: 'a2' });
   });
 });

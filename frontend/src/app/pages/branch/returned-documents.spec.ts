@@ -61,6 +61,19 @@ describe('Monthly documents returned by the CRM', () => {
     expect(tab.classList).not.toContain('compact-action');
   });
 
+  it('includes older returns beyond the first 200 for the correct branch', () => {
+    const first = Array.from({ length: 200 }, (_, i) => ({ ...returned, id: 'first-' + i }));
+    const older = { ...returned, id: 'older', returnName: 'Older register' };
+    listBranchDocs.mockImplementationOnce(() => of({ data: [], total: 0 }))
+      .mockImplementationOnce(() => of({ data: first, total: 201 }))
+      .mockImplementationOnce(() => of({ data: [older], total: 201 }));
+    const inbox = TestBed.createComponent(BranchReuploadInboxComponent).componentInstance;
+    inbox.loadReturned();
+    expect(listBranchDocs).toHaveBeenCalledWith(expect.objectContaining({ branchId: 'b', page: 2 }));
+    expect(inbox.returned).toHaveLength(201);
+    expect(inbox.returned[200]).toMatchObject({ branchId: 'b', id: 'older' });
+  });
+
   it('opens the right branch, month and item in the uploads tab', async () => {
     const f = open();
     f.nativeElement.querySelector('[aria-label="Correct Muster roll"]').click();
