@@ -52,6 +52,55 @@ export class ComplianceReuploadService {
     }
   }
 
+  /** Every branch the branch user is linked to, never only the first one. */
+  private branchIdsOf(user: ReqUser): string[] {
+    const ids = (user.branchIds || []).map(String).filter(Boolean);
+    if (!ids.length)
+      throw new ForbiddenException('Branch user missing branchId');
+    return ids;
+  }
+
+  /**
+   * What the uploader needs on each row: the document's current file (to
+   * download it) and whether a corrected file was already uploaded for this
+   * request (Submit is only possible after that).
+   */
+  private async withUploadState(rows: DocumentReuploadRequest[]) {
+    if (!rows.length) return [];
+    const docIds = [...new Set(rows.map((r) => Number(r.documentId)))].filter(
+      (id) => Number.isFinite(id),
+    );
+    const docs = docIds.length
+      ? await this.evidence.find({ where: { id: In(docIds) } })
+      : [];
+    const docById = new Map(docs.map((d) => [String(d.id), d]));
+    const versions = await this.versionRepo.find({
+      where: { reuploadRequestId: In(rows.map((r) => r.id)) },
+      order: { versionNo: 'DESC' },
+    });
+    const uploadByRequest = new Map<string, DocumentVersion>();
+    for (const v of versions) {
+      const key = String(v.reuploadRequestId);
+      if (!uploadByRequest.has(key)) uploadByRequest.set(key, v);
+    }
+    return rows.map((r) => {
+      const doc = docById.get(String(r.documentId));
+      const upload = uploadByRequest.get(String(r.id));
+      return {
+        ...r,
+        latestFileUrl: doc?.filePath || null,
+        latestFileName: doc?.fileName || null,
+        latestUpload: upload
+          ? {
+              versionId: upload.id,
+              fileName: upload.fileName,
+              uploadedAt: upload.uploadedAt,
+            }
+          : null,
+      };
+    });
+  }
+
   private async assertAuditorAssignedToClient(
     auditorUserId: string,
     clientId: string,
@@ -103,7 +152,7 @@ export class ComplianceReuploadService {
     qb.orderBy('req.createdAt', 'DESC');
 
     const data = await qb.getMany();
-    return { data };
+    return { data: await this.withUploadState(data) };
   }
 
   /**
@@ -265,12 +314,11 @@ export class ComplianceReuploadService {
     filters?: Record<string, string>,
   ) {
     this.assertRole(user, ['CLIENT']);
-    const branchId = user.branchIds?.[0];
-    if (!branchId) throw new ForbiddenException('Branch user missing branchId');
+    const branchIds = this.branchIdsOf(user);
 
     const qb = this.reuploadReqRepo
       .createQueryBuilder('req')
-      .where('req.unitId = :unitId', { unitId: String(branchId) })
+      .where('req.unitId IN (:...unitIds)', { unitIds: branchIds })
       .andWhere('req.targetRole = :role', { role: 'BRANCH' });
 
     if (filters?.status) {
@@ -280,7 +328,7 @@ export class ComplianceReuploadService {
     qb.orderBy('req.createdAt', 'DESC');
 
     const data = await qb.getMany();
-    return { data };
+    return { data: await this.withUploadState(data) };
   }
 
   /**
@@ -292,8 +340,7 @@ export class ComplianceReuploadService {
     file: Express.Multer.File,
   ) {
     this.assertRole(user, ['CLIENT']);
-    const branchId = user.branchIds?.[0];
-    if (!branchId) throw new ForbiddenException('Branch user missing branchId');
+    const branchIds = this.branchIdsOf(user);
 
     const request = await this.reuploadReqRepo.findOne({
       where: { id: requestId },
@@ -302,7 +349,7 @@ export class ComplianceReuploadService {
 
     if (
       request.targetRole !== 'BRANCH' ||
-      String(request.unitId) !== String(branchId)
+      !branchIds.includes(String(request.unitId))
     ) {
       throw new ForbiddenException('Not your request');
     }
@@ -355,8 +402,7 @@ export class ComplianceReuploadService {
    */
   async branchSubmitReupload(user: ReqUser, requestId: string) {
     this.assertRole(user, ['CLIENT']);
-    const branchId = user.branchIds?.[0];
-    if (!branchId) throw new ForbiddenException('Branch user missing branchId');
+    const branchIds = this.branchIdsOf(user);
 
     const request = await this.reuploadReqRepo.findOne({
       where: { id: requestId },
@@ -365,7 +411,7 @@ export class ComplianceReuploadService {
 
     if (
       request.targetRole !== 'BRANCH' ||
-      String(request.unitId) !== String(branchId)
+      !branchIds.includes(String(request.unitId))
     ) {
       throw new ForbiddenException('Not your request');
     }
@@ -447,8 +493,7 @@ export class ComplianceReuploadService {
       throw new BadRequestException('Remarks are required');
     }
 
-    const branchId = user.branchIds?.[0];
-    if (!branchId) throw new ForbiddenException('Branch user missing branchId');
+    const branchIds = this.branchIdsOf(user);
 
     const request = await this.reuploadReqRepo.findOne({
       where: { id: requestId },
@@ -457,7 +502,7 @@ export class ComplianceReuploadService {
 
     if (
       request.targetRole !== 'BRANCH' ||
-      String(request.unitId) !== String(branchId)
+      !branchIds.includes(String(request.unitId))
     ) {
       throw new ForbiddenException('Not your request');
     }
