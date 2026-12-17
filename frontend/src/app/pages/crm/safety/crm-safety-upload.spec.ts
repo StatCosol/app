@@ -91,4 +91,33 @@ describe('CRM safety upload on behalf of a branch', () => {
     expect(api.getMasterListCrm).toHaveBeenCalled();
     expect(c.branchRequirements.map((r) => [r.docMasterId, r.documentName, r.frequency])).toEqual([[57, 'Safety Policy', 'ANNUAL']]);
   });
+
+  it('renames the document when the requirement changes, but keeps a name the CRM typed', () => {
+    const { c, api } = setup();
+    c.uploadForm.branchId = 'a3';
+    c.branchChosen('a3');
+    c.uploadForm.masterDocumentId = 40;
+    c.requirementChosen(40);
+    expect(c.uploadForm.documentName).toBe('Safety Training Register');
+    c.uploadForm.masterDocumentId = 41;
+    c.requirementChosen(41);
+    expect(c.uploadForm.documentName).toBe('Contractor Safety Training Record');
+    c.uploadForm.masterDocumentId = null;
+    c.requirementChosen(null);
+    expect(c.uploadForm.documentName).toBe('');
+
+    c.uploadForm.masterDocumentId = 40;
+    c.requirementChosen(40);
+    c.branchChosen('a3');
+    expect(c.uploadForm.documentName).toBe('');
+
+    c.uploadForm.documentName = 'Induction batch 2096';
+    c.uploadForm.masterDocumentId = 41;
+    c.requirementChosen(41);
+    expect(c.uploadForm.documentName).toBe('Induction batch 2096');
+    c.selectedFile = new File(['x'], 'i.pdf');
+    c.submitUpload();
+    const fd = api.uploadForCrm.mock.lastCall![0];
+    expect([fd.get('masterDocumentId'), fd.get('documentName')]).toEqual(['41', 'Induction batch 2096']);
+  });
 });

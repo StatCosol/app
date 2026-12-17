@@ -316,6 +316,8 @@ export class CrmSafetyComponent implements OnInit, OnDestroy {
   /** Requirements of the branch chosen in the upload form. */
   branchRequirements: SafetyRequiredDoc[] = [];
   loadingRequirements = false;
+  /** The name last filled in from a chosen requirement. */
+  private autoName = '';
   private readonly requirementBranch$ = new Subject<string>();
 
   monthLabels = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
@@ -369,6 +371,7 @@ export class CrmSafetyComponent implements OnInit, OnDestroy {
    */
   branchChosen(branchId: string): void {
     this.uploadForm.masterDocumentId = null;
+    this.clearAutoName();
     this.branchRequirements = [];
     this.loadingRequirements = !!branchId;
     this.requirementBranch$.next(branchId);
@@ -376,8 +379,21 @@ export class CrmSafetyComponent implements OnInit, OnDestroy {
 
   requirementChosen(id: number | null): void {
     const item = this.branchRequirements.find((r) => r.docMasterId === id);
-    if (!item) return;
-    this.uploadForm.documentName = this.uploadForm.documentName || item.documentName;
+    if (!item) {
+      this.clearAutoName();
+      return;
+    }
+    // A name the CRM typed is kept; one filled in for an earlier choice is replaced.
+    if (!this.uploadForm.documentName || this.uploadForm.documentName === this.autoName) {
+      this.uploadForm.documentName = item.documentName;
+      this.autoName = item.documentName;
+    }
+  }
+
+  /** Empties the name if it is still the one filled in for an earlier requirement. */
+  private clearAutoName(): void {
+    if (this.autoName && this.uploadForm.documentName === this.autoName) this.uploadForm.documentName = '';
+    this.autoName = '';
   }
 
   frequencyLabel(value: string): string {
@@ -488,6 +504,7 @@ export class CrmSafetyComponent implements OnInit, OnDestroy {
         this.toast.success('Document uploaded successfully.');
         this.showUploadForm = false;
         this.uploadForm = this.emptyUploadForm();
+        this.autoName = '';
         this.branchRequirements = [];
         this.selectedFile = null;
         this.loadDocuments();
