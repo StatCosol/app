@@ -1216,6 +1216,7 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
     const id = this.currentAudit?.id;
     const requiredStatus = action === 'approve' ? 'SUBMITTED' : 'APPROVED';
     if (!id || this.governanceBusy || this.latestReportStatus?.held || this.latestReportStatus?.status !== requiredStatus) return;
+    const seen = this.latestReportStatus.updatedAt;
     this.governanceBusy = true;
     const result = await this.dialog.prompt(
       action === 'approve' ? 'Approve report' : 'Publish report',
@@ -1244,8 +1245,8 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
     }
     const internal = this.internalReport;
     const request = action === 'approve'
-      ? this.auditsService.crmApproveReport(id, remarks)
-      : this.auditsService.crmPublishReport(id, remarks);
+      ? this.auditsService.crmApproveReport(id, remarks, seen)
+      : this.auditsService.crmPublishReport(id, remarks, seen);
     request.pipe(takeUntil(this.destroy$)).subscribe({
       next: () => {
         if (action === 'publish' && internal) this.toast.warning('Internal report published. The client has not received a report.');
@@ -1260,26 +1261,40 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
       error: (e: any) => {
         this.toast.error(e?.error?.message || 'Failed to save report decision');
         this.governanceBusy = false;
+        this.reloadRefusedReport(id, e);
         this.cdr.markForCheck();
       },
     });
   }
 
+  /** The server refused the decision, so the report on screen is out of date: show the current one. */
+  private reloadRefusedReport(id: string, e: any): void {
+    if ([400, 409].includes(e?.status) && this.currentAudit?.id === id) {
+      this.reportPreview = null;
+      this.loadAuditInsights(id);
+    }
+  }
+
   async sendBackReport(): Promise<void> {
     const id = this.currentAudit?.id;
     if (!id || this.governanceBusy) return;
+    const seen = this.latestReportStatus?.updatedAt;
+    const draft = this.reviewRemarksDraft;
     const result = await this.dialog.prompt(
       'Send Back Report',
       'Reason for sending back (required):',
-      { placeholder: 'Reason', confirmText: 'Send Back' },
+      { placeholder: 'Reason', confirmText: 'Send Back',
+        defaultValue: draft?.auditId === id && draft.action === 'send-back' ? draft.value : '' },
     );
     if (!result.confirmed) return;
     const reason = (result.value ?? '').trim();
+    this.reviewRemarksDraft = { auditId: id, action: 'send-back', value: reason };
     if (!reason) { this.toast.error('Enter the corrections the auditor needs to make'); return; }
     this.governanceBusy = true;
-    this.auditsService.crmSendBackReport(id, reason).pipe(takeUntil(this.destroy$)).subscribe({
+    this.auditsService.crmSendBackReport(id, reason, seen).pipe(takeUntil(this.destroy$)).subscribe({
       next: () => {
         this.toast.success('Report sent back to auditor');
+        this.reviewRemarksDraft = null;
         this.governanceBusy = false;
         this.loadAuditInsights(id);
         this.cdr.markForCheck();
@@ -1287,6 +1302,7 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
       error: (e: any) => {
         this.toast.error(e?.error?.message || 'Failed to send back report');
         this.governanceBusy = false;
+        this.reloadRefusedReport(id, e);
         this.cdr.markForCheck();
       },
     });

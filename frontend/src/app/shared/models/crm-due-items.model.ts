@@ -1,4 +1,4 @@
-export type DueTab = 'OVERDUE' | 'DUE_SOON' | 'THIS_MONTH' | 'COMPLETED' | 'PENDING';
+export type DueTab = 'OVERDUE' | 'DUE_SOON' | 'THIS_MONTH' | 'COMPLETED' | 'PENDING' | 'AWAITING_APPROVAL';
 export type DueItemStatus =
   | 'PENDING'
   | 'IN_PROGRESS'
@@ -35,5 +35,7 @@ export interface DueKpis {
   overdue: number;
   dueSoon: number;
   thisMonth: number;
+  /** Approved and submitted together; awaitingApproval is the submitted part. */
   completed: number;
+  awaitingApproval?: number;
 }

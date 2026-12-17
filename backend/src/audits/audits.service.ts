@@ -565,16 +565,46 @@ export class AuditsService implements OnModuleInit {
     return this.reportService.getReportStatusForCrm(user, id);
   }
 
-  async approveReportForCrm(user: ReqUser, auditId: string, remarks?: string) {
-    return this.reportService.approveReportForCrm(user, auditId, remarks);
+  async approveReportForCrm(
+    user: ReqUser,
+    auditId: string,
+    remarks?: string,
+    seenUpdatedAt?: string,
+  ) {
+    return this.reportService.approveReportForCrm(
+      user,
+      auditId,
+      remarks,
+      seenUpdatedAt,
+    );
   }
 
-  async publishReportForCrm(user: ReqUser, auditId: string, remarks?: string) {
-    return this.reportService.publishReportForCrm(user, auditId, remarks);
+  async publishReportForCrm(
+    user: ReqUser,
+    auditId: string,
+    remarks?: string,
+    seenUpdatedAt?: string,
+  ) {
+    return this.reportService.publishReportForCrm(
+      user,
+      auditId,
+      remarks,
+      seenUpdatedAt,
+    );
   }
 
-  async sendBackReportForCrm(user: ReqUser, auditId: string, remarks?: string) {
-    return this.reportService.sendBackReportForCrm(user, auditId, remarks);
+  async sendBackReportForCrm(
+    user: ReqUser,
+    auditId: string,
+    remarks?: string,
+    seenUpdatedAt?: string,
+  ) {
+    return this.reportService.sendBackReportForCrm(
+      user,
+      auditId,
+      remarks,
+      seenUpdatedAt,
+    );
   }
 
   async holdReportForCrm(user: ReqUser, auditId: string, remarks?: string) {

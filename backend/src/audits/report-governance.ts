@@ -1,6 +1,6 @@
 import { publicationQa } from './audit-report-qa';
 import { archiveIssuedReport } from './issued-report';
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ConflictException } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 
 type ReportAction = 'approve' | 'publishAdmin' | 'publishCrm';
@@ -15,6 +15,23 @@ export function normalizeReportRemarks(remarks?: unknown): string | null {
   return remarks.trim() || null;
 }
 
+/**
+ * The decision must be about the report the CRM read: the auditor can reopen,
+ * change and submit it again while the review page is open. `seen` is the
+ * updatedAt the page was given. Pages opened before this check existed send
+ * nothing and keep the status check only.
+ */
+export function assertReportAsSeen(seen: unknown, updatedAt: unknown): void {
+  if (seen == null || seen === '') return;
+  const read = typeof seen === 'string' ? Date.parse(seen) : NaN;
+  if (Number.isNaN(read))
+    throw new BadRequestException('Reload the report before deciding');
+  if (read !== new Date(updatedAt as string | Date).getTime())
+    throw new ConflictException(
+      'This report changed after you opened it. Read the new version, then decide again.',
+    );
+}
+
 // Access checks belong to the caller. Every approval/publication shares this
 // conditional write so a concurrent hold cannot bypass governance.
 export async function transitionGovernedReport(
@@ -24,6 +41,7 @@ export async function transitionGovernedReport(
   actorId: string | null = null,
   remarks?: string | null,
   transactionManager?: EntityManager,
+  seenUpdatedAt?: unknown,
 ): Promise<void> {
   const savedRemarks = normalizeReportRemarks(remarks);
   if (
@@ -41,10 +59,11 @@ export async function transitionGovernedReport(
       identity.audit_id,
     ]);
     const [locked] = await manager.query(
-      'SELECT id,status,held_at FROM audit_reports WHERE id=$1 FOR UPDATE',
+      'SELECT id,status,held_at,updated_at FROM audit_reports WHERE id=$1 FOR UPDATE',
       [report.id],
     );
     if (!locked) throw new BadRequestException('Report not found');
+    assertReportAsSeen(seenUpdatedAt, locked.updated_at);
     await assertNoPointQueriesPending(manager, identity.audit_id);
     if (
       action !== 'approve' &&

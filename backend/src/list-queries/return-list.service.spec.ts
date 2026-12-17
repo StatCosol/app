@@ -28,6 +28,7 @@ describe('ReturnListService', () => {
         dueSoon: 1,
         thisMonth: 3,
         completed: 4,
+        awaitingApproval: 1,
       }),
       getManyAndCount: jest.fn().mockResolvedValue([[], 0]),
     };
@@ -68,7 +69,13 @@ describe('ReturnListService', () => {
       { id: 'u1', roleCode: 'CRM' } as ReqUser,
       {} as any,
     );
-    expect(res).toEqual({ overdue: 2, dueSoon: 1, thisMonth: 3, completed: 4 });
+    expect(res).toEqual({
+      overdue: 2,
+      dueSoon: 1,
+      thisMonth: 3,
+      completed: 4,
+      awaitingApproval: 1,
+    });
     const selected = qb.select.mock.calls[0][0].join(' ');
     expect(selected).toContain(
       "NOT IN ('APPROVED','SUBMITTED','NOT_APPLICABLE')",
