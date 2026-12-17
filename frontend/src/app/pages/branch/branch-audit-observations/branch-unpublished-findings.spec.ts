@@ -44,6 +44,8 @@ describe('Branch observations awaiting publication', () => {
     const { f, text, errors } = await render(width, [], [closureTicket]);
     expect(errors).toEqual([]);
     expect(text).toContain('Findings not yet published');
+    expect(text).toContain('You will see the outcome once the findings are published');
+    expect(text).not.toContain('will appear here again');
     expect(text).toContain('No published observations for this branch');
     const notice = f.nativeElement.querySelector('[role="status"]') as HTMLElement;
     expect(notice.scrollWidth).toBeLessThanOrEqual(notice.clientWidth + 1);

@@ -78,7 +78,7 @@
 <div class="loader">Loading audit observations...</div>
 }
   @if (!loading && respondedButUnpublished) {
-<div class="empty-state" role="status">Findings not yet published: the auditor has not published the findings for an observation you already responded to. It will appear here again, with your response, once the findings are published.</div>
+<div class="empty-state" role="status">Findings not yet published: you responded to an observation from an audit whose findings the auditor has not published yet, so it is not shown here. You will see the outcome once the findings are published.</div>
 }
   @if (!loading && !observations.length) {
 <div class="empty-state">No published observations for this branch. Observations appear here once the auditor publishes the findings.</div>

@@ -39,6 +39,19 @@ describe('observations stay hidden from client logins until findings are publish
     expect(sql).toContain('ao.id::text');
   });
 
+  it('lets a preliminary publication made after the issued report decide (revision)', () => {
+    const sql = published();
+    const later = sql.search(
+      /a\.preliminary_published_at >\s+COALESCE\(p\.archived_at/,
+    );
+    expect(later).toBeGreaterThan(-1);
+    expect(sql).toContain(
+      'LEFT JOIN audit_report_publications p ON p.report_id = r.id',
+    );
+    // the later-publication rule is checked before the issued selection
+    expect(later).toBeLessThan(sql.indexOf('r.selected_observation_ids @>'));
+  });
+
   it.each([
     ['CLIENT', false],
     ['BRANCH_DESK', false],
