@@ -55,7 +55,14 @@ const id = n => `00000000-0000-0000-0000-${String(n).padStart(12,'0')}`;
     assert.equal(result.created.length,3);
     const saved=(await db.query('SELECT * FROM audits')).rows;
     assert.ok(saved.every(a=>a.assigned_auditor_id===id(2)&&a.status==='PLANNED'&&a.notes.startsWith('TEST ONLY')));
-    assert.equal(new Set(saved.map(a=>`${a.branch_id}:${a.contractor_user_id}`)).size,3);
+    // One contractor works at both branches, the other only at the first.
+    // Count alone would miss a cross-branch substitution.
+    const expectedPairs=[[id(11),id(101)],[id(11),id(102)],[id(12),id(101)]];
+    assert.deepEqual(preview.items.map(i=>[i.branchId,i.contractorUserId]),expectedPairs);
+    assert.deepEqual(preview.uncoveredBranches.map(b=>b.id),[id(13)]);
+    assert.deepEqual(saved.map(a=>[a.branch_id,a.contractor_user_id]).sort(),expectedPairs);
+    const members=(await db.query('SELECT audit_id FROM audit_programme_members WHERE programme_id=$1',[result.scheduleId])).rows;
+    assert.deepEqual(members.map(m=>m.audit_id).sort(),saved.map(a=>a.id).sort());
     assert.equal((await db.query(`SELECT COUNT(*)::int n FROM audits a WHERE ${actualAuditSql('a')}`)).rows[0].n,0);
     const markerOnly={...input,periodCode:'2099-10',notes:'TEST ONLY'};
     const markerPreview=await service.preview(actor,markerOnly);

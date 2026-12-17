@@ -7,12 +7,14 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterModule } from '@angular/router';
 import { Subject, forkJoin, of } from 'rxjs';
-import { takeUntil, catchError } from 'rxjs/operators';
+import { takeUntil, catchError, map } from 'rxjs/operators';
 import { LegitxDashboardService } from '../../../core/legitx-dashboard.service';
 import { DashboardService } from '../../../core/dashboard.service';
 import { AuthService } from '../../../core/auth.service';
 import { ClientBranchesService } from '../../../core/client-branches.service';
 import { TaskCenterService, TaskSummary, SystemTask } from '../../../core/task-center.service';
+import { BranchComplianceDocService } from '../../../core/branch-compliance-doc.service';
+import { uploadStatusSummary } from '../../../shared/compliance/upload-status-summary';
 import { ClientPayrollSettingsService } from '../../../core/client-payroll-settings.service';
 import { FaceFailuresWidgetComponent } from '../../../shared/face-failures-widget/face-failures-widget.component';
 
@@ -140,6 +142,7 @@ export class BranchDashboardComponent implements OnInit, OnDestroy {
     private branchesService: ClientBranchesService,
     private taskCenterService: TaskCenterService,
     @Optional() private payrollSettingsService?: ClientPayrollSettingsService,
+    @Optional() private complianceDocs?: BranchComplianceDocService,
   ) {}
 
   ngOnInit(): void {
@@ -204,7 +207,21 @@ export class BranchDashboardComponent implements OnInit, OnDestroy {
             .getRegistrationAlerts(this.branchId || undefined)
             .pipe(catchError(() => of([])))
         : of([]);
+    // The documents the monthly compliance page still asks for, so both show one number.
+    const branches = this.branchId ? [this.branchId] : this.assignedBranches;
+    const pendingUploads$ = hasEmployeeCompliance && this.complianceDocs && branches.length
+      ? forkJoin(branches.map(branchId => this.complianceDocs!.getChecklist({
+          branchId, year: +year, month: +month, frequency: 'MONTHLY', recordScope: 'ACTUAL',
+        }))).pipe(
+          map(lists => lists.reduce((sum, list) => {
+            const s = uploadStatusSummary(list.data || []);
+            return sum + s.total - s.uploaded;
+          }, 0)),
+          catchError(() => this.unavailable(0)),
+        )
+      : of(0);
     this.dashboardRequest = forkJoin({
+      pendingUploads: pendingUploads$,
       taskSummary: this.taskCenterService.getMySummary(taskScope).pipe(catchError(() => this.unavailable({ open: 0, overdue: 0, dueSoon: 0, total: 0 }))),
       tasks: this.taskCenterService.getMyItems({ ...taskScope, status: 'OPEN' }).pipe(catchError(() => this.unavailable([]))),
       legitx: canLoadComplianceDashboard
@@ -233,7 +250,7 @@ export class BranchDashboardComponent implements OnInit, OnDestroy {
     })
     .pipe(takeUntil(this.destroy$))
     .subscribe({
-      next: ({ legitx, pfEsi, contractor, branchDash, taskSummary, tasks, regAlerts }) => {
+      next: ({ pendingUploads, legitx, pfEsi, contractor, branchDash, taskSummary, tasks, regAlerts }) => {
         if (seq !== this.loadSeq) return;
         if (this.dataUnavailable) {
           this.loading = false;
@@ -290,7 +307,7 @@ export class BranchDashboardComponent implements OnInit, OnDestroy {
         this.buildExpiryTracker();
 
         // Build pending actions
-        this.buildPendingActions(legitx);
+        this.buildPendingActions(legitx, pendingUploads);
 
         this.loading = false;
         this.cdr.markForCheck();
@@ -384,7 +401,7 @@ export class BranchDashboardComponent implements OnInit, OnDestroy {
     this.expiryItems = items;
   }
 
-  private buildPendingActions(legitx: any): void {
+  private buildPendingActions(legitx: any, pendingUploads: number): void {
     const actions: PendingAction[] = [];
     const queues = legitx?.queues;
 
@@ -400,8 +417,11 @@ export class BranchDashboardComponent implements OnInit, OnDestroy {
     if (this.hasEmployeeComplianceModule && queues?.critical?.length > 0) {
       actions.push({ label: 'Address critical compliance items', count: queues.critical.length, severity: 'high', route: '/branch/monthly-compliance' });
     }
-    if (this.hasEmployeeComplianceModule && queues?.pending?.length > 0) {
-      actions.push({ label: 'Complete pending uploads', count: queues.pending.length, severity: 'low', route: '/branch/compliance/monthly' });
+    if (pendingUploads > 0) {
+      actions.push({
+        label: 'Complete pending uploads', count: pendingUploads, severity: 'low', route: '/branch/compliance/monthly',
+        queryParams: { month: this.currentMonth, branchId: this.branchId || undefined },
+      });
     }
 
     this.pendingActions = actions;
@@ -421,6 +441,7 @@ interface PendingAction {
   count: number;
   severity: 'high' | 'medium' | 'low';
   route: string;
+  queryParams?: Record<string, string | undefined>;
 }
 
 interface VendorScore {
