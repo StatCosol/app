@@ -1,6 +1,7 @@
 # Audit team testing checklist
 
 Last updated: 17 December 2026. Local synthetic data only; production was not accessed.
+Round 2 (16–17 December): six test agents, then each fix checked by a separate agent before its PR (#1091–#1104).
 
 **How the percentages are worked out:** Verified = 1, Partly = 0.5, Not tested = 0, divided by the workflows listed.
 "Verified" means the workflow was run against the built app with the roles involved and its result checked. Opening a page does not count.
@@ -8,14 +9,14 @@ The fixes named below count as tested on their own branch; they reach users only
 
 | Module | Verified | Partly | Not tested | Complete |
 |---|---|---|---|---|
-| AuditXpert (Auditor) | 9 | 7 | 0 | 78% |
-| CRM | 7 | 2 | 1 | 80% |
-| BranchDesk | 6 | 2 | 2 | 70% |
-| LegitX | 4 | 3 | 1 | 69% |
-| ConTrack (audit documents and corrections only) | 4 | 1 | 0 | 90% |
+| AuditXpert (Auditor) | 11 | 6 | 0 | 82% |
+| CRM | 13 | 0 | 0 | 100% |
+| BranchDesk | 9 | 3 | 0 | 88% |
+| LegitX | 8 | 1 | 1 | 85% |
+| ConTrack (audit documents and corrections only) | 5 | 1 | 0 | 92% |
 | CCO (audit samples) | 8 | 1 | 0 | 94% |
 | Screens (all modules) | 1 | 3 | 0 | 63% |
-| **All** | | | | **78%** |
+| **All** | | | | **88%** |
 
 ## AuditXpert (Auditor)
 
@@ -28,15 +29,16 @@ The fixes named below count as tested on their own branch; they reach users only
 | Online contractor document mapping | Partly | Rejection and correction routing run live |
 | Evidence upload and site inspection | Partly | Upload and review checked live. #1088 local Chromium checks passed for offline answers and evidence. After a save conflict and a temporary verification failure, the answer waits for retry while other points sync. Matching answers clear on retry and different answers remain flagged. Physical device verification pending. |
 | AI verification and remarks | Verified | Run live against a stand-in AI service: good, refused, failed, unusable and missing replies; point drafts, cross-register check, workspace suggestions, observation and summary. The quality of a real model's remarks was not tested |
-| Scores | Verified | Independently recomputed both weighted factory scores and checked persisted totals after simulated corrections. Prior checks covered revision. |
+| Scores | Verified | Independently recomputed both weighted factory scores and checked persisted totals after simulated corrections. Prior checks covered revision. A CRM query that corrects a point now publishes the corrected score: live, including simultaneous replies. #1091 |
 | Finding, correction, resubmission, verification | Verified | Live for branch findings, documents and workspace points. #1054, #1064 |
-| Approval reversal with history | Partly | CI database script only; reported missing observation not reproduced |
+| Approval reversal with history | Verified | Live: reversal, correction, carry-forward of corrected copies, back-to-back scheduling, a 90 MB file. Independent check of all 8 items. #1094 |
 | Submit, reopen, submit again | Verified | Live, including audits that were stuck. #1056 |
 | CCO sample or re-check before publication | Partly | Database script and UI specs. #1059 |
 | Published PDF unchanged by a revision | Verified | Live |
 | Dashboard next step, uploads, overdue | Partly | Live for new uploads and next step. #1058. Local database checks cover AI alerts after online replacements, changes to site notes and files, scope changes, interrupted reviews and submission. Live verification of these alerts is pending. |
 | Alerts open the exact audit | Partly | My Work links followed; search results open general lists |
 | Auditor isolation | Verified | Other auditor refused, live |
+| Workspace shows the real state of points, NCs, scores and carried documents | Verified | Live at 375 and 1366 px; carried-forward rule checked on 15 database cases and its query plan. #1101 |
 
 ### Factory checks · 17 December 2026
 
@@ -51,15 +53,18 @@ The fixes named below count as tested on their own branch; they reach users only
 | Workflow | State | Evidence |
 |---|---|---|
 | Audit scheduling and reassignment | Verified | Previous run #1060. Local retest after #1082 covered exact branch and contractor pairs, delayed responses and lookup retries. See below. |
-| Audit report review, return, approval | Partly | CI database scripts; not run live end to end |
+| Audit report review, return, approval | Verified | Live: a decision on a report changed after opening is refused (409). #1100 |
 | Monthly document review, return, approval | Verified | Live. #1061 |
 | Filings queue, totals, Excel, history | Verified | Live, Excel opened and read. #1063 |
 | Filing tasks reach the CRM first, or the branch without a CRM | Verified | Live and CI database script. #1071 |
 | Monthly registers checked before publishing | Verified | Live for each role, CI database scripts, followed in the browser. #1073 |
 | Renewal lists and totals | Verified | Live. #1062 |
 | Add and renew a registration | Verified | Live. #1062 |
-| Amendments | Partly | Specs only. #1063 |
-| Reminders and escalation | Not tested | T-5/T-2 reminders go to admins only (see decisions) |
+| Amendments | Verified | Live: overdue work in progress continues, submitted work is listed, repeated decisions refused. #1100 |
+| Reminders and escalation | Verified | Rolled-back runs of the real jobs before and after the fix; no message sent. Removed branches, approved tasks and closed audits get none; one expired-licence task; no repeats on the same India day. #1096 |
+| Filing decisions | Verified | Live: one decision wins, lost reminders send nothing, lost uploads leave no file. #1100 |
+| Dashboard tiles open lists that match their numbers | Verified | Live. #1095 |
+| Registration requests | Verified | Live: approval only through the review; declining or asking for correction needs a reason the branch can read. #1102 |
 
 ### CRM scheduling retest · 17 December 2026
 
@@ -80,8 +85,10 @@ The fixes named below count as tested on their own branch; they reach users only
 | Checklist of an online or on-site audit | Verified | Live: Factory 1537, Shops 87, Warehouse 119, Contractor 66 points, the same as the auditor; other branches refused |
 | Registrations, renew-by date, worker limit | Partly | Server live; screen by spec. #1062 |
 | Smart upload when the branch changes | Partly | Specs only. #1061 |
-| Safety page for several branches | Not tested | Known limit: opens the first branch only |
-| Preview and download of every document type | Not tested |  |
+| Safety documents | Verified | Live: branch picker; each document counts only for its own requirement and current period; CRM files against a chosen requirement. #1097 |
+| Preview and download of every document type | Partly | Notice attachments, repository files and evidence open with the sign-in; Excel and Word keep their names. #1098, #1104. Not every page checked |
+| Documents returned for re-upload | Verified | Live: CRM returns listed with remarks (#1099); auditor returns reach the branch, which resubmits; the auditor accepts or sends back (#1104) |
+| Observations only after publication | Verified | Live, including revisions and same-day republication. #1103 |
 
 ## LegitX
 
@@ -92,9 +99,11 @@ The fixes named below count as tested on their own branch; they reach users only
 | Client isolation on those pages | Verified | Live. #1062 |
 | Filings | Partly | Company-user refusal live; proof link by spec. #1063 |
 | Checklist of an online or on-site audit | Verified | Live: the same points as the auditor for all four audit types; other clients refused |
-| Audit list and published report | Partly | Live: no auditor contact details or unpublished score in the list. Report by spec |
+| Audit list and published report | Verified | Live: only issued reports and scores reach client and contractor logins. #1093 |
 | Audit approvals | Not tested |  |
-| Dashboard counts | Partly | Audit counts and published scores live. #1081. Other tiles not checked; one calendar request may be refused by the scope check |
+| Dashboard counts | Verified | Live: counts match the pages behind them. #1081, #1092 |
+| Observations only after publication | Verified | Live. #1103 |
+| Re-upload inbox and evidence links | Verified | Live: client-level returns, sign-in file links. #1104 |
 
 ## ConTrack (audit documents and corrections only)
 
@@ -104,6 +113,7 @@ The fixes named below count as tested on their own branch; they reach users only
 | Submit an audit document | Verified | Live: upload, return, upload again, accept; the My Work task opens and closes with it |
 | Checklist of an online or on-site audit | Verified | Live: the same 66 points as the auditor; on-site is read-only; other contractors and clients refused |
 | Branch findings never go to a contractor | Verified | Live. #1054 |
+| Carried-forward documents labelled | Verified | Both copy forms recognised. #1101 |
 | Screens | Partly | Audit, checklist and correction pages opened at 1366px and 390px; uploads run through the server, not clicked |
 
 ## CCO (audit samples)
@@ -153,12 +163,40 @@ The fixes named below count as tested on their own branch; they reach users only
 | #1082 | Audits for several branches and contractors can be scheduled together |
 | #1083 | Pop-up forms and menus open above the Ask StatCo button |
 | #1085 | AI checks stop waiting, keep good drafts, explain failures and hide identity numbers |
+| #1088 | Offline auditor work is sent reliably when the connection returns |
+| #1089 | Auditors stay signed in during an offline site audit |
+| #1091 | The right score is published after a CRM query corrects a point |
+| #1092 | Dashboard counts match the pages behind them |
+| #1093 | Clients and contractors see only what is issued to them |
+| #1094 | Reversals and corrections on audit documents |
+| #1095 | CRM dashboard tiles open matching lists |
+| #1096 | No wrong or repeated reminders |
+| #1097 | Each safety document counts only for its own requirement |
+| #1098 | Notice attachments and repository files open with the sign-in |
+| #1099 | Branches see documents the CRM returned; readable lists |
+| #1100 | One CRM decision wins on reports and filings |
+| #1101 | Auditor and contractor screens show what is really there |
+| #1102 | Registration requests stay in the CRM review, with reasons |
+| #1103 | Observations hidden until the findings are published |
+| #1104 | Returned files go to the branch or client; working re-upload inboxes |
 
 ## Decisions needed
 
 1. Does recording a new validity date finish the renewal filing, or is an acknowledgement required first?
 2. Should T-5 and T-2 filing reminders also go to the branch? They go to admins only.
 3. What deadline applies to statutory audit findings?
+
+### Decided 16–17 December
+
+- Observations stay hidden from client, branch and contractor logins until the findings are published.
+- The CRM may still replace proof and the acknowledgement number on an approved filing; the branch cannot.
+- An auditor-returned branch document goes to the branch, a company-level one to the client; contractor documents stay with the contractor.
+
+## After deployment
+
+- Audits corrected by a CRM query before #1091 keep their old score; #1091 has a read-only query to list them.
+- Production holds daily duplicate "expired licence" tasks from before #1096; plan a one-off clean-up.
+- Some safety documents the CRM uploaded before #1097 will read MISSING; the branch re-files them against their requirement.
 
 ## Known and not yet fixed
 
@@ -171,5 +209,11 @@ The fixes named below count as tested on their own branch; they reach users only
 - Reports approved through Ask StatCo also tell the CCO; unit tested with the other approval paths, not run live.
 - The CCO's report screens can show a later score for a report that was published without one.
 - Contractors hear about a correction only through My Work, not through a notification.
-- Safety page opens the first branch only.
 - Search results in CRM and LegitX open general lists, not the record.
+- While a report revision is open, the auditor's edits to a visible observation show to the client at once; the issued PDF keeps the old text. Needs stored copies.
+- Safety score counts per calendar year, while each periodic row counts only the current period.
+- A re-upload overwrites the original evidence file, and corrected files are stored with full server paths that appear in download links.
+- A refused re-upload still leaves its file on the server.
+- A file saved from the viewer tab gets a random name.
+- Re-upload cards show the raw type "COMPLIANCE_EVIDENCE"; at 375px the Ask StatCo button partly covers "Not Applicable".
+- The 390px audit preview browser test times out when the whole suite runs; it passes alone.
