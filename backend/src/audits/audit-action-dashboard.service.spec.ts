@@ -5,6 +5,7 @@ import {
   statutoryPending,
   AuditActionDashboardService,
 } from './audit-action-dashboard.service';
+import { evidenceSourceToken } from './statutory-audit-entry.service';
 import { ENTRY_CATEGORIES } from './statutory-audit-entry.catalogue';
 const item = {
   id: 'point',
@@ -502,6 +503,70 @@ describe('audit action dashboard', () => {
         throw new Error('relation "audit_entry_point_queries" does not exist');
       }),
     ).toEqual(['REPORT']);
+  });
+  it('counts AI drafts as the audit page shows them: out of date left out, interrupted failed', async () => {
+    const uploaded_at = new Date('2026-12-01T04:00:00Z');
+    const artifact = { artifact_brief: 'Licence seen', uploaded_at };
+    const now = new Date();
+    const draft = (over: any) => ({
+      auditId: 'audit',
+      state: 'READY',
+      audit_mode: 'PHYSICAL',
+      updated_at: now,
+      document_id: null,
+      ...artifact,
+      source_token: evidenceSourceToken(artifact),
+      ...over,
+    });
+    const kinds = async (drafts: any[]) => {
+      const db = {
+        query: jest.fn(async (sql: string) => {
+          if (sql.includes('FROM audits a'))
+            return [
+              {
+                auditId: 'audit',
+                clientId: 'c',
+                auditType: 'FACTORY',
+                status: 'IN_PROGRESS',
+              },
+            ];
+          if (sql.includes('FROM audit_entry_ai_drafts')) return drafts;
+          return [];
+        }),
+      };
+      const documents = {
+        listDocumentsForAudit: async () => ({
+          branchDocuments: [],
+          contractorDocuments: [],
+        }),
+      };
+      const { items } = await new AuditActionDashboardService(
+        db as any,
+        documents as any,
+      ).list({ roleCode: 'AUDITOR', userId: 'auditor' } as any);
+      return items[0].actions
+        .filter((a: any) => a.kind.startsWith('AI_'))
+        .map((a: any) => `${a.kind} ${/\d+/.exec(a.text)![0]}`);
+    };
+    expect(await kinds([draft({}), draft({})])).toEqual(['AI_READY 2']);
+    // The brief was changed, or the file replaced, after the draft was written.
+    expect(await kinds([draft({ artifact_brief: 'Changed' })])).toEqual([]);
+    expect(
+      await kinds([draft({ uploaded_at: new Date(+uploaded_at + 1) })]),
+    ).toEqual([]);
+    const online = { audit_mode: 'ONLINE', source_token: 'doc:one' };
+    expect(await kinds([draft({ ...online, document_id: 'one' })])).toEqual([
+      'AI_READY 1',
+    ]);
+    expect(await kinds([draft({ ...online, document_id: 'two' })])).toEqual([]);
+    // A queued draft is running for ten minutes; after that it was interrupted.
+    const queued = { state: 'QUEUED' };
+    expect(await kinds([draft(queued)])).toEqual([]);
+    expect(
+      await kinds([
+        draft({ ...queued, updated_at: new Date(+now - 11 * 60_000) }),
+      ]),
+    ).toEqual(['AI_FAILED 1']);
   });
   it('requires an auditor before any query', async () => {
     const db = { query: jest.fn() };

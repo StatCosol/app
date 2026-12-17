@@ -3,6 +3,7 @@ const path=require('node:path');
 require('ts-node').register({transpileOnly:true,project:path.join(__dirname,'../tsconfig.json')});
 const {PGlite}=require('./auditxpert-test-db.cjs');
 const {AuditActionDashboardService}=require('../src/audits/audit-action-dashboard.service');
+const {evidenceSourceToken}=require('../src/audits/statutory-audit-entry.service');
 const {ENTRY_CATEGORIES}=require('../src/audits/statutory-audit-entry.catalogue');
 const {AUDIT_PROGRAMME_DDL}=require('../src/audits/audit-programme.schema');
 const {AUDIT_COPILOT_SUGGESTIONS_DDL}=require('../src/audits/copilot/audit-copilot-suggestion.entity');
@@ -16,6 +17,8 @@ const {AUDIT_COPILOT_SUGGESTIONS_DDL}=require('../src/audits/copilot/audit-copil
  CREATE TABLE audit_entry_sessions(audit_id uuid,categories jsonb,audit_mode text,submitted_at timestamptz);
  CREATE TABLE audit_entry_answers(audit_id uuid,item_id text,document_token text);
  CREATE TABLE audit_entry_documents(id uuid,audit_id uuid,item_id text,revision integer,review_version integer,review_status text DEFAULT 'PENDING');
+ CREATE TABLE audit_entry_ai_drafts(audit_id uuid,item_id text,state text,source_token text,updated_at timestamptz);
+ CREATE TABLE audit_entry_evidence(audit_id uuid,item_id text,artifact_brief text,uploaded_at timestamptz);
  CREATE TABLE audit_item_evidence(item_id uuid,audit_id uuid);
  CREATE TABLE audit_logs(entity_type text,entity_id uuid,action text,snapshot jsonb);
  CREATE TABLE audit_reports(id uuid DEFAULT gen_random_uuid(),audit_id uuid,status text,report_type text,held_at timestamptz,updated_at timestamptz,created_at timestamptz);
@@ -62,6 +65,24 @@ const {AUDIT_COPILOT_SUGGESTIONS_DDL}=require('../src/audits/copilot/audit-copil
  await db.query("UPDATE audit_entry_sessions SET audit_mode='ONLINE' WHERE audit_id=$1",[audit]);
  await db.query('UPDATE audit_entry_answers SET document_token=$1 WHERE audit_id=$2 AND item_id=$3',[other+':2',audit,itemId]);
  assert.equal(await pending(),undefined);
+ // AI drafts about the latest file, read from the same columns as the audit page.
+ const openId=String(category.items[1].id);
+ await db.query('DELETE FROM audit_entry_answers WHERE audit_id=$1 AND item_id=$2',[audit,openId]);
+ await db.query('INSERT INTO audit_entry_documents VALUES($1,$2,$3,1,1)',[schedule,audit,openId]);
+ await db.query("INSERT INTO audit_entry_ai_drafts VALUES($1,$2,'READY',$3,NOW())",[audit,openId,'doc:'+schedule]);
+ const ai=async()=>(await svc.list({roleCode:'AUDITOR',userId:user})).items[0].actions.filter(a=>a.kind.startsWith('AI_')&&a.tab==='statutory').map(a=>a.kind);
+ assert.deepEqual(await ai(),['AI_READY']);
+ await db.query('INSERT INTO audit_entry_documents VALUES($1,$2,$3,2,1)',[client,audit,openId]);
+ assert.deepEqual(await ai(),[]); // Written about the replaced file.
+ await db.query("UPDATE audit_entry_ai_drafts SET state='QUEUED',source_token=$1,updated_at=NOW()-interval '11 minutes'",['doc:'+client]);
+ assert.deepEqual(await ai(),['AI_FAILED']); // Interrupted, as the page says.
+ await db.query("UPDATE audit_entry_sessions SET audit_mode='PHYSICAL' WHERE audit_id=$1",[audit]);
+ await db.query("INSERT INTO audit_entry_evidence VALUES($1,$2,'Licence seen','2026-12-01T04:00:00.123456Z')",[audit,openId]);
+ const evidence=(await db.query('SELECT * FROM audit_entry_evidence')).rows[0];
+ await db.query("UPDATE audit_entry_ai_drafts SET state='READY',source_token=$1",[evidenceSourceToken(evidence)]);
+ assert.deepEqual(await ai(),['AI_READY']);
+ await db.query("UPDATE audit_entry_evidence SET artifact_brief='Changed'");
+ assert.deepEqual(await ai(),[]);
  await db.query("INSERT INTO audit_reports(audit_id,status,held_at,updated_at,created_at) VALUES($1,'SUBMITTED',NULL,NOW(),NOW())",[audit]);
  r=await svc.list({roleCode:'AUDITOR',userId:user});assert.equal(r.items[0].deadlineActionable,false);assert.equal(r.items[0].actions.some(a=>a.kind==='CORRECTION'),true);
  await db.query('UPDATE audit_programmes SET is_test=true WHERE id=$1',[schedule]);

@@ -52,6 +52,22 @@ async function main(){
   const { AuditOutputEngineService } = require('../dist/src/automation/services/audit-output-engine.service');
   const summary=(await AuditOutputEngineService.prototype.getClientAuditSummaries.call({dataSource:{query:source.query}},id(30),[id(4)]))[0];
   assert.deepEqual([summary.total_audits,summary.completed,summary.in_progress,summary.cancelled,summary.scored_audits,summary.avg_score],[9,4,4,1,3,70]);
+  // The CRM counts a published audit as finished too, at the issued score.
+  await db.query('CREATE TABLE clients(id uuid,client_name text,is_deleted boolean DEFAULT false)');
+  await db.query('CREATE TABLE client_assignments_current(client_id uuid,assigned_to_user_id uuid,assignment_type text)');
+  await db.query("INSERT INTO clients VALUES($1,'Progress'),($2,'No audits')",[id(30),id(31)]);
+  await db.query("INSERT INTO client_assignments_current VALUES($1,$3,'CRM'),($2,$3,'CRM')",[id(30),id(31),id(98)]);
+  const [none,crm]=await AuditOutputEngineService.prototype.getCrmAuditSummaries.call({dataSource:{query:source.query}},id(98));
+  assert.deepEqual([crm.total_audits,crm.completed,crm.in_progress,crm.cancelled,crm.scored_audits,crm.avg_score],[9,4,4,1,3,70]);
+  assert.deepEqual([none.total_audits,none.completed,none.in_progress,none.avg_score],[0,0,0,null]);
+  // The CCO reads the score on the issued copy, also when it is empty.
+  await db.query('ALTER TABLE audit_reports ADD COLUMN report_number text,ADD COLUMN executive_summary text,ADD COLUMN scope text,ADD COLUMN methodology text,ADD COLUMN findings text,ADD COLUMN recommendations text,ADD COLUMN published_date date,ADD COLUMN doc_score numeric,ADD COLUMN obs_score numeric,ADD COLUMN blended_score numeric,ADD COLUMN selected_observation_ids jsonb');
+  await db.query('CREATE TABLE audit_observations(sequence_number int,observation text,risk text,clause text,consequences text,compliance_requirements text,elaboration text,recommendation text,status text,audit_id uuid,id uuid,created_at timestamptz)');
+  await db.query('CREATE TABLE audit_non_compliances(id uuid,audit_id uuid,document_name text,remark text,status text,is_recurring boolean,raised_at timestamptz)');
+  const { reportQaDetail } = require('../dist/src/audits/audit-report-qa');
+  const ccoScore=async report=>{const r=await reportQaDetail(source,id(report),[id(30)]);return r.score===null?null:Number(r.score)};
+  assert.deepEqual([await ccoScore(86),await ccoScore(82),await ccoScore(87)],[null,80,70]);
+  await db.query('DROP TABLE audit_observations,audit_non_compliances,clients,client_assignments_current');
   await db.query('CREATE TABLE audit_observations(id uuid,audit_id uuid,observation text,risk text,status text,category_id uuid,created_at timestamptz)');
   await db.query('CREATE TABLE audit_observation_categories(id uuid,name text)');
   const impact=await new LegitxComplianceStatusService(adapter).getAuditImpact(progressScope);
@@ -73,6 +89,23 @@ async function main(){
   const singlePayroll=await dashboard.getPayroll({...scope,branchId:id(2)});assert.equal(singlePayroll.pfPendingEmployees,1);assert.equal(singlePayroll.esiPendingEmployees,2);
   assert.equal((await dashboard.getPayroll({...scope,allowedBranchIds:[]})).pfPendingEmployees,0);
   await db.query('CREATE TABLE compliance_tasks(id int,client_id uuid,branch_id uuid,period_month int,period_year int,compliance_id int,title text,frequency text,status text,due_date date,remarks text)');
+  // A branch is ranked on the month's own tasks; without any it has no percentage.
+  await db.query("INSERT INTO compliance_tasks SELECT n,$1,$2,8,2026,7,'Done','MONTHLY',s,'2026-08-20',NULL FROM (VALUES(11,'APPROVED'),(12,'SUBMITTED'),(13,'PENDING'),(14,'NOT_APPLICABLE')) v(n,s)",[id(10),id(1)]);
+  const rank=await dashboard.getBranchComplianceRanking({...scope,month:8});
+  assert.deepEqual(rank,{labels:['One'],values:[67],branchIds:[id(1)]});
+  await db.query('DELETE FROM compliance_tasks');
+  // Declared contractors count until a branch has registered workers, for one branch and for all.
+  await db.query('ALTER TABLE client_branches ADD COLUMN contractorcount int DEFAULT 0');
+  await db.query('UPDATE client_branches SET contractorcount=20');
+  await db.query('CREATE TABLE contractor_employees(client_id uuid,branch_id uuid,contractor_user_id uuid,gender text,is_active boolean)');
+  await db.query("INSERT INTO contractor_employees VALUES($1,$2,$3,'male',true),($1,$2,$3,'female',true),($1,$2,$3,'male',false)",[id(10),id(1),id(97)]);
+  const workers=async extra=>(await dashboard.getContractors({...scope,...extra})).total;
+  assert.deepEqual([await workers({branchId:id(1)}),await workers({branchId:id(2)}),await workers({}),await workers({allowedBranchIds:'ALL'}),await workers({contractorId:id(97)}),await workers({contractorId:id(96)})],[2,20,22,22,2,0]);
+  await db.query('CREATE TABLE compliance_mcd_items(task_id int,status text)');
+  await db.query('CREATE TABLE compliance_returns(client_id uuid,branch_id uuid,period_month int,period_year int,status text,due_date date,is_deleted boolean DEFAULT false)');
+  await db.query("INSERT INTO compliance_returns SELECT $1,$2,9,2026,s,'2020-01-01' FROM unnest(ARRAY['PENDING','REJECTED','NOT_APPLICABLE','APPROVED','SUBMITTED']) s",[id(10),id(1)]);
+  assert.deepEqual((await dashboard.getComplianceOps(scope)).overdue,[2]);
+  await db.query('DROP TABLE compliance_returns');
   await db.query('CREATE TABLE compliance_master(id int,compliance_name text,law_name text,law_family text)');
   await db.query("INSERT INTO compliance_tasks VALUES(1,$1,$2,9,2026,7,'Weekly evidence','WEEKLY','PENDING','2020-01-01',NULL),(2,$1,$2,9,2026,7,'Next evidence','WEEKLY','PENDING','2020-01-02',NULL),(3,$3,$4,9,2026,7,'Foreign','WEEKLY','PENDING','2020-01-03',NULL)",[id(10),id(1),id(20),id(3)]);
   const status=new LegitxComplianceStatusService(adapter);

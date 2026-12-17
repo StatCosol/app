@@ -2,7 +2,7 @@ import { IconComponent } from '../../../shared/ui/icon/icon.component';
 import { AuditSchedulesComponent } from '../../../shared/audit-schedules/audit-schedules.component';
 import { contractorScopeReadiness } from '../../../shared/audit-planning-readiness';
 import { CommonModule } from '@angular/common';
-import { Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { HttpClient } from '@angular/common/http';
 import { AuditFilePreviewComponent, AuditFilePreview } from '../../../shared/files/components/audit-file-preview.component';
 import {
@@ -11,6 +11,7 @@ import {
   Component,
   OnDestroy,
   OnInit,
+  Optional,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Subject, forkJoin, of } from 'rxjs';
@@ -281,10 +282,31 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
     private readonly dialog: ConfirmDialogService,
     private readonly router: Router,
     private readonly cdr: ChangeDetectorRef,
+    @Optional() private readonly route?: ActivatedRoute,
   ) {}
 
   ngOnInit(): void {
     this.loadInitialData();
+    this.route?.queryParamMap.pipe(takeUntil(this.destroy$)).subscribe((params) => {
+      this.linkedAuditId = params.get('auditId');
+      if (!this.loading && !this.listBusy) this.openLinkedAudit();
+    });
+  }
+
+  /** An audit opened from the search: selected once the list is there. */
+  private linkedAuditId: string | null = null;
+
+  private openLinkedAudit(): void {
+    const id = this.linkedAuditId;
+    if (!id || this.loadError) return;
+    this.linkedAuditId = null;
+    const row = this.audits.find((x) => x.id === id);
+    if (!row) {
+      this.toast.error('This audit is not in the list shown here. If it is a test audit, choose the test audits first.');
+      return;
+    }
+    if (!this.filteredAudits.includes(row)) this.clearFilters();
+    this.selectAudit(row);
   }
 
   goBack(): void {
@@ -895,6 +917,7 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
           this.audits = (audits?.data || []) as AuditRow[];
           this.closuresByAuditId = this.toClosureMap(closures?.data || []);
           this.applyFilters();
+          this.openLinkedAudit();
         },
       });
   }
@@ -924,6 +947,7 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
             const found = this.filteredAudits.find((x) => x.id === preferredAuditId);
             if (found) this.selectAudit(found);
           }
+          this.openLinkedAudit();
         },
         error: () => this.toast.error('Failed to refresh audits'),
       });

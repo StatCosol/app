@@ -419,21 +419,23 @@ export class AuditOutputEngineService {
   }
 
   /**
-   * Get CRM-level audit summaries for all clients assigned to a CRM.
+   * Get CRM-level audit summaries for all clients assigned to a CRM. Finished and
+   * scored as the client counts it: a published report ends the audit.
    */
   async getCrmAuditSummaries(crmUserId: string): Promise<any[]> {
     return this.dataSource.query(
       `SELECT c.id AS client_id, c.client_name AS client_name,
               COUNT(a.id)::int AS total_audits,
-              COUNT(*) FILTER (WHERE a.status IN ('COMPLETED','CLOSED'))::int AS completed,
-              COUNT(*) FILTER (WHERE a.status IN ('IN_PROGRESS','OPEN','SUBMITTED','CORRECTION_PENDING','REVERIFICATION_PENDING'))::int AS in_progress,
+              COUNT(*) FILTER (WHERE ${CLIENT_AUDIT_FINISHED})::int AS completed,
+              COUNT(*) FILTER (WHERE NOT ${CLIENT_AUDIT_FINISHED} AND a.status NOT IN ('PLANNED','CANCELLED'))::int AS in_progress,
               COUNT(*) FILTER (WHERE a.status = 'PLANNED')::int AS scheduled,
               COUNT(*) FILTER (WHERE a.status = 'CANCELLED')::int AS cancelled,
-              COUNT(a.score) FILTER (WHERE a.status IN ('COMPLETED','CLOSED'))::int AS scored_audits,
-              COALESCE(SUM(a.score) FILTER (WHERE a.status IN ('COMPLETED','CLOSED')),0)::float AS score_total,
-              ROUND(AVG(a.score) FILTER (WHERE a.status IN ('COMPLETED','CLOSED')),1)::float AS avg_score
+              COUNT(${CLIENT_AUDIT_SCORE})::int AS scored_audits,
+              COALESCE(SUM(${CLIENT_AUDIT_SCORE}),0)::float AS score_total,
+              ROUND(AVG(${CLIENT_AUDIT_SCORE}),1)::float AS avg_score
        FROM clients c
        LEFT JOIN audits a ON a.client_id = c.id AND ${actualAuditSql('a')}
+       ${ISSUED_REPORT_JOIN}
        WHERE COALESCE(c.is_deleted,false) = false
          AND EXISTS (SELECT 1 FROM client_assignments_current cac
            WHERE cac.client_id = c.id AND cac.assigned_to_user_id = $1 AND cac.assignment_type = 'CRM')

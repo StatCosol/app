@@ -109,8 +109,12 @@ export class ClientAuditsComponent implements OnDestroy {
   ngOnInit() {
     this.loadAudits();
     // A task opens its own audit; the server checks access to it.
-    const auditId = this.route.snapshot.queryParamMap.get('auditId');
-    if (auditId) this.selectedAudit = { id: auditId };
+    // Read on every change: a search from this page opens another audit on it.
+    this.route.queryParamMap.pipe(takeUntil(this.destroy$)).subscribe(params => {
+      const auditId = params.get('auditId');
+      if (auditId) this.selectedAudit = { id: auditId };
+      this.cdr.markForCheck();
+    });
   }
 
   ngOnDestroy() {

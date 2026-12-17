@@ -3,6 +3,11 @@ import {
   ENTRY_CATEGORIES,
   entryTypeOf,
 } from './statutory-audit-entry.catalogue';
+import {
+  documentSourceToken,
+  draftInterrupted,
+  evidenceSourceToken,
+} from './statutory-audit-entry.service';
 import { Injectable, ForbiddenException } from '@nestjs/common';
 
 import { DataSource } from 'typeorm';
@@ -565,17 +570,26 @@ export class AuditActionDashboardService {
           : Promise.resolve([]),
         // AI drafts on statutory points with no saved decision, counted as the
         // audit page counts them: an answer about a replaced document is open
-        // again, and one saved while AI was still writing is not waiting. Kept
+        // again, and one saved while AI was still writing is not waiting. The
+        // rows are counted below, where out-of-date drafts are left out. Kept
         // apart, and allowed to fail, so the dashboard never depends on it.
         factoryAuditIds.length
           ? this.db
               .query(
-                `SELECT d.audit_id AS "auditId",
-                      COUNT(*) FILTER (WHERE d.state = 'READY')::int AS ready,
-                      COUNT(*) FILTER (WHERE d.state = 'FAILED')::int AS failed
+                `SELECT d.audit_id AS "auditId", d.state, d.source_token, d.updated_at,
+                      s.audit_mode, doc.id AS document_id,
+                      e.artifact_brief, e.uploaded_at
                  FROM audit_entry_ai_drafts d
                  JOIN audit_entry_sessions s
                    ON s.audit_id = d.audit_id AND s.submitted_at IS NULL
+                 LEFT JOIN LATERAL (
+                   SELECT latest.id FROM audit_entry_documents latest
+                    WHERE latest.audit_id = d.audit_id AND latest.item_id = d.item_id
+                    ORDER BY latest.revision DESC
+                    LIMIT 1
+                 ) doc ON TRUE
+                 LEFT JOIN audit_entry_evidence e
+                   ON e.audit_id = d.audit_id AND e.item_id = d.item_id
                 WHERE d.audit_id = ANY($1::uuid[])
                   AND NOT EXISTS (
                     SELECT 1 FROM audit_entry_answers w
@@ -591,8 +605,7 @@ export class AuditActionDashboardService {
                             LIMIT 1
                          ), '')
                        )
-                  )
-                GROUP BY d.audit_id`,
+                  )`,
                 [factoryAuditIds],
               )
               .catch(() => [])
@@ -615,9 +628,24 @@ export class AuditActionDashboardService {
     for (const row of allCrmQueries || []) {
       crmQueriesByAudit.set(row.auditId, +row.open || 0);
     }
-    const entryDraftsByAudit = new Map<string, any>();
+    const entryDraftsByAudit = new Map<
+      string,
+      { ready: number; failed: number }
+    >();
     for (const row of allEntryDrafts || []) {
-      entryDraftsByAudit.set(row.auditId, row);
+      // The audit page hides a draft about a replaced file or a changed brief.
+      const current =
+        row.audit_mode === 'ONLINE'
+          ? documentSourceToken(row.document_id && { id: row.document_id })
+          : evidenceSourceToken(row.uploaded_at && row);
+      if (row.source_token !== current) continue;
+      const count = entryDraftsByAudit.get(row.auditId) || {
+        ready: 0,
+        failed: 0,
+      };
+      if (row.state === 'READY') count.ready++;
+      if (row.state === 'FAILED' || draftInterrupted(row)) count.failed++;
+      entryDraftsByAudit.set(row.auditId, count);
     }
 
     const itemsByAudit = new Map<string, any[]>();

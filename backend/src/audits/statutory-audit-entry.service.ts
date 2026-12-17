@@ -66,6 +66,23 @@ type DraftOutcome =
     };
 /** A queued draft older than this was interrupted (restart) and can be retried. */
 const QUEUED_DRAFT_TIMEOUT_MS = 10 * 60 * 1000;
+export const draftInterrupted = (row: { state: string; updated_at: unknown }) =>
+  row.state === 'QUEUED' &&
+  Date.now() - new Date(row.updated_at as string).getTime() >
+    QUEUED_DRAFT_TIMEOUT_MS;
+
+/** What a draft was written about: a draft carrying another token is out of date. */
+export function documentSourceToken(doc: any): string {
+  return doc ? `doc:${doc.id}` : '';
+}
+export function evidenceSourceToken(ev: any): string {
+  if (!ev) return '';
+  const brief = createHash('sha1')
+    .update(String(ev.artifact_brief || ''))
+    .digest('hex')
+    .slice(0, 12);
+  return `ev:${new Date(ev.uploaded_at).getTime()}:${brief}`;
+}
 /** A reason that is followed by another sentence. */
 const sentence = (text: string) => text.trim().replace(/\.?$/, '.');
 /** Points one "scrutinise all pending" request may queue. */
@@ -612,17 +629,8 @@ export class StatutoryAuditEntryService {
     };
   }
 
-  private documentSourceToken(doc: any): string {
-    return doc ? `doc:${doc.id}` : '';
-  }
-  private evidenceSourceToken(ev: any): string {
-    if (!ev) return '';
-    const brief = createHash('sha1')
-      .update(String(ev.artifact_brief || ''))
-      .digest('hex')
-      .slice(0, 12);
-    return `ev:${new Date(ev.uploaded_at).getTime()}:${brief}`;
-  }
+  private readonly documentSourceToken = documentSourceToken;
+  private readonly evidenceSourceToken = evidenceSourceToken;
 
   /** Saved drafts, each marked stale when its document or artifact changed. */
   private async drafts(
@@ -651,10 +659,7 @@ export class StatutoryAuditEntryService {
         : this.evidenceSourceToken(
             evidence.find((e) => e.item_id === row.item_id),
           );
-      const interrupted =
-        row.state === 'QUEUED' &&
-        Date.now() - new Date(row.updated_at).getTime() >
-          QUEUED_DRAFT_TIMEOUT_MS;
+      const interrupted = draftInterrupted(row);
       return {
         ...row,
         state: interrupted ? 'FAILED' : row.state,
