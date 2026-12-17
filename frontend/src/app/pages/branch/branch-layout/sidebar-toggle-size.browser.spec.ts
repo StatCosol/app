@@ -23,6 +23,8 @@ const auth = {
   isBranchUser: () => true, getRoleCode: () => 'CLIENT', hasModule: () => true, isMasterUser: () => false, fetchMe: () => of({}),
   authenticateUrl: (u: string) => u, logout: () => {},
 };
+const overlaps = (a: DOMRect, b: DOMRect, gap = 1) =>
+  a.left < b.right + gap && b.left < a.right + gap && a.top < b.bottom + gap && b.top < a.bottom + gap;
 
 describe('Sidebar collapse button beside the top bar', () => {
   afterEach(() => {
@@ -39,7 +41,7 @@ describe('Sidebar collapse button beside the top bar', () => {
     ['LegitX', ClientLayoutComponent, 'app-client-layout'],
   ];
   for (const [name, layout, tag] of layouts) {
-    it.each([1024, 1366])(`${name} at %spx: the whole 32px button can be clicked, expanded and collapsed`, async (width) => {
+    it.each([1024, 1366])(`${name} at %spx: the whole 32px button can be clicked, expanded and collapsed, and touches nothing else`, async (width) => {
       await page.viewport(width, 768);
       TestBed.configureTestingModule({
         imports: [layout],
@@ -78,6 +80,11 @@ describe('Sidebar collapse button beside the top bar', () => {
             if (!toggle.contains(hit)) missed.push(`${Math.round(x)},${Math.round(y)} -> ${hit?.tagName}.${hit?.className}`);
           }
         expect(missed, `${state}: points not on the button`).toEqual([]);
+        // A gap from the sidebar's logo and text, and from the top bar's own controls.
+        const clash = [...root.querySelectorAll<HTMLElement>('aside :is(svg, img, span, input, a, .w-8), header :is(button, a, img, input, select, svg)')]
+          .filter((e) => !toggle.contains(e) && e.getClientRects().length && overlaps(e.getBoundingClientRect(), box))
+          .map((e) => `${e.tagName}.${e.getAttribute('class') || ''}`);
+        expect(clash, `${state}: touches`).toEqual([]);
       }
     });
   }

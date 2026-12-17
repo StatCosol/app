@@ -246,7 +246,7 @@ interface SidebarItem {
     .sidebar-toggle {
       position: absolute;
       top: 18px;
-      right: -13px;
+      right: -16px;
       width: 32px;
       height: 32px;
       background: rgba(255, 255, 255, 0.08);
