@@ -7,7 +7,11 @@ describe('Scheduling the same audit twice', () => {
   const schedule = async (existing: any[], notes?: string) => {
     const save = jest.fn(async (a: any) => ({ ...a, id: 'new' }));
     const query = jest.fn(async (sql: string, _params?: any[]) =>
-      sql.includes('SELECT a.audit_code') ? existing : [{ id: 'branch' }],
+      sql.includes('SELECT a.audit_code')
+        ? existing
+        : sql.includes('AS next')
+          ? [{ next: 1000 }]
+          : [{ id: 'branch' }],
     );
     const manager = { query, getRepository: () => ({ save }) };
     const service = Object.assign(Object.create(AuditsService.prototype), {
@@ -16,7 +20,6 @@ describe('Scheduling the same audit twice', () => {
       assignmentsService: { isClientAssignedToCrm: async () => true },
       dataSource: { query, transaction: (fn: any) => fn(manager) },
       repo: { create: (a: any) => a },
-      generateAuditCode: async () => 'AUD-2026-002',
       carryForwardContractorDocuments: async () => undefined,
     });
     const result = service.createForCrm(crm, {
@@ -47,7 +50,10 @@ describe('Scheduling the same audit twice', () => {
     'compares %s audits only with their own kind',
     async (_k, notes, actual) => {
       const { result, save, query } = await schedule([], notes);
-      await expect(result).resolves.toMatchObject({ id: 'new' });
+      await expect(result).resolves.toEqual({
+        id: 'new',
+        auditCode: 'AUD-2026-1000',
+      });
       expect(save).toHaveBeenCalledTimes(1);
       const sqls = query.mock.calls.map(([sql]) => sql);
       // The lock comes before the look-up, or two requests would both find nothing.
