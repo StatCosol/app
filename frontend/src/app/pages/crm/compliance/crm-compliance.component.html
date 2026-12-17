@@ -675,7 +675,7 @@
                           <!-- Upload button for PENDING or RETURNED items -->
                           @if (item.status === 'PENDING' || item.status === 'RETURNED' || item.status === 'REJECTED') {
 
-                            <label class="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium border rounded cursor-pointer text-purple-700 border-purple-300 bg-purple-50 hover:bg-purple-100"
+                            <label class="inline-flex items-center gap-1 min-h-8 px-2 py-1 text-xs font-medium border rounded cursor-pointer text-purple-700 border-purple-300 bg-purple-50 hover:bg-purple-100"
                               [class.opacity-50]="mcdUploadingItemId === item.id"
                               [class.pointer-events-none]="mcdUploadingItemId === item.id">
                               @if (mcdUploadingItemId !== item.id) {

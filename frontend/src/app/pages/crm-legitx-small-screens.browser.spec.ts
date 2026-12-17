@@ -162,3 +162,61 @@ describe('LegitX audits published report link', () => {
     expect(button.contains(hit)).toBe(true);
   });
 });
+
+describe('Tap targets on CRM lists', () => {
+  it('lets the whole 32px selection box pick a filing', async () => {
+    await page.viewport(375, 800);
+    const { fixture, root } = await mountPage(CrmReturnsFilingsComponent, (c: any) => {
+      c.loading = false;
+      c.filings = c.filteredFilings = [{ id: 'f1', returnType: 'PF ECR', lawType: 'EPF', status: 'PENDING' }];
+    });
+    const box = root.querySelector('tbody input[type="checkbox"]') as HTMLInputElement;
+    const target = box.closest('label')!;
+    expect(target).toBeTruthy();
+    target.scrollIntoView({ block: 'center' });
+    const r = target.getBoundingClientRect();
+    expect(Math.min(r.width, r.height)).toBeGreaterThanOrEqual(32);
+    expect(box.getAttribute('aria-label')).toContain('PF ECR');
+    // A tap on the edge of the box, away from the small checkbox itself.
+    const edge = document.elementFromPoint(r.left + 2, r.top + 2) as HTMLElement;
+    expect(target.contains(edge)).toBe(true);
+    edge.click();
+    fixture.detectChanges();
+    expect(fixture.componentInstance.selectedTaskIds).toEqual(['f1']);
+    expect(root.querySelector('tr.active')).toBeNull();
+    const all = root.querySelector('thead input[type="checkbox"]') as HTMLInputElement;
+    expect(Math.min(all.closest('label')!.getBoundingClientRect().width, all.closest('label')!.getBoundingClientRect().height)).toBeGreaterThanOrEqual(32);
+  });
+
+  it('gives the monthly tracker Upload button at least 32px height', async () => {
+    await page.viewport(375, 800);
+    const { root } = await mountPage(
+      CrmComplianceComponent,
+      (c: any) => {
+        c.activeTab = 'MCD';
+        c.mcdLoading = false;
+        c.mcdRows = [{ branchId: 'b1', branchName: 'Alpha Factory One', clientName: 'Alpha', pct: 10 }];
+        c.expandedMcdBranchId = 'b1';
+        c.mcdItemsLoading = false;
+        c.mcdItems = [{ id: 'i1', complianceName: 'Wage register', itemLabel: 'Register', status: 'PENDING' }];
+      },
+      { removeImports: [ClientContextStripComponent] },
+    );
+    const upload = [...root.querySelectorAll('label')].find((l) => l.textContent!.includes('Upload'))!;
+    expect(upload).toBeTruthy();
+    expect(upload.getBoundingClientRect().height).toBeGreaterThanOrEqual(32);
+  });
+
+  it('gives the client context Back link a 32px named target', async () => {
+    await page.viewport(375, 800);
+    TestBed.configureTestingModule({ imports: [ClientContextStripComponent], providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()] });
+    const fixture = TestBed.createComponent(ClientContextStripComponent);
+    fixture.componentInstance.clientName = 'Alpha Industries';
+    fixture.componentInstance.backRoute = '/crm/clients';
+    fixture.detectChanges();
+    const back = fixture.nativeElement.querySelector('a.strip-back') as HTMLElement;
+    const r = back.getBoundingClientRect();
+    expect(Math.min(r.width, r.height)).toBeGreaterThanOrEqual(32);
+    expect(back.getAttribute('aria-label')).toBe('Back');
+  });
+});
