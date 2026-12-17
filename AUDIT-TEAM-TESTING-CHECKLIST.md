@@ -42,7 +42,7 @@ The fixes named below count as tested on their own branch; they reach users only
 
 | Workflow | State | Evidence |
 |---|---|---|
-| Audit scheduling and reassignment | Verified | Live. #1060 |
+| Audit scheduling and reassignment | Verified | Previous run #1060. Local retest after #1082 covered exact branch and contractor pairs, delayed responses and lookup retries. See below. |
 | Audit report review, return, approval | Partly | CI database scripts; not run live end to end |
 | Monthly document review, return, approval | Verified | Live. #1061 |
 | Filings queue, totals, Excel, history | Verified | Live, Excel opened and read. #1063 |
@@ -52,6 +52,13 @@ The fixes named below count as tested on their own branch; they reach users only
 | Add and renew a registration | Verified | Live. #1062 |
 | Amendments | Partly | Specs only. #1063 |
 | Reminders and escalation | Not tested | T-5/T-2 reminders go to admins only (see decisions) |
+
+### CRM scheduling retest · 17 December 2026
+
+- [x] Local Chromium at 390, 768 and 1440 px. Branch A listed two active contractors and branch B listed only the shared contractor in the coverage preview. Confirmation used the reviewed preview and a changed due date required a fresh preview.
+- [x] The individual form waits for branch mappings, ignores late responses after A → B → A and allows retries after failed branch or contractor requests. A confirmed empty list is distinct from a failed lookup.
+- [x] Disposable PostgreSQL. Three active branches, one without eligible contractors. Exactly three branch–contractor pairs were saved under one schedule. Two concurrent confirmations created a single batch. Repeated submissions, changed mappings, conflicting auditors, access checks and rollback passed.
+- [ ] After deployment, check the updated selector on the live CRM form without saving a schedule.
 
 ## BranchDesk
 
