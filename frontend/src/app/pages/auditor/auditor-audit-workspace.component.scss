@@ -868,8 +868,12 @@ textarea:focus {
 /* On a phone each correction is a card: label above value, remark box and
    buttons full width, nothing off the side of the screen. */
 @media (max-width: 640px) {
+  /* The page scrolls the cards, not a capped box (global .table-wrap is 70vh);
+     the space below the last card keeps its buttons clear of Ask StatCo. */
   .corrections-wrap {
+    max-height: none;
     overflow: visible;
+    padding-bottom: 72px;
   }
   .corrections-table,
   .corrections-table tbody,
