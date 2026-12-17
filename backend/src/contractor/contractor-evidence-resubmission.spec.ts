@@ -255,10 +255,14 @@ describe('contractor rejected financial evidence corrections', () => {
     expect(check).not.toHaveBeenCalled();
   });
   it('preserves nonfinancial replacement compatibility', async () => {
-    const { c } = setup({ ...original, docType: 'SAFETY' });
+    const { c, query } = setup({ ...original, docType: 'SAFETY' });
     await expect(
       c.contractorReupload(user, 'doc', {}, file),
     ).resolves.toMatchObject({ status: 'PENDING_REVIEW' });
+    expect(query).toHaveBeenCalledWith(
+      expect.stringContaining('EVIDENCE_RESUBMITTED'),
+      ['doc', user.id, expect.stringContaining('new.xlsx')],
+    );
   });
 });
 it('retains the explicit test classification during correction', async () => {

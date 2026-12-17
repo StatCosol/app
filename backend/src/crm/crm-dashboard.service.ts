@@ -38,6 +38,8 @@ export interface CrmComplianceItemDto {
   due_date: Date;
   days_overdue: number;
   status: string;
+  /** All matching rows, not only the page returned. */
+  total_count?: number;
 }
 
 export interface CrmLowCoverageBranchDto {

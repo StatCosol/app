@@ -83,7 +83,8 @@ export class CrmContractorDocumentsController {
    *  - clientId (optional)
    *  - branchId (optional)
    *  - contractorId (optional)
-   *  - status (optional): UPLOADED | PENDING_REVIEW | APPROVED | REJECTED | EXPIRED
+   *  - status (optional): UPLOADED | PENDING_REVIEW | APPROVED | REJECTED | EXPIRED,
+   *    or AWAITING_REVIEW for the first two together
    *  - expiringInDays (optional): filter docs expiring within N days
    *  - limit (default 200)
    *  - offset (default 0)
@@ -137,7 +138,8 @@ export class CrmContractorDocumentsController {
        WHERE ${recordSql} AND ($2::uuid IS NULL OR c.id = $2)
          AND ($3::uuid IS NULL OR b.id = $3)
          AND ($4::uuid IS NULL OR cd.contractor_user_id = $4)
-         AND ($5::text IS NULL OR cd.status::text = $5::text)
+         AND ($5::text IS NULL OR cd.status::text = $5::text
+           OR ($5::text = 'AWAITING_REVIEW' AND cd.status IN ('UPLOADED','PENDING_REVIEW')))
          AND (
            $6::int IS NULL
            OR (cd.expiry_date IS NOT NULL AND cd.expiry_date <= CURRENT_DATE + ($6 || ' days')::interval)

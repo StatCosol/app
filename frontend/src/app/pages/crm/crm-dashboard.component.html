@@ -104,16 +104,16 @@
         [value]="kpis.contractorPendingReviewCount ?? 0"
         detail="All periods awaiting review"
         color="violet"
-        (tileClick)="openReviewQueue()">
+        (tileClick)="openContractorReviews()">
         <ui-icon slot="icon" name="document" [size]="22" class="text-violet-700" />
       </ui-kpi-tile>
 
       <ui-kpi-tile
         label="Reupload Required"
         [value]="kpis.reuploadRequiredCount"
-        detail="Rejected MCD / open corrections"
+        detail="Current month rejected MCD"
         [color]="kpis.reuploadRequiredCount > 0 ? 'red' : 'gray'"
-        (tileClick)="openReuploadBacklog()">
+        (tileClick)="openComplianceTracker('MCD')">
         <ui-icon slot="icon" name="upload" [size]="22" class="text-red-600" />
       </ui-kpi-tile>
 
@@ -131,7 +131,7 @@
         [value]="kpis.openObservationsCount"
         detail="Unclosed audit findings"
         [color]="kpis.openObservationsCount > 0 ? 'red' : 'gray'"
-        (tileClick)="openAudits()">
+        (tileClick)="openComplianceTracker('AUDIT_CLOSURES')">
         <ui-icon slot="icon" name="shield-check" [size]="22" class="text-red-600" />
       </ui-kpi-tile>
     </section>
@@ -148,7 +148,7 @@
       <article class="panel">
         <div class="section-head">
           <h3>Due Compliances</h3>
-          <span>Tab-wise queue</span>
+          <span>Showing {{ filteredDueItems.length }} of {{ dueTotal }}</span>
         </div>
         <div class="tabs">
           <button type="button" [class.active]="dueTab === 'OVERDUE'" (click)="setDueTab('OVERDUE')">Overdue</button>

@@ -85,7 +85,10 @@ export class CrmDashboardController {
     @Query() query: DashboardTabQueryDto,
   ) {
     const rows = await this.dashboardService.getDueCompliances(user.id, query);
-    return { items: toCamel(rows) };
+    return {
+      items: toCamel(rows.map(({ total_count: _total, ...row }) => row)),
+      total: rows[0]?.total_count ?? 0,
+    };
   }
 
   /**

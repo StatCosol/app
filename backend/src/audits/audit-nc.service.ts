@@ -342,9 +342,16 @@ export class AuditNcService {
         nc.closedAt = new Date();
       } else {
         nc.status = 'NC_RAISED'; // re-raise
-        audit.status = 'CORRECTION_PENDING';
         nc.closedAt = null;
-        await auditRepo.save(audit);
+        // Before the first submission fieldwork goes on: the checklist and the
+        // auditee's uploads must stay open while this file is corrected again.
+        const inFieldwork =
+          ['PLANNED', 'IN_PROGRESS'].includes(audit.status) &&
+          !audit.submittedAt;
+        if (!inFieldwork) {
+          audit.status = 'CORRECTION_PENDING';
+          await auditRepo.save(audit);
+        }
       }
       nc.remark = remark || nc.remark;
       await ncRepo.save(nc);

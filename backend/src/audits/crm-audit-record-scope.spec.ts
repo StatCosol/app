@@ -110,7 +110,12 @@ describe('CRM audit record scope', () => {
     ] as never);
     const result = await t.service.listForCrm(t.user, { recordScope: 'TEST' });
     expect(result.data).toEqual([
-      { ...audit, reportStatus: 'SUBMITTED', reportHeld: true },
+      {
+        ...audit,
+        reportStatus: 'SUBMITTED',
+        reportHeld: true,
+        publishedReportAvailable: false,
+      },
     ]);
     t.repo.findOne.mockResolvedValue(audit);
     expect(await t.service.getForCrm(t.user, 'fixture')).toBe(audit);

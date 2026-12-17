@@ -664,23 +664,23 @@ export class ContractorDocumentsService {
       doc.reviewNotes = null;
       doc.expiryDate = null;
       const updated = await repo.save(doc);
-      if (protectedCorrection)
-        await manager.query(
-          `INSERT INTO audit_logs(entity_type,entity_id,action,performed_by,snapshot) VALUES('CONTRACTOR_DOCUMENT',$1,'EVIDENCE_RESUBMITTED',$2,$3::jsonb)`,
-          [
-            id,
-            user.id,
-            JSON.stringify({
-              previous,
-              filePath: updated.filePath,
-              fileName: updated.fileName,
-              status: updated.status,
-              correctionNotes,
-              period: updated.docMonth,
-              submittedAt: new Date().toISOString(),
-            }),
-          ],
-        );
+      // Carry-forward relies on a replacement marker even for optional, non-monthly uploads.
+      await manager.query(
+        `INSERT INTO audit_logs(entity_type,entity_id,action,performed_by,snapshot) VALUES('CONTRACTOR_DOCUMENT',$1,'EVIDENCE_RESUBMITTED',$2,$3::jsonb)`,
+        [
+          id,
+          user.id,
+          JSON.stringify({
+            previous,
+            filePath: updated.filePath,
+            fileName: updated.fileName,
+            status: updated.status,
+            correctionNotes,
+            period: updated.docMonth,
+            submittedAt: new Date().toISOString(),
+          }),
+        ],
+      );
       return updated;
     });
     await this.reconciliation
