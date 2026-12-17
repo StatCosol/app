@@ -12,6 +12,9 @@ import {
   NoticeKpis,
 } from '../../../core/notices.service';
 import { CrmClientsApi } from '../../../core/api/crm-clients.api';
+import { ProtectedFileService } from '../../../shared/files/services/protected-file.service';
+import { downloadErrorMessage } from '../../../shared/files/utils/download-error';
+import { ToastService } from '../../../shared/toast/toast.service';
 
 @Component({
   standalone: true,
@@ -68,6 +71,8 @@ export class CrmNoticesComponent implements OnInit, OnDestroy {
   constructor(
     private noticesApi: NoticesService,
     private crmClientsApi: CrmClientsApi,
+    private files: ProtectedFileService,
+    private toast: ToastService,
   ) {}
 
   ngOnInit(): void {
@@ -78,6 +83,12 @@ export class CrmNoticesComponent implements OnInit, OnDestroy {
   ngOnDestroy(): void {
     this.destroy$.next();
     this.destroy$.complete();
+  }
+
+  openDocument(document: { fileUrl: string; fileName: string }) {
+    this.files.open(document.fileUrl, document.fileName).pipe(takeUntil(this.destroy$)).subscribe({
+      error: async (err) => this.toast.error(await downloadErrorMessage(err, 'Unable to open this document. Please try again.')),
+    });
   }
 
   loadClients() {

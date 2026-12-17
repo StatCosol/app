@@ -3,7 +3,7 @@ import { operationalDate } from '../common/operational-date';
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
-import { LessThan, Repository, DataSource } from 'typeorm';
+import { DataSource, EntityManager, LessThan, Raw, Repository } from 'typeorm';
 import { ComplianceTask, TaskStatus } from './entities/compliance-task.entity';
 import { ComplianceMcdItem } from './entities/compliance-mcd-item.entity';
 import { DocumentReuploadRequest } from './entities/document-reupload-request.entity';
@@ -11,6 +11,24 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { EmailService } from '../email/email.service';
 import { UserEntity } from '../users/entities/user.entity';
 import { CronLoggerService } from '../common/services/cron-logger.service';
+import { AuditLogsService } from '../audit-logs/audit-logs.service';
+
+/** Start of today in India, on the database clock. */
+const IST_DAY_START = `(date_trunc('day', now() AT TIME ZONE 'Asia/Kolkata') AT TIME ZONE 'Asia/Kolkata')`;
+const NOT_NOTIFIED_TODAY = `(t.last_notified_at IS NULL OR t.last_notified_at < ${IST_DAY_START})`;
+
+/** A removed branch has nobody left to act, so it gets no reminders. */
+const branchLive = (column: string) =>
+  `(${column} IS NULL OR EXISTS (SELECT 1 FROM client_branches lb WHERE lb.id = ${column} AND lb.isactive = true AND lb.deletedat IS NULL))`;
+
+type ReminderTask = {
+  id: number;
+  clientId: string | null;
+  branchId: string | null;
+  assignedByUserId: string | null;
+  assignedToUserId: string | null;
+  dueDate: string;
+};
 
 @Injectable()
 export class ComplianceCronService {
@@ -18,7 +36,7 @@ export class ComplianceCronService {
 
   constructor(
     @InjectRepository(ComplianceTask)
-    private readonly tasks: Repository<ComplianceTask>,
+    private readonly _tasks: Repository<ComplianceTask>,
     @InjectRepository(ComplianceMcdItem)
     private readonly _mcdItems: Repository<ComplianceMcdItem>,
     @InjectRepository(DocumentReuploadRequest)
@@ -29,6 +47,7 @@ export class ComplianceCronService {
     private readonly email: EmailService,
     private readonly dataSource: DataSource,
     private readonly cronLogger: CronLoggerService,
+    private readonly auditLogs: AuditLogsService,
   ) {}
 
   private toDateOnly(d: Date): string {
@@ -45,6 +64,84 @@ export class ComplianceCronService {
       .orderBy('u.createdAt', 'ASC')
       .getOne();
     return admin?.id ?? null;
+  }
+
+  /**
+   * Sends one reminder per task and IST day. Each task is marked and notified in
+   * one transaction: a failed send leaves it unmarked for a rerun, and a second
+   * instance waits on the row and then finds it already marked.
+   */
+  private async remindOnce(
+    dueDate: string,
+    statuses: TaskStatus[],
+    notNotified: string,
+    send: (task: ReminderTask, manager: EntityManager) => Promise<void>,
+  ): Promise<number> {
+    const where = `t.due_date = $1::date AND t.status::text = ANY($2::text[])
+            AND ${notNotified}
+            AND ${branchLive('t.branch_id')}
+            AND t.client_id NOT IN (SELECT id FROM clients WHERE COALESCE(is_deleted,false)=true)`;
+    const candidates: Array<{ id: number }> = await this.dataSource.query(
+      `SELECT t.id FROM compliance_tasks t WHERE ${where} ORDER BY t.id`,
+      [dueDate, statuses],
+    );
+    let sent = 0;
+    for (const { id } of candidates) {
+      try {
+        await this.dataSource.transaction(async (manager) => {
+          const [task]: ReminderTask[] = await manager.query(
+            // Plain rows: a bare UPDATE ... RETURNING comes back as [rows, count].
+            `WITH claimed AS (
+              UPDATE compliance_tasks t SET last_notified_at = now()
+              WHERE t.id = $3 AND ${where}
+              RETURNING t.id, t.client_id AS "clientId", t.branch_id AS "branchId",
+                t.assigned_by_user_id AS "assignedByUserId",
+                t.assigned_to_user_id AS "assignedToUserId",
+                to_char(t.due_date,'YYYY-MM-DD') AS "dueDate")
+            SELECT * FROM claimed`,
+            [dueDate, statuses, id],
+          );
+          if (!task) return;
+          await send(task, manager);
+          sent++;
+        });
+      } catch (e: any) {
+        this.logger.warn(
+          `Reminder for task #${id} was not sent; the next run retries it: ${e.message}`,
+        );
+      }
+    }
+    return sent;
+  }
+
+  /** Same-day protection for the monthly notices, as the audit correction job has. */
+  private async alreadySentToday(
+    branchId: string,
+    action: 'REMINDER_SENT' | 'NOTIFICATION_SENT',
+  ): Promise<boolean> {
+    const recent = await this.dataSource.query(
+      `SELECT id FROM audit_logs
+        WHERE entity_type = 'MCD' AND entity_id = $1 AND action = $2
+          AND created_at >= ${IST_DAY_START}
+        LIMIT 1`,
+      [branchId, action],
+    );
+    return recent.length > 0;
+  }
+
+  private async recordSent(
+    branchId: string,
+    action: 'REMINDER_SENT' | 'NOTIFICATION_SENT',
+    period: string,
+  ): Promise<void> {
+    await this.auditLogs.log({
+      entityType: 'MCD',
+      entityId: branchId,
+      action,
+      performedBy: null,
+      performedRole: 'SYSTEM',
+      meta: { period },
+    });
   }
 
   @Cron('0 30 1 * * *', { timeZone: 'Asia/Kolkata' })
@@ -64,6 +161,7 @@ export class ComplianceCronService {
           UPDATE compliance_tasks SET status='OVERDUE',updated_at=now()
           WHERE due_date < $1::date AND status IN ('PENDING','IN_PROGRESS','REJECTED')
           AND client_id NOT IN (SELECT id FROM clients WHERE COALESCE(is_deleted,false)=true)
+          AND ${branchLive('compliance_tasks.branch_id')}
           RETURNING *
         ) SELECT t.id,t.client_id AS "clientId",t.branch_id AS "branchId",
           t.assigned_by_user_id AS "assignedByUserId",t.assigned_to_user_id AS "assignedToUserId",
@@ -178,113 +276,78 @@ export class ComplianceCronService {
     threeDaysAgo.setUTCDate(threeDaysAgo.getUTCDate() - 3);
     const threeDaysAgoStr = this.toDateOnly(threeDaysAgo);
 
-    // 1) Three days before due date -> notify contractor
-    const dueSoon = await this.tasks
-      .createQueryBuilder('t')
-      .where('t.dueDate = :dueSoon', { dueSoon: threeDaysAheadStr })
-      .andWhere('t.status IN (:...st)', {
-        st: ['PENDING', 'IN_PROGRESS'] as TaskStatus[],
-      })
-      .andWhere('t.lastNotifiedAt IS NULL')
-      .getMany();
-
-    for (const t of dueSoon) {
-      if (!t.assignedToUserId) continue;
-
-      try {
-        await this.notifications.notifyUser(t.assignedToUserId, {
-          queryType: 'COMPLIANCE',
-          subject: `Task Due Soon #${t.id}`,
-          message: `Compliance task #${t.id} is due on ${threeDaysAheadStr}. Please upload evidence and submit before the deadline.`,
-          clientId: t.clientId ? String(t.clientId) : undefined,
-          branchId: t.branchId ? String(t.branchId) : undefined,
-        });
-      } catch (e: any) {
-        this.logger.warn(
-          `Failed to create due-soon notification for task #${t.id}: ${e.message}`,
+    // 1) Three days before due date -> notify contractor, once per task
+    const dueSoon = await this.remindOnce(
+      threeDaysAheadStr,
+      ['PENDING', 'IN_PROGRESS'],
+      't.last_notified_at IS NULL AND t.assigned_to_user_id IS NOT NULL',
+      async (t, manager) => {
+        await this.notifications.notifyUser(
+          t.assignedToUserId!,
+          {
+            queryType: 'COMPLIANCE',
+            subject: `Task Due Soon #${t.id}`,
+            message: `Compliance task #${t.id} is due on ${threeDaysAheadStr}. Please upload evidence and submit before the deadline.`,
+            clientId: t.clientId ? String(t.clientId) : undefined,
+            branchId: t.branchId ? String(t.branchId) : undefined,
+          },
+          { manager },
         );
-      }
-
-      await this.tasks.update({ id: t.id }, { lastNotifiedAt: new Date() });
-    }
+      },
+    );
 
     // 2) On due date -> notify contractor + CRM
-    const dueToday = await this.tasks
-      .createQueryBuilder('t')
-      .where('t.dueDate = :today', { today: todayStr })
-      .andWhere('t.status IN (:...st)', {
-        st: ['PENDING', 'IN_PROGRESS'] as TaskStatus[],
-      })
-      .getMany();
-
-    for (const t of dueToday) {
-      const clientId = t.clientId;
-      const branchId = t.branchId;
-
-      // Notify contractor
-      if (t.assignedToUserId) {
-        try {
-          await this.notifications.notifyUser(t.assignedToUserId, {
-            queryType: 'COMPLIANCE',
-            subject: `Task Due Today #${t.id}`,
-            message: `Compliance task #${t.id} is due today (${todayStr}). Please submit before end of day.`,
-            clientId: clientId ? String(clientId) : undefined,
-            branchId: branchId ? String(branchId) : undefined,
-          });
-        } catch (e: any) {
-          this.logger.warn(
-            `Failed to create due-today notification for contractor on task #${t.id}: ${e.message}`,
+    const dueToday = await this.remindOnce(
+      todayStr,
+      ['PENDING', 'IN_PROGRESS'],
+      NOT_NOTIFIED_TODAY,
+      async (t, manager) => {
+        const notice = (to: string, lead: string) =>
+          this.notifications.notifyUser(
+            to,
+            {
+              queryType: 'COMPLIANCE',
+              subject: `Task Due Today #${t.id}`,
+              message: `Compliance task #${t.id} is due today (${todayStr}). ${lead}`,
+              clientId: t.clientId ? String(t.clientId) : undefined,
+              branchId: t.branchId ? String(t.branchId) : undefined,
+            },
+            { manager },
           );
-        }
-      }
-
-      // Notify CRM
-      if (t.assignedByUserId) {
-        try {
-          await this.notifications.notifyUser(t.assignedByUserId, {
-            queryType: 'COMPLIANCE',
-            subject: `Task Due Today #${t.id}`,
-            message: `Compliance task #${t.id} is due today (${todayStr}). Please follow up with the contractor.`,
-            clientId: clientId ? String(clientId) : undefined,
-            branchId: branchId ? String(branchId) : undefined,
-          });
-        } catch (e: any) {
-          this.logger.warn(
-            `Failed to create due-today notification for CRM on task #${t.id}: ${e.message}`,
+        if (t.assignedToUserId)
+          await notice(t.assignedToUserId, 'Please submit before end of day.');
+        if (t.assignedByUserId)
+          await notice(
+            t.assignedByUserId,
+            'Please follow up with the contractor.',
           );
-        }
-      }
-    }
+      },
+    );
 
     // 3) Three days overdue -> escalate to ADMIN
-    const overdueEscalation = await this.tasks
-      .createQueryBuilder('t')
-      .where('t.dueDate = :threeDaysAgo', { threeDaysAgo: threeDaysAgoStr })
-      .andWhere('t.status = :overdue', { overdue: 'OVERDUE' })
-      .getMany();
-
-    for (const t of overdueEscalation) {
-      try {
-        // Escalate to admin — use a system-level notification
-        const adminId = await this.findAdminUserId();
-        if (adminId) {
-          await this.notifications.notifyUser(adminId, {
+    const adminId = await this.findAdminUserId();
+    await this.remindOnce(
+      threeDaysAgoStr,
+      ['OVERDUE'],
+      NOT_NOTIFIED_TODAY,
+      async (t, manager) => {
+        if (!adminId) return;
+        await this.notifications.notifyUser(
+          adminId,
+          {
             queryType: 'COMPLIANCE',
             subject: `Escalation: Task Overdue 3+ Days #${t.id}`,
             message: `Compliance task #${t.id} has been overdue for 3+ days (due ${t.dueDate}). Requires immediate admin attention.`,
             clientId: t.clientId ? String(t.clientId) : undefined,
             branchId: t.branchId ? String(t.branchId) : undefined,
-          });
-        }
-      } catch (e: any) {
-        this.logger.warn(
-          `Failed to create escalation notification for task #${t.id}: ${e.message}`,
+          },
+          { manager },
         );
-      }
-    }
+      },
+    );
 
     this.logger.log(
-      `SLA reminders processed: ${dueSoon.length} due-soon, ${dueToday.length} due-today tasks`,
+      `SLA reminders processed: ${dueSoon} due-soon, ${dueToday} due-today tasks`,
     );
   }
 
@@ -298,7 +361,11 @@ export class ComplianceCronService {
     // OPEN requests older than 2 days → remind target + CRM
     const openCutoff = new Date(now.getTime() - 2 * 24 * 60 * 60 * 1000);
     const openOld = await this.reuploadReqRepo.find({
-      where: { status: 'OPEN', updatedAt: LessThan(openCutoff) },
+      where: {
+        status: 'OPEN',
+        updatedAt: LessThan(openCutoff),
+        unitId: Raw(branchLive),
+      },
       take: 200,
       order: { updatedAt: 'ASC' },
     });
@@ -345,6 +412,7 @@ export class ComplianceCronService {
       where: {
         status: 'SUBMITTED',
         updatedAt: LessThan(submittedCutoff),
+        unitId: Raw(branchLive),
       },
       take: 200,
       order: { updatedAt: 'ASC' },
@@ -421,11 +489,13 @@ export class ComplianceCronService {
          FROM compliance_tasks ct
          JOIN compliance_mcd_items mci ON mci.task_id = ct.id
          JOIN client_branches b ON b.id = ct.branch_id
+           AND b.isactive = true AND b.deletedat IS NULL
          LEFT JOIN client_assignments_current cac
            ON cac.client_id = ct.client_id
            AND cac.assignment_type = 'CRM'
          WHERE ct.period_year = $1
            AND ct.period_month = $2
+           AND ct.status NOT IN ('APPROVED', 'NOT_APPLICABLE')
            AND mci.status IN ('PENDING', 'RETURNED')
          GROUP BY ct.branch_id, b.branchname, ct.client_id, cac.assigned_to_user_id`,
         [year, month],
@@ -435,6 +505,8 @@ export class ComplianceCronService {
         if (!row.crmUserId) continue;
 
         try {
+          if (await this.alreadySentToday(row.branchId, 'REMINDER_SENT'))
+            continue;
           await this.notifications.notifyUser(row.crmUserId, {
             queryType: 'COMPLIANCE',
             subject: `MCD Reminder: ${row.branchName}`,
@@ -442,6 +514,11 @@ export class ComplianceCronService {
             clientId: String(row.clientId),
             branchId: String(row.branchId),
           });
+          await this.recordSent(
+            row.branchId,
+            'REMINDER_SENT',
+            `${year}-${String(month).padStart(2, '0')}`,
+          );
         } catch (e: any) {
           this.logger.warn(
             `MCD reminder failed for branch ${row.branchId}: ${e.message}`,
@@ -490,44 +567,71 @@ export class ComplianceCronService {
          FROM compliance_tasks ct
          JOIN compliance_mcd_items mci ON mci.task_id = ct.id
          JOIN client_branches b ON b.id = ct.branch_id
+           AND b.isactive = true AND b.deletedat IS NULL
          LEFT JOIN client_assignments_current cac
            ON cac.client_id = ct.client_id
            AND cac.assignment_type = 'CRM'
          WHERE ct.period_year = $1
            AND ct.period_month = $2
+           AND ct.status NOT IN ('APPROVED', 'NOT_APPLICABLE')
            AND mci.status IN ('PENDING', 'RETURNED', 'REJECTED')
          GROUP BY ct.branch_id, b.branchname, ct.client_id, cac.assigned_to_user_id`,
         [prevYear, prevMonth],
       );
 
       for (const row of incompleteBranches) {
-        // Escalate to admin
-        try {
-          await this.notifications.notifyUser(adminId, {
-            queryType: 'COMPLIANCE',
-            subject: `MCD Escalation: ${row.branchName} (${prevYear}-${String(prevMonth).padStart(2, '0')})`,
-            message: `Branch "${row.branchName}" has ${row.pendingCount} incomplete MCD items from last month. Requires admin intervention.`,
-            clientId: String(row.clientId),
-            branchId: String(row.branchId),
-          });
-        } catch (e: any) {
-          this.logger.warn(
-            `MCD escalation failed for branch ${row.branchId}: ${e.message}`,
-          );
-        }
-
-        // Also notify CRM
-        if (row.crmUserId) {
+        const period = `${prevYear}-${String(prevMonth).padStart(2, '0')}`;
+        // Each recipient commits with its own checkpoint. A retry can deliver
+        // a missed notice without repeating one that was already delivered.
+        for (const recipient of new Set([adminId, row.crmUserId])) {
+          if (!recipient) continue;
+          const admin = recipient === adminId;
           try {
-            await this.notifications.notifyUser(row.crmUserId, {
-              queryType: 'COMPLIANCE',
-              subject: `MCD Overdue Escalation: ${row.branchName}`,
-              message: `Branch "${row.branchName}" has ${row.pendingCount} incomplete MCD items from ${prevYear}-${String(prevMonth).padStart(2, '0')}. This has been escalated to admin.`,
-              clientId: String(row.clientId),
-              branchId: String(row.branchId),
+            await this.dataSource.transaction(async (manager) => {
+              await manager.query(
+                'SELECT pg_advisory_xact_lock(hashtext($1))',
+                [`mcd-escalation:${row.branchId}:${recipient}`],
+              );
+              // Older branch-only checkpoints were written after the admin notice.
+              const prior = await manager.query(
+                `SELECT id FROM audit_logs
+                   WHERE entity_type = 'MCD' AND entity_id = $1 AND action = 'NOTIFICATION_SENT'
+                     AND created_at >= ${IST_DAY_START}
+                     AND (snapshot->'meta'->>'recipientId' = $2
+                       OR ($3::boolean AND snapshot->'meta'->>'recipientId' IS NULL))
+                   LIMIT 1`,
+                [row.branchId, recipient, admin],
+              );
+              if (prior.length) return;
+              await this.notifications.notifyUser(
+                recipient,
+                {
+                  queryType: 'COMPLIANCE',
+                  subject: admin
+                    ? `MCD Escalation: ${row.branchName} (${period})`
+                    : `MCD Overdue Escalation: ${row.branchName}`,
+                  message: `Branch "${row.branchName}" has ${row.pendingCount} incomplete MCD items from ${period}. ${admin ? 'Requires admin intervention.' : 'Please follow up with the branch.'}`,
+                  clientId: String(row.clientId),
+                  branchId: String(row.branchId),
+                },
+                { manager },
+              );
+              await this.auditLogs.log(
+                {
+                  entityType: 'MCD',
+                  entityId: row.branchId,
+                  action: 'NOTIFICATION_SENT',
+                  performedBy: null,
+                  performedRole: 'SYSTEM',
+                  meta: { period, recipientId: recipient },
+                },
+                manager,
+              );
             });
-          } catch {
-            /* non-blocking */
+          } catch (e: any) {
+            this.logger.warn(
+              `MCD escalation failed for branch ${row.branchId} (${admin ? 'admin' : 'CRM'}): ${e.message}`,
+            );
           }
         }
       }
@@ -578,6 +682,7 @@ export class ComplianceCronService {
          LEFT JOIN users au ON au.id = a.assigned_auditor_id AND au.deleted_at IS NULL
          WHERE ${actualContractorDocumentSql('cd')} AND cd.status = 'REJECTED'
            AND a.status IN ('PLANNED', 'IN_PROGRESS')
+           AND ${branchLive('a.branch_id')}
          GROUP BY cd.contractor_user_id, u.name, u.email, a.audit_code, a.id, c.client_name, au.email`,
       );
 

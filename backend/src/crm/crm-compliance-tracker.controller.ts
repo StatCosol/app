@@ -149,6 +149,8 @@ export class CrmComplianceTrackerController {
          COUNT(mci.id) FILTER (WHERE mci.status != 'PENDING')              AS "uploaded",
          COUNT(mci.id) FILTER (WHERE mci.status = 'PENDING')               AS "pending",
          COUNT(mci.id) FILTER (WHERE mci.status = 'RETURNED')              AS "returned",
+         COUNT(mci.id) FILTER (WHERE mci.status = 'SUBMITTED')             AS "submitted",
+         COUNT(mci.id) FILTER (WHERE mci.status = 'REJECTED')              AS "rejected",
          COUNT(mci.id) FILTER (WHERE mci.verified_by_user_id IS NOT NULL)  AS "reviewed",
          CASE WHEN COUNT(mci.id) = 0 THEN 0
               ELSE ROUND(100.0 * COUNT(mci.id) FILTER (WHERE mci.status NOT IN ('PENDING','RETURNED'))
@@ -818,9 +820,9 @@ export class CrmComplianceTrackerController {
          c.client_name    AS "clientName",
          b.branchname     AS "branchName",
          u.name           AS "contractorName",
-         COUNT(ao.id) FILTER (WHERE ao.status = 'OPEN' AND COALESCE(ao.risk,'') = 'CRITICAL')  AS "criticalOpen",
-         COUNT(ao.id) FILTER (WHERE ao.status = 'OPEN' AND COALESCE(ao.risk,'') = 'HIGH')      AS "majorOpen",
-         COUNT(ao.id) FILTER (WHERE ao.status = 'OPEN' AND COALESCE(ao.risk,'') IN ('MEDIUM','LOW',''))  AS "minorOpen",
+         COUNT(ao.id) FILTER (WHERE ao.status NOT IN ('RESOLVED','CLOSED') AND COALESCE(ao.risk,'') = 'CRITICAL')  AS "criticalOpen",
+         COUNT(ao.id) FILTER (WHERE ao.status NOT IN ('RESOLVED','CLOSED') AND COALESCE(ao.risk,'') = 'HIGH')      AS "majorOpen",
+         COUNT(ao.id) FILTER (WHERE ao.status NOT IN ('RESOLVED','CLOSED') AND COALESCE(ao.risk,'') IN ('MEDIUM','LOW',''))  AS "minorOpen",
          COUNT(ao.id)                                                     AS "totalObservations",
          COUNT(ao.id) FILTER (WHERE ao.status IN ('RESOLVED','CLOSED'))   AS "closedObservations",
          CASE WHEN COUNT(ao.id) = 0 THEN 100
@@ -840,7 +842,7 @@ export class CrmComplianceTrackerController {
        GROUP BY a.id, a.audit_code, a.audit_type, c.client_name, b.branchname, u.name
        HAVING COUNT(ao.id) > 0
        ORDER BY
-         COUNT(ao.id) FILTER (WHERE ao.status = 'OPEN' AND COALESCE(ao.risk,'') = 'CRITICAL') DESC,
+         COUNT(ao.id) FILTER (WHERE ao.status NOT IN ('RESOLVED','CLOSED') AND COALESCE(ao.risk,'') = 'CRITICAL') DESC,
          CASE WHEN COUNT(ao.id) = 0 THEN 100
               ELSE ROUND(100.0 * COUNT(ao.id) FILTER (WHERE ao.status IN ('RESOLVED','CLOSED'))
                    / NULLIF(COUNT(ao.id),0))::int

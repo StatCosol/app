@@ -174,6 +174,16 @@ export async function fieldworkBlocksSubmission(
 }
 
 export async function assertFieldworkReviewed(db: Db, auditId: string) {
+  // The database refuses a report whose statutory checklist is still open; say
+  // so in words the auditor can act on.
+  const open = await db.query(
+    'SELECT 1 FROM audit_entry_sessions WHERE audit_id=$1 AND submitted_at IS NULL LIMIT 1',
+    [auditId],
+  );
+  if (open.length)
+    throw new BadRequestException(
+      'Submit the audit checklist first: save every point in it and submit the audit, then send the report for review.',
+    );
   if (await fieldworkBlocksSubmission(db, auditId))
     throw new BadRequestException(
       'Review all audit evidence before finalizing the report.',
