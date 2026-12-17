@@ -19,19 +19,20 @@ describe('Contractor audit record isolation', () => {
       qb[name] = jest.fn().mockReturnValue(qb);
     qb.getManyAndCount = jest.fn().mockResolvedValue([[], 0]);
     const repo = { createQueryBuilder: jest.fn(() => qb) };
+    const dataSource = { query: jest.fn() };
     const service = new AuditListingService(
       repo as any,
       {} as any,
       {} as any,
       {} as any,
-      {} as any,
+      dataSource as any,
     );
     const user: any = {
       userId: 'vendor',
       clientId: 'client',
       roleCode: 'CONTRACTOR',
     };
-    return { qb, repo, service, user };
+    return { qb, repo, service, user, dataSource };
   }
   it.each([undefined, 'ACTUAL', 'TEST'] as const)(
     'filters %s before pagination and counts without weakening vendor ownership',
@@ -76,6 +77,33 @@ describe('Contractor audit record isolation', () => {
       );
     },
   );
+  it('lists finished audits too, and leaves out only cancelled ones', async () => {
+    const t = setup();
+    await t.service.listForContractor(t.user, {});
+    expect(t.qb.andWhere).toHaveBeenCalledWith("a.status <> 'CANCELLED'");
+    expect(t.qb.orderBy).toHaveBeenCalledWith('status_rank', 'ASC');
+  });
+  it('shows the score and final remark only as issued with the report', async () => {
+    const t = setup();
+    const row = (id: string) => ({ id, score: '41.00', finalRemark: 'Draft' });
+    t.qb.getManyAndCount.mockResolvedValue([
+      ['waiting', 'issued', 'revising', 'unknown'].map(row),
+      4,
+    ]);
+    t.dataSource.query.mockResolvedValue([
+      { id: 'waiting', score: null, published: false },
+      { id: 'issued', score: '80.00', published: true },
+      { id: 'revising', score: '70.00', published: false },
+    ]);
+    const { data, total } = await t.service.listForContractor(t.user, {});
+    expect(total).toBe(4);
+    expect(data).toEqual([
+      { id: 'waiting', score: null, finalRemark: null },
+      { id: 'issued', score: '80.00', finalRemark: 'Draft' },
+      { id: 'revising', score: '70.00', finalRemark: null },
+      { id: 'unknown', score: null, finalRemark: null },
+    ]);
+  });
   it('rejects invalid scopes before reading audits', async () => {
     const t = setup();
     await expect(

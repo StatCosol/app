@@ -670,11 +670,11 @@
       @if (!detailLoading && selectedRow.rowType === 'AUDIT') {
 <div class="detail-content">
         <div class="alert alert--info">
-          <strong>What to do:</strong> Confirm the assigned branch and period before uploading. Follow the review remarks when replacing a rejected document.
+          <strong>What to do:</strong> @if (isFinishedAudit(selectedRow)) { {{ nextStepHint(selectedRow) }}. } @else { Confirm the assigned branch and period before uploading. Follow the review remarks when replacing a rejected document. }
         </div>
 
         <!-- Upload lock banner -->
-        @if (isAuditUploadLocked) {
+        @if (isAuditUploadLocked && !isFinishedAudit(selectedRow)) {
 <div class="alert alert--warning flex items-center gap-2.5">
           <span class="text-base">&#128274;</span>
           <span>
@@ -704,7 +704,7 @@
 } @else {
 
           @if (selectedRow.status !== 'PLANNED') {
-<div class="alert alert--neutral">Score not yet calculated for this audit.</div>
+<div class="alert alert--neutral">The score is shown here once the audit report is issued.</div>
 }
 
 }
@@ -737,9 +737,27 @@
         </div>
 }
 
+        <ng-template #uploadedAuditFiles>
+          @if (auditUploadedDocs.length) {
+            <details class="uploaded-audit-docs">
+              <summary>Uploaded files ({{ auditUploadedDocs.length }})</summary>
+              <ul>
+                @for (doc of auditUploadedDocs; track doc.id) {
+                  <li>
+                    <button type="button" class="standard-action" [disabled]="!doc.filePath" (click)="downloadAuditDoc(doc)">{{ doc.fileName || doc.title || doc.docType }}</button>
+                    <span>{{ doc.title || doc.docType }} · {{ statusLabel(doc.status) }}</span>
+                  </li>
+                }
+              </ul>
+            </details>
+          }
+        </ng-template>
+
         <!-- Upload audit compliance documents -->
         @if (auditUploadScopeError) {
           <div class="alert alert--warning" role="status">{{ auditUploadScopeError }}</div>
+        } @else if (isFinishedAudit(selectedRow)) {
+          <ng-container [ngTemplateOutlet]="uploadedAuditFiles" />
         } @else if (selectedChecklist) {
           <div class="action-card" data-testid="audit-checklist-card">
             <h5>Checklist for this audit</h5>
@@ -819,19 +837,7 @@
           </div>
 }
 
-          @if (auditUploadedDocs.length) {
-            <details class="uploaded-audit-docs">
-              <summary>Uploaded files ({{ auditUploadedDocs.length }})</summary>
-              <ul>
-                @for (doc of auditUploadedDocs; track doc.id) {
-                  <li>
-                    <button type="button" class="standard-action" [disabled]="!doc.filePath" (click)="downloadAuditDoc(doc)">{{ doc.fileName || doc.title || doc.docType }}</button>
-                    <span>{{ doc.title || doc.docType }} · {{ statusLabel(doc.status) }}</span>
-                  </li>
-                }
-              </ul>
-            </details>
-          }
+          <ng-container [ngTemplateOutlet]="uploadedAuditFiles" />
 
           <!-- Quick-pick panel -->
           <div class="wizard-picker">
@@ -993,7 +999,7 @@
 }
           </div>
         </div>
-} @else {
+} @else if (!isFinishedAudit(selectedRow)) {
 
           <div class="alert alert--neutral">
             <strong>No corrections pending.</strong>

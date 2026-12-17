@@ -85,6 +85,25 @@ describe('Contractor assigned audit documents', () => {
     expect(t.c.nextStepHint(row)).toContain('On-site audit');
     expect(t.c.nextStepHint({ ...row, status: 'CORRECTION_PENDING' })).toBe('Send the corrected files');
   });
+  it('offers no work on an audit the auditor has finished, and lists it last', () => {
+    const t = setup();
+    const row = (id: string, status: string, dueDate: string) => ({ ...audit(id), status, dueDate });
+    t.audits.contractorListAudits.mockReturnValue(of([
+      row('submitted', 'SUBMITTED', '2020-01-01'), row('closed', 'CLOSED', '2020-01-02'), row('open', 'IN_PROGRESS', '2020-01-03'),
+    ]));
+    t.c.ngOnInit();
+    expect(t.c.filteredRows.map((r) => r.id)).toEqual(['open', 'submitted', 'closed']);
+    const done = t.c.filteredRows[1];
+    t.c.checklistAudits = [{ id: 'submitted', mode: 'ONLINE', points: 66, reuploadRequested: 2 }];
+    expect(t.c.nextStepHint(done)).toBe('Audit submitted by the auditor, nothing to upload');
+    expect(t.c.dueText(done)).toBe('No action due');
+    t.c.dueFilter = 'OVERDUE'; t.c.applyFilters();
+    expect(t.c.filteredRows.map((r) => r.id)).toEqual(['open']);
+    t.c.selectedRow = done;
+    t.c.uploadAuditDocument();
+    expect(t.profile.uploadAuditDocument).not.toHaveBeenCalled();
+    t.c.ngOnDestroy();
+  });
   it('asks for a corrected file only while one is awaited', () => {
     const t = setup();
     const nc = (id: string, status: string) =>
