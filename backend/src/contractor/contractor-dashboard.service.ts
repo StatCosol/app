@@ -3,6 +3,7 @@ import {
   actualAuditSql,
   actualAuditObservationSql,
 } from '../common/actual-records';
+import { publishedObservationSql } from '../audits/client-audit-progress';
 import { operationalDate } from '../common/operational-date';
 import { Injectable, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -829,7 +830,7 @@ export class ContractorDashboardService {
                        ELSE 0 END) AS "riskPoints"
        FROM audit_observations ao
        JOIN audits a ON a.id = ao.audit_id
-       WHERE ${actualAuditSql('a')} AND ${actualAuditObservationSql('ao')} AND a.client_id = $1
+       WHERE ${actualAuditSql('a')} AND ${actualAuditObservationSql('ao')} AND ${publishedObservationSql('ao', 'a')} AND a.client_id = $1
          AND a.contractor_user_id = ANY($2)
          AND ao.created_at >= $3
          AND ao.created_at < $4
@@ -864,7 +865,7 @@ export class ContractorDashboardService {
                        ELSE 0 END) AS "riskPoints"
        FROM audit_observations ao
        JOIN audits a ON a.id = ao.audit_id
-       WHERE ${actualAuditSql('a')} AND ${actualAuditObservationSql('ao')} AND a.client_id = $1
+       WHERE ${actualAuditSql('a')} AND ${actualAuditObservationSql('ao')} AND ${publishedObservationSql('ao', 'a')} AND a.client_id = $1
          AND a.contractor_user_id = $2
          AND ao.created_at >= $3
          AND ao.created_at < $4

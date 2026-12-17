@@ -186,6 +186,15 @@ export class CrmComplianceComponent implements OnInit, OnDestroy {
     if (this.activeTab === 'AUDIT_CLOSURES') this.loadAuditClosures();
   }
 
+  mcdTotal(key: 'submitted' | 'rejected'): number {
+    return this.mcdRows.reduce((sum, row) => sum + Number(row[key] || 0), 0);
+  }
+
+  get openObservationTotal(): number {
+    return this.auditClosures.reduce(
+      (sum, row) => sum + Number(row.criticalOpen || 0) + Number(row.majorOpen || 0) + Number(row.minorOpen || 0), 0);
+  }
+
   /* ═══════ Top N lowest MCD branches ═══════ */
   getTopLowestMcdBranches(limit = 5): any[] {
     const rows = Array.isArray(this.mcdRows) ? this.mcdRows : [];

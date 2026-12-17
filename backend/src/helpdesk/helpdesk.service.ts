@@ -54,6 +54,13 @@ export class AssignTicketDto {
 export class UpdateTicketStatusDto {
   @IsIn(['OPEN', 'IN_PROGRESS', 'AWAITING_CLIENT', 'RESOLVED', 'CLOSED'])
   status: string;
+
+  @IsOptional()
+  @IsIn(['OPEN', 'IN_PROGRESS', 'AWAITING_CLIENT', 'RESOLVED', 'CLOSED'])
+  expectedStatus?: string;
+
+  /** Required to close a registration request the CRM has not approved. */
+  @IsOptional() @IsString() @MaxLength(5000) reason?: string;
 }
 
 export const HELP_DESK_STATUS = [
@@ -687,10 +694,38 @@ export class HelpdeskService {
     } else if (!['ADMIN', 'CRM', 'PF_TEAM'].includes(user.roleCode)) {
       throw new ForbiddenException('Access denied');
     }
-    if (t.isTest && isRegistrationRequest(t))
-      throw new BadRequestException(
-        'Use registration review actions with remarks',
-      );
+    // Only the CRM's review approves a registration request (with remarks).
+    // Closing one that was never approved declines it, and asking the branch
+    // for a correction says what to correct: both need a reason, kept in the
+    // ticket history the branch reads, as the review's own actions do.
+    let note = '';
+    const reason = typeof dto.reason === 'string' ? dto.reason.trim() : '';
+    if (isRegistrationRequest(t) && dto.status === 'AWAITING_CLIENT') {
+      if (!reason)
+        throw new BadRequestException(
+          user.roleCode === 'CRM'
+            ? 'Say what the branch must correct: use Request correction on the Registrations & Licences page, with remarks.'
+            : 'Say what the branch must correct. The branch sees the reason.',
+        );
+      note = '[CORRECTION] ' + reason;
+    }
+    if (isRegistrationRequest(t) && t.status !== 'RESOLVED') {
+      if (dto.status === 'RESOLVED')
+        throw new BadRequestException(
+          user.roleCode === 'CRM'
+            ? 'Approve a registration request through the registration review on the Registrations & Licences page, with remarks.'
+            : 'Only the CRM can approve a registration request, through the registration review. To stop it, close it with a reason.',
+        );
+      if (dto.status === 'CLOSED') {
+        note = '[DECLINED] ' + reason;
+        if (!reason)
+          throw new BadRequestException(
+            user.roleCode === 'CRM'
+              ? 'Give a reason to close a registration request that was not approved: use Decline and close on the Registrations & Licences page. The branch sees the reason.'
+              : 'Give a reason to close a registration request that was not approved. The branch sees the reason.',
+          );
+      }
+    }
     // Scope rules:
     if (user.roleCode === 'CRM') {
       const ids = await this.crmAssignedClientIds(
@@ -704,8 +739,33 @@ export class HelpdeskService {
       this.assertPfTeamScope(t, user.id, true);
       this.assertPfStatusTransition(t.status, dto.status);
     }
-    // ADMIN allowed unconditionally
+    // Check the reviewer's displayed state as well as the conditional write below.
+    if (
+      (dto.expectedStatus !== undefined && dto.expectedStatus !== t.status) ||
+      (isRegistrationRequest(t) &&
+        dto.status === 'CLOSED' &&
+        t.status === 'RESOLVED' &&
+        reason)
+    ) {
+      throw new ConflictException('Request changed. Reload before reviewing.');
+    }
     if (previewOnly) return t;
+    if (note) {
+      const withNote = async (tx: EntityManager) => {
+        await tx.save(
+          HelpdeskMessageEntity,
+          tx.create(HelpdeskMessageEntity, {
+            ticketId: t.id,
+            senderUserId: user.id,
+            message: note,
+          }),
+        );
+        return this.saveTicketChange(t, { status: dto.status }, tx);
+      };
+      return manager
+        ? withNote(manager)
+        : this.dataSource.transaction(withNote);
+    }
     return this.saveTicketChange(t, { status: dto.status }, manager);
   }
 

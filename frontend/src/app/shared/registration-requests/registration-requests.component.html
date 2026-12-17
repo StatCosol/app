@@ -54,13 +54,14 @@
         @for (message of selected.messages; track message.id) {
           <div class="message"><small>{{ message.createdAt | date:'dd MMM yyyy, HH:mm' }} · {{ message.senderRole }} · {{ message.senderName }}</small><p class="multiline">{{ message.message }}</p></div>
         } @empty { <p>No review remarks yet.</p> }
-        @if (can('REVIEW') || can('CORRECTION') || can('RESUBMIT') || can('APPROVE') || busy) {
+        @if (can('REVIEW') || can('CORRECTION') || can('RESUBMIT') || can('APPROVE') || can('DECLINE') || busy) {
           <label>Review or correction remarks<textarea aria-label="Review or correction remarks" [(ngModel)]="remarks" maxlength="20000" [disabled]="busy"></textarea></label>
           <div class="controls">
             @if (can('REVIEW')) { <button type="button" class="btn btn-secondary" (click)="act('REVIEW')" [disabled]="!remarks.trim()">Start review</button> }
             @if (can('CORRECTION')) { <button type="button" class="btn btn-secondary" (click)="act('CORRECTION')" [disabled]="!remarks.trim()">Request correction</button> }
             @if (can('RESUBMIT')) { <button type="button" class="btn btn-primary" (click)="act('RESUBMIT')" [disabled]="!remarks.trim()">Resubmit correction</button> }
             @if (can('APPROVE')) { <button type="button" class="btn btn-primary" (click)="act('APPROVE')" [disabled]="!remarks.trim()">Approve request</button> }
+            @if (can('DECLINE')) { <button type="button" class="btn btn-secondary" (click)="act('DECLINE')" [disabled]="!remarks.trim()" title="Close the request without approving it. Your remarks are the reason the branch sees.">Decline and close</button> }
           </div>
         }
         <button type="button" class="btn btn-secondary" (click)="exportReport()" [disabled]="busy || loading || detailLoading || !!error || !!detailError">Export review report</button>

@@ -23,7 +23,7 @@ async function setup() {
   const files = { fetch: vi.fn(), download: vi.fn(() => of(undefined)) };
   const toast = { error: vi.fn(), success: vi.fn() };
   await TestBed.configureTestingModule({ imports: [BranchPeriodicUploadsPageComponent], providers: [
-    provideRouter([]), { provide: ActivatedRoute, useValue: { paramMap: of(convertToParamMap({})), queryParamMap: of(convertToParamMap({})), data: of({}) } },
+    provideRouter([]), { provide: ActivatedRoute, useValue: { snapshot: { queryParamMap: convertToParamMap({}) }, paramMap: of(convertToParamMap({})), queryParamMap: of(convertToParamMap({})), data: of({}) } },
     { provide: BranchComplianceDocService, useValue: api }, { provide: AuthService, useValue: { getBranchIds: () => ['TEST-BRANCH'] } },
     { provide: ProtectedFileService, useValue: files }, { provide: ToastService, useValue: toast },
   ] }).overrideComponent(SharedFilePreviewModalComponent, { set: { template: '' } }).compileComponents();

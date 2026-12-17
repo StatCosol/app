@@ -1,12 +1,27 @@
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
-import { Component, Input, NgZone, OnInit, ChangeDetectionStrategy } from '@angular/core';
+import { ChangeDetectorRef, Component, DestroyRef, EventEmitter, Input, NgZone, OnInit, Output, ChangeDetectionStrategy, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { finalize } from 'rxjs';
+import { EMPTY, Subscription, expand, finalize, forkJoin, reduce } from 'rxjs';
+import { AuthService } from '../../../core/auth.service';
+import { BranchComplianceDocService, ComplianceDoc } from '../../../core/branch-compliance-doc.service';
 import { ComplianceApiService } from '../../../shared/services/compliance-api.service';
 import { ToastService } from '../../../shared/toast/toast.service';
 import { ConfirmDialogService } from '../../../shared/ui/confirm-dialog/confirm-dialog.service';
 import { ProtectedFileService } from '../../../shared/files/services/protected-file.service';
+
+/** A monthly document the CRM sent back for correction. */
+export interface ReturnedDocument {
+  id: string;
+  branchId: string;
+  branchName: string;
+  month: string;
+  returnCode: string;
+  returnName: string;
+  remarks: string;
+  reviewedAt: string | null;
+}
 
 @Component({
   selector: 'app-branch-reupload-inbox',
@@ -17,6 +32,21 @@ import { ProtectedFileService } from '../../../shared/files/services/protected-f
 })
 export class BranchReuploadInboxComponent implements OnInit {
   @Input() embedMode = false;
+  @Output() readonly openReturned = new EventEmitter<ReturnedDocument>();
+
+  /** Read again each time the tab is shown: an item corrected meanwhile must go. */
+  @Input() set active(shown: boolean) {
+    if (shown) this.loadReturned();
+  }
+
+  returned: ReturnedDocument[] = [];
+  returnedLoading = false;
+  returnedError = '';
+  private returnedRequest?: Subscription;
+  private readonly docs = inject(BranchComplianceDocService);
+  private readonly auth = inject(AuthService);
+  private readonly cdr = inject(ChangeDetectorRef);
+  private readonly destroyRef = inject(DestroyRef);
 
   loading = false;
   rows: any[] = [];
@@ -44,6 +74,64 @@ export class BranchReuploadInboxComponent implements OnInit {
 
   ngOnInit() {
     this.load();
+  }
+
+  refresh() {
+    this.load();
+    this.loadReturned();
+  }
+
+  private returnedForBranch(branchId: string) {
+    const pageSize = 200;
+    const fetchPage = (page: number) => this.docs.listBranchDocs({
+      branchId, frequency: 'MONTHLY', status: 'REUPLOAD_REQUIRED', page, pageSize,
+    });
+    return fetchPage(1).pipe(
+      expand(({ data, total }, index) =>
+        data.length && (index + 1) * pageSize < total ? fetchPage(index + 2) : EMPTY,
+      ),
+      reduce((docs, page) => {
+        for (const doc of page.data) docs.set(doc.id, doc);
+        return docs;
+      }, new Map<string, ComplianceDoc>()),
+    );
+  }
+
+  loadReturned() {
+    this.returnedRequest?.unsubscribe();
+    this.returnedError = '';
+    const branchIds = this.auth.getBranchIds().map(String);
+    if (!branchIds.length) { this.returned = []; return; }
+    this.returnedLoading = true;
+    this.returnedRequest = forkJoin(
+      branchIds.map((branchId) => this.returnedForBranch(branchId)),
+    ).pipe(takeUntilDestroyed(this.destroyRef), finalize(() => { this.returnedLoading = false; this.cdr.markForCheck(); }))
+      .subscribe({
+        next: (answers) => {
+          this.returned = answers
+            .flatMap((answer, i) => Array.from(answer.values()).map((doc) => ({
+              id: doc.id,
+              branchId: branchIds[i],
+              branchName: branchIds.length > 1 ? doc.branch?.branchName || '' : '',
+              month: `${doc.periodYear}-${String(doc.periodMonth || 1).padStart(2, '0')}`,
+              returnCode: doc.returnCode,
+              returnName: doc.returnName,
+              remarks: doc.remarks || '',
+              reviewedAt: doc.reviewedAt,
+            })))
+            .sort((a, b) => b.month.localeCompare(a.month));
+        },
+        error: () => {
+          this.returned = [];
+          this.returnedError = 'Documents returned by the CRM could not be loaded. Refresh to try again.';
+        },
+      });
+  }
+
+  get filteredReturned(): ReturnedDocument[] {
+    const q = this.norm(this.q);
+    return this.returned.filter((doc) =>
+      !q || this.norm(`${doc.returnName} ${doc.returnCode} ${doc.branchName} ${doc.remarks}`).includes(q));
   }
 
   /* ═══════ Defensive camelCase / snake_case helpers ═══════ */

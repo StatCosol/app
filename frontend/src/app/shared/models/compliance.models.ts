@@ -130,6 +130,8 @@ export interface McdRowDto {
 
   /** Counters for MCD progress */
   uploaded?: number;
+  submitted?: number;
+  rejected?: number;
   pending?: number;
   returned?: number;
   reviewed?: number;

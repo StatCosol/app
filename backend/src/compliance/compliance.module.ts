@@ -20,6 +20,7 @@ import { UsersModule } from '../users/users.module';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { EmailModule } from '../email/email.module';
 import { AuthModule } from '../auth/auth.module';
+import { AuditLogsModule } from '../audit-logs/audit-logs.module';
 import { AiModule } from '../ai/ai.module';
 import { ComplianceCronService } from './compliance-cron.service';
 import { CrmComplianceTasksController } from './controllers/crm-compliance.controller';
@@ -60,6 +61,7 @@ import { ComplianceTasksPortalController } from './controllers/compliance-tasks.
     EmailModule,
     AuthModule,
     AiModule,
+    AuditLogsModule,
   ],
   controllers: [
     CrmComplianceTasksController,

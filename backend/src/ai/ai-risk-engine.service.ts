@@ -1,4 +1,5 @@
 import { actualContractorDocumentSql } from '../common/actual-records';
+import { publishedObservationSql } from '../audits/client-audit-progress';
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, DataSource } from 'typeorm';
@@ -856,6 +857,7 @@ export class AiRiskEngineService {
     branchId: string,
     year: number,
     month: number,
+    publishedOnly = false,
   ): Promise<BranchRiskData> {
     // Branch info — try client_branches first (primary table), then branches as fallback
     let branchInfo = await this.dataSource
@@ -972,7 +974,8 @@ export class AiRiskEngineService {
        WHERE a.branch_id = $1
          AND a.period_code = $2
          AND ao.risk IN ('HIGH', 'CRITICAL')
-         AND ao.status NOT IN ('CLOSED', 'RESOLVED')`,
+         AND ao.status NOT IN ('CLOSED', 'RESOLVED')
+         ${publishedOnly ? `AND ${publishedObservationSql('ao', 'a')}` : ''}`,
         [branchId, auditPeriodCode],
       )
       .catch(() => [{ nc_count: 0 }]);
@@ -1132,8 +1135,18 @@ export class AiRiskEngineService {
   }
 
   /** Lightweight GET-friendly branch risk snapshot (no AI, no persist) */
-  async getBranchRiskSnapshot(branchId: string, year: number, month: number) {
-    const data = await this.buildBranchRiskData(branchId, year, month);
+  async getBranchRiskSnapshot(
+    branchId: string,
+    year: number,
+    month: number,
+    publishedOnly = false,
+  ) {
+    const data = await this.buildBranchRiskData(
+      branchId,
+      year,
+      month,
+      publishedOnly,
+    );
     const { score, level, factors } = this.computeBranchRiskScore(data);
 
     // Get severity-specific audit NC counts for this branch + month
@@ -1148,7 +1161,8 @@ export class AiRiskEngineService {
        JOIN audits a ON a.id = ao.audit_id
        WHERE a.branch_id = $1
          AND a.period_code = $2
-         AND ao.status NOT IN ('CLOSED', 'RESOLVED')`,
+         AND ao.status NOT IN ('CLOSED', 'RESOLVED')
+         ${publishedOnly ? `AND ${publishedObservationSql('ao', 'a')}` : ''}`,
         [branchId, snapshotPeriodCode],
       )
       .catch(() => [{ critical_nc: 0, high_nc: 0, medium_nc: 0 }]);

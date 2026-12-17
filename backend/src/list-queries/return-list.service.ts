@@ -17,6 +17,8 @@ type DueKpis = {
   dueSoon: number;
   thisMonth: number;
   completed: number;
+  /** Part of `completed`: submitted, but the CRM has not approved it yet. */
+  awaitingApproval: number;
 };
 
 @Injectable()
@@ -129,6 +131,7 @@ export class ReturnListService {
             AND r.status NOT IN ('APPROVED','SUBMITTED','NOT_APPLICABLE')
         )::int AS "thisMonth"`,
         `COUNT(*) FILTER (WHERE r.status IN ('APPROVED','SUBMITTED'))::int AS completed`,
+        `COUNT(*) FILTER (WHERE r.status = 'SUBMITTED')::int AS "awaitingApproval"`,
       ])
       .where('r.isDeleted = :del', { del: false })
       .setParameters({ today, soon, monthStart });
@@ -156,6 +159,7 @@ export class ReturnListService {
       dueSoon: Number(raw?.dueSoon || 0),
       thisMonth: Number(raw?.thisMonth || 0),
       completed: Number(raw?.completed || 0),
+      awaitingApproval: Number(raw?.awaitingApproval || 0),
     };
   }
 

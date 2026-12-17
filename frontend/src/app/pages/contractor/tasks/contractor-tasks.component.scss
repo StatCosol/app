@@ -736,6 +736,8 @@
 
 .linked-reupload-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
   gap: 0.45rem;
 }
 

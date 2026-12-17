@@ -211,7 +211,10 @@
               {{ action.label }}
             </span></button>
 }
+            <!-- This previews a score from observations only, which says nothing about a statutory checklist. -->
+            @if (statutoryEntry && !statutoryInUse) {
             <button type="button" class="standard-action btn btn-primary" [disabled]="busy || ['COMPLETED','CLOSED','CANCELLED'].includes(statusKey(auditDetail.status))" (click)="calculateScore()" title="Calculate the severity score now. It is also calculated when you submit." aria-label="Calculate Severity Score Now" data-action-label="Calculate Severity Score Now" data-action-icon="calculator"><ui-icon name="calculator" [size]="20" /> <span>Calculate Severity Score Now</span></button>
+            }
           </div>
           <label class="notes-box">
             Status Notes
@@ -334,6 +337,7 @@
           }
         </div>
         <p role="status">{{ documentSelectionReady ? visibleDocuments.length + ' matching document(s) in the selected scope' + (visibleNeedReviewCount ? ' · ' + visibleNeedReviewCount + ' waiting for your review, listed first' : '') : (documentScopes.length ? 'Pick an uploader above, or select a document group and its branch / contractor.' : 'Select a document group and its branch / contractor to display documents.') }}</p>
+        @if (evidenceRefused) { <p class="evidence-access-note">Supporting task evidence for this client is not shared with your login, so it is not listed here. Ask your audit manager if you need it.</p> }
         @if (documentSelectionReady && !visibleDocuments.length && !loadingDocs && !loadingEvidence) { <p>No documents match these filters. Change a filter to see other documents in this audit.</p> }
       </section>
       @if (documentsError) { <div role="alert" class="card">{{ documentsError }} <button type="button" class="standard-action btn btn-secondary" (click)="loadAuditDocuments()" title="Retry documents" aria-label="Retry documents" data-action-label="Retry documents" data-action-icon="refresh"><ui-icon name="refresh" [size]="20" /> <span>Retry documents</span></button></div> }
@@ -475,6 +479,7 @@
     <div><dt>Contractor</dt><dd>{{ doc.contractorName || '-' }}</dd></div>
     <div><dt>Branch / unit</dt><dd>{{ doc.branchName || '-' }}</dd></div>
     <div><dt>Document type</dt><dd>{{ formatLabel(doc.docType) }}</dd></div>
+    @if (doc.docMonth) { <div><dt>Document month</dt><dd>{{ doc.docMonth + '-01' | date: 'MMM yyyy' }}@if (doc.carriedForward) { · <strong>Carried forward</strong> }</dd></div> }
    </dl>
    <button type="button" class="standard-action link" (click)="aiOpen[doc.id] = !aiOpen[doc.id]" [attr.aria-expanded]="!!aiOpen[doc.id]">{{ aiOpen[doc.id] ? 'Hide AI check' : 'AI check' }}</button>
    @if (aiOpen[doc.id]) {
@@ -1054,11 +1059,10 @@
           <h2 class="text-sm">NC Overview</h2>
         </header>
         <div class="flex flex-wrap gap-3.5 text-xs text-yellow-900">
-          <span><strong>Open:</strong> {{ ncOverview.openCount ?? ncOverview.open ?? 0 }}</span>
-          <span><strong>Awaiting reupload:</strong> {{ ncOverview.awaitingReuploadCount ?? 0 }}</span>
-          <span><strong>Reverification pending:</strong> {{ ncOverview.reverificationPendingCount ?? 0 }}</span>
-          <span><strong>Closed:</strong> {{ ncOverview.closedCount ?? 0 }}</span>
-          @if (ncOverview.recurringCount; as rc) {
+          <span><strong>Open:</strong> {{ ncOverview.counts?.open ?? 0 }}</span>
+          <span><strong>Corrected, to reverify:</strong> {{ ncOverview.counts?.reuploaded ?? 0 }}</span>
+          <span><strong>Accepted:</strong> {{ ncOverview.counts?.accepted ?? 0 }}</span>
+          @if (ncOverview.counts?.recurring; as rc) {
 <span class="text-rose-800 font-semibold">
             ⚠ Recurring NCs: {{ rc }}
           </span>

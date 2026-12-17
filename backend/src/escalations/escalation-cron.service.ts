@@ -4,7 +4,7 @@ import { Injectable, Logger, Optional } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { DataSource } from 'typeorm';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { EscalationEntity } from './entities/escalation.entity';
 import { RiskService } from '../risk/risk.service';
 import { CronLockService } from '../common/services/cron-lock.service';
@@ -80,9 +80,13 @@ export class EscalationCronService {
         const shouldEscalate = overdue > 0 || expiredRegs > 0;
         if (!shouldEscalate) continue;
 
-        // Check if open escalation already exists
+        // An acknowledged escalation is still being handled until it is closed
         const existing = await this.escRepo.findOne({
-          where: { clientId: b.clientid, branchId: b.id, status: 'OPEN' },
+          where: {
+            clientId: b.clientid,
+            branchId: b.id,
+            status: In(['OPEN', 'ACK']),
+          },
         });
         if (existing) continue;
 

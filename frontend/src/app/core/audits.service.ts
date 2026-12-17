@@ -138,21 +138,22 @@ export class AuditsService {
     return this.http.get(`${this.crmBase}/${id}/report-status`);
   }
 
-  crmApproveReport(id: string, remarks?: string): Observable<any> {
+  /** `seenUpdatedAt` is the report-status updatedAt the CRM was shown; the server refuses a report changed since. */
+  crmApproveReport(id: string, remarks?: string, seenUpdatedAt?: string | null): Observable<any> {
     return this.http.post(`${this.crmBase}/${id}/report/approve`, {
-      remarks: remarks || null,
+      remarks: remarks || null, seenUpdatedAt,
     });
   }
 
-  crmPublishReport(id: string, remarks?: string): Observable<any> {
+  crmPublishReport(id: string, remarks?: string, seenUpdatedAt?: string | null): Observable<any> {
     return this.http.post(`${this.crmBase}/${id}/report/publish`, {
-      remarks: remarks || null,
+      remarks: remarks || null, seenUpdatedAt,
     });
   }
 
-  crmSendBackReport(id: string, remarks: string): Observable<any> {
+  crmSendBackReport(id: string, remarks: string, seenUpdatedAt?: string | null): Observable<any> {
     return this.http.post(`${this.crmBase}/${id}/report/send-back`, {
-      remarks,
+      remarks, seenUpdatedAt,
     });
   }
 

@@ -41,14 +41,17 @@ describe.each(['CRM', 'AUDITOR'])('Audit KPI %s branch scope', (roleCode) => {
     );
     await controller.getBranchKpi(user, branchId, '2026-09', '2026-09');
     await controller.getBranchKpiSingle(user, branchId, '2026-09');
+    // Internal roles keep seeing unpublished observations (last argument false).
     expect(svc.getBranchAuditKpi).toHaveBeenCalledWith(
       branchId,
       '2026-09',
       '2026-09',
+      false,
     );
     expect(svc.getBranchAuditKpiSingle).toHaveBeenCalledWith(
       branchId,
       '2026-09',
+      false,
     );
   });
 });

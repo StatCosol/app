@@ -54,14 +54,16 @@ export class ProtectedFileService {
     return this.fetch(url, preferredFileName).pipe(
       map((file) => {
         const mime = (file.mimeType || '').toLowerCase();
-        const isActiveContent =
-          mime.includes('text/html') ||
-          mime.includes('image/svg') ||
-          mime.includes('xhtml') ||
-          mime.includes('javascript');
-        if (isActiveContent) {
+        // Only what a browser can show safely stays in the tab. Anything else,
+        // such as Excel or Word, would be saved under a random name and leave a
+        // blank tab behind; HTML and SVG could run scripts.
+        const viewable =
+          !mime ||
+          (/^(application\/(pdf|json)|text\/plain|(image|video|audio)\/)/.test(mime) &&
+            !mime.includes('svg'));
+        if (!viewable) {
           if (viewer && !viewer.closed) viewer.close();
-          this.triggerDownload(file.objectUrl, file.fileName);
+          this.triggerDownload(file.objectUrl, this.downloadName(file.fileName, url, mime));
         } else if (viewer && !viewer.closed) {
           viewer.location.href = file.objectUrl;
         } else {
@@ -96,6 +98,23 @@ export class ProtectedFileService {
       anchor.download = fileName;
     }
     anchor.click();
+  }
+
+  /** A name with an extension, so the file opens in the right program. */
+  private downloadName(name: string | null, url: string, mime: string): string {
+    const stored = url.split(/[\\/=&?#]|%2F/i).pop() || '';
+    const known = /\.(xlsx?|xlsm|csv|docx?|pptx?|zip|pdf|txt|html?|svg|png|jpe?g|eml|msg)$/i;
+    const base = name?.trim() || stored || 'document';
+    if (known.test(base)) return base;
+    const byType = Object.entries({
+      'spreadsheetml.sheet': '.xlsx',
+      'ms-excel': '.xls',
+      'wordprocessingml.document': '.docx',
+      msword: '.doc',
+      'text/csv': '.csv',
+      zip: '.zip',
+    }).find(([type]) => mime.includes(type))?.[1];
+    return base + (byType || known.exec(stored)?.[0] || '');
   }
 
   private resolveUrl(url: string): string {

@@ -4,12 +4,12 @@
     @if (!embedMode) {
       <div>
         <h1 class="text-2xl font-bold text-gray-900">Reupload Requests</h1>
-        <p class="text-sm text-gray-500 mt-1">Documents flagged by auditors requiring corrected uploads</p>
+        <p class="text-sm text-gray-500 mt-1">Documents returned by the CRM or flagged by auditors that need a corrected file</p>
       </div>
     } @else {
       <div>
         <h2 class="text-lg font-semibold text-gray-900">Reupload Requests</h2>
-        <p class="text-sm text-gray-500 mt-1">Documents flagged by auditors requiring corrected uploads</p>
+        <p class="text-sm text-gray-500 mt-1">Documents returned by the CRM or flagged by auditors that need a corrected file</p>
       </div>
     }
     <div class="flex items-center gap-3 aligned-filter-controls">
@@ -20,17 +20,42 @@
         class="workspace-search rounded-lg border-gray-300 text-sm focus:ring-brand-500 focus:border-brand-500 w-48"
       />
       <button type="button"
-        (click)="load()"
+        (click)="refresh()"
         class="compact-action px-3 py-2 rounded-lg bg-brand-50 text-brand-700 hover:bg-brand-100 text-sm font-medium"
        title="Refresh" aria-label="Refresh" data-action-label="Refresh" data-action-icon="refresh"><ui-icon name="refresh" [size]="20" /></button>
     </div>
   </div>
 
+  <!-- Monthly documents the CRM returned -->
+  <section class="space-y-3" aria-label="Returned by the CRM">
+    <h3 class="text-base font-semibold text-gray-900">Returned by the CRM ({{ returned.length }})</h3>
+    @if (returnedLoading) {
+      <p class="text-sm text-gray-500" role="status">Loading...</p>
+    } @else if (returnedError) {
+      <p class="text-sm text-red-700" role="alert">{{ returnedError }}</p>
+    } @else if (!filteredReturned.length) {
+      <p class="text-sm text-gray-500">{{ returned.length ? 'No returned document matches your search.' : 'No monthly document is waiting for correction.' }}</p>
+    }
+    @for (doc of filteredReturned; track doc.id) {
+      <article class="bg-white rounded-xl border border-amber-300 p-4 flex flex-col sm:flex-row sm:items-center gap-3">
+        <div class="min-w-0 flex-1">
+          <h4 class="text-sm font-semibold text-gray-900 break-words">{{ doc.returnName }}</h4>
+          <p class="text-xs text-gray-500 mt-1">{{ doc.month + '-01' | date:'MMMM y' }}@if (doc.branchName) { · {{ doc.branchName }} }@if (doc.reviewedAt) { · returned {{ doc.reviewedAt | date:'mediumDate' }} }</p>
+          <p class="text-sm text-gray-700 mt-1 break-words">{{ doc.remarks || 'No remarks given' }}</p>
+        </div>
+        <button type="button" class="standard-action rounded-lg border border-brand-600 text-brand-700 text-sm font-medium"
+          [attr.aria-label]="'Correct ' + doc.returnName" (click)="openReturned.emit(doc)">Correct and upload</button>
+      </article>
+    }
+  </section>
+
+  <h3 class="text-base font-semibold text-gray-900">Flagged by auditors</h3>
+
   <!-- Quick Tabs with counts -->
   <div class="flex flex-wrap gap-2 mb-3">
-    <button type="button" class="compact-action px-3 py-1 text-sm border rounded"
+    <button type="button" class="px-3 py-1 text-sm border rounded"
             [ngClass]="statusTab==='OPEN' ? 'bg-black text-white' : ''"
-            (click)="setTab('OPEN')" title="OPEN" aria-label="OPEN" data-action-label="OPEN" data-action-icon="eye"><ui-icon name="eye" [size]="20" /><span class="compact-action-label">{{ tabLabel('OPEN') }}</span></button>
+            (click)="setTab('OPEN')">{{ tabLabel('OPEN') }}</button>
     <button type="button" class="px-3 py-1 text-sm border rounded"
             [ngClass]="statusTab==='SUBMITTED' ? 'bg-black text-white' : ''"
             (click)="setTab('SUBMITTED')">{{ tabLabel('SUBMITTED') }}</button>

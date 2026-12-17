@@ -6,6 +6,7 @@ import { Roles } from '../auth/roles.decorator';
 import { ClientVisibilityService } from './client-visibility.service';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { ReqUser } from '../access/access-scope.service';
+import { BranchAccessService } from '../auth/branch-access.service';
 
 @ApiTags('Client – Visibility')
 @ApiBearerAuth('JWT')
@@ -13,18 +14,39 @@ import { ReqUser } from '../access/access-scope.service';
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles('ADMIN', 'CLIENT')
 export class ClientVisibilityController {
-  constructor(private readonly visibilityService: ClientVisibilityService) {}
+  constructor(
+    private readonly visibilityService: ClientVisibilityService,
+    private readonly branchAccess: BranchAccessService,
+  ) {}
+
+  /** The chosen branch, a branch login's own branches, or undefined for the whole client. */
+  private async branches(
+    user: ReqUser,
+    branchId?: string,
+  ): Promise<string[] | undefined> {
+    const allowed = user.clientId
+      ? await this.branchAccess.registrationScope(user, branchId)
+      : 'ALL';
+    if (branchId) return [branchId];
+    return allowed === 'ALL' ? undefined : allowed;
+  }
 
   @ApiOperation({ summary: 'Returns filing summary by law type' })
   @Get('returns-summary')
   async returnsSummary(@CurrentUser() user: ReqUser) {
-    return this.visibilityService.getReturnsSummary(user.clientId!);
+    return this.visibilityService.getReturnsSummary(
+      user.clientId!,
+      await this.branches(user),
+    );
   }
 
   @ApiOperation({ summary: 'Upcoming renewals (next 90 days)' })
   @Get('renewals')
   async renewals(@CurrentUser() user: ReqUser) {
-    return this.visibilityService.getRenewals(user.clientId!);
+    return this.visibilityService.getRenewals(
+      user.clientId!,
+      await this.branches(user),
+    );
   }
 
   @ApiOperation({ summary: 'Compliance calendar for a month' })
@@ -38,6 +60,7 @@ export class ClientVisibilityController {
       user.clientId!,
       month ? parseInt(month, 10) : undefined,
       year ? parseInt(year, 10) : undefined,
+      await this.branches(user),
     );
   }
 
@@ -51,7 +74,7 @@ export class ClientVisibilityController {
     return this.visibilityService.getReminders(
       user.clientId!,
       days ? parseInt(days, 10) : 30,
-      branchId,
+      await this.branches(user, branchId),
     );
   }
 }

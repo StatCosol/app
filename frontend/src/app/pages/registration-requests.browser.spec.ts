@@ -198,3 +198,31 @@ describe('Renewal selection and draft recovery', () => {
     expect(ui.c.renewalReady).toBe(false); expect(ui.c.renewalId).toBe(''); expect(ui.c.draft.notes).toBe('Unsaved renewal');
   });
 });
+
+describe('Declining a registration request', () => {
+  it.each(['OPEN', 'IN_PROGRESS', 'AWAITING_CLIENT'])('lets the CRM close a %s request with a reason, and never the branch', async status => {
+    const h = apiFixture();
+    h.rows.push({ id: 'synthetic-request', branchId: 'synthetic-branch', clientId: 'synthetic-client', isTest: false, status, createdAt: '2026-01-01T09:00:00Z', subCategory: 'REGISTRATION_APPLY', description: 'Registration Type: Synthetic' });
+    h.messages['synthetic-request'] = [];
+    (h.api as any).decline = vi.fn((ticket: any, reason: string) => {
+      const row = h.rows.find(r => r.id === ticket.id); row.status = 'CLOSED';
+      h.messages[row.id].push({ id: 'declined', message: '[DECLINED] ' + reason, senderRole: 'CRM', createdAt: '2026-01-01T10:00:00Z' });
+      return of({ ...row });
+    });
+    const branch = await setup(h.api);
+    await branch.click('Open request review and corrections'); branch.c.select(h.rows[0]); await branch.render();
+    expect(branch.c.can('DECLINE')).toBe(false);
+    expect([...branch.root.querySelectorAll('button')].some(b => b.textContent?.includes('Decline'))).toBe(false);
+    TestBed.resetTestingModule();
+    const ui = await setup(h.api, true);
+    await ui.click('Open request review and corrections'); ui.c.select(h.rows[0]); await ui.render();
+    const decline = [...ui.root.querySelectorAll('button')].find(b => b.textContent?.trim() === 'Decline and close')!;
+    expect(decline.disabled).toBe(true);
+    await ui.fill('Review or correction remarks', '  Duplicate of an earlier request ');
+    await ui.click('Decline and close');
+    expect((h.api as any).decline).toHaveBeenCalledWith(expect.objectContaining({ id: 'synthetic-request', status }), 'Duplicate of an earlier request');
+    expect(h.api.action).not.toHaveBeenCalled();
+    expect(ui.root.textContent).toContain('[DECLINED] Duplicate of an earlier request');
+    expect(ui.root.textContent).toContain('Closed');
+  });
+});

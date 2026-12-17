@@ -299,7 +299,9 @@ export class AuditsService implements OnModuleInit {
 
     // Item #11: carry forward contractor docs from the most recent prior
     // audit for this client/branch (best-effort; never fails creation).
-    this.carryForwardContractorDocuments(saved).catch((e) =>
+    // Finished before answering: the next audit scheduled copies from this
+    // one, and would otherwise find it still empty.
+    await this.carryForwardContractorDocuments(saved).catch((e) =>
       this.logger.warn(
         `carry-forward failed for audit ${saved.id}: ${e?.message || e}`,
       ),
@@ -444,12 +446,30 @@ export class AuditsService implements OnModuleInit {
     return this.listingService.getSummaryForClient(user);
   }
 
-  async getBranchAuditKpi(branchId: string, from: string, to: string) {
-    return this.listingService.getBranchAuditKpi(branchId, from, to);
+  async getBranchAuditKpi(
+    branchId: string,
+    from: string,
+    to: string,
+    publishedOnly = false,
+  ) {
+    return this.listingService.getBranchAuditKpi(
+      branchId,
+      from,
+      to,
+      publishedOnly,
+    );
   }
 
-  async getBranchAuditKpiSingle(branchId: string, periodCode: string) {
-    return this.listingService.getBranchAuditKpiSingle(branchId, periodCode);
+  async getBranchAuditKpiSingle(
+    branchId: string,
+    periodCode: string,
+    publishedOnly = false,
+  ) {
+    return this.listingService.getBranchAuditKpiSingle(
+      branchId,
+      periodCode,
+      publishedOnly,
+    );
   }
 
   async listContractorsForAuditor(user: ReqUser, clientId: string) {
@@ -526,7 +546,9 @@ export class AuditsService implements OnModuleInit {
         key: 'auditor_assigned',
         label: 'Auditor assigned',
         ok: !!audit.assignedAuditorId,
-        hint: audit.assignedAuditorId || 'Assignment required',
+        hint: audit.assignedAuditorId
+          ? audit.assignedAuditor?.name || 'Assigned'
+          : 'Assignment required',
       },
       {
         key: 'schedule_locked',
@@ -563,16 +585,46 @@ export class AuditsService implements OnModuleInit {
     return this.reportService.getReportStatusForCrm(user, id);
   }
 
-  async approveReportForCrm(user: ReqUser, auditId: string, remarks?: string) {
-    return this.reportService.approveReportForCrm(user, auditId, remarks);
+  async approveReportForCrm(
+    user: ReqUser,
+    auditId: string,
+    remarks?: string,
+    seenUpdatedAt?: string,
+  ) {
+    return this.reportService.approveReportForCrm(
+      user,
+      auditId,
+      remarks,
+      seenUpdatedAt,
+    );
   }
 
-  async publishReportForCrm(user: ReqUser, auditId: string, remarks?: string) {
-    return this.reportService.publishReportForCrm(user, auditId, remarks);
+  async publishReportForCrm(
+    user: ReqUser,
+    auditId: string,
+    remarks?: string,
+    seenUpdatedAt?: string,
+  ) {
+    return this.reportService.publishReportForCrm(
+      user,
+      auditId,
+      remarks,
+      seenUpdatedAt,
+    );
   }
 
-  async sendBackReportForCrm(user: ReqUser, auditId: string, remarks?: string) {
-    return this.reportService.sendBackReportForCrm(user, auditId, remarks);
+  async sendBackReportForCrm(
+    user: ReqUser,
+    auditId: string,
+    remarks?: string,
+    seenUpdatedAt?: string,
+  ) {
+    return this.reportService.sendBackReportForCrm(
+      user,
+      auditId,
+      remarks,
+      seenUpdatedAt,
+    );
   }
 
   async holdReportForCrm(user: ReqUser, auditId: string, remarks?: string) {
