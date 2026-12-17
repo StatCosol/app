@@ -6,6 +6,7 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { AuditorCrossRegisterCheckComponent } from './auditor-cross-register-check.component';
 import { environment } from '../../../environments/environment';
+import { IdleTimeoutService } from '../../core/idle-timeout.service';
 import { ProtectedFileService } from '../../shared/files/services/protected-file.service';
 import { AuthService } from '../../core/auth.service';
 import { CaptureKind, FieldCaptureQueue, QueuedCapture, fieldCaptureQueue, neverReachedServer } from './field-offline-queue';
@@ -106,6 +107,7 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
   private route = inject(ActivatedRoute);
   private files = inject(ProtectedFileService);
   private cdr = inject(ChangeDetectorRef, { optional: true });
+  private idle = inject(IdleTimeoutService, { optional: true });
   private auth = inject(AuthService, { optional: true });
   private queue: FieldCaptureQueue | null = null;
   /** Onsite captures of this audit kept on this device until the connection returns. */
@@ -665,6 +667,7 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
     return !!this.session && this.session.audit_mode !== 'ONLINE';
   }
   private resetFieldState() {
+    this.idle?.setSiteAuditOpen(false);
     this.recorder.cancel();
     this.stopVoicePlayback();
     this.evidenceFacts = {};
@@ -1174,6 +1177,8 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
       this.evidence = {};
       this.resetAiState();
       if (this.audit) this.audit.status = data.auditStatus;
+      // On site with no connection the auditor could not sign in again.
+      this.idle?.setSiteAuditOpen(this.physical && !this.readonly);
       for (const p of this.items)
         this.drafts[p.id] = { answer: '', status: '', remarks: '', version: 0 };
       for (const a of data.answers) {

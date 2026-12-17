@@ -16,6 +16,11 @@ import { ToastService } from '../shared/toast/toast.service';
  * 5. visibilitychange / focus / pageshow / resume events (fire on wake from sleep)
  * 6. Each activity event checks idle time before resetting
  * 7. Auth interceptor calls checkFromInterceptor() on every API request
+ *
+ * One pause: an auditor with an open site audit on screen and no connection.
+ * They could not sign in again on site and would lose what they had typed.
+ * The limit runs again, from zero, as soon as the connection is back or the
+ * audit is left.
  */
 @Injectable({ providedIn: 'root' })
 export class IdleTimeoutService implements OnDestroy {
@@ -30,6 +35,10 @@ export class IdleTimeoutService implements OnDestroy {
 
   /** sessionStorage key for persisting last activity timestamp. */
   private readonly STORAGE_KEY = 'idle_last_activity';
+
+  /** sessionStorage mark: this tab has an open site audit. Kept there so it survives a phone reloading the tab. */
+  private readonly SITE_AUDIT_KEY = 'idle_site_audit';
+  private readonly SITE_AUDIT_PAGE = /\/auditor\/entry\/?$/;
 
   private intervalId: ReturnType<typeof setInterval> | null = null;
   private timeoutId: ReturnType<typeof setTimeout> | null = null;
@@ -121,6 +130,27 @@ export class IdleTimeoutService implements OnDestroy {
       return false;
     }
     return true;
+  }
+
+  /** The audit checklist page says whether an open site audit is on screen. */
+  setSiteAuditOpen(open: boolean): void {
+    try {
+      if (open) sessionStorage.setItem(this.SITE_AUDIT_KEY, '1');
+      else sessionStorage.removeItem(this.SITE_AUDIT_KEY);
+    } catch { /* ignore */ }
+  }
+
+  /** Only while the browser itself reports no connection, and only on the checklist page. */
+  private pausedOnSite(): boolean {
+    try {
+      return (
+        navigator.onLine === false &&
+        this.SITE_AUDIT_PAGE.test(window.location.pathname) &&
+        sessionStorage.getItem(this.SITE_AUDIT_KEY) === '1'
+      );
+    } catch {
+      return false;
+    }
   }
 
   private beginMonitoring(): void {
@@ -257,8 +287,13 @@ export class IdleTimeoutService implements OnDestroy {
     } catch { /* ignore */ }
   }
 
-  /** How many ms the user has been idle. */
+  /** How many ms the user has been idle. Time without a connection in a site audit does not count. */
   private getIdleMs(): number {
+    if (this.pausedOnSite()) {
+      this.setLastActivity(Date.now());
+      this.warningShown = false;
+      return 0;
+    }
     return Date.now() - this.getLastActivity();
   }
 
@@ -292,6 +327,7 @@ export class IdleTimeoutService implements OnDestroy {
 
     const refreshToken = this.auth.getRefreshToken();
     try { sessionStorage.removeItem(this.STORAGE_KEY); } catch {}
+    this.setSiteAuditOpen(false);
     sessionStorage.removeItem('accessToken');
     sessionStorage.removeItem('refreshToken');
     sessionStorage.removeItem('user');
