@@ -57,10 +57,9 @@ async function mountPage<T>(type: Type<T>, setup: (component: T) => void, opts: 
     document.body.appendChild(frame);
   }
   setup(fixture.componentInstance);
-  // Layout only: skip the development-mode second pass, which some page bindings do not expect here.
-  fixture.detectChanges(false);
+  fixture.detectChanges();
   await fixture.whenStable();
-  fixture.detectChanges(false);
+  fixture.detectChanges();
   await settle();
   return { fixture, root: fixture.nativeElement as HTMLElement };
 }
@@ -255,7 +254,7 @@ describe('LegitX Raise Query on a phone', () => {
 describe('Monthly tracker lowest-coverage branch cards', () => {
   it.each([768, 1024])('show the whole branch name at %s', async (width) => {
     await page.viewport(width, 800);
-    const { root } = await mountPage(
+    const { fixture, root } = await mountPage(
       CrmComplianceComponent,
       (c: any) => {
         c.activeTab = 'MCD';
@@ -267,6 +266,9 @@ describe('Monthly tracker lowest-coverage branch cards', () => {
       },
       { removeImports: [ClientContextStripComponent] },
     );
+    // The cards are built once per loaded list, so a second check finds nothing changed (NG0100 before).
+    expect(fixture.componentInstance.getTopLowestMcdBranches(5)).toBe(fixture.componentInstance.getTopLowestMcdBranches(5));
+    expect(() => fixture.detectChanges()).not.toThrow();
     const names = [...root.querySelectorAll('[data-testid="mcd-low-branch-name"]')] as HTMLElement[];
     expect(names.length).toBe(2);
     for (const name of names) {

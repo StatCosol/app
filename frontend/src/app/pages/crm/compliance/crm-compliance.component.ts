@@ -196,9 +196,13 @@ export class CrmComplianceComponent implements OnInit, OnDestroy {
   }
 
   /* ═══════ Top N lowest MCD branches ═══════ */
+  // Built once per loaded list: new card objects on every check made Angular rebuild the cards each pass.
+  private lowestMcd: { rows: unknown; limit: number; list: any[] } | null = null;
+
   getTopLowestMcdBranches(limit = 5): any[] {
+    if (this.lowestMcd?.rows === this.mcdRows && this.lowestMcd.limit === limit) return this.lowestMcd.list;
     const rows = Array.isArray(this.mcdRows) ? this.mcdRows : [];
-    return rows
+    const list = rows
       .map((r) => ({
         row: r,
         pct: this.clampPct(this.getPct(r, 'pct', 'pct')),
@@ -213,6 +217,8 @@ export class CrmComplianceComponent implements OnInit, OnDestroy {
       }))
       .sort((a, b) => a.pct - b.pct)
       .slice(0, limit);
+    this.lowestMcd = { rows: this.mcdRows, limit, list };
+    return list;
   }
 
   /* ═══════ Jump to DOCS from MCD card ═══════ */
