@@ -299,6 +299,74 @@ describe('ReturnsService', () => {
       });
     });
 
+    it.each(['APPROVED', 'REJECTED'])(
+      'answers a repeated %s decision with a 409',
+      async (status) => {
+        assignmentsRepo.findOne.mockResolvedValue({ id: 'a1' });
+        returnsRepo.findOne.mockResolvedValue(filing({ status }));
+        await expect(
+          service.updateStatusAsCrm(crmUser, 'r1', { status } as any),
+        ).rejects.toMatchObject({ status: 409 });
+        expect(returnsRepo.save).not.toHaveBeenCalled();
+      },
+    );
+
+    it('sends a reminder only when it is saved', async () => {
+      const notify = (service as any).notifCenter.createNotification;
+      changedMeanwhile(filing({ status: 'IN_PROGRESS' }));
+      const lost = await service.sendBulkReminders(crmUser, ['r1']);
+      expect(lost[0]).toMatchObject({ ok: false });
+      expect(notify).not.toHaveBeenCalled();
+      returnsRepo.findOne.mockReset();
+      returnsRepo.findOne.mockImplementation(async () =>
+        filing({ status: 'IN_PROGRESS' }),
+      );
+      const sent = await service.sendBulkReminders(crmUser, ['r1']);
+      expect(sent[0]).toMatchObject({ ok: true });
+      expect(notify).toHaveBeenCalledTimes(1);
+      expect(returnsRepo.save.mock.invocationCallOrder[0]).toBeLessThan(
+        notify.mock.invocationCallOrder[0],
+      );
+    });
+
+    it('removes the stored proof file when the upload loses', async () => {
+      const fs = require('fs');
+      const rm = jest.spyOn(fs, 'rmSync').mockImplementation(() => undefined);
+      jest
+        .spyOn(service as any, 'saveFile')
+        .mockReturnValue('/uploads/returns/123_ab_ack_x.pdf');
+      changedMeanwhile(filing({ status: 'IN_PROGRESS' }));
+      await expect(
+        service.uploadProof(
+          crmUser,
+          'r1',
+          'ack',
+          { mimetype: 'application/pdf', originalname: 'x.pdf' } as never,
+          'ACK-2',
+        ),
+      ).rejects.toMatchObject({ status: 409 });
+      expect(rm).toHaveBeenCalledWith(
+        expect.stringMatching(/uploads[\\/]returns[\\/]123_ab_ack_x\.pdf$/),
+        { force: true },
+      );
+      rm.mockRestore();
+    });
+
+    it.each([
+      ['delete', () => service.softDeleteAsAdmin('r1', 'admin'), false],
+      ['restore', () => service.restoreAsAdmin('r1'), true],
+    ])('refuses a stale admin %s', async (_name, act, deleted) => {
+      returnsRepo.findOne
+        .mockResolvedValueOnce(filing({ isDeleted: deleted }))
+        .mockResolvedValueOnce(filing({ updatedAt: new Date(+read + 5) }));
+      await expect(act()).rejects.toMatchObject({ status: 409 });
+      expect(returnsRepo.save).not.toHaveBeenCalled();
+      expect(returnsRepo.findOne).toHaveBeenLastCalledWith({
+        where: { id: 'r1', isDeleted: deleted },
+        lock: { mode: 'pessimistic_write' },
+      });
+    });
+
     it('says a decided filing was already decided', async () => {
       assignmentsRepo.findOne.mockResolvedValue({ id: 'a1' });
       returnsRepo.findOne.mockResolvedValue(filing({ status: 'APPROVED' }));
@@ -374,10 +442,13 @@ describe('ReturnsService', () => {
     });
 
     it.each([undefined, null, '   ', { text: 'x' }])(
-      'ignores a missing or unusable reason (%p)',
+      'does not leave an older reason showing after a rejection without one (%p)',
       async (reason) => {
         const saved = await decide('REJECTED', reason);
-        expect(saved.crmLastNote).toBe('Earlier note');
+        expect(saved.crmLastNote).toBe(
+          'Rejected without a reason. Ask your CRM what to correct.',
+        );
+        expect(saved.statusChangeReason).toBeNull();
       },
     );
   });

@@ -173,10 +173,10 @@ export class ReturnsService {
   };
 
   private validateTransition(current: ReturnStatus, next: ReturnStatus): void {
-    if (current === next) {
+    const decided: ReturnStatus[] = ['APPROVED', 'REJECTED'];
+    if (current === next && !decided.includes(current)) {
       throw new BadRequestException(`Filing is already ${current}`);
     }
-    const decided: ReturnStatus[] = ['APPROVED', 'REJECTED'];
     if (decided.includes(current) && decided.includes(next)) {
       throw new ConflictException(
         `This filing was already ${current.toLowerCase()}. Reload it before deciding again.`,
@@ -211,11 +211,12 @@ export class ReturnsService {
    */
   private async saveAsRead(
     rec: ComplianceReturnEntity,
+    wasDeleted = false,
   ): Promise<ComplianceReturnEntity> {
     return this.returnsRepo.manager.transaction(async (manager) => {
       const repo = manager.getRepository(ComplianceReturnEntity);
       const now = await repo.findOne({
-        where: { id: rec.id, isDeleted: false },
+        where: { id: rec.id, isDeleted: wasDeleted },
         lock: { mode: 'pessimistic_write' },
       });
       if (!now || now.updatedAt?.getTime() !== rec.updatedAt?.getTime()) {
@@ -649,7 +650,22 @@ export class ReturnsService {
       rec.actingOnBehalf = false;
     }
 
-    const saved = await this.saveAsRead(rec);
+    let saved: ComplianceReturnEntity;
+    try {
+      saved = await this.saveAsRead(rec);
+    } catch (error) {
+      // The filing was not saved, so nothing points at the stored file.
+      fs.rmSync(
+        path.join(
+          process.cwd(),
+          'uploads',
+          'returns',
+          path.basename(storedPath),
+        ),
+        { force: true },
+      );
+      throw error;
+    }
 
     this.auditLogs
       .log({
@@ -851,10 +867,12 @@ export class ReturnsService {
         .trim()
         .substring(0, 5000) || null;
     rec.status = dto.status;
-    if (remarks) rec.statusChangeReason = remarks;
-    // The branch reads the CRM's latest note beside the filing it must correct.
-    if (dto.status === 'REJECTED' && remarks) {
-      rec.crmLastNote = remarks;
+    rec.statusChangeReason = remarks;
+    // The branch reads the CRM's latest note beside the filing it must correct;
+    // a rejection without a reason must not leave an older reason showing.
+    if (dto.status === 'REJECTED') {
+      rec.crmLastNote =
+        remarks ?? 'Rejected without a reason. Ask your CRM what to correct.';
       rec.crmLastNoteAt = new Date();
     }
     if (dto.status === 'SUBMITTED' || dto.status === 'APPROVED') {
@@ -1046,7 +1064,7 @@ export class ReturnsService {
     rec.deletedBy = deletedBy ?? null;
     rec.deleteReason = reason ?? rec.deleteReason ?? null;
 
-    return this.returnsRepo.save(rec);
+    return this.saveAsRead(rec);
   }
 
   async restoreAsAdmin(id: string) {
@@ -1060,7 +1078,7 @@ export class ReturnsService {
     rec.deletedBy = null;
     rec.deleteReason = null;
 
-    return this.returnsRepo.save(rec);
+    return this.saveAsRead(rec, true);
   }
 
   // --------- Helpers ---------
@@ -1403,6 +1421,11 @@ export class ReturnsService {
       try {
         const rec = await this.assertCrmAssigned(user, taskId);
 
+        rec.crmLastReminderAt = new Date();
+        // Only a reminder that is saved reaches the branch: one that loses to
+        // an approval must not tell them to complete an approved filing.
+        await this.saveAsRead(rec);
+
         await this.notifCenter.createNotification({
           clientId: rec.clientId,
           branchId: rec.branchId ?? undefined,
@@ -1414,9 +1437,6 @@ export class ReturnsService {
           entityId: rec.id,
           entityType: 'COMPLIANCE_RETURN',
         });
-
-        rec.crmLastReminderAt = new Date();
-        await this.saveAsRead(rec);
 
         this.auditLogs
           .log({
