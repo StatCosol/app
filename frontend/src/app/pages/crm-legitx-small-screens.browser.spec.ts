@@ -161,7 +161,7 @@ describe('LegitX audits published report link', () => {
       root.style.cssText = `display: block; width: ${content}px`;
       await settle();
     }
-    const button = [...root.querySelectorAll('button')].find((b) => b.textContent!.includes('View published report'))!;
+    const button = root.querySelector('button[aria-label="View published report"]') as HTMLElement;
     expect(button).toBeTruthy();
     button.scrollIntoView({ block: 'center', inline: 'nearest' });
     const cell = button.closest('td')!.getBoundingClientRect();
@@ -170,6 +170,13 @@ describe('LegitX audits published report link', () => {
     expect(box.height).toBeGreaterThanOrEqual(32);
     const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
     expect(button.contains(hit)).toBe(true);
+    // The link must not take room from the other columns: each one without a set width keeps the same share.
+    const headers = [...root.querySelectorAll('thead th')]
+      .filter((th) => !/audit evidence/i.test(th.textContent!))
+      .map((th) => Math.round(th.getBoundingClientRect().width));
+    expect(headers.length).toBe(8);
+    const report = Math.round(button.closest('td')!.getBoundingClientRect().width);
+    for (const w of headers) expect(Math.abs(w - report)).toBeLessThanOrEqual(1);
   });
 });
 
