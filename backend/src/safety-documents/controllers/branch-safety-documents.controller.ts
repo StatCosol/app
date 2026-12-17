@@ -6,6 +6,7 @@ import {
   ForbiddenException,
   Get,
   Param,
+  ParseUUIDPipe,
   Post,
   Query,
   Res,
@@ -41,6 +42,31 @@ export class BranchSafetyDocumentsController {
     private readonly branchAccess: BranchAccessService,
   ) {}
 
+  /**
+   * The user's branches, or only the one asked for when it is theirs. A master
+   * user has none here and may ask for any branch of their own client.
+   */
+  private async ownBranchIds(
+    user: ReqUser,
+    branchId?: string,
+  ): Promise<string[]> {
+    const ids = await this.branchAccess.getUserBranchIds(user.id);
+    if (!branchId) return ids;
+    if (user.userType === 'MASTER') {
+      // A master user has every branch of their own client and no other.
+      if (!(await this.svc.isClientBranch(branchId, user.clientId!))) {
+        throw new ForbiddenException('You do not have access to this branch');
+      }
+      return ids;
+    }
+    // An id is the same branch whatever the case of its letters.
+    const own = ids.find((id) => id.toLowerCase() === branchId.toLowerCase());
+    if (!own) {
+      throw new ForbiddenException('You do not have access to this branch');
+    }
+    return [own];
+  }
+
   /** Get master document list (seed data for dropdowns) */
   @ApiOperation({ summary: 'Get Master List' })
   @Get('master')
@@ -62,15 +88,20 @@ export class BranchSafetyDocumentsController {
   /** Get Safety Risk Score for branch */
   @ApiOperation({ summary: 'Get Safety Score' })
   @Get('safety-score')
-  async getSafetyScore(@CurrentUser() user: ReqUser) {
-    const userId = user.id;
+  async getSafetyScore(
+    @CurrentUser() user: ReqUser,
+    @Query('branchId', new ParseUUIDPipe({ optional: true })) branchId?: string,
+  ) {
     const clientId = user.clientId!;
-    const branchIds = await this.branchAccess.getUserBranchIds(userId);
+    const branchIds = await this.ownBranchIds(user, branchId);
 
     if (!branchIds.length && user.userType !== 'MASTER')
       throw new ForbiddenException('No assigned branches');
     if (user.userType === 'MASTER') {
-      return this.svc.getSafetyScore({ clientId });
+      return this.svc.getSafetyScore({
+        clientId,
+        branchIds: branchId ? [branchId] : undefined,
+      });
     }
     return this.svc.getSafetyScore({ branchIds, clientId });
   }
@@ -149,15 +180,20 @@ export class BranchSafetyDocumentsController {
   /** Get expiring safety documents for branch user */
   @ApiOperation({ summary: 'Get Expiring' })
   @Get('expiring')
-  async getExpiring(@CurrentUser() user: ReqUser) {
-    const userId = user.id;
-    const branchIds = await this.branchAccess.getUserBranchIds(userId);
+  async getExpiring(
+    @CurrentUser() user: ReqUser,
+    @Query('branchId', new ParseUUIDPipe({ optional: true })) branchId?: string,
+  ) {
+    const branchIds = await this.ownBranchIds(user, branchId);
 
     if (!branchIds.length && user.userType !== 'MASTER')
       throw new ForbiddenException('No assigned branches');
     if (user.userType === 'MASTER') {
       // Master user: get all for client
-      return this.svc.getExpiringDocuments({ clientId: user.clientId! });
+      return this.svc.getExpiringDocuments({
+        clientId: user.clientId!,
+        branchIds: branchId ? [branchId] : undefined,
+      });
     }
 
     return this.svc.getExpiringDocuments({

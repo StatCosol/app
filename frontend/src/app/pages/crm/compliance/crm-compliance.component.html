@@ -68,6 +68,12 @@
     @if (!routeClientId) {
     <div class="flex flex-wrap gap-3 mb-6">
       <button type="button" class="inline-flex items-center gap-2 px-4 py-2 rounded-full text-sm font-medium border transition-colors"
+        [class.bg-brand-100]="docFilters.status==='AWAITING_REVIEW'" [class.border-brand-300]="docFilters.status==='AWAITING_REVIEW'"
+        [class.bg-white]="docFilters.status!=='AWAITING_REVIEW'" [class.border-gray-300]="docFilters.status!=='AWAITING_REVIEW'"
+        (click)="filterDocsByKpi('AWAITING_REVIEW')">
+        Awaiting review <span class="font-bold">{{ +(docKpis.uploaded || 0) + +(docKpis.pending_review || 0) }}</span>
+      </button>
+      <button type="button" class="inline-flex items-center gap-2 px-4 py-2 rounded-full text-sm font-medium border transition-colors"
         [class.bg-yellow-100]="docFilters.status==='UPLOADED'" [class.border-yellow-300]="docFilters.status==='UPLOADED'"
         [class.bg-white]="docFilters.status!=='UPLOADED'" [class.border-gray-300]="docFilters.status!=='UPLOADED'"
         (click)="filterDocsByKpi('UPLOADED')">
@@ -132,6 +138,7 @@
           <label class="block text-sm font-medium text-gray-700 mb-2" for="cc-status">Status</label>
           <select id="cc-status" name="status" class="w-full rounded-lg border-gray-300 focus:border-accent-500 focus:ring-accent-500" [(ngModel)]="docFilters.status">
             <option value="">All Status</option>
+            <option value="AWAITING_REVIEW">Awaiting review</option>
             <option>UPLOADED</option>
             <option>PENDING_REVIEW</option>
             <option>APPROVED</option>
@@ -172,7 +179,7 @@
 <div class="card">
       <h3 class="text-lg font-semibold text-gray-900 mb-4">
         Document Work Queue
-        <span class="text-sm font-normal text-gray-500 ml-2">({{ filteredDocs.length }} records)</span>
+        <span class="text-sm font-normal text-gray-500 ml-2">({{ filteredDocs.length }} records{{ docs.length >= 200 ? ', latest 200 loaded' : '' }})</span>
       </h3>
       <div class="overflow-x-auto max-h-[600px] overflow-y-auto">
         <table class="min-w-full divide-y divide-gray-200">
@@ -547,6 +554,7 @@
 
     <!-- MCD Grid -->
     @if (!mcdLoading) {
+<p class="mb-2 text-sm text-gray-600" role="status">{{ mcdTotal('submitted') }} submitted for review, {{ mcdTotal('rejected') }} rejected and waiting for re-upload ({{ mcdMonthKey }}).</p>
 <div class="overflow-auto border rounded">
       <table class="min-w-full text-sm">
         <thead class="bg-gray-50">
@@ -557,6 +565,7 @@
             <th class="p-2 text-left">Uploaded</th>
             <th class="p-2 text-left">Pending</th>
             <th class="p-2 text-left">Returned</th>
+            <th class="p-2 text-left">Rejected</th>
             <th class="p-2 text-left">Reviewed</th>
             <th class="p-2 text-left">%</th>
             <th class="p-2 text-left">Status</th>
@@ -573,6 +582,7 @@
             <td class="p-2">{{ row.uploaded ?? 0 }}</td>
             <td class="p-2">{{ row.pending ?? 0 }}</td>
             <td class="p-2">{{ row.returned ?? 0 }}</td>
+            <td class="p-2">{{ row.rejected ?? 0 }}</td>
             <td class="p-2">{{ row.reviewed ?? 0 }}</td>
             <td class="p-2">
               <div class="flex items-center gap-2">
@@ -617,7 +627,7 @@
           <!-- MCD Items Detail Row -->
           @if (expandedMcdBranchId === getBranchId(row)) {
 <tr>
-            <td colspan="10" class="p-0">
+            <td colspan="11" class="p-0">
               <div class="bg-brand-50 p-4">
                 @if (mcdItemsLoading) {
 <div class="text-sm text-gray-500">Loading MCD items...</div>
@@ -772,7 +782,7 @@
 }
           @if (!mcdRows.length) {
 <tr>
-            <td colspan="10" class="p-4 text-center text-gray-500">No MCD records found.</td>
+            <td colspan="11" class="p-4 text-center text-gray-500">No MCD records found.</td>
           </tr>
 }
         </tbody>
@@ -930,6 +940,7 @@
 
     <!-- Audit Closures Table -->
     @if (!auditClosuresLoading) {
+<p class="mb-2 text-sm text-gray-600" role="status">{{ openObservationTotal }} open observations. The Critical, Major and Minor columns count open ones.</p>
 <div class="overflow-auto border rounded">
       <table class="min-w-full text-sm">
         <thead class="bg-gray-50">

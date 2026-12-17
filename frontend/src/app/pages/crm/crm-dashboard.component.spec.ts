@@ -1,5 +1,6 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { HttpClientTestingModule } from '@angular/common/http/testing';
+import { Router } from '@angular/router';
 import { RouterTestingModule } from '@angular/router/testing';
 import { Subject, of, throwError } from 'rxjs';
 import { vi } from 'vitest';
@@ -127,5 +128,38 @@ describe('CrmDashboardComponent', () => {
     second.complete();
     expect(component.loading).toBe(false);
     expect(component.kpis.assignedClientsCount).toBe(9);
+  });
+
+  it('counts overdue renewals and amendments of every month, as their pages do', () => {
+    component.ngOnInit();
+    const queries = dueItemsSvc['list'].mock.calls.map(([q]) => q);
+    expect(queries.map((q) => q.category)).toEqual(['RENEWAL', 'AMENDMENT']);
+    for (const q of queries) expect(q.month).toBeUndefined();
+  });
+
+  it('shows how many of the due items are listed', () => {
+    dashboardSvc['getCrmDueCompliances'].mockReturnValue(
+      of({ items: [{ clientName: 'Alpha' }, { clientName: 'Beta' }], total: 240 }),
+    );
+    fixture.detectChanges();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Showing 2 of 240');
+  });
+
+  it('opens the page that holds the records each tile counts', () => {
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    fixture.detectChanges();
+    fixture.detectChanges();
+    const open = (label: string) => {
+      const tile = [...fixture.nativeElement.querySelectorAll('ui-kpi-tile')].find((e: any) =>
+        e.textContent.includes(label),
+      ) as HTMLElement;
+      (tile.firstElementChild as HTMLElement).click();
+      return navigate.mock.lastCall;
+    };
+    const tracker = (queryParams: object) => [['/crm/compliance-tracker'], { queryParams }];
+    expect(open('Contractor Reviews')).toEqual(tracker({ tab: 'DOCS', status: 'AWAITING_REVIEW' }));
+    expect(open('Reupload Required')).toEqual(tracker({ tab: 'MCD' }));
+    expect(open('Open Observations')).toEqual(tracker({ tab: 'AUDIT_CLOSURES' }));
   });
 });

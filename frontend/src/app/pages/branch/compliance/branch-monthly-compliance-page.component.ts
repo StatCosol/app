@@ -1,7 +1,8 @@
-import { Component, ChangeDetectionStrategy } from '@angular/core';
+import { ChangeDetectionStrategy, ChangeDetectorRef, Component, inject } from '@angular/core';
+import { Router } from '@angular/router';
 
 import { BranchMcdComponent } from '../branch-mcd/branch-mcd.component';
-import { BranchReuploadInboxComponent } from './branch-reupload-inbox.component';
+import { BranchReuploadInboxComponent, ReturnedDocument } from './branch-reupload-inbox.component';
 import { PageHeaderComponent } from '../../../shared/ui';
 
 @Component({
@@ -47,11 +48,16 @@ import { PageHeaderComponent } from '../../../shared/ui';
     @if (reuploadVisited) {
       <app-branch-reupload-inbox
         [embedMode]="true"
+        [active]="activeTab === 'reupload'"
+        (openReturned)="openReturned($event)"
         [hidden]="activeTab !== 'reupload'"></app-branch-reupload-inbox>
     }
   `,
 })
 export class BranchMonthlyCompliancePageComponent {
+  private readonly router = inject(Router);
+  private readonly cdr = inject(ChangeDetectorRef);
+
   activeTab: 'uploads' | 'reupload' = 'uploads';
   /** Set once the reupload tab is opened; never cleared, so the tab keeps its state. */
   reuploadVisited = false;
@@ -59,5 +65,14 @@ export class BranchMonthlyCompliancePageComponent {
   selectTab(tab: 'uploads' | 'reupload'): void {
     this.activeTab = tab;
     if (tab === 'reupload') this.reuploadVisited = true;
+  }
+
+  /** The uploads tab reads its branch, month and item from the address when it opens. */
+  async openReturned(doc: ReturnedDocument): Promise<void> {
+    await this.router.navigate([], {
+      queryParams: { branchId: doc.branchId, month: doc.month, code: doc.returnCode },
+    });
+    this.selectTab('uploads');
+    this.cdr.markForCheck();
   }
 }

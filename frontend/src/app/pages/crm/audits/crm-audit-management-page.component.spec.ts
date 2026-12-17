@@ -11,6 +11,8 @@ describe('CRM report holds', () => {
   const sampleAudit = { id: 'sample-audit', auditCode: 'QA-2026-09', status: 'IN_PROGRESS', client: { clientName: 'QA Sample Manufacturing' } } as any;
   function setup() {
     const api = {
+      crmGetAudit: vi.fn(() => of(sampleAudit)),
+      crmAllAudits: vi.fn(() => of({ data: [{ ...sampleAudit, status: 'SUBMITTED', dueDate: '2020-01-05', publishedReportAvailable: true }] })),
       crmApproveReport: vi.fn(() => of({})),
       crmPublishReport: vi.fn(() => of({})),
       crmSendBackReport: vi.fn(() => of({})),
@@ -21,7 +23,7 @@ describe('CRM report holds', () => {
     };
     const toast = { success: vi.fn(), error: vi.fn() };
     const dialog = { prompt: vi.fn(async (_title: string, _message: string, _options: any) => ({confirmed:true,value:'  Evidence reviewed  '})) };
-    const component = new CrmAuditManagementPageComponent(api as any, {} as any, {} as any, {} as any, toast as any, dialog as any, {} as any, { markForCheck: vi.fn() } as any);
+    const component = new CrmAuditManagementPageComponent(api as any, {} as any, { getAuditClosures: () => of({ data: [] }) } as any, {} as any, toast as any, dialog as any, {} as any, { markForCheck: vi.fn() } as any);
     component.selectedAudit = sampleAudit;
     component.latestReportStatus = { status: 'SUBMITTED', held: true, holdRemarks: 'Awaiting evidence' };
     return { component, api, toast, dialog };
@@ -33,6 +35,16 @@ describe('CRM report holds', () => {
     component.filteredAudits = [['CLOSED', -5], ['COMPLETED', -5], ['IN_PROGRESS', 0], ['IN_PROGRESS', -1]]
       .map(([status, offset]) => ({ status, dueDate: day(offset as number) })) as any;
     expect([component.completedCount, component.overdueCount, component.completionPct]).toEqual([2, 1, 50]);
+  });
+
+  it('counts an audit whose report the client has as completed, not overdue', () => {
+    const { component } = setup();
+    component.filteredAudits = [
+      { status: 'SUBMITTED', dueDate: '2026-01-05', publishedReportAvailable: true },
+      { status: 'SUBMITTED', dueDate: '2026-01-05', publishedReportAvailable: false },
+      { status: 'CORRECTION_PENDING', dueDate: '2026-01-05', publishedReportAvailable: true },
+    ] as any;
+    expect([component.completedCount, component.overdueCount]).toEqual([1, 2]);
   });
 
   it('blocks approve and publish when server status is held', () => {
@@ -49,6 +61,10 @@ describe('CRM report holds', () => {
     await (action==='approve'?component.approveReport():component.publishReport());
     expect(action==='approve'?api.crmApproveReport:api.crmPublishReport).toHaveBeenCalledWith('sample-audit','Evidence reviewed','2077-01-05T10:00:00.123Z');
     expect(component.latestReportStatus?.reviewHistory).toEqual([saved]);
+    if (action === 'publish') {
+      expect(api.crmAllAudits).toHaveBeenCalled();
+      expect([component.completedCount, component.overdueCount]).toEqual([1, 0]);
+    } else expect(api.crmAllAudits).not.toHaveBeenCalled();
   });
   it('warns before and after publishing an internal version, which the client never receives', async () => {
     const {component,api,toast,dialog}=setup();

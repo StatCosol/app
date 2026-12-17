@@ -1,4 +1,7 @@
-import { actualAuditSql } from '../../common/actual-records';
+import {
+  actualAuditObservationSql,
+  actualAuditSql,
+} from '../../common/actual-records';
 /**
  * CRM Dashboard SQL Queries
  * Raw SQL with USER SCOPING enforced via crm_clients CTE
@@ -6,6 +9,12 @@ import { actualAuditSql } from '../../common/actual-records';
  * Uses positional parameters ($1, $2, etc.) for PostgreSQL
  * All operational dates use IST ((NOW() AT TIME ZONE 'Asia/Kolkata')::date).
  */
+
+/** Open as everywhere else in audits, and as the Audit Closures list counts it. */
+const OPEN_OBSERVATION = `${actualAuditSql('a')}
+    AND ${actualAuditObservationSql('o')}
+    AND a.status <> 'CANCELLED'
+    AND o.status NOT IN ('RESOLVED','CLOSED')`;
 
 const IST_TODAY_CTE = `ist AS (
   SELECT (NOW() AT TIME ZONE 'Asia/Kolkata')::date AS today
@@ -70,8 +79,7 @@ obs_agg AS (
   FROM audit_observations o
   JOIN audits a ON a.id = o.audit_id
   JOIN crm_clients cc ON cc.client_id = a.client_id
-  WHERE ${actualAuditSql('a')}
-    AND o.status <> 'CLOSED'
+  WHERE ${OPEN_OBSERVATION}
 ),
 -- Reupload request backlog (client vs branch breakdown)
 reupload_agg AS (
@@ -273,8 +281,7 @@ obs_per_client AS (
   FROM audit_observations o
   JOIN audits a ON a.id = o.audit_id
   JOIN crm_clients cc ON cc.client_id = a.client_id
-  WHERE ${actualAuditSql('a')}
-    AND o.status <> 'CLOSED'
+  WHERE ${OPEN_OBSERVATION}
   GROUP BY a.client_id
 )
 SELECT
@@ -363,7 +370,7 @@ due_in_period AS (
     COUNT(*) FILTER (
       WHERE ct.status NOT IN ('APPROVED', 'NOT_APPLICABLE')
         AND ct.due_date >= ist.today
-        AND ct.due_date < (ist.today + (COALESCE($5::int, 30) || ' days')::interval)
+        AND ct.due_date <= (ist.today + (COALESCE($5::int, 30) || ' days')::interval)
     ) AS due_soon_cnt
   FROM compliance_tasks ct
   CROSS JOIN ist
@@ -449,16 +456,17 @@ SELECT
   base.risk,
   base.due_date,
   GREATEST(base.days_overdue, 0) AS days_overdue,
-  base.status
+  base.status,
+  COUNT(*) OVER()::int AS total_count
 FROM base
 JOIN clients c ON c.id = base.client_id
 WHERE base.status NOT IN ('APPROVED', 'NOT_APPLICABLE')
   AND (
     ($6::text = 'OVERDUE' AND base.due_date < base.ist_today)
-    OR ($6::text = 'DUE_SOON' AND base.due_date >= base.ist_today AND base.due_date < (base.ist_today + (COALESCE($7::int, 30) || ' days')::interval))
+    OR ($6::text = 'DUE_SOON' AND base.due_date >= base.ist_today AND base.due_date <= (base.ist_today + (COALESCE($7::int, 30) || ' days')::interval))
     OR ($6::text = 'THIS_MONTH' AND date_trunc('month', base.due_date) = date_trunc('month', base.ist_today))
   )
-ORDER BY base.due_date ASC
+ORDER BY base.due_date ASC, base.schedule_id ASC
 LIMIT $8 OFFSET $9;
 `;
 

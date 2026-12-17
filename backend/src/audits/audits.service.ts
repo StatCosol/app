@@ -299,7 +299,9 @@ export class AuditsService implements OnModuleInit {
 
     // Item #11: carry forward contractor docs from the most recent prior
     // audit for this client/branch (best-effort; never fails creation).
-    this.carryForwardContractorDocuments(saved).catch((e) =>
+    // Finished before answering: the next audit scheduled copies from this
+    // one, and would otherwise find it still empty.
+    await this.carryForwardContractorDocuments(saved).catch((e) =>
       this.logger.warn(
         `carry-forward failed for audit ${saved.id}: ${e?.message || e}`,
       ),
