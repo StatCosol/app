@@ -14,6 +14,8 @@ describe('Audit report closure and holds', () => {
       id: 'report',
       status: 'SUBMITTED',
       held_at: null as Date | null,
+      updated_at: new Date('2077-01-05T10:00:00.123Z'),
+      revision: '2077-01-05 10:00:00.123456+00',
       hold_remarks: null as string | null,
       executive_summary: 'A sufficiently detailed audit summary.',
       scope: 'The audited site and period.',
@@ -24,6 +26,7 @@ describe('Audit report closure and holds', () => {
     };
     const query = jest.fn(async (sql: string) => {
       if (sql.includes('information_schema')) return [];
+      if (sql.startsWith('SELECT 1 FROM audit_entry_sessions')) return [];
       if (sql.includes('FROM audit_observations')) return [];
       if (sql.startsWith('SELECT id, status, assigned_auditor_id FROM audits'))
         return [{ ...audit, assigned_auditor_id: audit.assignedAuditorId }];
@@ -139,6 +142,48 @@ describe('Audit report closure and holds', () => {
     ).rejects.toThrow('Report changed');
   });
 
+  describe.each([
+    ['approveReportForCrm', 'SUBMITTED'],
+    ['publishReportForCrm', 'APPROVED'],
+    ['sendBackReportForCrm', 'SUBMITTED'],
+  ] as const)('%s decides only on the report that was read', (method, from) => {
+    const decide = (t: ReturnType<typeof setup>, seen?: string) => {
+      t.report.status = from;
+      return t.service[method](crm, 'audit', 'Reviewed', seen);
+    };
+    const wrote = (t: ReturnType<typeof setup>) =>
+      t.query.mock.calls.some(([sql]) => sql.startsWith('WITH '));
+
+    it('refuses a report the auditor changed and submitted again', async () => {
+      const t = setup();
+      await expect(decide(t, '2077-01-05T09:00:00.000Z')).rejects.toMatchObject(
+        {
+          status: 409,
+          message: expect.stringContaining('Read the new version'),
+        },
+      );
+      expect(wrote(t)).toBe(false);
+    });
+
+    it('refuses a value that is not a date', async () => {
+      const t = setup();
+      await expect(decide(t, 'yesterday-ish')).rejects.toThrow('Reload');
+      expect(wrote(t)).toBe(false);
+    });
+
+    it.each(['2077-01-05T10:00:00.123Z', undefined])(
+      'accepts the version that was read, and older pages that send none (%s)',
+      async (seen) => {
+        const t = setup();
+        // Archiving the published PDF needs more than this fake database.
+        await decide(t, seen).catch((error) => {
+          if (method !== 'publishReportForCrm') throw error;
+        });
+        expect(wrote(t)).toBe(true);
+      },
+    );
+  });
+
   it('clears all hold fields on release and send-back', async () => {
     const t = setup();
     await t.service.releaseReportHoldForCrm(crm, 'audit');
@@ -153,7 +198,7 @@ describe('Audit report closure and holds', () => {
       expect.stringContaining(
         'held_at = NULL, held_by_user_id = NULL, hold_remarks = NULL',
       ),
-      ['report', 'audit', 'crm', 'Evidence incomplete'],
+      ['report', 'audit', 'crm', 'Evidence incomplete', t.report.revision],
     );
   });
 
@@ -193,6 +238,7 @@ describe('Audit report closure and holds', () => {
     t.report.status = 'DRAFT';
     t.query.mockImplementation(async (sql) => {
       if (sql.includes('information_schema')) return [];
+      if (sql.startsWith('SELECT 1 FROM audit_entry_sessions')) return [];
       if (sql.includes('FROM audit_observations')) return [];
       if (sql.startsWith('SELECT id, status, assigned_auditor_id FROM audits'))
         return [
@@ -209,6 +255,23 @@ describe('Audit report closure and holds', () => {
       false,
     );
     expect(t.report.status).toBe('DRAFT');
+  });
+
+  it('asks for the checklist first instead of failing in the database', async () => {
+    const t = setup();
+    t.report.status = 'DRAFT';
+    const original = t.query.getMockImplementation()!;
+    t.query.mockImplementation(async (sql) => {
+      if (sql.includes('FROM audit_checklist_items')) return [];
+      if (sql.includes('FROM audit_entry_sessions')) return [{}] as any;
+      return original(sql);
+    });
+    await expect(
+      t.service.finalizeReportForAuditor(auditor, 'audit'),
+    ).rejects.toThrow('Submit the audit checklist first');
+    expect(
+      t.query.mock.calls.some(([sql]) => sql.startsWith('WITH changed')),
+    ).toBe(false);
   });
 
   it('locks the audit then report and rechecks finalization state in one transaction', async () => {

@@ -34,7 +34,7 @@ async function main() {
  assert.equal(Number((await db.query('SELECT count(*) FROM notification_email_events'))[0].count),130);
  const shared=await svc.enqueue({...make('shared'),cc:'finance@example.invalid',bcc:'CRM@example.invalid'},before);
  await db.query(`CREATE TABLE clients(id uuid PRIMARY KEY,client_name text,is_deleted boolean DEFAULT false);
- CREATE TABLE client_branches(id uuid PRIMARY KEY,branchname text);
+ CREATE TABLE client_branches(id uuid PRIMARY KEY,branchname text,isactive boolean DEFAULT true,deletedat timestamptz);
  CREATE TABLE compliance_tasks(id serial PRIMARY KEY,client_id uuid,branch_id uuid,assigned_by_user_id uuid,assigned_to_user_id uuid,title text,due_date date,period_label text,status text,updated_at timestamptz);
  INSERT INTO clients VALUES('00000000-0000-0000-0000-000000000001','Synthetic client',false),('00000000-0000-0000-0000-000000000002','Deleted fixture',true);
  INSERT INTO compliance_tasks(client_id,assigned_by_user_id,assigned_to_user_id,title,due_date,status)

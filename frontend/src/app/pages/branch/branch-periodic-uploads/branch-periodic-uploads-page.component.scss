@@ -254,10 +254,12 @@
   font-size: 0.85rem;
   font-weight: 700;
   color: #0f172a;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   min-width: 0;
+}
+
+.row-main ui-status-badge {
+  flex-shrink: 0;
 }
 
 .row-sub {
@@ -267,9 +269,7 @@
   font-size: 0.72rem;
   color: #5b6472;
   margin-top: 0.2rem;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  flex-wrap: wrap;
 }
 
 .row-code {

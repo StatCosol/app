@@ -53,6 +53,9 @@ textarea.field { height: auto; resize: vertical; }
   display: grid; gap: 0.85rem;
   grid-template-columns: minmax(0, 60%) minmax(300px, 40%);
 }
+@media (max-width: 900px) {
+  .workspace { grid-template-columns: minmax(0, 1fr); }
+}
 .list-panel, .detail-panel {
   border: 1px solid #e2e8f0; background: #fff;
   border-radius: 0.75rem; overflow: hidden;

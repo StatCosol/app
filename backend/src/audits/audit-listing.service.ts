@@ -5,6 +5,11 @@ import {
   actualAuditSql,
   isTestAudit,
 } from '../common/actual-records';
+import {
+  CLIENT_AUDIT_FINISHED,
+  CLIENT_AUDIT_SCORE,
+  ISSUED_REPORT_JOIN,
+} from './client-audit-progress';
 import { contractorScopeReadiness } from './contractor-audit-scope';
 import {
   BadRequestException,
@@ -28,6 +33,32 @@ export interface BranchAuditKpiItem {
   low: number;
   open: number;
   closed: number;
+}
+
+/**
+ * What a client or branch login may read about an audit. Names only: the joined
+ * records also carry the auditor's phone, email and account fields. The score and
+ * final remark reach the client in the published report, not while the audit is
+ * still being reviewed.
+ */
+/**
+ * What the client, a branch and a contractor read of an audit. Notes are left out: the
+ * auditor writes status notes there (a closing note too), not only the CRM.
+ */
+export function clientAuditRow(audit: AuditEntity) {
+  const { score, finalRemark, client, notes, ...a } = audit;
+  return {
+    ...a,
+    branch: a.branch && { id: a.branch.id, branchName: a.branch.branchName },
+    contractorUser: a.contractorUser && {
+      id: a.contractorUser.id,
+      name: a.contractorUser.name,
+    },
+    assignedAuditor: a.assignedAuditor && {
+      id: a.assignedAuditor.id,
+      name: a.assignedAuditor.name,
+    },
+  };
 }
 
 @Injectable()
@@ -135,7 +166,10 @@ export class AuditListingService {
 
     const reports = rows.length
       ? await this.dataSource.query(
-          `SELECT DISTINCT ON (audit_id) audit_id, status, held_at FROM audit_reports
+          `SELECT DISTINCT ON (audit_id) audit_id, status, held_at,
+         bool_or(status = 'PUBLISHED' AND held_at IS NULL AND report_type = 'CLIENT')
+           OVER (PARTITION BY audit_id) AS issued
+       FROM audit_reports
        WHERE audit_id = ANY($1::uuid[]) ORDER BY audit_id, updated_at DESC, created_at DESC`,
           [rows.map((a) => a.id)],
         )
@@ -148,6 +182,7 @@ export class AuditListingService {
           ...a,
           reportStatus: r?.status || null,
           reportHeld: !!r?.held_at,
+          publishedReportAvailable: !!r?.issued,
         };
       }),
       page,
@@ -332,7 +367,9 @@ export class AuditListingService {
         key: 'auditor_assigned',
         label: 'Auditor assigned',
         ok: !!audit.assignedAuditorId,
-        hint: audit.assignedAuditorId || 'Assignment required',
+        hint: audit.assignedAuditorId
+          ? audit.assignedAuditor?.name || 'Assigned'
+          : 'Assignment required',
       },
       {
         key: 'schedule_locked',
@@ -503,9 +540,8 @@ export class AuditListingService {
     if (q.status) {
       qb.andWhere('a.status = :st', { st: q.status });
     } else {
-      qb.andWhere(
-        "a.status IN ('PLANNED','IN_PROGRESS','CORRECTION_PENDING','REVERIFICATION_PENDING')",
-      );
+      // Finished audits stay in the list, after the ones still being worked on.
+      qb.andWhere("a.status <> 'CANCELLED'");
     }
 
     if (q.year) {
@@ -532,7 +568,44 @@ export class AuditListingService {
       .take(pageSize)
       .getManyAndCount();
 
-    return { data: rows, page, pageSize, total };
+    return {
+      data: await this.withIssuedResults(rows),
+      page,
+      pageSize,
+      total,
+    };
+  }
+
+  /**
+   * A contractor reads the score a client would: the one issued with the report. The
+   * auditor's final remark is shown once the latest version of the report is published.
+   */
+  private async withIssuedResults(audits: AuditEntity[]) {
+    if (!audits.length) return [];
+    const issued: {
+      id: string;
+      score: string | null;
+      published: boolean;
+      issued: boolean;
+    }[] = await this.dataSource.query(
+      `SELECT a.id, ${CLIENT_AUDIT_SCORE} AS score,
+              (${CLIENT_AUDIT_FINISHED} AND issued.id IS NOT NULL) AS issued,
+              (${CLIENT_AUDIT_FINISHED} AND issued.id IS NOT NULL AND NOT EXISTS (
+                SELECT 1 FROM audit_reports r
+                WHERE r.audit_id = a.id AND r.status <> 'PUBLISHED'
+              )) AS published
+       FROM audits a ${ISSUED_REPORT_JOIN}
+       WHERE a.id = ANY($1::uuid[])`,
+      [audits.map((a) => a.id)],
+    );
+    const byId = new Map(issued.map((r) => [r.id, r]));
+    return audits.map(({ notes, ...a }) => ({
+      ...a,
+      // Issued, so an empty score means the report has none.
+      reportIssued: !!byId.get(a.id)?.issued,
+      score: byId.get(a.id)?.score ?? null,
+      finalRemark: byId.get(a.id)?.published ? a.finalRemark : null,
+    }));
   }
 
   async getForAuditor(user: ReqUser, id: string) {
@@ -596,21 +669,7 @@ export class AuditListingService {
       .addOrderBy('a.createdAt', 'DESC')
       .addOrderBy('a.id', 'DESC');
 
-    // Names only: the joined records also carry the auditor's phone, email and
-    // account fields. The score and final remark reach the client in the
-    // published report, not while the audit is still being reviewed.
-    return (await qb.getMany()).map(({ score, finalRemark, ...a }) => ({
-      ...a,
-      branch: a.branch && { id: a.branch.id, branchName: a.branch.branchName },
-      contractorUser: a.contractorUser && {
-        id: a.contractorUser.id,
-        name: a.contractorUser.name,
-      },
-      assignedAuditor: a.assignedAuditor && {
-        id: a.assignedAuditor.id,
-        name: a.assignedAuditor.name,
-      },
-    }));
+    return (await qb.getMany()).map(clientAuditRow);
   }
 
   async getSummaryForClient(user: ReqUser) {

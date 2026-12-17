@@ -262,9 +262,14 @@ export class CrmAuditsController {
   approveReport(
     @CurrentUser() user: ReqUser,
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() body: { remarks?: string },
+    @Body() body: { remarks?: string; seenUpdatedAt?: string },
   ) {
-    return this.svc.approveReportForCrm(user, id, body?.remarks);
+    return this.svc.approveReportForCrm(
+      user,
+      id,
+      body?.remarks,
+      body?.seenUpdatedAt,
+    );
   }
 
   @ApiOperation({ summary: 'Publish approved report (CRM)' })
@@ -272,9 +277,14 @@ export class CrmAuditsController {
   publishReport(
     @CurrentUser() user: ReqUser,
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() body: { remarks?: string },
+    @Body() body: { remarks?: string; seenUpdatedAt?: string },
   ) {
-    return this.svc.publishReportForCrm(user, id, body?.remarks);
+    return this.svc.publishReportForCrm(
+      user,
+      id,
+      body?.remarks,
+      body?.seenUpdatedAt,
+    );
   }
 
   @ApiOperation({ summary: 'Send report back to draft (CRM)' })
@@ -282,9 +292,14 @@ export class CrmAuditsController {
   sendBackReport(
     @CurrentUser() user: ReqUser,
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() body: { remarks: string },
+    @Body() body: { remarks: string; seenUpdatedAt?: string },
   ) {
-    return this.svc.sendBackReportForCrm(user, id, body?.remarks);
+    return this.svc.sendBackReportForCrm(
+      user,
+      id,
+      body?.remarks,
+      body?.seenUpdatedAt,
+    );
   }
 
   @ApiOperation({ summary: 'Hold report in review queue (CRM)' })

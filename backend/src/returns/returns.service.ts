@@ -2,6 +2,7 @@ import { isUUID } from 'class-validator';
 import { operationalDate } from '../common/operational-date';
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   Logger,
@@ -172,8 +173,14 @@ export class ReturnsService {
   };
 
   private validateTransition(current: ReturnStatus, next: ReturnStatus): void {
-    if (current === next) {
+    const decided: ReturnStatus[] = ['APPROVED', 'REJECTED'];
+    if (current === next && !decided.includes(current)) {
       throw new BadRequestException(`Filing is already ${current}`);
+    }
+    if (decided.includes(current) && decided.includes(next)) {
+      throw new ConflictException(
+        `This filing was already ${current.toLowerCase()}. Reload it before deciding again.`,
+      );
     }
     if (!this.allowedTransitions[current]?.includes(next)) {
       throw new BadRequestException(
@@ -196,6 +203,30 @@ export class ReturnsService {
     private readonly auditLogs: AuditLogsService,
     private readonly notifCenter: ComplianceNotificationCenterService,
   ) {}
+
+  /**
+   * Save a filing only if nobody changed it since it was read: a save writes
+   * the whole record back, so the later of two people acting together would
+   * otherwise undo the first one's decision, proof or note.
+   */
+  private async saveAsRead(
+    rec: ComplianceReturnEntity,
+    wasDeleted = false,
+  ): Promise<ComplianceReturnEntity> {
+    return this.returnsRepo.manager.transaction(async (manager) => {
+      const repo = manager.getRepository(ComplianceReturnEntity);
+      const now = await repo.findOne({
+        where: { id: rec.id, isDeleted: wasDeleted },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!now || now.updatedAt?.getTime() !== rec.updatedAt?.getTime()) {
+        throw new ConflictException(
+          'Someone else changed this filing at the same time. Reload it and check its status before trying again.',
+        );
+      }
+      return repo.save(rec);
+    });
+  }
 
   private normalizeStateCode(value: string | null | undefined): string | null {
     const normalized = String(value || '')
@@ -619,7 +650,22 @@ export class ReturnsService {
       rec.actingOnBehalf = false;
     }
 
-    const saved = await this.returnsRepo.save(rec);
+    let saved: ComplianceReturnEntity;
+    try {
+      saved = await this.saveAsRead(rec);
+    } catch (error) {
+      // The filing was not saved, so nothing points at the stored file.
+      fs.rmSync(
+        path.join(
+          process.cwd(),
+          'uploads',
+          'returns',
+          path.basename(storedPath),
+        ),
+        { force: true },
+      );
+      throw error;
+    }
 
     this.auditLogs
       .log({
@@ -671,7 +717,7 @@ export class ReturnsService {
     rec.filedByUserId = user.userId;
     rec.filedDate = rec.filedDate ?? this.today();
 
-    const saved = await this.returnsRepo.save(rec);
+    const saved = await this.saveAsRead(rec);
     await this.handFilingTask(saved.id, 'CRM');
     return saved;
   }
@@ -816,14 +862,26 @@ export class ReturnsService {
     }
 
     const oldStatus = rec.status;
+    const remarks =
+      (typeof dto.reason === 'string' ? dto.reason : '')
+        .trim()
+        .substring(0, 5000) || null;
     rec.status = dto.status;
+    rec.statusChangeReason = remarks;
+    // The branch reads the CRM's latest note beside the filing it must correct;
+    // a rejection without a reason must not leave an older reason showing.
+    if (dto.status === 'REJECTED') {
+      rec.crmLastNote =
+        remarks ?? 'Rejected without a reason. Ask your CRM what to correct.';
+      rec.crmLastNoteAt = new Date();
+    }
     if (dto.status === 'SUBMITTED' || dto.status === 'APPROVED') {
       rec.filedDate = rec.filedDate ?? this.today();
     }
     if (dto.status === 'NOT_APPLICABLE') {
       rec.filedDate = null;
     }
-    const saved = await this.returnsRepo.save(rec);
+    const saved = await this.saveAsRead(rec);
 
     if (dto.status === 'SUBMITTED') {
       await this.handFilingTask(saved.id, 'CRM');
@@ -847,6 +905,7 @@ export class ReturnsService {
         performedRole: 'CRM',
         beforeJson: { status: oldStatus },
         afterJson: { status: saved.status, filedDate: saved.filedDate },
+        reason: remarks,
       })
       .catch((e) =>
         this.logger.warn('Audit-log (status update) failed', e?.message),
@@ -861,6 +920,7 @@ export class ReturnsService {
           decision: dto.status,
           actorUserId: user.userId ?? user.id,
           actorRole: 'CRM',
+          remarks,
         })
         .catch((e) =>
           this.logger.warn('Audit-log (approval) failed', e?.message),
@@ -902,7 +962,7 @@ export class ReturnsService {
       rec.crmLastNoteAt = new Date();
     }
 
-    const saved = await this.returnsRepo.save(rec);
+    const saved = await this.saveAsRead(rec);
     if (returned) await this.handFilingTask(saved.id, 'BRANCH');
 
     const actionMap: Record<string, string> = {
@@ -935,7 +995,7 @@ export class ReturnsService {
     rec.deletedBy = user.userId;
     rec.deleteReason = reason ?? null;
 
-    const saved = await this.returnsRepo.save(rec);
+    const saved = await this.saveAsRead(rec);
 
     this.auditLogs
       .log({
@@ -978,7 +1038,7 @@ export class ReturnsService {
     if (dto.status === 'APPROVED') {
       rec.filedDate = rec.filedDate ?? this.today();
     }
-    const saved = await this.returnsRepo.save(rec);
+    const saved = await this.saveAsRead(rec);
 
     if (dto.status === 'APPROVED' || dto.status === 'NOT_APPLICABLE') {
       this.autoCloseFilingTask(saved.id).catch((e) =>
@@ -1004,7 +1064,7 @@ export class ReturnsService {
     rec.deletedBy = deletedBy ?? null;
     rec.deleteReason = reason ?? rec.deleteReason ?? null;
 
-    return this.returnsRepo.save(rec);
+    return this.saveAsRead(rec);
   }
 
   async restoreAsAdmin(id: string) {
@@ -1018,7 +1078,7 @@ export class ReturnsService {
     rec.deletedBy = null;
     rec.deleteReason = null;
 
-    return this.returnsRepo.save(rec);
+    return this.saveAsRead(rec, true);
   }
 
   // --------- Helpers ---------
@@ -1271,7 +1331,7 @@ export class ReturnsService {
     user: ReqUser,
     taskIds: string[],
     status: ReturnStatus,
-    _remarks?: string,
+    remarks?: string,
   ) {
     const results: { taskId: string; ok: boolean; error?: string }[] = [];
 
@@ -1279,7 +1339,8 @@ export class ReturnsService {
       try {
         await this.updateStatusAsCrm(user, taskId, {
           status,
-        } as UpdateReturnStatusDto);
+          reason: remarks,
+        });
         results.push({ taskId, ok: true });
       } catch (error: unknown) {
         results.push({
@@ -1302,7 +1363,7 @@ export class ReturnsService {
         this.validateTransition(rec.status, 'SUBMITTED' as ReturnStatus);
         rec.status = 'SUBMITTED' as ReturnStatus;
         rec.filedDate = filedOn || this.today();
-        const saved = await this.returnsRepo.save(rec);
+        const saved = await this.saveAsRead(rec);
         await this.handFilingTask(saved.id, 'CRM');
         this.auditLogs
           .log({
@@ -1360,6 +1421,11 @@ export class ReturnsService {
       try {
         const rec = await this.assertCrmAssigned(user, taskId);
 
+        rec.crmLastReminderAt = new Date();
+        // Only a reminder that is saved reaches the branch: one that loses to
+        // an approval must not tell them to complete an approved filing.
+        await this.saveAsRead(rec);
+
         await this.notifCenter.createNotification({
           clientId: rec.clientId,
           branchId: rec.branchId ?? undefined,
@@ -1371,9 +1437,6 @@ export class ReturnsService {
           entityId: rec.id,
           entityType: 'COMPLIANCE_RETURN',
         });
-
-        rec.crmLastReminderAt = new Date();
-        await this.returnsRepo.save(rec);
 
         this.auditLogs
           .log({
