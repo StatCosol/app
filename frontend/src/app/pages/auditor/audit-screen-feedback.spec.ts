@@ -4,7 +4,6 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { AuditorAuditService } from '../../core/auditor-audit.service';
 import { errorInterceptor } from '../../core/interceptors/error.interceptor';
 import { AuditFieldworkComponent } from '../../shared/audit-fieldwork/audit-fieldwork.component';
 import { HeatmapComponent } from '../../shared/risk/heatmap.component';
