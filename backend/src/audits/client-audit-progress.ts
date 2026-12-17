@@ -50,7 +50,7 @@ export function publishedObservationSql(o = 'ao', a = 'a'): string {
   return `COALESCE((
     SELECT CASE
              WHEN ${a}.preliminary_published_at >
-                  COALESCE(p.archived_at, (r.published_date + 1)::timestamptz)
+                  COALESCE(p.archived_at, (r.published_date + 1)::timestamp AT TIME ZONE 'Asia/Kolkata')
               AND EXISTS (
                 SELECT 1 FROM audit_reports rev
                  WHERE rev.audit_id = r.audit_id AND rev.report_type = 'CLIENT'

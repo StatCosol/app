@@ -46,6 +46,9 @@ describe('observations stay hidden from client logins until findings are publish
     );
     expect(later).toBeGreaterThan(-1);
     expect(sql).toContain(
+      "(r.published_date + 1)::timestamp AT TIME ZONE 'Asia/Kolkata'",
+    );
+    expect(sql).toContain(
       'LEFT JOIN audit_report_publications p ON p.report_id = r.id',
     );
     // the later-publication rule is checked before the issued selection

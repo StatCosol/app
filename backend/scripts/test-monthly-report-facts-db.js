@@ -139,6 +139,17 @@ async function main() {
     await db.query(`UPDATE audits SET preliminary_published_at = '2026-11-21T10:00:00+05:30' WHERE id = $1`, [audDraft]);
     const published = await computeClientFacts(q, { id: A, name: 'Alpha Ltd' }, '2026-11');
     assert.deepEqual(published.openCorrections, { total: 3, critical: 2, high: 1 });
+    // The legacy issue date is an Indian calendar day even on a UTC server.
+    await db.query("SET TIME ZONE 'UTC'");
+    await db.query(`INSERT INTO audit_reports (audit_id,status,version_no,published_date,selected_observation_ids)
+      VALUES ($1,'PUBLISHED',1,'2026-11-20','["excluded"]'),($1,'DRAFT',2,NULL,NULL)`, [audDraft]);
+    for (const [when, total] of [['2026-11-20T23:59:00+05:30', 2], ['2026-11-21T00:01:00+05:30', 3]]) {
+      await db.query('UPDATE audits SET preliminary_published_at = $2 WHERE id = $1', [audDraft, when]);
+      const facts = await computeClientFacts(q, { id: A, name: 'Alpha Ltd' }, '2026-11');
+      assert.equal(facts.openCorrections.total, total, when);
+    }
+    await db.query('RESET TIME ZONE');
+    await db.query('DELETE FROM audit_reports WHERE audit_id = $1', [audDraft]);
     await db.query(`UPDATE audits SET preliminary_published_at = NULL WHERE id = $1`, [audDraft]);
 
     /* ---- client B ---- */
