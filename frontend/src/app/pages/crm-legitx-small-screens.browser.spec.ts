@@ -97,3 +97,19 @@ describe('CRM dashboard status charts', () => {
     }
   });
 });
+
+describe('CRM renewals tabs', () => {
+  // At 375 the page content is about 320px wide once the portal and page padding are taken off.
+  it.each([320, 1300])('fit a content area %spx wide', async (width) => {
+    await page.viewport(1366, 800);
+    const { root } = await mountPage(CrmRenewalsComponent, () => {});
+    root.style.cssText = `display: block; width: ${width}px`;
+    await settle();
+    const edge = root.getBoundingClientRect().right;
+    const strip = root.querySelector('.tab-strip')!;
+    const tabs = [...strip.querySelectorAll('button')];
+    expect(tabs.length).toBe(4);
+    for (const tab of tabs) expect(tab.getBoundingClientRect().right).toBeLessThanOrEqual(edge);
+    expect(strip.getBoundingClientRect().right).toBeLessThanOrEqual(edge);
+  });
+});
