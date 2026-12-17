@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap } from '@angular/router';
 import { Subject, of } from 'rxjs';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BranchSafetyApiService } from '../../../core/api/branch-safety-api.service';
 import { SafetyDocumentsApi } from '../../../core/api/safety-documents.api';
 import { AuthService } from '../../../core/auth.service';
@@ -55,7 +55,13 @@ describe('Branch safety requirements', () => {
     const filed = () => Object.fromEntries(c.requirements.filter((r) => r.latestDocument).map((r) => [r.docMasterId, r.latestDocument!.id]));
     return { c, api, getRequiredDocs, filed };
   };
-  beforeEach(() => TestBed.resetTestingModule());
+  beforeEach(() => {
+    TestBed.resetTestingModule();
+    // The fixtures' documents are dated January 2081.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2081-01-20T06:00:00Z'));
+  });
+  afterEach(() => vi.useRealTimers());
 
   it('marks only the requirement a document was uploaded for', () => {
     const { c, filed } = setup([doc('chem', { masterDocumentId: 10, documentName: 'Chemical Storage Inspection Checklist' })]);
@@ -136,5 +142,28 @@ describe('Branch safety requirements', () => {
     c.selectedFile = new File(['x'], 'b.pdf');
     c.uploadForSelectedRequirement();
     expect(api.uploadDocument.mock.lastCall![0].get('branchId')).toBe('b');
+  });
+
+  it('counts a periodic requirement as uploaded only for a document of the current period (India time)', () => {
+    vi.setSystemTime(new Date('2081-03-31T20:00:00Z')); // 1 April 2081 in India
+    const annual = { category: 'Statutory Safety Certificates', frequency: 'ANNUAL' };
+    const quarterly = { category: 'Emergency', frequency: 'QUARTERLY' };
+    const { c } = setup([
+      doc('march', { masterDocumentId: 10, periodYear: 2081, periodMonth: 3 }),
+      doc('april', { masterDocumentId: 8, periodYear: 2081, periodMonth: 4, createdAt: '2081-03-31T19:00:00Z' }),
+      doc('late-night', { masterDocumentId: 94, createdAt: '2081-03-31T19:00:00Z' }),
+      doc('q1', { masterDocumentId: 43, periodYear: 2081, periodQuarter: 1, ...quarterly }),
+      doc('this-year', { masterDocumentId: 57, periodYear: 2081, ...annual }),
+      doc('last-year', { masterDocumentId: 58, periodYear: 2080, ...annual }),
+      doc('as-needed', { masterDocumentId: 74, createdAt: '2079-05-01T00:00:00Z', frequency: 'AS_NEEDED' }),
+    ]);
+    const status = Object.fromEntries(c.requirements.map((r) => [r.docMasterId, [r.status, r.latestDocument?.id]]));
+    expect(status[10]).toEqual(['MISSING', 'march']);
+    expect(status[8]).toEqual(['UPLOADED', 'april']);
+    expect(status[94]).toEqual(['UPLOADED', 'late-night']);
+    expect(status[43]).toEqual(['MISSING', 'q1']);
+    expect(status[57]).toEqual(['UPLOADED', 'this-year']);
+    expect(status[58]).toEqual(['MISSING', 'last-year']);
+    expect(status[74]).toEqual(['UPLOADED', 'as-needed']);
   });
 });

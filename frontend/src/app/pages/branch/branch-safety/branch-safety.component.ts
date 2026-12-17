@@ -442,19 +442,20 @@ export class BranchSafetyComponent implements OnInit, OnDestroy {
     matches: SafetyDocument[],
   ): SafetyRequirementRow {
     const normalizedFrequency = this.normalizeFrequency(raw.frequency);
-    const latest =
-      [...matches].sort((a, b) => this.timeValue(b.createdAt) - this.timeValue(a.createdAt))[0] || null;
+    const newestFirst = [...matches].sort((a, b) => this.timeValue(b.createdAt) - this.timeValue(a.createdAt));
+    const latest = newestFirst[0] || null;
+    // A periodic requirement is met only by a document for the current period;
+    // the latest one is still shown and downloadable.
+    const current = newestFirst.find((doc) => this.isForCurrentPeriod(doc, normalizedFrequency)) || null;
 
-    const expiryDays =
-      latest?.validTo && !Number.isNaN(new Date(latest.validTo).getTime())
-        ? Math.ceil((new Date(latest.validTo).getTime() - Date.now()) / (24 * 60 * 60 * 1000))
-        : null;
+    const expiryDays = latest ? this.daysToExpiry(latest) : null;
 
     let status: RequirementStatus = 'MISSING';
-    if (latest) {
-      if (expiryDays !== null && expiryDays < 0) status = 'EXPIRED';
-      else status = latest.status?.toUpperCase() === 'ACTIVE' ? 'UPLOADED' : 'EXPIRED';
-    } else if (raw.uploaded) {
+    if (current) {
+      const days = this.daysToExpiry(current);
+      if (days !== null && days < 0) status = 'EXPIRED';
+      else status = current.status?.toUpperCase() === 'ACTIVE' ? 'UPLOADED' : 'EXPIRED';
+    } else if (!latest && raw.uploaded) {
       status = 'UPLOADED';
     }
 
@@ -471,6 +472,41 @@ export class BranchSafetyComponent implements OnInit, OnDestroy {
       lastUploadedAt: latest?.createdAt || null,
       daysToExpiry: expiryDays,
     };
+  }
+
+  private daysToExpiry(doc: SafetyDocument): number | null {
+    return doc.validTo && !Number.isNaN(new Date(doc.validTo).getTime())
+      ? Math.ceil((new Date(doc.validTo).getTime() - Date.now()) / (24 * 60 * 60 * 1000))
+      : null;
+  }
+
+  /**
+   * Whether a document is for the period now running, in India time: the month
+   * for a monthly requirement, the quarter for a quarterly one, the year for a
+   * half-yearly or yearly one (no half is recorded). The period sent with the
+   * upload counts; without one, the day it was uploaded. Other frequencies
+   * have no period.
+   */
+  private isForCurrentPeriod(doc: SafetyDocument, frequency: PeriodicityTab): boolean {
+    if (!['MONTHLY', 'QUARTERLY', 'HALF_YEARLY', 'YEARLY'].includes(frequency)) return true;
+    const now = this.indiaYearMonth(new Date());
+    const made = doc.createdAt ? this.indiaYearMonth(new Date(doc.createdAt)) : null;
+    const year = doc.periodYear ?? made?.year;
+    if (year !== now.year) return false;
+    if (frequency === 'MONTHLY') return (doc.periodMonth ?? made?.month) === now.month;
+    if (frequency === 'QUARTERLY') {
+      const quarter = doc.periodQuarter ?? (doc.periodMonth ? Math.ceil(doc.periodMonth / 3) : null)
+        ?? (made ? Math.ceil(made.month / 3) : null);
+      return quarter === Math.ceil(now.month / 3);
+    }
+    return true;
+  }
+
+  private indiaYearMonth(date: Date): { year: number; month: number } {
+    const parts = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', year: 'numeric', month: 'numeric' })
+      .formatToParts(date);
+    const part = (type: string) => Number(parts.find((p) => p.type === type)?.value);
+    return { year: part('year'), month: part('month') };
   }
 
   /**
