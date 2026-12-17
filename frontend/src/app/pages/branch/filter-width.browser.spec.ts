@@ -13,7 +13,8 @@ import { ContractorTasksComponent } from '../contractor/tasks/contractor-tasks.c
 @Component({ standalone: true, template: '' })
 class BlankPage {}
 
-const SIDEBAR = 248;
+// The portal sidebar is 15rem (240px) wide from 1024px.
+const SIDEBAR = 240;
 const auth = { getUser: () => ({ clientId: 'c1', name: 'Test' }), getBranchIds: () => ['b1'], isMasterUser: () => false, getRoleCode: () => 'CRM', hasModule: () => true, fetchMe: () => of({}) };
 
 /** Width the chosen option's text needs, against the select's real width. */
@@ -59,7 +60,7 @@ describe('Filters keep their chosen value readable beside the sidebar', () => {
     document.querySelectorAll('app-my-work, app-contractor-tasks').forEach((e) => e.remove());
   });
 
-  for (const portal of ['crm', 'contractor', 'branch', 'auditor', 'cco']) {
+  for (const portal of ['crm', 'contractor', 'branch', 'auditor', 'cco', 'client']) {
     it.each([768, 1024, 1180, 1366])(`My Work (${portal}) at %spx`, async (width) => {
       const root = await mount(MyWorkComponent, `/${portal}/my-work`, width);
       expect(root.querySelectorAll('.filters select').length).toBeGreaterThanOrEqual(2);
