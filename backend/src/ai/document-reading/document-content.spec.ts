@@ -31,6 +31,27 @@ function readers(over: Partial<ContentReaders> = {}): ContentReaders {
 }
 
 describe('readDocumentContent', () => {
+  it('retains the UAN when extracting a register row with an unlabelled bank account', async () => {
+    const row = 'Ravi | 100234567891 | 50100123456789 | HDFC0001234';
+    const result = await readDocumentContent(
+      PDF,
+      readers({
+        pdfText: jest.fn().mockResolvedValue({
+          text: ['Monthly wages and contribution register', row, row, row].join(
+            '\n',
+          ),
+          total: 1,
+        }),
+      }),
+    );
+    expect(result.mode).toBe('TEXT');
+    if (result.mode !== 'TEXT') return;
+    expect(result.text).toContain(
+      'Ravi | 100234567891 | XXXXXXXXXX6789 | HDFC0001234',
+    );
+    expect(result.text).not.toContain('50100123456789');
+  });
+
   it('uses the text of a text PDF and does not OCR it', async () => {
     const ocr = jest.fn();
     const r = readers({ ocr });

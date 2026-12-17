@@ -50,11 +50,19 @@ import {
 const OPEN_ITEM = ['PENDING', 'UPLOADED'];
 const RISKS = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'];
 const AI_BATCH = 60;
-/** File names, notes and briefs can carry an identity number; ids are left alone. */
+// Only text returned by readAuditEvidence has already been masked. A field
+// named "content" in arbitrary metadata must still go through masking.
+class MaskedExtract {
+  constructor(readonly text: string | null) {}
+}
+
 const maskedJson = (value: unknown) =>
-  JSON.stringify(value, (key, v) =>
-    typeof v === 'string' && key !== 'itemId' ? maskIdentityNumbers(v) : v,
-  );
+  JSON.stringify(value, (key, v) => {
+    if (v instanceof MaskedExtract) return v.text;
+    return typeof v === 'string' && key !== 'itemId'
+      ? maskIdentityNumbers(v)
+      : v;
+  });
 
 type OpenAudit = {
   isTest: boolean;
@@ -406,7 +414,7 @@ export class AuditCopilotService {
               docType: d.docType,
               reviewInThisAudit: d.status,
               reviewNotes: d.reviewNotes || null,
-              content: contents.get(d.id)?.text || null,
+              content: new MaskedExtract(contents.get(d.id)?.text || null),
               imageNumber:
                 imageIds.indexOf(d.id) >= 0 ? imageIds.indexOf(d.id) + 1 : null,
               readingLimitation:
@@ -428,7 +436,7 @@ export class AuditCopilotService {
           evidence: item.evidence.map((e) => ({
             name: e.fileName,
             description: e.description,
-            content: contents.get(e.id)?.text || null,
+            content: new MaskedExtract(contents.get(e.id)?.text || null),
             imageNumber:
               imageIds.indexOf(e.id) >= 0 ? imageIds.indexOf(e.id) + 1 : null,
             readingLimitation:

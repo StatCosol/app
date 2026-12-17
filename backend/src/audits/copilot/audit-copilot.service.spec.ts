@@ -216,7 +216,7 @@ describe('online and offline evidence drafts', () => {
   it('uses current point artifacts and the brief for an offline draft without saving a checklist decision', async () => {
     const t = setup({ evidence: [artifact] }, true);
     jest.spyOn(evidenceReader, 'readAuditEvidence').mockResolvedValue({
-      text: 'Emergency exit obstructed by stored material',
+      text: 'Emergency exit obstructed by stored material\nRavi | 100234567891 | XXXXXXXXXX6789 | HDFC0001234',
       hash: 'hash1',
       limitation: 'Limited extract',
     });
@@ -245,6 +245,9 @@ describe('online and offline evidence drafts', () => {
     const payload = JSON.parse(t.aiCore.completeWithTracking.mock.calls[0][1]);
     expect(payload.mode).toBe('OFFLINE');
     expect(payload.items[0].evidence[0].content).toContain('obstructed');
+    expect(payload.items[0].evidence[0].content).toContain(
+      'Ravi | 100234567891 | XXXXXXXXXX6789 | HDFC0001234',
+    );
     expect(payload.items[0].auditorBrief).toContain('site visit');
     expect(result.suggestions[0].documents).toEqual([
       { id: 'artifact-1', name: 'site.pdf', source: 'audit_item_evidence' },
@@ -320,7 +323,7 @@ describe('online and offline evidence drafts', () => {
     const reader = jest
       .spyOn(evidenceReader, 'readAuditEvidence')
       .mockResolvedValue({
-        text: 'PF receipt for the selected period',
+        text: 'Ravi | 100234567891 | XXXXXXXXXX6789 | HDFC0001234',
         hash: 'hash',
         limitation: 'Limited',
       });
@@ -331,6 +334,10 @@ describe('online and offline evidence drafts', () => {
     await t.service.suggestChecklist(AUDITOR, AUDIT_ID, { mode: 'ONLINE' });
     expect(reader).toHaveBeenCalledTimes(1);
     expect(reader).toHaveBeenCalledWith('uploads/scoped.pdf');
+    const payload = JSON.parse(t.aiCore.completeWithTracking.mock.calls[0][1]);
+    expect(payload.items[0].documents[0].content).toBe(
+      'Ravi | 100234567891 | XXXXXXXXXX6789 | HDFC0001234',
+    );
     expect(t.fieldwork.review).not.toHaveBeenCalled();
   });
 });

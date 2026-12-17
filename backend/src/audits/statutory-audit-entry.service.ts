@@ -1031,7 +1031,9 @@ export class StatutoryAuditEntryService {
           ].join('\n');
 
     // File names and the auditor's own notes can carry an identity number too.
-    const userPrompt = maskIdentityNumbers(
+    // The reader already masked the extract. A second IFSC search can
+    // mistake the neighbouring UAN for the now-hidden bank account.
+    const context = maskIdentityNumbers(
       [
         `Audit Mode: ${mode === 'ONLINE' ? 'Online / Virtual Document Audit' : 'Physical / Manual Onsite Audit'}`,
         `Statute: ${item.statute}`,
@@ -1052,15 +1054,16 @@ export class StatutoryAuditEntryService {
         dto.remarks?.trim()
           ? `Auditor Current Remarks:\n${dto.remarks.trim()}`
           : '',
-        extractedText
-          ? `Extracted Document/Artifact Text:\n${extractedText}`
-          : images?.length
-            ? 'Document/Artifact attached as vision image(s).'
-            : 'No readable text extracted from file.',
       ]
         .filter(Boolean)
         .join('\n\n'),
     );
+    const evidence = extractedText
+      ? `Extracted Document/Artifact Text:\n${extractedText}`
+      : images?.length
+        ? 'Document/Artifact attached as vision image(s).'
+        : 'No readable text extracted from file.';
+    const userPrompt = [context, evidence].join('\n\n');
 
     const report: { failure?: AiFailureKind } = {};
     const completion = await this.aiCore!.completeWithTracking(

@@ -1082,6 +1082,28 @@ describe('Statutory audit entry', () => {
         /WHERE NOT \(EXCLUDED\.state='FAILED' AND audit_entry_ai_drafts\.state='READY' AND audit_entry_ai_drafts\.source_token=EXCLUDED\.source_token\)/,
       );
     });
+    it.each(['ONLINE', 'PHYSICAL'])(
+      'keeps the UAN in an already masked %s extract and masks new prompt fields',
+      async (mode) => {
+        session.audit_mode = mode;
+        const row = 'Ravi | 100234567891 | XXXXXXXXXX6789 | HDFC0001234';
+        readContent.mockResolvedValue({ mode: 'TEXT', text: row });
+        const { svc, ai } = withAi(draftReply, (sql) =>
+          sql.startsWith('SELECT id, filename') ||
+          sql.startsWith('SELECT filename, mime_type')
+            ? [{ ...document, filename: 'Account 50100123456789.pdf' }]
+            : undefined,
+        );
+        await svc.scrutinizePoint(auditor, 'audit', point.id, {
+          artifactBrief: 'Aadhaar 234123412346',
+          remarks: 'Bank account 50100123456789',
+        });
+        const sent = (ai.completeWithTracking as jest.Mock).mock.calls[0][1];
+        expect(sent).toContain(row);
+        expect(sent).toContain('Account XXXXXXXXXX6789.pdf');
+        expect(sent).not.toMatch(/50100123456789|234123412346/);
+      },
+    );
     it('masks an identity number in a file name and in the notes sent to the AI', async () => {
       session.audit_mode = 'ONLINE';
       readContent.mockResolvedValue({ mode: 'TEXT', text: 'Licence valid' });

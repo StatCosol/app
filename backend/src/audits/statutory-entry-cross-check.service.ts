@@ -379,6 +379,10 @@ export class StatutoryEntryCrossCheckService {
         const read = await readDocumentContent(content, undefined, {
           maxChars: TEXT_PER_DOCUMENT,
         });
+        // Mask the metadata separately. The document reader already masked read.text.
+        const header = maskIdentityNumbers(
+          `Document ${source.number}: ${source.filename}\nUploaded for: ${source.head || 'a checklist point'}${point?.relevantForm ? ` (${point.relevantForm})` : ''}`,
+        );
         if (read.mode === 'NONE') {
           source.read = 'UNREADABLE';
           source.note = read.reason;
@@ -397,16 +401,14 @@ export class StatutoryEntryCrossCheckService {
           source.note =
             'Read as a scanned image; check the figures against the original.';
           parts.push(
-            `Document ${source.number}: ${source.filename}\nUploaded for: ${source.head || 'a checklist point'}${point?.relevantForm ? ` (${point.relevantForm})` : ''}\nContent: attached image(s) ${first}${take.length > 1 ? `-${first + take.length - 1}` : ''}.`,
+            `${header}\nContent: attached image(s) ${first}${take.length > 1 ? `-${first + take.length - 1}` : ''}.`,
           );
         } else {
           source.read = 'TEXT';
           source.note = read.partial
             ? `Only part of the document was read (${read.partial}).`
             : '';
-          parts.push(
-            `Document ${source.number}: ${source.filename}\nUploaded for: ${source.head || 'a checklist point'}${point?.relevantForm ? ` (${point.relevantForm})` : ''}\nContent:\n${read.text}`,
-          );
+          parts.push(`${header}\nContent:\n${read.text}`);
         }
       }
       const compared = sources.filter(
@@ -425,13 +427,11 @@ export class StatutoryEntryCrossCheckService {
       const report: { failure?: AiFailureKind } = {};
       const completion = await this.aiCore!.completeWithTracking(
         SYSTEM_PROMPT,
-        maskIdentityNumbers(
-          [
-            `Audit mode: ${session.audit_mode === 'ONLINE' ? 'Online document audit' : 'Physical onsite audit'}`,
-            `Documents to compare: ${compared.length}`,
-            ...parts,
-          ].join('\n\n'),
-        ),
+        [
+          `Audit mode: ${session.audit_mode === 'ONLINE' ? 'Online document audit' : 'Physical onsite audit'}`,
+          `Documents to compare: ${compared.length}`,
+          ...parts,
+        ].join('\n\n'),
         {
           clientId: await this.entry.clientOf(id),
           module: 'audit-cross-check',

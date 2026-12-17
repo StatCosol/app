@@ -187,6 +187,8 @@ describe('Statutory audit entry: cross-register check', () => {
 
   it('masks an identity number on the way to the AI and in what it writes back', async () => {
     docs = [{ ...doc(0), filename: 'Aadhaar 2341 2341 2346.pdf' }, doc(1)];
+    const row = 'Ravi | 100234567891 | XXXXXXXXXX6789 | HDFC0001234';
+    readContent.mockResolvedValueOnce({ mode: 'TEXT', text: row });
     complete.mockResolvedValueOnce({
       model: 'm',
       content: JSON.stringify({
@@ -204,6 +206,7 @@ describe('Statutory audit entry: cross-register check', () => {
     await service.run(auditor, 'audit');
     await settle();
     expect(complete.mock.calls[0][1]).not.toContain('2341 2341');
+    expect(complete.mock.calls[0][1]).toContain(row);
     const view: any = await service.read(auditor, 'audit');
     expect(view.findings).toHaveLength(1);
     expect(view.summary + view.findings[0].detail).not.toMatch(/2341 ?2341/);
