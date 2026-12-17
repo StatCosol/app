@@ -9,7 +9,7 @@ import { ThreadFiltersComponent } from '../../shared/thread/components/thread-fi
 import { DataTableComponent } from '../../shared/ui/data-table/data-table.component';
 import { AuditorStatutoryEntryComponent } from './auditor-statutory-entry.component';
 
-const FINGER = 32;
+const FINGER = 44;
 const height = (node: Element | null) => Math.round(node!.getBoundingClientRect().height);
 
 async function render<T>(type: Type<T>, state: Record<string, unknown> = {}) {
