@@ -33,6 +33,7 @@ import {
 } from '../../../shared/ui';
 import { ElementRef, ViewChild } from '@angular/core';
 import { auditTypeLabel } from '../../auditor/audit-context';
+import { describeApiError } from '../../../shared/utils/api-error.util';
 
 type AuditStatus = 'PLANNED' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
 type AuditFrequency =
@@ -847,7 +848,7 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
             this.showScheduleModal = false;
             this.refreshWorkspace(this.scheduleAuditId);
           },
-          error: (err) => this.toast.error(err?.error?.message || 'Unable to update assignment'),
+          error: (err) => this.toast.error(describeApiError(err, 'Unable to update assignment')),
         });
       return;
     }

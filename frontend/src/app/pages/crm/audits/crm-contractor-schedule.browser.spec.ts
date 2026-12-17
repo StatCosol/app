@@ -90,7 +90,7 @@ describe.each([390,768,1440])('Contractor scheduling at %ipx',width=>{
     expect(t.root.textContent).toContain('separate audit for each branch-contractor pair');
     expect(t.button().disabled).toBe(true);
     t.vm.saveSchedule();t.http.expectNone(r=>r.method==='POST');await t.render();
-    expect(t.root.querySelectorAll('.modal-body [role="alert"]').length).toBe(1);
+    expect(t.root.querySelectorAll('.modal-panel [role="alert"]').length).toBe(1);
     await t.change('camp-branch-id','branch-a');expect(t.button().disabled).toBe(true);
     await t.change('camp-contractor-user-id','vendor');expect(t.button().disabled).toBe(false);
     t.button().click();await t.render();expect(t.button().disabled).toBe(true);
@@ -100,8 +100,11 @@ describe.each([390,768,1440])('Contractor scheduling at %ipx',width=>{
     request.flush({message:'Synthetic assignment changed; choose another reviewer.'},{status:400,statusText:'Bad Request'});
     await t.render();
     expect(t.toast.error).not.toHaveBeenCalled();
-    expect(t.root.querySelectorAll('.modal-body [role="alert"]').length).toBe(1);
+    expect(t.root.querySelectorAll('.modal-panel [role="alert"]').length).toBe(1);
     expect(t.root.textContent).toContain('Synthetic assignment changed');
+    // The refusal sits beside the button, so it is on screen without scrolling the form.
+    const alertBox=t.root.querySelector('.modal-panel [role="alert"]')!.getBoundingClientRect();
+    expect(alertBox.top).toBeGreaterThanOrEqual(0);expect(alertBox.bottom).toBeLessThanOrEqual(window.innerHeight);
     expect(t.vm.scheduleModel.notes).toBe('TEST ONLY isolated schedule');expect(t.vm.showScheduleModal).toBe(true);
     expect(t.vm.scheduleModel.contractorUserId).toBe('vendor');
     const panel=t.root.querySelector('.modal-panel')!.getBoundingClientRect();
@@ -209,7 +212,7 @@ describe.each([390,768,1440])('Client-wide assignment at %ipx',width=>{
     t.http.expectOne(r=>r.url.endsWith('/preview')).flush(coverage);await t.render();t.button().click();
     t.http.expectOne(r=>r.url.endsWith('/client-assignment')).flush({message:'Coverage changed. Preview again.'},{status:409,statusText:'Conflict'});await t.render();
     expect(t.toast.error).not.toHaveBeenCalled();expect(t.vm.currentAssignmentPreview).toBeNull();expect(t.vm.scheduleModel.notes).toContain('retry');
-    expect(t.root.querySelectorAll('.modal-body [role="alert"]').length).toBe(1);
+    expect(t.root.querySelectorAll('.modal-panel [role="alert"]').length).toBe(1);
     const panel=t.root.querySelector('.modal-panel')!.getBoundingClientRect();expect(panel.left).toBeGreaterThanOrEqual(0);expect(panel.right).toBeLessThanOrEqual(width+1);
   });
   it('automatically marks assignments from Test records and invalidates a preview after record-scope changes',async()=>{
