@@ -166,7 +166,10 @@ export class AuditListingService {
 
     const reports = rows.length
       ? await this.dataSource.query(
-          `SELECT DISTINCT ON (audit_id) audit_id, status, held_at FROM audit_reports
+          `SELECT DISTINCT ON (audit_id) audit_id, status, held_at,
+         bool_or(status = 'PUBLISHED' AND held_at IS NULL AND report_type = 'CLIENT')
+           OVER (PARTITION BY audit_id) AS issued
+       FROM audit_reports
        WHERE audit_id = ANY($1::uuid[]) ORDER BY audit_id, updated_at DESC, created_at DESC`,
           [rows.map((a) => a.id)],
         )
@@ -179,6 +182,7 @@ export class AuditListingService {
           ...a,
           reportStatus: r?.status || null,
           reportHeld: !!r?.held_at,
+          publishedReportAvailable: !!r?.issued,
         };
       }),
       page,
