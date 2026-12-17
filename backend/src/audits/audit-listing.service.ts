@@ -41,8 +41,12 @@ export interface BranchAuditKpiItem {
  * final remark reach the client in the published report, not while the audit is
  * still being reviewed.
  */
+/**
+ * What the client, a branch and a contractor read of an audit. Notes are left out: the
+ * auditor writes status notes there (a closing note too), not only the CRM.
+ */
 export function clientAuditRow(audit: AuditEntity) {
-  const { score, finalRemark, client, ...a } = audit;
+  const { score, finalRemark, client, notes, ...a } = audit;
   return {
     ...a,
     branch: a.branch && { id: a.branch.id, branchName: a.branch.branchName },
@@ -576,8 +580,10 @@ export class AuditListingService {
       id: string;
       score: string | null;
       published: boolean;
+      issued: boolean;
     }[] = await this.dataSource.query(
       `SELECT a.id, ${CLIENT_AUDIT_SCORE} AS score,
+              (${CLIENT_AUDIT_FINISHED} AND issued.id IS NOT NULL) AS issued,
               (${CLIENT_AUDIT_FINISHED} AND issued.id IS NOT NULL AND NOT EXISTS (
                 SELECT 1 FROM audit_reports r
                 WHERE r.audit_id = a.id AND r.status <> 'PUBLISHED'
@@ -587,8 +593,10 @@ export class AuditListingService {
       [audits.map((a) => a.id)],
     );
     const byId = new Map(issued.map((r) => [r.id, r]));
-    return audits.map((a) => ({
+    return audits.map(({ notes, ...a }) => ({
       ...a,
+      // Issued, so an empty score means the report has none.
+      reportIssued: !!byId.get(a.id)?.issued,
       score: byId.get(a.id)?.score ?? null,
       finalRemark: byId.get(a.id)?.published ? a.finalRemark : null,
     }));

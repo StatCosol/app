@@ -85,23 +85,37 @@ describe('Contractor audit record isolation', () => {
   });
   it('shows the score and final remark only as issued with the report', async () => {
     const t = setup();
-    const row = (id: string) => ({ id, score: '41.00', finalRemark: 'Draft' });
+    const row = (id: string) => ({
+      id,
+      score: '41.00',
+      finalRemark: 'Draft',
+      notes: 'INTERNAL auditor remark',
+    });
     t.qb.getManyAndCount.mockResolvedValue([
-      ['waiting', 'issued', 'revising', 'unknown'].map(row),
-      4,
+      ['waiting', 'issued', 'revising', 'empty', 'unknown'].map(row),
+      5,
     ]);
     t.dataSource.query.mockResolvedValue([
-      { id: 'waiting', score: null, published: false },
-      { id: 'issued', score: '80.00', published: true },
-      { id: 'revising', score: '70.00', published: false },
+      { id: 'waiting', score: null, published: false, issued: false },
+      { id: 'issued', score: '80.00', published: true, issued: true },
+      { id: 'revising', score: '70.00', published: false, issued: true },
+      { id: 'empty', score: null, published: true, issued: true },
     ]);
     const { data, total } = await t.service.listForContractor(t.user, {});
-    expect(total).toBe(4);
+    expect(total).toBe(5);
+    // The auditor's status notes never reach the contractor.
+    const shown = (
+      id: string,
+      score: string | null,
+      remark: string | null,
+      reportIssued: boolean,
+    ) => ({ id, score, finalRemark: remark, reportIssued });
     expect(data).toEqual([
-      { id: 'waiting', score: null, finalRemark: null },
-      { id: 'issued', score: '80.00', finalRemark: 'Draft' },
-      { id: 'revising', score: '70.00', finalRemark: null },
-      { id: 'unknown', score: null, finalRemark: null },
+      shown('waiting', null, null, false),
+      shown('issued', '80.00', 'Draft', true),
+      shown('revising', '70.00', null, true),
+      shown('empty', null, 'Draft', true),
+      shown('unknown', null, null, false),
     ]);
   });
   it('rejects invalid scopes before reading audits', async () => {

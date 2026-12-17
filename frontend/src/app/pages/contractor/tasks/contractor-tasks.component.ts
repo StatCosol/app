@@ -58,6 +58,8 @@ interface UnifiedWorkRow {
   evidenceCount?: number;
   // Audit-specific
   score?: number | null;
+  // A report was issued: an empty score then means the report has none.
+  reportIssued?: boolean;
   auditorName?: string;
   periodCode?: string;
   frequency?: string;
@@ -1961,9 +1963,8 @@ export class ContractorTasksComponent implements OnInit, OnDestroy {
       scheduledDate: this.firstDefined(audit?.scheduledDate, audit?.scheduled_date, null),
       branchName: String(branchName || '-'),
       clientName: this.firstDefined(audit?.client?.clientName, audit?.clientName, '-') as string,
-      reason: this.firstDefined(audit?.notes, ''),
-      remarks: this.firstDefined(audit?.notes, ''),
       score,
+      reportIssued: audit?.reportIssued === true,
       auditorName,
       periodCode: String(periodCode || ''),
       frequency: this.firstDefined(audit?.frequency, '') as string,

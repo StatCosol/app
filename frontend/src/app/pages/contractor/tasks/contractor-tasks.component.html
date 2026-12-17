@@ -704,7 +704,7 @@
 } @else {
 
           @if (selectedRow.status !== 'PLANNED') {
-<div class="alert alert--neutral">The score is shown here once the audit report is issued.</div>
+<div class="alert alert--neutral">{{ selectedRow.reportIssued ? 'The issued audit report has no score: no checklist point applied.' : 'The score is shown here once the audit report is issued.' }}</div>
 }
 
 }
@@ -724,12 +724,6 @@
 <span>Submitted: {{ selectedRow.submittedAt | date: 'mediumDate' }}</span>
 }
         </div>
-
-        @if (selectedRow.remarks) {
-<div class="alert alert--neutral">
-          <strong>Notes from CRM:</strong> {{ selectedRow.remarks }}
-        </div>
-}
 
         @if (selectedRow.finalRemark) {
 <div class="alert alert--info">

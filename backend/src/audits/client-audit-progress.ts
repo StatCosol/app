@@ -16,10 +16,12 @@ export const ISSUED_REPORT_JOIN = `LEFT JOIN LATERAL (
 /** Both need ISSUED_REPORT_JOIN in the same query, with the audit aliased `a`. */
 export const CLIENT_AUDIT_FINISHED = `(a.status IN ('COMPLETED','CLOSED') OR (a.status = 'SUBMITTED' AND issued.id IS NOT NULL))`;
 /**
- * A report can be issued without a score (no point applied), so an archived empty score
- * stays empty. Only reports published before archiving began use the audit's own score.
+ * Only a score issued with a report: an audit closed on an approved but unpublished
+ * report has none for the client. A report can be issued without a score (no point
+ * applied), so an archived empty score stays empty. Only reports published before
+ * archiving began use the audit's own score.
  */
-export const CLIENT_AUDIT_SCORE = `CASE WHEN NOT ${CLIENT_AUDIT_FINISHED} THEN NULL
+export const CLIENT_AUDIT_SCORE = `CASE WHEN NOT ${CLIENT_AUDIT_FINISHED} OR issued.id IS NULL THEN NULL
   WHEN issued.archived_report_id IS NOT NULL THEN issued.assessment_score
   ELSE a.score END`;
 

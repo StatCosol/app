@@ -7,6 +7,7 @@ describe('Client standard audit list', () => {
     status: 'SUBMITTED',
     score: '40.00',
     finalRemark: 'Internal remark',
+    notes: 'INTERNAL auditor remark',
     client: { id: 'client', clientName: 'Example', gstNo: 'GST' },
     branch: { id: 'branch', branchName: 'One', contactPhone: '99' },
   };

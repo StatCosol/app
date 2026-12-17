@@ -104,6 +104,14 @@ describe('Contractor assigned audit documents', () => {
     expect(t.profile.uploadAuditDocument).not.toHaveBeenCalled();
     t.c.ngOnDestroy();
   });
+  it('says when the issued report has no score, and shows no audit notes', () => {
+    const t = setup();
+    const row = t.c['mapAuditRow']({ ...audit('empty'), status: 'CLOSED', score: null, reportIssued: true });
+    expect(row.reportIssued).toBe(true);
+    expect(row.remarks).toBeUndefined();
+    expect(row.reason).toBeUndefined();
+    expect(t.c['mapAuditRow'](audit('waiting')).reportIssued).toBe(false);
+  });
   it('asks for a corrected file only while one is awaited', () => {
     const t = setup();
     const nc = (id: string, status: string) =>
