@@ -261,27 +261,87 @@ describe('Registration request isolation and review', () => {
     const h = setup();
     await expect(
       h.svc.updateTicketStatusScoped(crm, 'test', { status: 'RESOLVED' }),
-    ).rejects.toThrow('registration review actions');
+    ).rejects.toThrow('Registrations & Licences page');
   });
-  it.each([
-    ['OPEN', 'CLOSED'],
-    ['OPEN', 'RESOLVED'],
-    ['IN_PROGRESS', 'RESOLVED'],
-    ['IN_PROGRESS', 'CLOSED'],
-    ['RESOLVED', 'OPEN'],
-  ])(
-    'cannot take an actual request from %s to %s without a review',
-    async (from, to) => {
-      for (const user of [crm, { id: 'admin', roleCode: 'ADMIN' } as any]) {
+  const admin: any = { id: 'admin', roleCode: 'ADMIN' };
+  it.each(['OPEN', 'IN_PROGRESS', 'AWAITING_CLIENT'])(
+    'cannot approve an actual %s request without the review',
+    async (from) => {
+      for (const user of [crm, admin]) {
         const h = setup();
         Object.assign(h.ticket, { isTest: false, status: from });
         await expect(
-          h.svc.updateTicketStatusScoped(user, 'test', { status: to as any }),
-        ).rejects.toThrow('Registrations & Licences page');
+          h.svc.updateTicketStatusScoped(user, 'test', { status: 'RESOLVED' }),
+        ).rejects.toThrow(
+          user === crm ? 'Registrations & Licences page' : 'Only the CRM',
+        );
         expect(h.repo.update).not.toHaveBeenCalled();
       }
     },
   );
+  it.each(['OPEN', 'IN_PROGRESS', 'AWAITING_CLIENT'])(
+    'closes an actual %s request only with a reason, recorded as declined',
+    async (from) => {
+      for (const user of [crm, admin]) {
+        const h = setup();
+        Object.assign(h.ticket, { isTest: false, status: from });
+        for (const reason of [undefined, '   ', 42 as any])
+          await expect(
+            h.svc.updateTicketStatusScoped(user, 'test', {
+              status: 'CLOSED',
+              reason,
+            }),
+          ).rejects.toThrow('Give a reason');
+        expect(h.repo.update).not.toHaveBeenCalled();
+        await h.svc.updateTicketStatusScoped(user, 'test', {
+          status: 'CLOSED',
+          reason: ' Duplicate of an earlier request ',
+        });
+        expect(h.ticket.status).toBe('CLOSED');
+        expect(h.manager.save).toHaveBeenCalledWith(expect.anything(), {
+          ticketId: 'test',
+          senderUserId: user.id,
+          message: '[DECLINED] Duplicate of an earlier request',
+        });
+      }
+    },
+  );
+  it('keeps the decline note out when the close loses a race', async () => {
+    const h = setup();
+    Object.assign(h.ticket, { isTest: false, status: 'AWAITING_CLIENT' });
+    let saved = false;
+    h.ds.transaction = async (fn) => {
+      try {
+        return await fn(h.manager);
+      } catch (e) {
+        saved = false;
+        throw e;
+      }
+    };
+    h.manager.save.mockImplementation(async (_e, d) => ((saved = true), d));
+    h.repo.update.mockResolvedValueOnce({ affected: 0 });
+    await expect(
+      h.svc.updateTicketStatusScoped(crm, 'test', {
+        status: 'CLOSED',
+        reason: 'Duplicate',
+      }),
+    ).rejects.toThrow('Ticket changed');
+    expect(saved).toBe(false);
+  });
+  it.each([
+    ['OPEN', 'IN_PROGRESS'],
+    ['IN_PROGRESS', 'AWAITING_CLIENT'],
+    ['AWAITING_CLIENT', 'OPEN'],
+    ['IN_PROGRESS', 'OPEN'],
+  ])('allows the ordinary move %s to %s', async (from, to) => {
+    for (const user of [crm, admin]) {
+      const h = setup();
+      Object.assign(h.ticket, { isTest: false, status: from });
+      await h.svc.updateTicketStatusScoped(user, 'test', { status: to });
+      expect(h.ticket.status).toBe(to);
+      expect(h.manager.save).not.toHaveBeenCalled();
+    }
+  });
   it('lets an approved request be closed, and leaves other compliance tickets alone', async () => {
     const h = setup();
     Object.assign(h.ticket, { isTest: false, status: 'IN_PROGRESS' });
@@ -296,6 +356,16 @@ describe('Registration request isolation and review', () => {
     Object.assign(h.ticket, { subCategory: null, status: 'OPEN' });
     await h.svc.updateTicketStatusScoped(crm, 'test', { status: 'CLOSED' });
     expect(h.ticket.status).toBe('CLOSED');
+  });
+  it('a branch still cannot close a request that is not approved', async () => {
+    const h = setup();
+    Object.assign(h.ticket, { isTest: false, status: 'AWAITING_CLIENT' });
+    await expect(
+      h.svc.updateTicketStatusScoped(client, 'test', {
+        status: 'CLOSED',
+        reason: 'Mistake',
+      }),
+    ).rejects.toThrow('Clients can close resolved tickets only');
   });
   it('requires remarks and rejects string booleans and metadata line injection', async () => {
     const h = setup();

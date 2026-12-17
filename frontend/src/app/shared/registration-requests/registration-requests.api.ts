@@ -6,6 +6,8 @@ export type RequestScope = 'ACTUAL' | 'TEST';
 export type RegistrationRequestAction = 'APPLY' | 'RENEW' | 'AMEND' | 'CLOSE';
 export interface RenewalOption { id: string; type: string; authority: string | null; registrationNumber: string | null; expiryDate: string | null; }
 export type ReviewAction = 'REVIEW' | 'CORRECTION' | 'RESUBMIT' | 'APPROVE';
+/** DECLINE closes a request the CRM will not approve; the remarks are its reason. */
+export type ReviewStep = ReviewAction | 'DECLINE';
 export interface RegistrationTicket {
   id: string; branchId: string; clientId: string; isTest: boolean;
   status: string; description: string; subCategory: string; createdAt: string; updatedAt: string;
@@ -30,5 +32,8 @@ export class RegistrationRequestsApi {
   }
   action(ticket: RegistrationTicket, recordScope: RequestScope, action: ReviewAction, remarks: string) {
     return this.http.post<RegistrationTicket>(`${this.base}/${ticket.id}/actions`, { recordScope, action, remarks, expectedStatus: ticket.status });
+  }
+  decline(ticket: RegistrationTicket, reason: string) {
+    return this.http.patch<RegistrationTicket>(`${environment.apiBaseUrl}/api/v1/helpdesk/tickets/${ticket.id}/status`, { status: 'CLOSED', reason });
   }
 }

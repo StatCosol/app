@@ -118,3 +118,28 @@ it.each([[390, false], [1440, false], [390, true], [1440, true]] as const)('keep
   }
   await page.screenshot({ element: host, path: `../../../../.vitest-attachments/helpdesk-${pf ? 'pf' : 'admin'}-${width}.png` });
 });
+
+describe('Admin on a registration request', () => {
+  const request = { ...baseTicket, category: 'COMPLIANCE', subCategory: 'REGISTRATION_AMEND', status: 'AWAITING_CLIENT' };
+  it('cannot approve it, and closes it only with a reason the branch sees', async () => {
+    const { c, api, f } = await setup(false, { ...request });
+    const admin = c as AdminHelpdeskDetailComponent;
+    const button = (label: string) => [...f.nativeElement.querySelectorAll('button')].find((b: HTMLButtonElement) => b.textContent?.trim() === label) as HTMLButtonElement;
+    expect(button('RESOLVED').disabled).toBe(true);
+    expect(f.nativeElement.textContent).toContain('Only the assigned CRM can approve it');
+    expect(f.nativeElement.textContent).not.toContain('Registrations & Licences page');
+    admin.changeStatus('RESOLVED'); button('CLOSED').click(); f.detectChanges();
+    expect(api.updateStatus).not.toHaveBeenCalled();
+    expect(button('Close request').disabled).toBe(true);
+    admin.closeReason = '  Raised twice by mistake '; f.detectChanges();
+    button('Close request').click(); f.detectChanges();
+    expect(api.updateStatus).toHaveBeenCalledWith('ticket', 'CLOSED', 'Raised twice by mistake');
+    expect(admin.ticket?.status).toBe('CLOSED'); expect(admin.closeReasonOpen).toBe(false);
+    expect(api.getMessages).toHaveBeenCalledTimes(2);
+  });
+  it('closes an approved request without asking again', async () => {
+    const { c, api } = await setup(false, { ...request, status: 'RESOLVED' });
+    c.changeStatus('CLOSED');
+    expect(api.updateStatus).toHaveBeenCalledWith('ticket', 'CLOSED');
+  });
+});

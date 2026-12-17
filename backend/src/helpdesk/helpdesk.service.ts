@@ -54,6 +54,9 @@ export class AssignTicketDto {
 export class UpdateTicketStatusDto {
   @IsIn(['OPEN', 'IN_PROGRESS', 'AWAITING_CLIENT', 'RESOLVED', 'CLOSED'])
   status: string;
+
+  /** Required to close a registration request the CRM has not approved. */
+  @IsOptional() @IsString() @MaxLength(5000) reason?: string;
 }
 
 export const HELP_DESK_STATUS = [
@@ -687,15 +690,26 @@ export class HelpdeskService {
     } else if (!['ADMIN', 'CRM', 'PF_TEAM'].includes(user.roleCode)) {
       throw new ForbiddenException('Access denied');
     }
-    // A request the CRM has approved can still be closed; nothing else may skip
-    // the review and its remarks.
-    if (
-      isRegistrationRequest(t) &&
-      !(t.status === 'RESOLVED' && dto.status === 'CLOSED')
-    )
-      throw new BadRequestException(
-        'This is a registration request. Use the registration review actions on the Registrations & Licences page, where remarks are recorded.',
-      );
+    // Only the CRM's review approves a registration request (with remarks).
+    // Closing one that was never approved declines it and needs a reason.
+    let declineReason = '';
+    if (isRegistrationRequest(t) && t.status !== 'RESOLVED') {
+      if (dto.status === 'RESOLVED')
+        throw new BadRequestException(
+          user.roleCode === 'CRM'
+            ? 'Approve a registration request through the registration review on the Registrations & Licences page, with remarks.'
+            : 'Only the CRM can approve a registration request, through the registration review. To stop it, close it with a reason.',
+        );
+      if (dto.status === 'CLOSED') {
+        declineReason = typeof dto.reason === 'string' ? dto.reason.trim() : '';
+        if (!declineReason)
+          throw new BadRequestException(
+            user.roleCode === 'CRM'
+              ? 'Give a reason to close a registration request that was not approved: use Decline and close on the Registrations & Licences page. The branch sees the reason.'
+              : 'Give a reason to close a registration request that was not approved. The branch sees the reason.',
+          );
+      }
+    }
     // Scope rules:
     if (user.roleCode === 'CRM') {
       const ids = await this.crmAssignedClientIds(
@@ -711,6 +725,20 @@ export class HelpdeskService {
     }
     // ADMIN allowed unconditionally
     if (previewOnly) return t;
+    if (declineReason) {
+      const decline = async (tx: EntityManager) => {
+        await tx.save(
+          HelpdeskMessageEntity,
+          tx.create(HelpdeskMessageEntity, {
+            ticketId: t.id,
+            senderUserId: user.id,
+            message: '[DECLINED] ' + declineReason,
+          }),
+        );
+        return this.saveTicketChange(t, { status: dto.status }, tx);
+      };
+      return manager ? decline(manager) : this.dataSource.transaction(decline);
+    }
     return this.saveTicketChange(t, { status: dto.status }, manager);
   }
 
