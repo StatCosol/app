@@ -1,0 +1,99 @@
+import '@angular/compiler';
+import { Component, NO_ERRORS_SCHEMA, Type } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { Subject } from 'rxjs';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { page } from 'vitest/browser';
+import { ComplianceChartsComponent } from '../shared/components/compliance-charts/compliance-charts.component';
+import { ClientContextStripComponent } from '../shared/ui';
+import { AuthService } from '../core/auth.service';
+import { CrmRenewalsComponent } from './crm/renewals/crm-renewals.component';
+import { CrmAuditManagementPageComponent } from './crm/audits/crm-audit-management-page.component';
+import { CrmContractorsComponent } from './crm/contractors/crm-contractors.component';
+import { ClientAuditsComponent } from './client/audits/client-audits.component';
+import { CrmReturnsFilingsComponent } from './crm/returns/crm-returns-filings.component';
+import { CrmComplianceComponent } from './crm/compliance/crm-compliance.component';
+import { ClientSupportComponent } from './client/client-support.component';
+
+// Phone and tablet checks for CRM and LegitX screens, measured in a real browser.
+
+afterEach(() => {
+  TestBed.resetTestingModule();
+  vi.restoreAllMocks();
+  document.querySelectorAll('.spec-portal-frame').forEach((frame) => frame.remove());
+});
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
+
+/** Mounts a page component without its start-up requests, then lets the test set its state. */
+async function mountPage<T>(type: Type<T>, setup: (component: T) => void, opts: { removeImports?: any[]; portal?: boolean } = {}) {
+  const proto = type.prototype as any;
+  if (proto.ngOnInit) vi.spyOn(proto, 'ngOnInit').mockImplementation(() => {});
+  TestBed.configureTestingModule({
+    imports: [type],
+    providers: [
+      provideRouter([]),
+      provideHttpClient(),
+      provideHttpClientTesting(),
+      {
+        provide: AuthService,
+        useValue: { getUser: () => ({ clientId: 'c1' }), isLoggedIn: () => true, getToken: () => '', sessionReset$: new Subject<void>() },
+      },
+    ],
+  });
+  if (opts.removeImports) {
+    TestBed.overrideComponent(type, { remove: { imports: opts.removeImports }, add: { schemas: [NO_ERRORS_SCHEMA] } });
+  }
+  await TestBed.compileComponents();
+  const fixture = TestBed.createComponent(type);
+  if (opts.portal) {
+    // As in the app: portal pages sit in .workspace-ui main, where the shared button rules apply.
+    const frame = document.createElement('div');
+    frame.className = 'workspace-ui spec-portal-frame';
+    frame.appendChild(document.createElement('main')).appendChild(fixture.nativeElement);
+    document.body.appendChild(frame);
+  }
+  setup(fixture.componentInstance);
+  // Layout only: skip the development-mode second pass, which some page bindings do not expect here.
+  fixture.detectChanges(false);
+  await fixture.whenStable();
+  fixture.detectChanges(false);
+  await settle();
+  return { fixture, root: fixture.nativeElement as HTMLElement };
+}
+
+@Component({
+  standalone: true,
+  imports: [ComplianceChartsComponent],
+  template: `
+    <div style="padding: 0 16px">
+      <app-compliance-charts [returnTasks]="returns" [expiryTasks]="renewals" />
+    </div>
+  `,
+})
+class ChartsHost {
+  returns = [{ status: 'PENDING' }, { status: 'PENDING' }, { status: 'SUBMITTED_TO_AUTHORITY' }];
+  renewals = [{ status: 'OVERDUE' }, { status: 'COMPLETED' }];
+}
+
+describe('CRM dashboard status charts', () => {
+  it.each([320, 375, 768, 1366])('keeps each card and its counts on screen at %s', async (width) => {
+    await page.viewport(width, 800);
+    const fixture = TestBed.createComponent(ChartsHost);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const root: HTMLElement = fixture.nativeElement;
+    const cards = [...root.querySelectorAll('.chart-card')];
+    expect(cards.length).toBe(2);
+    for (const card of cards) {
+      const box = card.getBoundingClientRect();
+      expect(box.right).toBeLessThanOrEqual(window.innerWidth - 16 + 0.5);
+      for (const count of card.querySelectorAll('.count')) {
+        expect(count.getBoundingClientRect().right).toBeLessThanOrEqual(box.right);
+      }
+    }
+  });
+});
