@@ -189,6 +189,12 @@ export class BranchAuditObservationsComponent implements OnInit, OnDestroy {
     return this.cases.length;
   }
 
+  /** The branch already responded to an observation the auditor has not published (again) yet. */
+  get respondedButUnpublished(): boolean {
+    const shown = new Set(this.observations.map((o) => o.id));
+    return this.cases.some((c) => !!c.observationId && !shown.has(c.observationId));
+  }
+
   get readyForVerificationCount(): number {
     return this.cases.filter((c) => ['READY_FOR_VERIFICATION','CLOSED'].includes(c.capaStatus) && !['CLOSED','RESOLVED'].includes(c.status)).length;
   }
