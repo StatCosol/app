@@ -17,7 +17,7 @@
     @if (isCrm && clients.length) {
 <select id="h-selected-client-id" name="heatmapClientId" [(ngModel)]="selectedClientId" (change)="load()" class="ctrl-select">
       @for (c of clients; track c) {
-<option [value]="c.clientId || c.id">{{ c.companyName || c.name || 'Client' }}</option>
+<option [value]="c.clientId || c.id">{{ c.clientName || c.companyName || c.name || 'Client' }}</option>
 }
     </select>
 }

@@ -526,7 +526,9 @@ export class AuditsService implements OnModuleInit {
         key: 'auditor_assigned',
         label: 'Auditor assigned',
         ok: !!audit.assignedAuditorId,
-        hint: audit.assignedAuditorId || 'Assignment required',
+        hint: audit.assignedAuditorId
+          ? audit.assignedAuditor?.name || 'Assigned'
+          : 'Assignment required',
       },
       {
         key: 'schedule_locked',
