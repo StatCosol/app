@@ -17,6 +17,34 @@ const capture = (itemId: string, auditId = 'audit-1', kind: 'evidence' | 'voice'
 const offline = { status: 0 };
 
 describe('Field capture queue', () => {
+  it.each([401, 408, 429, 502, 503, 504])('keeps everything waiting when the server cannot take it now (%s)', async (status) => {
+    const store = memory();
+    const queue = new FieldCaptureQueue(store, 'u1');
+    await queue.add(capture('p1'));
+    await queue.add(capture('p2'));
+    const send = vi.fn(async () => { throw { status }; });
+    expect(await queue.flush(send)).toMatchObject({ sent: [], refused: [], waiting: 2 });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect([...store.rows.values()].some((e) => e.problem)).toBe(false);
+  });
+
+  it('keeps work waiting when the app drops the request because it is signing out', async () => {
+    const queue = new FieldCaptureQueue(memory(), 'u1');
+    await queue.add(capture('p1'));
+    const result = await queue.flush(async () => { throw Object.assign(new Error('no elements in sequence'), { name: 'EmptyError' }); });
+    expect(result).toMatchObject({ refused: [], waiting: 1 });
+  });
+
+  it('does not let one capture the server fails on hold up the others', async () => {
+    const queue = new FieldCaptureQueue(memory(), 'u1');
+    await queue.add(capture('p1'));
+    await queue.add(capture('p2'));
+    const result = await queue.flush(async (e) => { if (e.itemId === 'p1') throw { status: 500 }; });
+    expect(result.sent.map((e) => e.itemId)).toEqual(['p2']);
+    expect(result).toMatchObject({ refused: [], waiting: 1 });
+    expect((await queue.list()).map((e) => [e.itemId, e.problem])).toEqual([['p1', undefined]]);
+  });
+
   it('tells a request that never reached the server from one the server refused', () => {
     expect(neverReachedServer({ status: 0 })).toBe(true);
     expect(neverReachedServer({ status: 409, error: { message: 'Submitted' } })).toBe(false);

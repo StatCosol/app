@@ -1,7 +1,7 @@
 import { ChangeDetectorRef, Component, HostListener, OnDestroy, OnInit, inject, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpContext } from '@angular/common/http';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { AuditorCrossRegisterCheckComponent } from './auditor-cross-register-check.component';
@@ -9,7 +9,8 @@ import { environment } from '../../../environments/environment';
 import { IdleTimeoutService } from '../../core/idle-timeout.service';
 import { ProtectedFileService } from '../../shared/files/services/protected-file.service';
 import { AuthService } from '../../core/auth.service';
-import { CaptureKind, FieldCaptureQueue, QueuedCapture, fieldCaptureQueue, neverReachedServer } from './field-offline-queue';
+import { SKIP_ERROR_TOAST } from '../../core/interceptors/error.interceptor';
+import { CaptureKind, FieldCaptureQueue, QueuedCapture, fieldCaptureQueue, neverReachedServer, serverUnavailable } from './field-offline-queue';
 import { AuditOfflineCopies, LISTS, auditCopyName, auditOfflineCopies, fromServerOrKept } from './audit-offline-copy';
 import { keepAppPageForOffline } from '../../core/pwa/pwa';
 import {
@@ -74,6 +75,13 @@ interface Answer {
 }
 /** The most documents the bulk-accept endpoint takes in one request. */
 const BULK_ACCEPT_BATCH = 100;
+/**
+ * How often waiting work is tried again. The browser announces only a lost
+ * connection that came back, not a weak signal or a server that was restarting.
+ */
+const RETRY_WAITING_MS = 60_000;
+/** The page reports these requests itself; no pop-up for each one. */
+const QUIET = () => ({ context: new HttpContext().set(SKIP_ERROR_TOAST, true) });
 /** The answer held in a waiting entry, as the server takes it. */
 function answerOf(entry: QueuedCapture): Answer {
   const f = entry.fields;
@@ -83,6 +91,17 @@ function answerOf(entry: QueuedCapture): Answer {
     remarks: f['remarks'] || '',
     version: Number(f['version']) || 0,
   } as Answer;
+}
+/** Onsite work that failed only because the server could not take it now. After a 401 the auditor is told to save again. */
+function worthKeeping(e: any): boolean {
+  return serverUnavailable(e) && e?.status !== 401;
+}
+
+function retryQueuedAnswer(error: unknown): boolean {
+  return serverUnavailable(error) || (error as { status?: number } | null)?.status === 500;
+}
+function noConnection(e: unknown): string {
+  return neverReachedServer(e) ? 'No connection' : 'The server is not available';
 }
 /** What a set of waiting entries is called in a message: answers, captures, or both. */
 function queuedNoun(entries: QueuedCapture[]): string {
@@ -116,8 +135,31 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
   /** The connection is back: a page showing the device's copy loads the server's, unless that would drop typing. */
   private readonly onOnline = () => this.connectionBack();
   connectionBack() {
-    if (this.offlineCopyAt && this.auditId && !this.busy && !this.hasUnsavedWork) void this.load();
-    else void this.sendQueued();
+    if (!this.offlineCopyAt || this.busy || this.hasUnsavedWork) void this.sendQueued();
+    else if (this.auditId) void this.load();
+    else void this.loadLists().then(() => this.sendKept()).catch(() => undefined);
+  }
+  /** Shows what this device still holds for this auditor, then tries to send it. */
+  private async sendKept() {
+    await this.refreshQueued();
+    await this.sendQueued();
+  }
+  private retryTimer: ReturnType<typeof setTimeout> | null = null;
+  private destroyed = false;
+  private stopRetry() {
+    if (this.retryTimer) clearTimeout(this.retryTimer);
+    this.retryTimer = null;
+  }
+  /** Something is waiting on this device: try again in a while, whatever the browser says about the connection. */
+  private retryLater() {
+    this.stopRetry();
+    this.retryTimer = setTimeout(async () => {
+      this.retryTimer = null;
+      const ready = await this.serverReady();
+      if (this.destroyed) return;
+      if (ready) this.connectionBack();
+      else if (!this.retryTimer) this.retryLater();
+    }, RETRY_WAITING_MS);
   }
   private copies: AuditOfflineCopies | null = null;
   private offlineCopies(): AuditOfflineCopies {
@@ -152,8 +194,12 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
   }
   /** Asked for from the offline notice: try the server again. */
   async refreshFromServer() {
-    if (this.busy || !this.auditId || !this.canLeave()) return;
-    await this.load();
+    if (this.busy || !this.canLeave()) return;
+    if (this.auditId) await this.load();
+    else
+      await this.loadLists()
+        .then(() => this.sendKept())
+        .catch((e) => this.fail(e));
     if (this.offlineCopyAt) this.error = 'There is still no connection. The copy kept on this device is shown.';
   }
   private captureQueue(): FieldCaptureQueue {
@@ -163,10 +209,41 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
   queuedFor(itemId: string, kind: CaptureKind): QueuedCapture | null {
     return this.queuedCaptures.find((c) => c.itemId === itemId && c.kind === kind) || null;
   }
+  /** Work kept on this device for audits other than the one on screen. */
+  otherKept: { auditId: string; name: string; entries: QueuedCapture[]; canOpen: boolean }[] = [];
+  private groupOtherKept(entries: QueuedCapture[]) {
+    return [...new Set(entries.map((e) => e.auditId))].map((auditId) => {
+      const audit = this.assignments?.find((a) => a.id === auditId);
+      return {
+        auditId,
+        name: audit
+          ? [audit.clientName, audit.branchName, audit.periodCode].filter(Boolean).join(' · ')
+          : 'An audit no longer assigned to you',
+        entries: entries.filter((e) => e.auditId === auditId),
+        canOpen: !!audit,
+      };
+    });
+  }
+  /** Opens the audit a kept item belongs to. */
+  async openKept(auditId: string) {
+    const audit = this.assignments.find((a) => a.id === auditId);
+    if (!audit || !this.canLeave()) return;
+    this.dirty.clear();
+    this.reviewRemarks = {};
+    this.artifactBriefs = {};
+    this.savedBriefs = {};
+    this.clientId = audit.clientId;
+    this.scheduleId = audit.scheduleId || 'UNASSIGNED';
+    this.unitType = entryTypeOf(audit);
+    this.branchId = audit.branchId || 'company';
+    await this.selectAudit(audit.id);
+  }
   async refreshQueued() {
     const auditId = this.auditId;
-    const list = auditId ? await this.captureQueue().list(auditId) : [];
+    const all = await this.captureQueue().list();
+    const list = all.filter((e) => !!auditId && e.auditId === auditId);
     if (auditId === this.auditId) {
+      this.otherKept = this.groupOtherKept?.(all.filter((e) => e.auditId !== auditId)) || [];
       this.queuedCaptures = list;
       this.showWaitingAnswers?.();
     }
@@ -227,6 +304,7 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
     try {
       await this.captureQueue().add({ auditId: this.auditId, itemId: point.id, kind, file, filename, fields });
       await this.refreshQueued();
+      this.retryLater?.();
       return true;
     } catch {
       return false;
@@ -278,6 +356,41 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
     this.queuedSendHeld = false;
     void this.sendQueued();
   }
+  /**
+   * Asks the server something harmless before waiting work is sent. A sign-in
+   * that ran out on site (it lasts minutes) is renewed by this request; a save
+   * is never repeated after a renewal, so it would fail instead.
+   */
+  private async serverReady(): Promise<boolean> {
+    try {
+      await firstValueFrom(this.http.get(`${this.base}/assignments`, QUIET()));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  /**
+   * The server's copy of a kept answer it refused because the point changed,
+   * when that copy says the same: the first attempt was saved and only its
+   * reply was lost on the way back.
+   */
+  private async alreadySaved(entry: QueuedCapture, e: any, audits: Map<string, Promise<any>>): Promise<any> {
+    if (e?.status !== 409) return null;
+    if (!audits.has(entry.auditId))
+      audits.set(entry.auditId, firstValueFrom(this.http.get<any>(`${this.base}/${entry.auditId}`, QUIET())));
+    let data: any;
+    try {
+      data = await audits.get(entry.auditId);
+    } catch (failure) {
+      // A failed verification leaves the answer undecided. A 500 retries only this item.
+      if (retryQueuedAnswer(failure)) throw failure;
+      return null;
+    }
+    const kept = answerOf(entry);
+    const row = (data?.answers || []).find((a: any) => a.item_id === entry.itemId);
+    const same = row && (['answer', 'status', 'remarks'] as const).every((k) => (row[k] || '').trim() === kept[k].trim());
+    return same ? row : null;
+  }
   /** Uploads what is waiting on this device, for every audit of this auditor. */
   async sendQueued(retryRefused = false) {
     const queue = this.captureQueue();
@@ -286,22 +399,41 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
       this.queuedSendHeld = true;
       return;
     }
-    if (this.sendingQueued || !queue.available || !(await queue.list()).length) return;
+    if (this.sendingQueued || !queue.available) return;
+    const kept = await queue.list();
+    const refusedBefore = new Set(kept.filter((e) => e.problem).map((e) => e.version));
+    if (this.sendingQueued || !kept.some((e) => retryRefused || !e.problem)) return;
     this.sendingQueued = true;
     this.cdr?.markForCheck();
     // Points of the audit on screen whose kept answer the server has just refused.
     const refusedPoints: string[] = [];
     const auditOnScreen = this.auditId;
+    const audits = new Map<string, Promise<any>>();
+    let stillWaiting = false;
     try {
+      if (this.serverReady && !(await this.serverReady())) {
+        stillWaiting = true;
+        if (retryRefused) this.error = 'The server could not be reached. Everything is still kept on this device.';
+        return;
+      }
       const result = await queue.flush(async (entry) => {
         if (entry.kind === 'answer') {
           try {
             const saved = await firstValueFrom(
-              this.http.put<any>(`${this.base}/${entry.auditId}/points/${encodeURIComponent(entry.itemId)}`, answerOf(entry)),
-            );
+              this.http.put<any>(
+                `${this.base}/${entry.auditId}/points/${encodeURIComponent(entry.itemId)}`,
+                answerOf(entry),
+                QUIET(),
+              ),
+            ).catch(async (e) => {
+              const row = await this.alreadySaved?.(entry, e, audits);
+              if (row) return row;
+              throw e;
+            });
             this.showSent(entry, saved);
-          } catch (e) {
-            if (!neverReachedServer(e) && entry.auditId === auditOnScreen) refusedPoints.push(entry.itemId);
+          } catch (e: any) {
+            if (!retryQueuedAnswer(e) && entry.auditId === auditOnScreen)
+              refusedPoints.push(entry.itemId);
             throw e;
           }
           return;
@@ -313,20 +445,26 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
           this.http.post<any>(
             `${this.base}/${entry.auditId}/points/${encodeURIComponent(entry.itemId)}/${entry.kind === 'voice' ? 'voice-note' : 'evidence'}`,
             form,
+            QUIET(),
           ),
         );
         this.showSent(entry, saved);
       }, retryRefused);
       const sent = result.sent.length;
+      stillWaiting = result.waiting > 0;
       if (sent)
         this.message =
           `${sent} ${queuedNoun(result.sent)}${sent === 1 ? '' : 's'} kept on this device ${sent === 1 ? 'was' : 'were'} ${queuedVerb(result.sent)}.` +
           (result.waiting ? ` ${result.waiting} still waiting for a connection.` : '');
-      if (result.refused.length && retryRefused)
-        this.error = `${result.refused.length} ${queuedNoun(result.refused)}${result.refused.length === 1 ? ' was' : 's were'} not accepted by the server. The reason is shown on the point.`;
+      const refused = result.refused.filter((e) => retryRefused || !refusedBefore.has(e.version));
+      // An earlier "will be sent when the connection returns" is no longer true.
+      if (refused.length && !sent) this.message = '';
+      if (refused.length)
+        this.error = `${refused.length} ${queuedNoun(refused)}${refused.length === 1 ? ' was' : 's were'} not accepted by the server. The reason is shown on the point.`;
       if (refusedPoints.length) await this.restoreServerAnswers?.(auditOnScreen, refusedPoints);
     } finally {
       this.sendingQueued = false;
+      if (stillWaiting && !this.destroyed) this.retryLater?.();
       await this.refreshQueued();
     }
   }
@@ -660,6 +798,8 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
   ngOnDestroy() {
     if (typeof window !== 'undefined') window.removeEventListener('online', this.onOnline);
     this.stopAiPoll();
+    this.destroyed = true;
+    this.stopRetry();
     this.resetFieldState();
   }
   /** Physical (onsite) audit: the only kind that records positions, check-ins and voice notes. */
@@ -773,11 +913,11 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
         this.message = 'Voice note saved.';
       } catch (e) {
         if (
-          !neverReachedServer(e) ||
+          !worthKeeping(e) ||
           !(await this.keepForLater(point, 'voice', clip.file, clip.file.name, { durationS: String(clip.seconds) }))
         )
           throw e;
-        this.message = 'No connection. The voice note is kept on this device and will upload when the connection returns.';
+        this.message = noConnection(e) + '. The voice note is kept on this device and will upload when the connection returns.';
       }
     } catch (e) {
       this.fail(e);
@@ -917,6 +1057,8 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
         if (epoch !== this.aiEpoch) return;
         const before = this.aiQueued.size;
         this.applyServerDrafts(data);
+        // A long run keeps being followed for as long as it makes progress.
+        if (this.aiQueued.size && this.aiQueued.size < before) this.aiPollsLeft = 100;
         if (before && !this.aiQueued.size) this.message = this.aiFinishedMessage();
       } catch {
         // A missed poll is not an error worth showing; Refresh still works.
@@ -1048,25 +1190,7 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
     if (typeof window !== 'undefined') window.addEventListener('online', this.onOnline);
     try {
       // With no connection the lists kept on this device at the last visit are used.
-      const copies = this.offlineCopies?.();
-      const lists = await fromServerOrKept(copies, LISTS, async () => {
-        const [catalogue, assignments] = await Promise.all([
-          firstValueFrom(this.http.get<any>(`${this.base}/catalogue`)),
-          firstValueFrom(this.http.get<Assignment[]>(`${this.base}/assignments`)),
-        ]);
-        return { catalogue, assignments };
-      });
-      if (lists.keptAt) this.offlineCopyAt = lists.keptAt;
-      else {
-        void copies?.keep(LISTS, lists.data);
-        // Reached through the app's own menus, the browser never asked the server for this page.
-        this.keepAppPage?.();
-      }
-      const { catalogue, assignments } = lists.data;
-      this.categories = catalogue.categories;
-      this.types = catalogue.types;
-      this.missing = catalogue.missingCategories;
-      this.assignments = assignments;
+      await this.loadLists();
       this.scope = [];
       const requested = this.route.snapshot.queryParamMap.get('auditId');
       const selected = this.assignments.find((a) => a.id === requested);
@@ -1076,12 +1200,34 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
         this.unitType = entryTypeOf(selected);
         this.branchId = selected.branchId || 'company';
         await this.selectAudit(selected.id);
-      }
+      } else void this.sendKept?.();
     } catch (e) {
       this.fail(e);
     } finally {
       this.loading = false;
     }
+  }
+  /** The audits and checklists to choose from, then whatever this device still holds for any of them. */
+  async loadLists() {
+    const copies = this.offlineCopies?.();
+    const lists = await fromServerOrKept(copies, LISTS, async () => {
+      const [catalogue, assignments] = await Promise.all([
+        firstValueFrom(this.http.get<any>(`${this.base}/catalogue`)),
+        firstValueFrom(this.http.get<Assignment[]>(`${this.base}/assignments`)),
+      ]);
+      return { catalogue, assignments };
+    });
+    this.offlineCopyAt = lists.keptAt;
+    if (!lists.keptAt) {
+      void copies?.keep(LISTS, lists.data);
+      // Reached through the app's own menus, the browser never asked the server for this page.
+      this.keepAppPage?.();
+    }
+    const { catalogue, assignments } = lists.data;
+    this.categories = catalogue.categories;
+    this.types = catalogue.types;
+    this.missing = catalogue.missingCategories;
+    this.assignments = assignments;
   }
   /** IN_PROGRESS -> "In progress": stored codes are not shown as they are. */
   label(value: unknown): string {
@@ -1127,6 +1273,7 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
     this.error = '';
     this.message = '';
     this.showSubmit = false;
+    void this.refreshQueued?.();
     if (field === 'unitType' && this.branchId && this.audits.length === 1) {
       void this.selectAudit(this.audits[0].id);
     }
@@ -1278,7 +1425,7 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
       if (
         sent &&
         this.physical &&
-        neverReachedServer(e) &&
+        worthKeeping(e) &&
         (await this.keepForLater?.(point, 'answer', undefined, `the answer to point ${point.serial}`, {
           answer: sent.answer,
           status: sent.status,
@@ -1287,7 +1434,7 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
         }))
       ) {
         this.dirty.delete(point.id);
-        this.message = `No connection: point ${point.serial} is kept on this device and will be saved when the connection returns.`;
+        this.message = `${noConnection(e)}: point ${point.serial} is kept on this device and will be saved when the connection returns.`;
       } else this.fail(e);
     } finally {
       this.busy = false;
@@ -1356,9 +1503,10 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
         'Onsite artifact saved.' +
         (located ? '' : ' Its location was not recorded: this device did not give one.');
     } catch (e) {
-      if (this.physical && neverReachedServer(e) && (await this.keepForLater(point, 'evidence', file, file.name, fields)))
+      if (this.physical && worthKeeping(e) && (await this.keepForLater(point, 'evidence', file, file.name, fields)))
         this.message =
-          'No connection. The artifact is kept on this device, with the time and place it was captured, and will upload when the connection returns.';
+          noConnection(e) +
+          '. The artifact is kept on this device, with the time and place it was captured, and will upload when the connection returns.';
       else this.fail(e);
     } finally {
       this.busy = false;
@@ -1415,8 +1563,9 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
       if (epoch === this.aiEpoch) {
         this.fail(e);
         // Kept on the point, so the reason is still there after the banner is gone.
-        delete this.aiScrutiny[point.id];
-        this.aiFailures[point.id] = { code: 'FAILED', reason: this.error, sourceFile: null };
+        // A draft already on the point is still good: only the new attempt failed.
+        if (this.aiScrutiny[point.id]) this.error += ' The earlier AI draft is kept.';
+        else this.aiFailures[point.id] = { code: 'FAILED', reason: this.error, sourceFile: null };
       }
     } finally {
       if (epoch === this.aiEpoch) this.aiLoading.delete(point.id);
