@@ -454,6 +454,12 @@ export class StatutoryEntryPointQueriesService {
             'SELECT item_id, status FROM audit_entry_answers WHERE audit_id=$1',
             [id],
           );
+          // A submitted score is locked in the database; this transaction may
+          // change it for this audit only (20261217_audit_query_correction_score.sql).
+          await em.query(
+            `SELECT set_config('statco.audit_query_correction', $1, true)`,
+            [id],
+          );
           await em.query(
             'UPDATE audits SET score=$2, score_calculated_at=now(), updated_at=now() WHERE id=$1',
             [id, entryScore(this.items(session), answers).percentage],
