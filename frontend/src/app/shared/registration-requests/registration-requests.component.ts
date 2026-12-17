@@ -3,7 +3,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Subject } from 'rxjs';
 import { takeUntil } from 'rxjs/operators';
-import { RegistrationDetail, RenewalOption, RegistrationRequestsApi, RegistrationTicket, RequestScope, ReviewAction, RegistrationRequestAction } from './registration-requests.api';
+import { RegistrationDetail, RenewalOption, RegistrationRequestsApi, RegistrationTicket, RequestScope, ReviewStep, RegistrationRequestAction } from './registration-requests.api';
 
 @Component({
   selector: 'app-registration-requests', standalone: true,
@@ -98,19 +98,20 @@ export class RegistrationRequestsComponent implements OnChanges, OnDestroy {
       error: () => { if (version !== this.detailVersion || context !== this.version) return; this.detailLoading = false; this.detailError = 'Request details could not be loaded. Select the request to retry.'; this.cdr.markForCheck(); },
     });
   }
-  can(action: ReviewAction) {
+  can(action: ReviewStep) {
     const status = this.selected?.ticket.status;
     if (!status || this.busy || this.loading || this.detailLoading || this.error || this.detailError) return false;
     if (action === 'RESUBMIT') return !this.reviewer && status === 'AWAITING_CLIENT';
     if (!this.reviewer) return false;
+    if (action === 'DECLINE') return ['OPEN', 'IN_PROGRESS', 'AWAITING_CLIENT'].includes(status);
     return action === 'REVIEW' ? status === 'OPEN' : action === 'CORRECTION' ? ['OPEN', 'IN_PROGRESS'].includes(status) : status === 'IN_PROGRESS';
   }
-  act(action: ReviewAction) {
+  act(action: ReviewStep) {
     if (!this.can(action) || !this.remarks.trim() || !this.selected) return;
     const ticket = this.selected.ticket, context = this.version;
     const remarks = this.remarks;
     this.busy = true; this.notice = ''; this.cdr.markForCheck();
-    this.api.action(ticket, this.scope, action, remarks).pipe(takeUntil(this.destroy$)).subscribe({
+    (action === 'DECLINE' ? this.api.decline(ticket, remarks.trim()) : this.api.action(ticket, this.scope, action, remarks)).pipe(takeUntil(this.destroy$)).subscribe({
       next: saved => {
         this.busy = false;
         if (context !== this.version) { if (!this.destroyed && this.expanded) this.load(); return; }
