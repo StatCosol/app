@@ -1,4 +1,7 @@
-import { isClientAuditFinished } from './client-audit-progress';
+import {
+  isClientAuditFinished,
+  seesUnpublishedObservations,
+} from './client-audit-progress';
 import { AuditorSummaryQueryDto } from '../auditor/dto/auditor-dashboard-query.dto';
 import {
   Body,
@@ -83,7 +86,12 @@ export class AuditKpiController {
     if (user.roleCode === 'CCO') {
       await this.accessScope.assertCcoBranchAllowed(user, branchId);
     }
-    return this.svc.getBranchAuditKpi(branchId, from, to);
+    return this.svc.getBranchAuditKpi(
+      branchId,
+      from,
+      to,
+      !seesUnpublishedObservations(user.roleCode),
+    );
   }
 
   @ApiOperation({ summary: 'Get Branch Kpi Single' })
@@ -103,7 +111,11 @@ export class AuditKpiController {
     if (user.roleCode === 'CCO') {
       await this.accessScope.assertCcoBranchAllowed(user, branchId);
     }
-    return this.svc.getBranchAuditKpiSingle(branchId, periodCode);
+    return this.svc.getBranchAuditKpiSingle(
+      branchId,
+      periodCode,
+      !seesUnpublishedObservations(user.roleCode),
+    );
   }
 }
 

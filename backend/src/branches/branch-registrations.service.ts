@@ -1,4 +1,5 @@
 import { isFactoryLicence } from './licence-alerts.policy';
+import { publishedObservationSql } from '../audits/client-audit-progress';
 import {
   actualAuditSql,
   actualAuditObservationSql,
@@ -437,6 +438,7 @@ export class BranchRegistrationsService {
         AND a.client_id = $2
         AND ${actualAuditSql('a')}
         AND ${actualAuditObservationSql('ao')}
+        AND ${publishedObservationSql('ao', 'a')}
       ORDER BY
         CASE WHEN ao.status NOT IN ('CLOSED','RESOLVED') THEN 0 ELSE 1 END,
         CASE

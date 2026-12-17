@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { DbService } from '../common/db/db.service';
+import { publishedObservationSql } from '../audits/client-audit-progress';
 
 export interface ComplianceStatusSummary {
   overallCompliancePercent: number;
@@ -475,6 +476,7 @@ export class LegitxComplianceService {
        FROM audit_observations ao
        JOIN audits a ON a.id = ao.audit_id
        WHERE ao.audit_id = $1
+         AND ${publishedObservationSql('ao', 'a')}
          ${clientId ? 'AND a.client_id = $2' : ''}
        ORDER BY ao.created_at ASC`,
         clientId ? [auditId, clientId] : [auditId],

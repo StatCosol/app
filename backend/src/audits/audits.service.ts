@@ -444,12 +444,30 @@ export class AuditsService implements OnModuleInit {
     return this.listingService.getSummaryForClient(user);
   }
 
-  async getBranchAuditKpi(branchId: string, from: string, to: string) {
-    return this.listingService.getBranchAuditKpi(branchId, from, to);
+  async getBranchAuditKpi(
+    branchId: string,
+    from: string,
+    to: string,
+    publishedOnly = false,
+  ) {
+    return this.listingService.getBranchAuditKpi(
+      branchId,
+      from,
+      to,
+      publishedOnly,
+    );
   }
 
-  async getBranchAuditKpiSingle(branchId: string, periodCode: string) {
-    return this.listingService.getBranchAuditKpiSingle(branchId, periodCode);
+  async getBranchAuditKpiSingle(
+    branchId: string,
+    periodCode: string,
+    publishedOnly = false,
+  ) {
+    return this.listingService.getBranchAuditKpiSingle(
+      branchId,
+      periodCode,
+      publishedOnly,
+    );
   }
 
   async listContractorsForAuditor(user: ReqUser, clientId: string) {

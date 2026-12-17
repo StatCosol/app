@@ -6,6 +6,7 @@ import {
   isTestAudit,
 } from '../common/actual-records';
 import { contractorScopeReadiness } from './contractor-audit-scope';
+import { publishedObservationSql } from './client-audit-progress';
 import {
   BadRequestException,
   ForbiddenException,
@@ -656,7 +657,12 @@ export class AuditListingService {
     return p;
   }
 
-  async getBranchAuditKpi(branchId: string, from: string, to: string) {
+  async getBranchAuditKpi(
+    branchId: string,
+    from: string,
+    to: string,
+    publishedOnly = false,
+  ) {
     const fromP = this.ensurePeriod(from);
     const toP = this.ensurePeriod(to);
 
@@ -674,6 +680,7 @@ export class AuditListingService {
       WHERE a.branch_id = $1
         AND ${actualAuditSql('a')}
         AND ${actualAuditObservationSql('ao')}
+        ${publishedOnly ? `AND ${publishedObservationSql('ao', 'a')}` : ''}
         AND a.period_code >= $2
         AND a.period_code <= $3
       GROUP BY a.period_code
@@ -684,7 +691,11 @@ export class AuditListingService {
     return { branchId, from: fromP, to: toP, items: rows || [] };
   }
 
-  async getBranchAuditKpiSingle(branchId: string, periodCode: string) {
+  async getBranchAuditKpiSingle(
+    branchId: string,
+    periodCode: string,
+    publishedOnly = false,
+  ) {
     const p = this.ensurePeriod(periodCode);
 
     const rows: BranchAuditKpiItem[] = await this.dataSource.query(
@@ -701,6 +712,7 @@ export class AuditListingService {
       WHERE a.branch_id = $1
         AND ${actualAuditSql('a')}
         AND ${actualAuditObservationSql('ao')}
+        ${publishedOnly ? `AND ${publishedObservationSql('ao', 'a')}` : ''}
         AND a.period_code = $2
       GROUP BY a.period_code
       ORDER BY a.period_code`,
