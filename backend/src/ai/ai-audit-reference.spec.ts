@@ -38,7 +38,10 @@ describe('AI audit observation reference integrity', () => {
       create: jest.fn((value) => value),
       save: jest.fn(async (value) => value),
     };
-    core = { isReady: jest.fn().mockResolvedValue(false), complete: jest.fn() };
+    core = {
+      isReady: jest.fn().mockResolvedValue(false),
+      completeWithTracking: jest.fn(),
+    };
     library = {
       findBestReusable: jest.fn().mockResolvedValue(null),
       recordUsage: jest.fn().mockResolvedValue(undefined),
@@ -48,7 +51,7 @@ describe('AI audit observation reference integrity', () => {
   const expectNoGeneration = () => {
     expect(library.findBestReusable).not.toHaveBeenCalled();
     expect(core.isReady).not.toHaveBeenCalled();
-    expect(core.complete).not.toHaveBeenCalled();
+    expect(core.completeWithTracking).not.toHaveBeenCalled();
     expect(repo.save).not.toHaveBeenCalled();
   };
 
@@ -152,7 +155,7 @@ describe('AI audit observation reference integrity', () => {
 
   it('passes the real branch name to the provider for a matching explicit branch', async () => {
     core.isReady.mockResolvedValue(true);
-    core.complete.mockResolvedValue({
+    core.completeWithTracking.mockResolvedValue({
       content: JSON.stringify({ observationText: 'Synthetic result' }),
       model: 'test-provider',
     });
@@ -160,7 +163,7 @@ describe('AI audit observation reference integrity', () => {
       ...input,
       branchId: 'branch',
     });
-    expect(JSON.parse(core.complete.mock.calls[0][1])).toEqual(
+    expect(JSON.parse(core.completeWithTracking.mock.calls[0][1])).toEqual(
       expect.objectContaining({
         clientName: 'Synthetic company',
         branchName: 'Synthetic branch',
@@ -168,6 +171,29 @@ describe('AI audit observation reference integrity', () => {
       }),
     );
     expect(result.observationText).toBe('Synthetic result');
+  });
+
+  it('masks an identity number sent to the AI, copied back by it, or used in the standard draft', async () => {
+    const finding = {
+      ...input,
+      findingDescription: 'Aadhaar 2341 2341 2346 not in the register',
+    };
+    core.isReady.mockResolvedValue(true);
+    core.completeWithTracking.mockResolvedValueOnce({
+      content: JSON.stringify({
+        observationText: 'Worker 2341 2341 2346 is missing',
+      }),
+      model: 'test-provider',
+    });
+    const drafted = await service.generateObservation(finding);
+    const sent: string = core.completeWithTracking.mock.calls[0][1];
+    expect(sent).toContain('not in the register');
+    expect(sent).not.toContain('2341 2341');
+    expect(JSON.stringify(drafted)).not.toContain('2341 2341');
+    core.completeWithTracking.mockResolvedValueOnce(null);
+    const fallback = await service.generateObservation(finding);
+    expect(fallback.observationText).toContain('not in the register');
+    expect(JSON.stringify(fallback)).not.toContain('2341 2341');
   });
 
   it('preserves standalone company-level observations and explicit state selection', async () => {
