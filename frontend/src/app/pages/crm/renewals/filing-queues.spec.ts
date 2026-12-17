@@ -52,6 +52,31 @@ describe('CRM filing queues', () => {
       expect(files.open).toHaveBeenCalledWith('uploads/ack.pdf');
     });
   }
+
+  describe('amendments', () => {
+    const open = () => {
+      TestBed.overrideComponent(CrmAmendmentsComponent, { set: { template: '', imports: [] } });
+      return TestBed.createComponent(CrmAmendmentsComponent).componentInstance as any;
+    };
+
+    it('continues an overdue item that is already in progress instead of starting it again', () => {
+      const page = open();
+      const started = { ...row, canReject: true };
+      expect([page.canMarkInProgress(started), page.canMarkSubmitted(started)]).toEqual([false, true]);
+      expect([page.canMarkInProgress(row), page.canMarkSubmitted(row)]).toEqual([true, false]);
+    });
+
+    it('lists submitted work for approval, apart from completed work', () => {
+      svc.getKpis.mockReturnValueOnce(of({ overdue: 0, dueSoon: 0, thisMonth: 0, completed: 5, awaitingApproval: 2 } as any));
+      const page = open();
+      expect(page.tabs).toContain('AWAITING_APPROVAL');
+      page.setTab('AWAITING_APPROVAL');
+      expect(svc.list.mock.calls[0][0]).toMatchObject({ tab: '', status: 'SUBMITTED' });
+      expect(page.approvedCount).toBe(3);
+      page.setTab('COMPLETED');
+      expect(svc.list.mock.calls[1][0]).toMatchObject({ tab: 'COMPLETED', status: 'APPROVED' });
+    });
+  });
 });
 
 describe('LegitX filings', () => {
