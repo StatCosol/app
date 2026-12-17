@@ -580,40 +580,58 @@ export class ComplianceCronService {
       );
 
       for (const row of incompleteBranches) {
-        // Escalate to admin
-        try {
-          if (await this.alreadySentToday(row.branchId, 'NOTIFICATION_SENT'))
-            continue;
-          await this.notifications.notifyUser(adminId, {
-            queryType: 'COMPLIANCE',
-            subject: `MCD Escalation: ${row.branchName} (${prevYear}-${String(prevMonth).padStart(2, '0')})`,
-            message: `Branch "${row.branchName}" has ${row.pendingCount} incomplete MCD items from last month. Requires admin intervention.`,
-            clientId: String(row.clientId),
-            branchId: String(row.branchId),
-          });
-          await this.recordSent(
-            row.branchId,
-            'NOTIFICATION_SENT',
-            `${prevYear}-${String(prevMonth).padStart(2, '0')}`,
-          );
-        } catch (e: any) {
-          this.logger.warn(
-            `MCD escalation failed for branch ${row.branchId}: ${e.message}`,
-          );
-        }
-
-        // Also notify CRM
-        if (row.crmUserId) {
+        const period = `${prevYear}-${String(prevMonth).padStart(2, '0')}`;
+        // Each recipient commits with its own checkpoint. A retry can deliver
+        // a missed notice without repeating one that was already delivered.
+        for (const recipient of new Set([adminId, row.crmUserId])) {
+          if (!recipient) continue;
+          const admin = recipient === adminId;
           try {
-            await this.notifications.notifyUser(row.crmUserId, {
-              queryType: 'COMPLIANCE',
-              subject: `MCD Overdue Escalation: ${row.branchName}`,
-              message: `Branch "${row.branchName}" has ${row.pendingCount} incomplete MCD items from ${prevYear}-${String(prevMonth).padStart(2, '0')}. This has been escalated to admin.`,
-              clientId: String(row.clientId),
-              branchId: String(row.branchId),
+            await this.dataSource.transaction(async (manager) => {
+              await manager.query(
+                'SELECT pg_advisory_xact_lock(hashtext($1))',
+                [`mcd-escalation:${row.branchId}:${recipient}`],
+              );
+              // Older branch-only checkpoints were written after the admin notice.
+              const prior = await manager.query(
+                `SELECT id FROM audit_logs
+                   WHERE entity_type = 'MCD' AND entity_id = $1 AND action = 'NOTIFICATION_SENT'
+                     AND created_at >= ${IST_DAY_START}
+                     AND (snapshot->'meta'->>'recipientId' = $2
+                       OR ($3::boolean AND snapshot->'meta'->>'recipientId' IS NULL))
+                   LIMIT 1`,
+                [row.branchId, recipient, admin],
+              );
+              if (prior.length) return;
+              await this.notifications.notifyUser(
+                recipient,
+                {
+                  queryType: 'COMPLIANCE',
+                  subject: admin
+                    ? `MCD Escalation: ${row.branchName} (${period})`
+                    : `MCD Overdue Escalation: ${row.branchName}`,
+                  message: `Branch "${row.branchName}" has ${row.pendingCount} incomplete MCD items from ${period}. ${admin ? 'Requires admin intervention.' : 'Please follow up with the branch.'}`,
+                  clientId: String(row.clientId),
+                  branchId: String(row.branchId),
+                },
+                { manager },
+              );
+              await this.auditLogs.log(
+                {
+                  entityType: 'MCD',
+                  entityId: row.branchId,
+                  action: 'NOTIFICATION_SENT',
+                  performedBy: null,
+                  performedRole: 'SYSTEM',
+                  meta: { period, recipientId: recipient },
+                },
+                manager,
+              );
             });
-          } catch {
-            /* non-blocking */
+          } catch (e: any) {
+            this.logger.warn(
+              `MCD escalation failed for branch ${row.branchId} (${admin ? 'admin' : 'CRM'}): ${e.message}`,
+            );
           }
         }
       }

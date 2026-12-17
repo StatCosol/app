@@ -215,7 +215,7 @@ describe('Statutory audit entry: opening with no connection', () => {
     const get = vi.fn((url: string) => of(url.endsWith('/catalogue') ? lists : []));
     const make = () => {
       const made = page(get);
-      Object.assign(made.c, { keepAppPage: vi.fn(), route: { snapshot: { queryParamMap: { get: () => null } } }, loading: true, onOnline: () => undefined });
+      Object.assign(made.c, { loadLists: proto.loadLists, keepAppPage: vi.fn(), route: { snapshot: { queryParamMap: { get: () => null } } }, loading: true, onOnline: () => undefined });
       return made;
     };
     const online = make();

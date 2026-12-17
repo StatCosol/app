@@ -26,7 +26,7 @@ The fixes named below count as tested on their own branch; they reach users only
 | Factory Part A/B, fire and safety, FSSAI and other categories | Verified | Local PostgreSQL with all 21 factory categories in physical and online modes. See the factory checks below. |
 | Checklist preparation, mapping, versioning | Partly | Scope changes and stale catalogue and answer edits tested locally. Migration of saved answers to a newer catalogue remains untested. |
 | Online contractor document mapping | Partly | Rejection and correction routing run live |
-| Evidence upload and site inspection | Partly | Upload and review live; offline queue not tested |
+| Evidence upload and site inspection | Partly | Upload and review checked live. #1088 local Chromium checks passed for offline answers and evidence. After a save conflict and a temporary verification failure, the answer waits for retry while other points sync. Matching answers clear on retry and different answers remain flagged. Physical device verification pending. |
 | AI verification and remarks | Verified | Run live against a stand-in AI service: good, refused, failed, unusable and missing replies; point drafts, cross-register check, workspace suggestions, observation and summary. The quality of a real model's remarks was not tested |
 | Scores | Verified | Independently recomputed both weighted factory scores and checked persisted totals after simulated corrections. Prior checks covered revision. |
 | Finding, correction, resubmission, verification | Verified | Live for branch findings, documents and workspace points. #1054, #1064 |
@@ -34,7 +34,7 @@ The fixes named below count as tested on their own branch; they reach users only
 | Submit, reopen, submit again | Verified | Live, including audits that were stuck. #1056 |
 | CCO sample or re-check before publication | Partly | Database script and UI specs. #1059 |
 | Published PDF unchanged by a revision | Verified | Live |
-| Dashboard next step, uploads, overdue | Partly | Live for new uploads and next step. #1058 |
+| Dashboard next step, uploads, overdue | Partly | Live for new uploads and next step. #1058. Local database checks cover AI alerts after online replacements, changes to site notes and files, scope changes, interrupted reviews and submission. Live verification of these alerts is pending. |
 | Alerts open the exact audit | Partly | My Work links followed; search results open general lists |
 | Auditor isolation | Verified | Other auditor refused, live |
 
@@ -171,6 +171,5 @@ The fixes named below count as tested on their own branch; they reach users only
 - Reports approved through Ask StatCo also tell the CCO; unit tested with the other approval paths, not run live.
 - The CCO's report screens can show a later score for a report that was published without one.
 - Contractors hear about a correction only through My Work, not through a notification.
-- On a site audit, changing an artifact's brief makes its AI draft out of date, but the dashboard still counts that draft as waiting.
 - Safety page opens the first branch only.
 - Search results in CRM and LegitX open general lists, not the record.

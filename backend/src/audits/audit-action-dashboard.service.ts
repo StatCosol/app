@@ -1,3 +1,8 @@
+import {
+  documentSourceToken,
+  evidenceSourceToken,
+  interruptedDraft,
+} from './statutory-draft-source';
 import { auditChecklistEntries } from './audit-checklist-template.helpers';
 import {
   ENTRY_CATEGORIES,
@@ -23,6 +28,12 @@ import {
   documentsForItem,
   CopilotDocument,
 } from './copilot/audit-copilot-rules';
+
+const categoryByItem = new Map(
+  ENTRY_CATEGORIES.flatMap((category) =>
+    category.items.map((item) => [item.id, category.name] as const),
+  ),
+);
 
 export interface AuditDashboardAction {
   kind: string;
@@ -570,29 +581,26 @@ export class AuditActionDashboardService {
         factoryAuditIds.length
           ? this.db
               .query(
-                `SELECT d.audit_id AS "auditId",
-                      COUNT(*) FILTER (WHERE d.state = 'READY')::int AS ready,
-                      COUNT(*) FILTER (WHERE d.state = 'FAILED')::int AS failed
+                `SELECT d.audit_id AS "auditId", d.item_id, d.state, d.source_token, d.updated_at,
+                        s.audit_mode, doc.id AS document_id, e.uploaded_at, e.artifact_brief
                  FROM audit_entry_ai_drafts d
                  JOIN audit_entry_sessions s
                    ON s.audit_id = d.audit_id AND s.submitted_at IS NULL
+                 LEFT JOIN LATERAL (
+                   SELECT f.id, f.review_version FROM audit_entry_documents f
+                   WHERE s.audit_mode = 'ONLINE' AND f.audit_id = d.audit_id AND f.item_id = d.item_id
+                   ORDER BY f.revision DESC LIMIT 1
+                 ) doc ON TRUE
+                 LEFT JOIN audit_entry_evidence e
+                   ON s.audit_mode IS DISTINCT FROM 'ONLINE'
+                  AND e.audit_id = d.audit_id AND e.item_id = d.item_id
                 WHERE d.audit_id = ANY($1::uuid[])
                   AND NOT EXISTS (
                     SELECT 1 FROM audit_entry_answers w
-                     WHERE w.audit_id = d.audit_id
-                       AND w.item_id = d.item_id
-                       AND (
-                         s.audit_mode IS DISTINCT FROM 'ONLINE'
-                         OR w.document_token = COALESCE((
-                           SELECT doc.id::text || ':' || doc.review_version::text
-                             FROM audit_entry_documents doc
-                            WHERE doc.audit_id = w.audit_id AND doc.item_id = w.item_id
-                            ORDER BY doc.revision DESC
-                            LIMIT 1
-                         ), '')
-                       )
-                  )
-                GROUP BY d.audit_id`,
+                     WHERE w.audit_id = d.audit_id AND w.item_id = d.item_id
+                       AND (s.audit_mode IS DISTINCT FROM 'ONLINE'
+                         OR w.document_token = COALESCE(doc.id::text || ':' || doc.review_version::text, ''))
+                  )`,
                 [factoryAuditIds],
               )
               .catch(() => [])
@@ -615,11 +623,6 @@ export class AuditActionDashboardService {
     for (const row of allCrmQueries || []) {
       crmQueriesByAudit.set(row.auditId, +row.open || 0);
     }
-    const entryDraftsByAudit = new Map<string, any>();
-    for (const row of allEntryDrafts || []) {
-      entryDraftsByAudit.set(row.auditId, row);
-    }
-
     const itemsByAudit = new Map<string, any[]>();
     for (const row of allItems || []) {
       const list = itemsByAudit.get(row.auditId) || [];
@@ -633,6 +636,32 @@ export class AuditActionDashboardService {
     const statutoryByAudit = new Map<string, any>();
     for (const row of allStatutory || []) {
       statutoryByAudit.set(row.auditId, row);
+    }
+
+    // Only counts leave the service. Never load the evidence file or draft text.
+    const entryDraftsByAudit = new Map<
+      string,
+      { ready: number; failed: number }
+    >();
+    for (const row of allEntryDrafts || []) {
+      const category = categoryByItem.get(row.item_id);
+      const selected = statutoryByAudit.get(row.auditId)?.categories;
+      if (!category || !Array.isArray(selected) || !selected.includes(category))
+        continue;
+      const current =
+        row.audit_mode === 'ONLINE'
+          ? documentSourceToken(
+              row.document_id ? { id: row.document_id } : null,
+            )
+          : evidenceSourceToken(row.uploaded_at ? row : null);
+      if (row.source_token !== current) continue;
+      const counts = entryDraftsByAudit.get(row.auditId) || {
+        ready: 0,
+        failed: 0,
+      };
+      if (row.state === 'READY') counts.ready++;
+      if (row.state === 'FAILED' || interruptedDraft(row)) counts.failed++;
+      entryDraftsByAudit.set(row.auditId, counts);
     }
 
     const templateCache = new Map<

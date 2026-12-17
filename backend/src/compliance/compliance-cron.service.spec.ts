@@ -165,7 +165,13 @@ describe('ComplianceCronService', () => {
       '%s is sent once a day, for live branches and unfinished tasks',
       async (job, now, perRun) => {
         jest.useFakeTimers({ now: new Date(now) });
-        const sent: Array<{ entityId: string; action: string }> = [];
+        const sent: Array<{
+          entityId: string;
+          action: string;
+          meta: { recipientId?: string };
+        }> = [];
+        const ds = (service as any).dataSource;
+        ds.transaction = (fn: any) => fn({ query: ds.query });
         (service as any).findAdminUserId = async () => 'admin';
         (service as any).auditLogs.log.mockImplementation(async (x: any) =>
           sent.push(x),
@@ -174,7 +180,9 @@ describe('ComplianceCronService', () => {
           async (sql: string, params: string[]) =>
             /FROM audit_logs/.test(sql)
               ? sent.filter(
-                  (x) => x.entityId === params[0] && x.action === params[1],
+                  (x) =>
+                    x.entityId === params[0] &&
+                    (x.meta.recipientId ?? x.action) === params[1],
                 )
               : [
                   {
@@ -196,6 +204,55 @@ describe('ComplianceCronService', () => {
         expect(sql).toContain(
           "ct.status NOT IN ('APPROVED', 'NOT_APPLICABLE')",
         );
+      },
+    );
+
+    it.each(['crm', 'admin'])(
+      'retries only the failed %s escalation',
+      async (failed) => {
+        const svc = service as any;
+        svc.findAdminUserId = async () => 'admin';
+        svc.dataSource.query.mockResolvedValue([
+          {
+            branchId: 'b',
+            branchName: 'Unit',
+            clientId: 'c',
+            pendingCount: 2,
+            crmUserId: 'crm',
+          },
+        ]);
+        const sent = new Set<string>();
+        const tx = {
+          query: async (sql: string, params: string[]) =>
+            sql.includes('FROM audit_logs') && sent.has(params[1])
+              ? [{ id: 1 }]
+              : [],
+        };
+        svc.dataSource.transaction = (fn: any) => fn(tx);
+        svc.auditLogs.log.mockImplementation(
+          async (entry: any, manager: unknown) => {
+            if (manager === tx) sent.add(entry.meta.recipientId);
+          },
+        );
+        let retry = false;
+        svc.notifications.notifyUser.mockImplementation(async (id: string) => {
+          if (!retry && id === failed) throw new Error('temporary failure');
+        });
+        await service.escalateOverdueMcd();
+        expect(sent.size).toBe(1);
+        expect(sent.has(failed)).toBe(false);
+        retry = true;
+        await service.escalateOverdueMcd();
+        await service.escalateOverdueMcd();
+        expect(
+          svc.notifications.notifyUser.mock.calls.map((x: any[]) => x[0]),
+        ).toEqual(['admin', 'crm', failed]);
+        expect(svc.notifications.notifyUser).toHaveBeenCalledWith(
+          failed,
+          expect.anything(),
+          { manager: tx },
+        );
+        expect(sent.size).toBe(2);
       },
     );
 
