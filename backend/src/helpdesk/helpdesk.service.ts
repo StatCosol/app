@@ -687,9 +687,14 @@ export class HelpdeskService {
     } else if (!['ADMIN', 'CRM', 'PF_TEAM'].includes(user.roleCode)) {
       throw new ForbiddenException('Access denied');
     }
-    if (t.isTest && isRegistrationRequest(t))
+    // A request the CRM has approved can still be closed; nothing else may skip
+    // the review and its remarks.
+    if (
+      isRegistrationRequest(t) &&
+      !(t.status === 'RESOLVED' && dto.status === 'CLOSED')
+    )
       throw new BadRequestException(
-        'Use registration review actions with remarks',
+        'This is a registration request. Use the registration review actions on the Registrations & Licences page, where remarks are recorded.',
       );
     // Scope rules:
     if (user.roleCode === 'CRM') {

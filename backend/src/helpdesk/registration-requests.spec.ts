@@ -263,6 +263,40 @@ describe('Registration request isolation and review', () => {
       h.svc.updateTicketStatusScoped(crm, 'test', { status: 'RESOLVED' }),
     ).rejects.toThrow('registration review actions');
   });
+  it.each([
+    ['OPEN', 'CLOSED'],
+    ['OPEN', 'RESOLVED'],
+    ['IN_PROGRESS', 'RESOLVED'],
+    ['IN_PROGRESS', 'CLOSED'],
+    ['RESOLVED', 'OPEN'],
+  ])(
+    'cannot take an actual request from %s to %s without a review',
+    async (from, to) => {
+      for (const user of [crm, { id: 'admin', roleCode: 'ADMIN' } as any]) {
+        const h = setup();
+        Object.assign(h.ticket, { isTest: false, status: from });
+        await expect(
+          h.svc.updateTicketStatusScoped(user, 'test', { status: to as any }),
+        ).rejects.toThrow('Registrations & Licences page');
+        expect(h.repo.update).not.toHaveBeenCalled();
+      }
+    },
+  );
+  it('lets an approved request be closed, and leaves other compliance tickets alone', async () => {
+    const h = setup();
+    Object.assign(h.ticket, { isTest: false, status: 'IN_PROGRESS' });
+    await h.svc.registrationAction(
+      crm,
+      'test',
+      action('IN_PROGRESS', 'APPROVE', 'ACTUAL'),
+    );
+    expect(h.ticket.status).toBe('RESOLVED');
+    await h.svc.updateTicketStatusScoped(client, 'test', { status: 'CLOSED' });
+    expect(h.ticket.status).toBe('CLOSED');
+    Object.assign(h.ticket, { subCategory: null, status: 'OPEN' });
+    await h.svc.updateTicketStatusScoped(crm, 'test', { status: 'CLOSED' });
+    expect(h.ticket.status).toBe('CLOSED');
+  });
   it('requires remarks and rejects string booleans and metadata line injection', async () => {
     const h = setup();
     await expect(
