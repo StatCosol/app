@@ -115,6 +115,8 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
   loading = true;
   loadingAudit = false;
   loadingEvidence = false;
+  /** Supporting evidence was refused (403): this login holds the audit, not the client's task evidence. */
+  evidenceRefused = false;
   loadingObservations = false;
   aiDrafting = false;
   busy = false;
@@ -916,11 +918,20 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
   }
 
   get canCompleteAudit(): boolean {
-    return this.openObservationsCount === 0 && this.isReportFinalized && this.hasScore;
+    return this.openObservationsCount === 0 && this.isReportFinalized && this.scoreSettled;
   }
 
   get hasScore(): boolean {
     return this.audit?.score !== null && this.audit?.score !== undefined;
+  }
+
+  /** A statutory checklist sets its own score on submission and may have none (nothing scored); closing does not wait for one. */
+  get scoreSettled(): boolean {
+    return this.hasScore || this.statutoryInUse;
+  }
+
+  private get evidenceAccessHint(): string {
+    return this.evidenceRefused ? ' Supporting task evidence for this client is not shared with your login; ask your audit manager if you need it.' : '';
   }
 
   get statusGuardrails(): GuardrailItem[] {
@@ -935,7 +946,7 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
         passed: this.availableDocumentCount > 0,
         detail: this.availableDocumentCount
           ? `${this.auditDocuments.length} uploaded documents and ${this.evidenceFileCount} additional evidence files`
-          : 'No evidence uploaded in this scope',
+          : 'No evidence uploaded in this scope.' + this.evidenceAccessHint,
       },
       {
         label: 'Observation Closure',
@@ -954,8 +965,12 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
       },
       {
         label: 'Severity Score',
-        passed: this.hasScore,
-        detail: this.hasScore ? `Score ${this.audit?.score}` : 'Calculated when the audit is submitted',
+        passed: this.scoreSettled,
+        detail: this.hasScore
+          ? `Score ${this.audit?.score}`
+          : this.statutoryInUse
+            ? 'Not scored: no checkpoint in the statutory checklist carried a score'
+            : 'Calculated when the audit is submitted',
       },
     ];
   }
@@ -1982,6 +1997,7 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
     this.audit = null;
     this.assignedAudits = [];
     this.evidenceRows = [];
+    this.evidenceRefused = false;
     this.observations = [];
     this.ncLoaded = false;
     this.nonCompliances = [];
@@ -2082,6 +2098,7 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
   private loadEvidence(): void {
     if (!this.audit) return;
     this.loadingEvidence = true;
+    this.evidenceRefused = false;
     const filters: {
       clientId: string;
       month?: string;
@@ -2127,7 +2144,8 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
         },
         error: (err) => {
           this.evidenceRows = [];
-          // Refused (403) means this auditor holds the audit only, not the client: there is simply no extra evidence to show.
+          this.evidenceRefused = err?.status === 403;
+          // Refused (403) means this auditor holds the audit only, not the client: there is no extra evidence to show, so say so quietly in the page instead of a toast.
           if (err?.status !== 403) this.toast.error('Supporting evidence could not be loaded. Use Refresh to try again.');
         },
       });
@@ -2275,7 +2293,7 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
       }
       if (status !== 'PLANNED') return `Current status ${status} cannot move to ${next}.`;
       if (!this.audit) return 'Audit scope is not loaded.';
-      if (!this.availableDocumentCount) return 'Add evidence before starting fieldwork.';
+      if (!this.availableDocumentCount) return 'Add evidence before starting fieldwork.' + this.evidenceAccessHint;
       return null;
     }
 

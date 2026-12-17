@@ -163,7 +163,7 @@ export class AuditFieldworkComponent implements OnChanges, OnDestroy {
           !this.needsCrossCheck(i),
       ).length,
       waiting: this.items.filter((i) => this.readyForReview(i)).length,
-      corrections: this.items.filter((i) => i.status === 'NON_COMPLIED').length,
+      corrections: this.items.filter((i) => i.status === 'NON_COMPLIED' && !this.needsCrossCheck(i)).length,
     };
   }
   get percent() {
@@ -179,12 +179,15 @@ export class AuditFieldworkComponent implements OnChanges, OnDestroy {
           (this.filter === 'DOCUMENT' && i.kind === 'DOCUMENT') ||
           (this.filter === 'PENDING' && this.awaitsAuditor(i)) ||
           (this.filter === 'UPLOADED' && this.readyForReview(i)) ||
-          (i.status === this.filter && !(this.filter === 'COMPLIED' && this.needsCrossCheck(i)))),
+          (i.status === this.filter && !this.needsCrossCheck(i))),
     );
   }
   /**
    * Decided, but the remarks generated with that decision were never confirmed by the
    * auditor. Finish Audit holds the audit for these, so the list must not call them done.
+   * One rule throughout: such a point counts as not yet decided. It is listed under
+   * Needs review and Ready for review (and All / kind filters), never under Verified,
+   * Correction needed or Not applicable, and is not counted as reviewed or as a correction.
    */
   needsCrossCheck(point: AuditPoint): boolean {
     return this.auditor && !!point.automatedRemarks && !point.automationReviewed &&

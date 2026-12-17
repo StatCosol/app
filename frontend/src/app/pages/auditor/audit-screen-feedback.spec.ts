@@ -106,6 +106,20 @@ describe('Points with generated remarks nobody confirmed', () => {
     c.filter = 'ALL';
     expect(c.nextUnreviewedId('settled')).toBe('unconfirmed');
   });
+  it('are kept out of every decided filter, whatever decision was saved', () => {
+    const c = list(true);
+    c.items = [
+      point('nc', { status: 'NON_COMPLIED' }),
+      point('nc-unconfirmed', { status: 'NON_COMPLIED', automatedRemarks: 'Generated' }),
+      point('na', { status: 'NOT_APPLICABLE' }),
+      point('na-unconfirmed', { status: 'NOT_APPLICABLE', automatedRemarks: 'Generated' }),
+    ] as any;
+    expect(shown(c, 'NON_COMPLIED')).toEqual(['nc']);
+    expect(shown(c, 'NOT_APPLICABLE')).toEqual(['na']);
+    expect(shown(c, 'PENDING')).toEqual(['nc-unconfirmed', 'na-unconfirmed']);
+    expect(shown(c, 'UPLOADED')).toEqual(['nc-unconfirmed', 'na-unconfirmed']);
+    expect(c.counts).toMatchObject({ reviewed: 2, waiting: 2, corrections: 1 });
+  });
   it('stay Verified for the auditee, who has nothing to confirm', () => {
     const c = list(false);
     expect(shown(c, 'COMPLIED')).toEqual(['settled', 'confirmed', 'unconfirmed']);
@@ -126,6 +140,18 @@ describe('Auditor workspace', () => {
     c.loadEvidence();
     http.expectOne((r) => r.url.endsWith('/auditor/compliance/docs')).flush({}, { status: 500, statusText: 'Error' });
     expect(error).toHaveBeenCalledTimes(1);
+  });
+  it('says quietly in the page when supporting evidence is not shared with the auditor', () => {
+    const { c, http, error, fixture, text } = open({ activeTab: 'documents' });
+    c.loadEvidence();
+    http.expectOne((r) => r.url.endsWith('/auditor/compliance/docs')).flush({}, { status: 403, statusText: 'Forbidden' });
+    fixture.detectChanges();
+    expect(error).not.toHaveBeenCalled();
+    expect(text()).toContain('not shared with your login');
+    const evidence = c.statusGuardrails.find((g: any) => g.label === 'Evidence Readiness');
+    expect(evidence.detail).toContain('not shared with your login');
+    c.audit = { ...audit, status: 'PLANNED' };
+    expect(c.actionGuardReason('IN_PROGRESS')).toContain('not shared with your login');
   });
   it('shows the counts the server sends in the NC overview', () => {
     const { fixture, text } = open({
@@ -150,8 +176,13 @@ describe('Auditor workspace', () => {
     const { c } = open({ audit: { ...audit, status: 'SUBMITTED' }, reportStatus: 'APPROVED', reportStage: 'FINAL' });
     c.statutoryEntry = { session: null, items: [], answers: [] };
     expect(c.actionGuardReason('CLOSED')).toContain('score');
+    expect(c.statusGuardrails.find((g: any) => g.label === 'Severity Score').passed).toBe(false);
     c.statutoryEntry = { session: {}, items: [], answers: [] };
     expect(c.actionGuardReason('CLOSED')).toBeNull();
+    const score = c.statusGuardrails.find((g: any) => g.label === 'Severity Score');
+    expect(score.passed).toBe(true);
+    expect(score.detail).toContain('Not scored');
+    expect(c.canCompleteAudit).toBe(true);
   });
   it('names the month of each contractor document and says which were carried forward', () => {
     const doc = { sourceTable: 'contractor_documents', branchId: 'b', contractorUserId: 'v', docType: 'WAGE_REGISTER', status: 'APPROVED' };
