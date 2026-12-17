@@ -34,7 +34,7 @@ The fixes named below count as tested on their own branch; they reach users only
 | Submit, reopen, submit again | Verified | Live, including audits that were stuck. #1056 |
 | CCO sample or re-check before publication | Partly | Database script and UI specs. #1059 |
 | Published PDF unchanged by a revision | Verified | Live |
-| Dashboard next step, uploads, overdue | Partly | Live for new uploads and next step. #1058 |
+| Dashboard next step, uploads, overdue | Partly | Live for new uploads and next step. #1058. Local database checks cover AI alerts after online replacements, changes to site notes and files, scope changes, interrupted reviews and submission. Live verification of these alerts is pending. |
 | Alerts open the exact audit | Partly | My Work links followed; search results open general lists |
 | Auditor isolation | Verified | Other auditor refused, live |
 
@@ -156,6 +156,5 @@ The fixes named below count as tested on their own branch; they reach users only
 - Reports approved through Ask StatCo also tell the CCO; unit tested with the other approval paths, not run live.
 - The CCO's report screens can show a later score for a report that was published without one.
 - Contractors hear about a correction only through My Work, not through a notification.
-- On a site audit, changing an artifact's brief makes its AI draft out of date, but the dashboard still counts that draft as waiting.
 - Safety page opens the first branch only.
 - Search results in CRM and LegitX open general lists, not the record.

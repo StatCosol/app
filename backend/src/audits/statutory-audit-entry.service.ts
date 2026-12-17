@@ -2,7 +2,11 @@ import { syncCheckpointTask } from './audit-checkpoint-task';
 import { syncReuploadTask } from './audit-entry-reupload-task';
 import { branchCorrectionRecipient } from './audit-correction-recipient';
 import { NonComplianceEngineService } from '../automation/services/non-compliance-engine.service';
-import { createHash } from 'crypto';
+import {
+  documentSourceToken,
+  evidenceSourceToken,
+  interruptedDraft,
+} from './statutory-draft-source';
 import { operationalDate } from '../common/operational-date';
 import {
   BadRequestException,
@@ -64,8 +68,6 @@ type DraftOutcome =
       message: string;
       sourceFile: string | null;
     };
-/** A queued draft older than this was interrupted (restart) and can be retried. */
-const QUEUED_DRAFT_TIMEOUT_MS = 10 * 60 * 1000;
 /** A reason that is followed by another sentence. */
 const sentence = (text: string) => text.trim().replace(/\.?$/, '.');
 /** Points one "scrutinise all pending" request may queue. */
@@ -595,10 +597,10 @@ export class StatutoryAuditEntryService {
     // does not queue the same point again.
     const tokenOf = (itemId: string) =>
       online
-        ? this.documentSourceToken(
+        ? documentSourceToken(
             data.documents.find((d: any) => d.item_id === itemId),
           )
-        : this.evidenceSourceToken(
+        : evidenceSourceToken(
             data.evidence.find((e: any) => e.item_id === itemId),
           );
     for (const itemId of queued)
@@ -610,18 +612,6 @@ export class StatutoryAuditEntryService {
       nothingToRead: unanswered.length - withSource.length,
       remaining: wanted.length - queued.length,
     };
-  }
-
-  private documentSourceToken(doc: any): string {
-    return doc ? `doc:${doc.id}` : '';
-  }
-  private evidenceSourceToken(ev: any): string {
-    if (!ev) return '';
-    const brief = createHash('sha1')
-      .update(String(ev.artifact_brief || ''))
-      .digest('hex')
-      .slice(0, 12);
-    return `ev:${new Date(ev.uploaded_at).getTime()}:${brief}`;
   }
 
   /** Saved drafts, each marked stale when its document or artifact changed. */
@@ -645,16 +635,9 @@ export class StatutoryAuditEntryService {
     const online = session.audit_mode === 'ONLINE';
     return rows.map((row) => {
       const current = online
-        ? this.documentSourceToken(
-            documents.find((d) => d.item_id === row.item_id),
-          )
-        : this.evidenceSourceToken(
-            evidence.find((e) => e.item_id === row.item_id),
-          );
-      const interrupted =
-        row.state === 'QUEUED' &&
-        Date.now() - new Date(row.updated_at).getTime() >
-          QUEUED_DRAFT_TIMEOUT_MS;
+        ? documentSourceToken(documents.find((d) => d.item_id === row.item_id))
+        : evidenceSourceToken(evidence.find((e) => e.item_id === row.item_id));
+      const interrupted = interruptedDraft(row);
       return {
         ...row,
         state: interrupted ? 'FAILED' : row.state,
@@ -727,13 +710,13 @@ export class StatutoryAuditEntryService {
         'SELECT id FROM audit_entry_documents WHERE audit_id=$1 AND item_id=$2 ORDER BY revision DESC LIMIT 1',
         [id, itemId],
       );
-      return this.documentSourceToken(doc);
+      return documentSourceToken(doc);
     }
     const [ev] = await this.ds.query(
       'SELECT artifact_brief, uploaded_at FROM audit_entry_evidence WHERE audit_id=$1 AND item_id=$2',
       [id, itemId],
     );
-    return this.evidenceSourceToken(ev);
+    return evidenceSourceToken(ev);
   }
 
   private async storeDraft(
@@ -931,7 +914,7 @@ export class StatutoryAuditEntryService {
         };
       }
       sourceFile = doc.filename;
-      token = this.documentSourceToken(doc);
+      token = documentSourceToken(doc);
       const read = await readDocumentContent(doc.content as Buffer);
       if (read.mode === 'NONE') {
         // With nothing read there is nothing to scrutinise: a remark written
@@ -960,7 +943,7 @@ export class StatutoryAuditEntryService {
           WHERE audit_id=$1 AND item_id=$2`,
         [id, itemId],
       );
-      token = this.evidenceSourceToken(ev);
+      token = evidenceSourceToken(ev);
       if (!artifactBrief && ev?.artifact_brief) {
         artifactBrief = String(ev.artifact_brief).trim();
       }
