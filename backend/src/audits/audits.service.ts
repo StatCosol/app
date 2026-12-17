@@ -978,14 +978,16 @@ export class AuditsService implements OnModuleInit {
     // Validate dates: must be a real YYYY-MM-DD day or null (2025-02-30 was a 500)
     if (lockFrom && !isCalendarDate(lockFrom))
       throw new BadRequestException(
-        'lockFrom must be a real date (YYYY-MM-DD)',
+        'Lock start date must be a real date in the form YYYY-MM-DD, for example 2025-03-31',
       );
     if (lockUntil && !isCalendarDate(lockUntil))
       throw new BadRequestException(
-        'lockUntil must be a real date (YYYY-MM-DD)',
+        'Lock end date must be a real date in the form YYYY-MM-DD, for example 2025-03-31',
       );
     if (lockFrom && lockUntil && lockFrom > lockUntil)
-      throw new BadRequestException('lockFrom must be on or before lockUntil');
+      throw new BadRequestException(
+        'Lock start date must be on or before the lock end date',
+      );
 
     audit.uploadLockFrom = lockFrom ?? null;
     audit.uploadLockUntil = lockUntil ?? null;

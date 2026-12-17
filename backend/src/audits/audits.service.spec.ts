@@ -412,10 +412,14 @@ describe('AuditsService', () => {
     });
     await expect(
       service.setUploadLock(user, 'audit', '2082-02-30', '2082-03-05'),
-    ).rejects.toThrow('lockFrom must be a real date (YYYY-MM-DD)');
+    ).rejects.toThrow(
+      'Lock start date must be a real date in the form YYYY-MM-DD, for example 2025-03-31',
+    );
     await expect(
       service.setUploadLock(user, 'audit', '2082-02-01', '2082-04-31'),
-    ).rejects.toThrow('lockUntil must be a real date (YYYY-MM-DD)');
+    ).rejects.toThrow(
+      'Lock end date must be a real date in the form YYYY-MM-DD, for example 2025-03-31',
+    );
     expect(audits.save).not.toHaveBeenCalled();
   });
   it.each(['COMPLETED', 'CLOSED'])(

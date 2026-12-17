@@ -102,9 +102,13 @@ describe.each([390,768,1440])('Contractor scheduling at %ipx',width=>{
     expect(t.toast.error).not.toHaveBeenCalled();
     expect(t.root.querySelectorAll('.modal-panel [role="alert"]').length).toBe(1);
     expect(t.root.textContent).toContain('Synthetic assignment changed');
-    // The refusal sits beside the button, so it is on screen without scrolling the form.
+    // A user scrolls the form to its end before pressing Schedule; the refusal must then be
+    // on screen, directly above the buttons, not at the top of the scrolled-away form.
+    const body=t.root.querySelector('.modal-body') as HTMLElement;body.scrollTop=body.scrollHeight;await t.render();
     const alertBox=t.root.querySelector('.modal-panel [role="alert"]')!.getBoundingClientRect();
+    const actionsBox=t.root.querySelector('.modal-actions')!.getBoundingClientRect();
     expect(alertBox.top).toBeGreaterThanOrEqual(0);expect(alertBox.bottom).toBeLessThanOrEqual(window.innerHeight);
+    expect(alertBox.bottom).toBeLessThanOrEqual(actionsBox.top+1);expect(actionsBox.top-alertBox.bottom).toBeLessThan(24);
     expect(t.vm.scheduleModel.notes).toBe('TEST ONLY isolated schedule');expect(t.vm.showScheduleModal).toBe(true);
     expect(t.vm.scheduleModel.contractorUserId).toBe('vendor');
     const panel=t.root.querySelector('.modal-panel')!.getBoundingClientRect();

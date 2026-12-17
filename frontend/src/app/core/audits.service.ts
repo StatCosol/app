@@ -125,7 +125,10 @@ export class AuditsService {
     id: string,
     payload: { assignedAuditorId?: string; dueDate?: string | null; notes?: string | null },
   ): Observable<any> {
-    return this.http.post(`${this.crmBase}/${id}/assign-auditor`, payload);
+    // The schedule form shows its own message; the global toast would stack a second one.
+    return this.http.post(`${this.crmBase}/${id}/assign-auditor`, payload, {
+      context: new HttpContext().set(SKIP_ERROR_TOAST, true),
+    });
   }
 
   // CRM: readiness checklist for audit cockpit
