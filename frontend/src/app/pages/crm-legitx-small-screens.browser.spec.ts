@@ -4,12 +4,14 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
-import { Subject } from 'rxjs';
+import { Subject, of } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { ComplianceChartsComponent } from '../shared/components/compliance-charts/compliance-charts.component';
 import { ClientContextStripComponent } from '../shared/ui';
 import { AuthService } from '../core/auth.service';
+import { AuditsService } from '../core/audits.service';
+import { CrmComplianceTrackerApi } from '../core/api/crm-compliance-tracker.api';
 import { CrmRenewalsComponent } from './crm/renewals/crm-renewals.component';
 import { CrmAuditManagementPageComponent } from './crm/audits/crm-audit-management-page.component';
 import { CrmContractorsComponent } from './crm/contractors/crm-contractors.component';
@@ -133,6 +135,31 @@ describe('CRM pop-up windows that are not shared dialogs', () => {
       c.showScheduleModal = true;
     });
     await expectDialog(root, fixture, 'Schedule Audit', () => fixture.componentInstance.showScheduleModal);
+  });
+
+  it('returns focus to Schedule Audit once the list reloads after a successful schedule', async () => {
+    vi.spyOn(AuditsService.prototype, 'crmAllAudits').mockReturnValue(of({ data: [] }));
+    vi.spyOn(CrmComplianceTrackerApi.prototype, 'getAuditClosures').mockReturnValue(of({ data: [] }));
+    const { fixture, root } = await mountPage(CrmAuditManagementPageComponent, (c: any) => {
+      c.loading = false;
+    });
+    const view = fixture.componentInstance as any;
+    const opener = [...root.querySelectorAll('button')].find((b) => /Schedule Audit/.test(b.textContent!))!;
+    opener.focus();
+    await view.openScheduleModal();
+    view.cdr.markForCheck();
+    fixture.detectChanges();
+    await settle();
+    expect(root.querySelector('[role="dialog"]')!.contains(document.activeElement)).toBe(true);
+    // As the save handler does: saving is still on when the window closes, then the list reloads.
+    view.scheduleSaving = true;
+    view.showScheduleModal = false;
+    view.cdr.markForCheck();
+    fixture.detectChanges();
+    view.scheduleSaving = false;
+    view.refreshWorkspace(null);
+    await settle();
+    expect(document.activeElement).toBe(opener);
   });
 
   it('Branch Quotation is a dialog that takes focus and closes on Escape', async () => {
