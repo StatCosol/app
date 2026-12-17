@@ -220,3 +220,17 @@ describe('Tap targets on CRM lists', () => {
     expect(back.getAttribute('aria-label')).toBe('Back');
   });
 });
+
+describe('LegitX Raise Query on a phone', () => {
+  it.each([375, 1366])('shows the whole query type at %s', async (width) => {
+    await page.viewport(width, 800);
+    const { root } = await mountPage(ClientSupportComponent, () => {});
+    const select = root.querySelector('#cq-query-type') as HTMLSelectElement;
+    const style = getComputedStyle(select);
+    const ctx = document.createElement('canvas').getContext('2d')!;
+    ctx.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+    const widest = Math.max(...[...select.options].map((o) => ctx.measureText(o.text).width));
+    // Room for the text plus the left padding and the drop-down arrow.
+    expect(select.getBoundingClientRect().width).toBeGreaterThanOrEqual(widest + parseFloat(style.paddingLeft) + 24);
+  });
+});
