@@ -44,3 +44,36 @@ describe('Auditor returns supporting evidence for re-upload', () => {
     expect(toast.warning).toHaveBeenCalled();
   });
 });
+
+describe('Auditor decides on a corrected file', () => {
+  function resubmitted(answer: { confirmed: boolean; value?: string }) {
+    const t = setup(answer);
+    Object.assign(t.auditApi, {
+      approveReuploadRequest: vi.fn(() => of({ status: 'REVERIFIED' })),
+      rejectReuploadRequest: vi.fn(() => of({ status: 'REJECTED' })),
+      listDocs: vi.fn(() => of({ data: [] })),
+    });
+    t.c.evidenceReturns = {
+      '7': { id: 'req-1', status: 'SUBMITTED', targetRole: 'BRANCH', latestUpload: { fileName: 'fixed.pdf', filePath: 'uploads/compliance/fixed.pdf' } },
+    };
+    return t;
+  }
+
+  it('opens the corrected file and accepts it', async () => {
+    const { c, auditApi, row } = resubmitted({ confirmed: true });
+    c.openCorrectedFile(row);
+    expect(c.preview?.name).toBe('fixed.pdf');
+    expect(c.preview?.url).toContain(encodeURIComponent('uploads/compliance/fixed.pdf'));
+    await c.decideCorrectedFile(row, true);
+    expect((auditApi as any).approveReuploadRequest).toHaveBeenCalledWith('req-1');
+  });
+
+  it('sends it back only with remarks', async () => {
+    const short = resubmitted({ confirmed: true, value: 'no' });
+    await short.c.decideCorrectedFile(short.row, false);
+    expect((short.auditApi as any).rejectReuploadRequest).not.toHaveBeenCalled();
+    const ok = resubmitted({ confirmed: true, value: 'still unsigned' });
+    await ok.c.decideCorrectedFile(ok.row, false);
+    expect((ok.auditApi as any).rejectReuploadRequest).toHaveBeenCalledWith('req-1', 'still unsigned');
+  });
+});

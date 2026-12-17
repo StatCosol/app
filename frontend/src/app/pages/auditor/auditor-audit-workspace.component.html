@@ -589,6 +589,13 @@
                   <div class="inline-flex items-center gap-2 justify-end">
                     <button type="button" class="standard-action link" (click)="openEvidenceFile(getDownloadUrl(row), row.fileName, 'open')" title="View" aria-label="View"><ui-icon name="eye" [size]="18" /> <span>View</span></button>
                     <button type="button" class="standard-action link" (click)="openEvidenceFile(getDownloadUrl(row), row.fileName, 'download')" title="Download" aria-label="Download" data-action-label="Download" data-action-icon="download"><ui-icon name="download" [size]="18" /> <span>Download</span></button>
+                    @if (evidenceReturn(row)?.status === 'SUBMITTED') {
+                      <button type="button" class="standard-action link" (click)="openCorrectedFile(row)" [attr.aria-label]="'Open the corrected file for ' + row.fileName">Open corrected file</button>
+                      @if (canReviewDocuments) {
+                        <button type="button" class="standard-action btn btn-primary" [disabled]="returningEvidenceId === row.id" (click)="decideCorrectedFile(row, true)">Accept</button>
+                        <button type="button" class="standard-action btn btn-ghost" [disabled]="returningEvidenceId === row.id" (click)="decideCorrectedFile(row, false)">Send back</button>
+                      }
+                    }
                     @if (canReviewDocuments && row.task?.id && !evidenceReturn(row)) {
                       <button type="button" class="standard-action btn btn-ghost" [disabled]="returningEvidenceId === row.id" (click)="returnEvidence(row)" [attr.aria-label]="'Return ' + row.fileName + ' for re-upload'">Return for re-upload</button>
                     }

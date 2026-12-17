@@ -100,6 +100,9 @@ interface WorkspaceTabItem {
   step?: number;
 }
 
+/** An open or resubmitted re-upload request for a supporting file. */
+type EvidenceReturn = { id: string; status: string; targetRole: string; latestUpload?: { fileName: string; filePath: string } | null };
+
 @Component({
   standalone: true,
   selector: 'app-auditor-audit-workspace',
@@ -126,7 +129,7 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
 
   evidenceRows: AuditorDocRow[] = [];
   /** Open or resubmitted re-upload requests for supporting evidence, by document id. */
-  evidenceReturns: Record<string, { status: string; targetRole: string }> = {};
+  evidenceReturns: Record<string, EvidenceReturn> = {};
   returningEvidenceId: number | null = null;
   /** Documents whose AI check panel is open (loaded on demand). */
   aiOpen: Record<string, boolean> = {};
@@ -1435,7 +1438,7 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
       });
   }
 
-  evidenceReturn(row: AuditorDocRow): { status: string; targetRole: string } | null {
+  evidenceReturn(row: AuditorDocRow): EvidenceReturn | null {
     return this.evidenceReturns[String(row.id)] || null;
   }
 
@@ -1481,15 +1484,60 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
       });
   }
 
+  /** The corrected file of a resubmitted return, opened with the sign-in. */
+  openCorrectedFile(row: AuditorDocRow): void {
+    const upload = this.evidenceReturn(row)?.latestUpload;
+    if (!upload?.filePath) return;
+    this.openEvidenceFile(this.getDownloadUrl({ filePath: upload.filePath } as AuditorDocRow), upload.fileName);
+  }
+
+  /** Accept the corrected file (closes the request) or send it back with remarks (opens a new one). */
+  async decideCorrectedFile(row: AuditorDocRow, accept: boolean): Promise<void> {
+    const req = this.evidenceReturn(row);
+    if (!req || req.status !== 'SUBMITTED' || !this.canReviewDocuments || this.returningEvidenceId) return;
+    let remarks = '';
+    if (!accept) {
+      const res = await this.dialog.prompt('Send back for re-upload', `Say what is still wrong in ${row.fileName}.`, {
+        placeholder: 'What still needs to be corrected (at least 5 characters)',
+        confirmText: 'Send back',
+      });
+      if (!res.confirmed) return;
+      remarks = (res.value || '').trim();
+      if (remarks.length < 5) {
+        this.toast.warning('Add at least 5 characters saying what to correct.');
+        return;
+      }
+    }
+    this.returningEvidenceId = row.id;
+    this.cdr.markForCheck();
+    (accept ? this.auditApi.approveReuploadRequest(req.id) : this.auditApi.rejectReuploadRequest(req.id, remarks))
+      .pipe(
+        takeUntil(this.destroy$),
+        finalize(() => {
+          this.returningEvidenceId = null;
+          this.cdr.markForCheck();
+        }),
+      )
+      .subscribe({
+        next: () => {
+          this.toast.success(accept ? 'Corrected file accepted.' : 'Sent back for another re-upload.');
+          this.loadEvidence();
+        },
+        error: (err) => this.toast.error(describeApiError(err, 'Could not save your decision. Please try again.')),
+      });
+  }
+
   private loadEvidenceReturns(): void {
     if (!this.audit?.clientId) return;
     this.auditApi
       .listReuploadRequests({ status: 'ACTIVE', clientId: String(this.audit.clientId) })
       .pipe(takeUntil(this.scopeChanged$), takeUntil(this.destroy$), catchError(() => of({ data: [] })))
       .subscribe((res) => {
-        const map: Record<string, { status: string; targetRole: string }> = {};
-        for (const r of res?.data || []) {
-          if (r.documentType === 'COMPLIANCE_EVIDENCE') map[String(r.documentId)] = { status: r.status, targetRole: r.targetRole };
+        const map: Record<string, EvidenceReturn> = {};
+        for (const r of (res?.data || []) as any[]) {
+          if (r.documentType === 'COMPLIANCE_EVIDENCE') {
+            map[String(r.documentId)] = { id: r.id, status: r.status, targetRole: r.targetRole, latestUpload: r.latestUpload || null };
+          }
         }
         this.evidenceReturns = map;
         this.cdr.markForCheck();
