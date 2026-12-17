@@ -731,28 +731,12 @@
         </div>
 }
 
-        <ng-template #uploadedAuditFiles>
-          @if (auditUploadedDocs.length) {
-            <details class="uploaded-audit-docs">
-              <summary>Uploaded files ({{ auditUploadedDocs.length }})</summary>
-              <ul>
-                @for (doc of auditUploadedDocs; track doc.id) {
-                  <li>
-                    <button type="button" class="standard-action" [disabled]="!doc.filePath" (click)="downloadAuditDoc(doc)">{{ doc.fileName || doc.title || doc.docType }}</button>
-                    <span>{{ doc.title || doc.docType }} · {{ statusLabel(doc.status) }}</span>
-                  </li>
-                }
-              </ul>
-            </details>
-          }
-        </ng-template>
+        @let finished = isFinishedAudit(selectedRow);
 
         <!-- Upload audit compliance documents -->
         @if (auditUploadScopeError) {
           <div class="alert alert--warning" role="status">{{ auditUploadScopeError }}</div>
-        } @else if (isFinishedAudit(selectedRow)) {
-          <ng-container [ngTemplateOutlet]="uploadedAuditFiles" />
-        } @else if (selectedChecklist) {
+        } @else if (!finished && selectedChecklist) {
           <div class="action-card" data-testid="audit-checklist-card">
             <h5>Checklist for this audit</h5>
             @if (selectedChecklist.mode === 'PHYSICAL') {
@@ -768,8 +752,9 @@
               <a class="standard-action" routerLink="/contractor/tasks" [queryParams]="{month:selectedRow.periodCode,branchId:selectedRow.branchId}">Open monthly documents</a>
             }
           </div>
-        } @else {
-        <div class="action-card action-card--wizard">
+        } @else if (!finished || auditUploadedDocs.length) {
+        <div class="action-card" [class.action-card--wizard]="!finished">
+          @if (!finished) {
           <div class="wizard-header">
             <div>
               <h5>Upload Audit Documents</h5>
@@ -831,8 +816,23 @@
           </div>
 }
 
-          <ng-container [ngTemplateOutlet]="uploadedAuditFiles" />
+          }
 
+          @if (auditUploadedDocs.length) {
+            <details class="uploaded-audit-docs">
+              <summary>Uploaded files ({{ auditUploadedDocs.length }})</summary>
+              <ul>
+                @for (doc of auditUploadedDocs; track doc.id) {
+                  <li>
+                    <button type="button" class="standard-action" [disabled]="!doc.filePath" (click)="downloadAuditDoc(doc)">{{ doc.fileName || doc.title || doc.docType }}</button>
+                    <span>{{ doc.title || doc.docType }} · {{ statusLabel(doc.status) }}</span>
+                  </li>
+                }
+              </ul>
+            </details>
+          }
+
+          @if (!finished) {
           <!-- Quick-pick panel -->
           <div class="wizard-picker">
             <!-- Section tab bar -->
@@ -956,10 +956,11 @@
               }
             </div>
           </div>
+          }
         </div>
+        }
 
         <!-- NC correction uploads -->
-        }
         @if (auditNonCompliances.length) {
 <div class="action-card">
           <h5>Documents requiring correction ({{ correctionsToSend.length }})</h5>
