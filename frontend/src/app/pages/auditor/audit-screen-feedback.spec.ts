@@ -257,7 +257,7 @@ it('scrolls to the audit details only when they open below the screen', () => {
 
 it.each([
   [[{ id: 'o' }], 'No observations match these filters.'],
-  [[], 'No observations available for this branch.'],
+  [[], 'No published observations for this branch. Observations appear here once the auditor publishes the findings.'],
 ])('separates a search that finds none from a branch with no observations', (observations, expected) => {
   const { fixture, text } = screen(BranchAuditObservationsComponent, { loading: false, filteredObservations: [], observations });
   fixture.detectChanges();

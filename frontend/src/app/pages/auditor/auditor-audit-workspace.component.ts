@@ -2097,8 +2097,8 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
 
   private loadEvidence(): void {
     if (!this.audit) return;
-    this.loadingEvidence = true;
     this.evidenceRefused = false;
+    this.loadingEvidence = true;
     const filters: {
       clientId: string;
       month?: string;

@@ -77,8 +77,10 @@
   @if (loading) {
 <div class="loader">Loading audit observations...</div>
 }
-  @if (!loading && !filteredObservations.length) {
-<div class="empty-state">{{ observations.length ? 'No observations match these filters.' : 'No observations available for this branch.' }}</div>
+  @if (!loading && !observations.length) {
+<div class="empty-state">No published observations for this branch. Observations appear here once the auditor publishes the findings.</div>
+} @else if (!loading && !filteredObservations.length) {
+<div class="empty-state">No observations match these filters.</div>
 }
 
   @if (!loading && filteredObservations.length) {
