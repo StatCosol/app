@@ -1,4 +1,5 @@
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
+import { DialogFocusDirective } from '../../../shared/directives/dialog-focus.directive';
 import { AuditSchedulesComponent } from '../../../shared/audit-schedules/audit-schedules.component';
 import { contractorScopeReadiness } from '../../../shared/audit-planning-readiness';
 import { CommonModule } from '@angular/common';
@@ -151,7 +152,7 @@ interface ClientAssignmentPreview {
 @Component({
   selector: 'app-crm-audit-management-page',
   standalone: true,
-  imports: [AuditSchedulesComponent, AuditFilePreviewComponent, IconComponent,
+  imports: [AuditSchedulesComponent, AuditFilePreviewComponent, IconComponent, DialogFocusDirective,
     CommonModule,
     RouterLink,
     FormsModule,

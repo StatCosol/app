@@ -113,3 +113,33 @@ describe('CRM renewals tabs', () => {
     expect(strip.getBoundingClientRect().right).toBeLessThanOrEqual(edge);
   });
 });
+
+describe('CRM pop-up windows that are not shared dialogs', () => {
+  async function expectDialog(root: HTMLElement, fixture: any, title: string, isOpen: () => boolean) {
+    await settle();
+    const dialog = root.querySelector('[role="dialog"]') as HTMLElement;
+    expect(dialog).toBeTruthy();
+    expect(dialog.getAttribute('aria-modal')).toBe('true');
+    const labelledBy = dialog.getAttribute('aria-labelledby');
+    const name = dialog.getAttribute('aria-label') || (labelledBy && root.querySelector('#' + labelledBy)?.textContent?.trim());
+    expect(name).toBe(title);
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    fixture.detectChanges();
+    expect(isOpen()).toBe(false);
+  }
+
+  it('Schedule Audit is a dialog that takes focus and closes on Escape', async () => {
+    const { fixture, root } = await mountPage(CrmAuditManagementPageComponent, (c: any) => {
+      c.showScheduleModal = true;
+    });
+    await expectDialog(root, fixture, 'Schedule Audit', () => fixture.componentInstance.showScheduleModal);
+  });
+
+  it('Branch Quotation is a dialog that takes focus and closes on Escape', async () => {
+    const { fixture, root } = await mountPage(CrmContractorsComponent, (c: any) => {
+      c.quoteUploadFor = { id: 'k1', name: 'Vendor One', clientName: 'Alpha' };
+    });
+    await expectDialog(root, fixture, 'Branch Quotation', () => !!(fixture.componentInstance as any).quoteUploadFor);
+  });
+});
