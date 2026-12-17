@@ -670,11 +670,11 @@
       @if (!detailLoading && selectedRow.rowType === 'AUDIT') {
 <div class="detail-content">
         <div class="alert alert--info">
-          <strong>What to do:</strong> Confirm the assigned branch and period before uploading. Follow the review remarks when replacing a rejected document.
+          <strong>What to do:</strong> @if (isFinishedAudit(selectedRow)) { {{ nextStepHint(selectedRow) }}. } @else { Confirm the assigned branch and period before uploading. Follow the review remarks when replacing a rejected document. }
         </div>
 
         <!-- Upload lock banner -->
-        @if (isAuditUploadLocked) {
+        @if (isAuditUploadLocked && !isFinishedAudit(selectedRow)) {
 <div class="alert alert--warning flex items-center gap-2.5">
           <span class="text-base">&#128274;</span>
           <span>
@@ -704,7 +704,7 @@
 } @else {
 
           @if (selectedRow.status !== 'PLANNED') {
-<div class="alert alert--neutral">Score not yet calculated for this audit.</div>
+<div class="alert alert--neutral">{{ selectedRow.reportIssued ? 'The issued audit report has no score: no checklist point applied.' : 'The score is shown here once the audit report is issued.' }}</div>
 }
 
 }
@@ -725,22 +725,18 @@
 }
         </div>
 
-        @if (selectedRow.remarks) {
-<div class="alert alert--neutral">
-          <strong>Notes from CRM:</strong> {{ selectedRow.remarks }}
-        </div>
-}
-
         @if (selectedRow.finalRemark) {
 <div class="alert alert--info">
           <strong>Auditor final remark:</strong> {{ selectedRow.finalRemark }}
         </div>
 }
 
+        @let finished = isFinishedAudit(selectedRow);
+
         <!-- Upload audit compliance documents -->
         @if (auditUploadScopeError) {
           <div class="alert alert--warning" role="status">{{ auditUploadScopeError }}</div>
-        } @else if (selectedChecklist) {
+        } @else if (!finished && selectedChecklist) {
           <div class="action-card" data-testid="audit-checklist-card">
             <h5>Checklist for this audit</h5>
             @if (selectedChecklist.mode === 'PHYSICAL') {
@@ -756,8 +752,9 @@
               <a class="standard-action" routerLink="/contractor/tasks" [queryParams]="{month:selectedRow.periodCode,branchId:selectedRow.branchId}">Open monthly documents</a>
             }
           </div>
-        } @else {
-        <div class="action-card action-card--wizard">
+        } @else if (!finished || auditUploadedDocs.length) {
+        <div class="action-card" [class.action-card--wizard]="!finished">
+          @if (!finished) {
           <div class="wizard-header">
             <div>
               <h5>Upload Audit Documents</h5>
@@ -819,6 +816,8 @@
           </div>
 }
 
+          }
+
           @if (auditUploadedDocs.length) {
             <details class="uploaded-audit-docs">
               <summary>Uploaded files ({{ auditUploadedDocs.length }})</summary>
@@ -833,6 +832,7 @@
             </details>
           }
 
+          @if (!finished) {
           <!-- Quick-pick panel -->
           <div class="wizard-picker">
             <!-- Section tab bar -->
@@ -956,10 +956,11 @@
               }
             </div>
           </div>
+          }
         </div>
+        }
 
         <!-- NC correction uploads -->
-        }
         @if (auditNonCompliances.length) {
 <div class="action-card">
           <h5>Documents requiring correction ({{ correctionsToSend.length }})</h5>
@@ -993,7 +994,7 @@
 }
           </div>
         </div>
-} @else {
+} @else if (!isFinishedAudit(selectedRow)) {
 
           <div class="alert alert--neutral">
             <strong>No corrections pending.</strong>
