@@ -8,6 +8,9 @@ import { forkJoin, of, Subject } from 'rxjs';
 import { catchError, takeUntil } from 'rxjs/operators';
 import { ClientBranchesService } from '../../../core/client-branches.service';
 import { AuthService } from '../../../core/auth.service';
+import { ProtectedFileService } from '../../../shared/files/services/protected-file.service';
+import { downloadErrorMessage } from '../../../shared/files/utils/download-error';
+import { ToastService } from '../../../shared/toast/toast.service';
 
 interface DocumentItem {
   id: string;
@@ -19,6 +22,7 @@ interface DocumentItem {
   status: 'Uploaded' | 'Pending' | 'Rejected';
   uploadedBy: string;
   fileType: string;
+  filePath: string | null;
 }
 
 @Component({
@@ -89,6 +93,7 @@ interface DocumentItem {
                 <th>Uploaded Date</th>
                 <th>Uploaded By</th>
                 <th>Status</th>
+                <th>File</th>
               </tr>
             </thead>
             <tbody>
@@ -115,11 +120,19 @@ interface DocumentItem {
                     {{ doc.status }}
                   </span>
                 </td>
+                <td>
+                  @if (doc.filePath) {
+<div class="flex gap-2">
+                    <button type="button" (click)="openDocument(doc)" class="compact-action text-emerald-600" title="View" [attr.aria-label]="'View ' + doc.name" data-action-label="View" data-action-icon="eye"><ui-icon name="eye" [size]="20" /></button>
+                    <button type="button" (click)="openDocument(doc, true)" class="compact-action text-brand-600" title="Download" [attr.aria-label]="'Download ' + doc.name" data-action-label="Download" data-action-icon="download"><ui-icon name="download" [size]="20" /></button>
+                  </div>
+}
+                </td>
               </tr>
 }
               @if (filteredDocs.length === 0 && !loadError) {
 <tr>
-                <td [attr.colspan]="branches.length > 1 ? 7 : 6" class="text-center text-slate-400 py-12">No documents found</td>
+                <td [attr.colspan]="branches.length > 1 ? 8 : 7" class="text-center text-slate-400 py-12">No documents found</td>
               </tr>
 }
             </tbody>
@@ -169,6 +182,8 @@ export class BranchDocumentsComponent implements OnInit, OnDestroy {
     private cdr: ChangeDetectorRef,
     private branchSvc: ClientBranchesService,
     private auth: AuthService,
+    private files: ProtectedFileService,
+    private toast: ToastService,
   ) {}
 
   ngOnInit(): void {
@@ -231,6 +246,7 @@ export class BranchDocumentsComponent implements OnInit, OnDestroy {
             status,
             uploadedBy: r.uploadedByName || r.uploaded_by || '—',
             fileType: ext,
+            filePath: r.filePath || r.file_path || null,
           });
         }
       });
@@ -259,6 +275,14 @@ export class BranchDocumentsComponent implements OnInit, OnDestroy {
     if (this.statusFilter !== 'all') result = result.filter(d => d.status === this.statusFilter);
     this.filteredDocs = result;
     this.cdr.markForCheck();
+  }
+
+  openDocument(doc: DocumentItem, download = false): void {
+    if (!doc.filePath) return;
+    const request = download ? this.files.download(doc.filePath, doc.name) : this.files.open(doc.filePath, doc.name);
+    request.pipe(takeUntil(this.destroy$)).subscribe({
+      error: async (err) => this.toast.error(await downloadErrorMessage(err, 'Unable to open this document. Please try again.')),
+    });
   }
 
   trackById(_: number, item: DocumentItem): string { return item.id; }
