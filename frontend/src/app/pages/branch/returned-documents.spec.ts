@@ -108,6 +108,17 @@ describe('Monthly documents returned by the CRM', () => {
       expect(card.clientHeight).toBeGreaterThan(60);
     }
   });
+
+  it('shows the whole name of a document flagged by an auditor on a phone', async () => {
+    await page.viewport(375, 700);
+    TestBed.overrideProvider(ComplianceApiService, { useValue: { branchListReuploadRequests: () => of({ data: [{ id: 'r', status: 'OPEN', title: LONG }] }) } });
+    const f = TestBed.createComponent(BranchReuploadInboxComponent);
+    f.detectChanges();
+    const title = [...f.nativeElement.querySelectorAll('h3')].find((h: any) => h.textContent.includes(LONG)) as HTMLElement;
+    expect(getComputedStyle(title).textOverflow).not.toBe('ellipsis');
+    expect(title.scrollWidth).toBeLessThanOrEqual(title.clientWidth + 1);
+    expect(title.getBoundingClientRect().right).toBeLessThanOrEqual(375);
+  });
 });
 
 describe('Periodic uploads for a user of several branches', () => {
