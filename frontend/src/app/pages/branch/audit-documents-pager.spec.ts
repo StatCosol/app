@@ -34,12 +34,16 @@ describe('Audit documents: checklist pages', () => {
     const button = [...fixture.nativeElement.querySelectorAll('nav.pagination button')].find(
       (b: HTMLButtonElement) => b.textContent?.trim() === label,
     ) as HTMLButtonElement;
+    button.focus();
     button.click();
     fixture.detectChanges();
     await new Promise((r) => setTimeout(r, 20));
     const expected = label === 'Next' ? 'POINT 21' : 'POINT 1';
+    const first = fixture.nativeElement.querySelector('article.point');
     expect(scrolled.length).toBe(1);
     expect(scrolled[0].textContent).toContain(expected);
-    expect(scrolled[0]).toBe(fixture.nativeElement.querySelector('article.point'));
+    expect(scrolled[0]).toBe(first);
+    // Keyboard focus follows: not left on Next, not lost when Previous becomes disabled.
+    expect(document.activeElement).toBe(first);
   });
 });

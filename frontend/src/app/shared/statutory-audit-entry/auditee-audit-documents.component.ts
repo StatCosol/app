@@ -85,12 +85,18 @@ export class AuditeeAuditDocumentsComponent implements OnInit {
   get visible() {
     return this.filtered.slice((this.page - 1) * this.pageSize, this.page * this.pageSize);
   }
-  /** The pager sits below twenty long points: show the new page from its first point. */
+  /**
+   * The pager sits below twenty long points: show the new page from its first point and
+   * move focus there, so keyboard users neither stay on Next nor lose focus when Previous
+   * becomes disabled.
+   */
   goToPage(page: number) {
     this.page = Math.min(Math.max(1, page), this.pages);
-    setTimeout(() =>
-      this.host?.nativeElement.querySelector('article.point')?.scrollIntoView({ block: 'start' }),
-    );
+    setTimeout(() => {
+      const first = this.host?.nativeElement.querySelector<HTMLElement>('article.point');
+      first?.scrollIntoView({ block: 'start' });
+      first?.focus({ preventScroll: true });
+    });
   }
   fail(e: any) {
     this.error = Array.isArray(e?.error?.message)
