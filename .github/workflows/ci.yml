@@ -138,6 +138,10 @@ jobs:
         env:
           CONTRACTOR_REVIEW_TEST_URL: postgresql://postgres:postgres@localhost:5432/statcompy_ci
         run: node scripts/verify-contractor-review-postgres.cjs
+      - name: Carried-forward document detection PostgreSQL regressions
+        env:
+          CARRIED_FORWARD_TEST_URL: postgresql://postgres:postgres@localhost:5432/statcompy_ci
+        run: node scripts/verify-carried-forward-postgres.cjs
       - name: Salary structure test-data isolation regressions
         env:
           STRUCTURE_ISOLATION_TEST_URL: postgresql://postgres:postgres@localhost:5432/statcompy_ci
