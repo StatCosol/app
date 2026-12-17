@@ -34,6 +34,36 @@
       </button>
     </section>
   }
+  @if (otherKept.length) {
+    <section class="queued-captures" role="status" data-testid="other-kept">
+      <div>
+        <strong>Work for other audits is kept on this device</strong>
+        @for (group of otherKept; track group.auditId) {
+          <p>
+            {{ group.name }}: {{ group.entries.length }} {{ group.entries.length === 1 ? 'item' : 'items' }} not sent yet.
+            @if (group.canOpen) {
+              <button type="button" (click)="openKept(group.auditId)" [disabled]="busy || sendingQueued">Open audit</button>
+            }
+          </p>
+          @if (!group.canOpen) {
+            @for (entry of group.entries; track entry.key) {
+              <p class="queued-capture" [class.refused]="!!entry.problem">
+                {{ entry.filename }}
+                @if (entry.kind === 'answer') { · {{ waitingAnswerText(entry) }} }
+                @if (entry.problem) { · not accepted: {{ entry.problem }} }
+                <button type="button" (click)="discardQueued(entry)" [disabled]="sendingQueued">Discard</button>
+              </p>
+            }
+          }
+        }
+      </div>
+      @if (!auditId) {
+        <button type="button" (click)="sendQueued(true)" [disabled]="sendingQueued || busy">
+          {{ sendingQueued ? 'Sending…' : 'Send now' }}
+        </button>
+      }
+    </section>
+  }
   <section class="filters" aria-label="Audit selection">
     <label>1. Client<select [ngModel]="clientId" (ngModelChange)="changeContext('clientId', $event)" [disabled]="busy || loading">
       <option value="">Select client</option>

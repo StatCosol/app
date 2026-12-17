@@ -91,6 +91,14 @@ describe('GlobalSearchService scope isolation', () => {
     }
   });
 
+  it('opens the audit that was found, not the list', () => {
+    const svc = new GlobalSearchService({} as any);
+    const open = (over: any) =>
+      svc.planFor(user(over))!.routes.audit!({ id: 'audit-1' } as any);
+    expect(open({})).toBe('/client/audits?auditId=audit-1');
+    expect(open({ userType: 'BRANCH' })).toBe('/branch/audits?auditId=audit-1');
+    expect(open({ roleCode: 'CRM' })).toBe('/crm/audits?auditId=audit-1');
+  });
   it('limits a CLIENT branch user to their own mapped branches', async () => {
     const calls = await run(
       user({ userType: 'BRANCH', branchIds: ['ignored-token-claim'] }),
