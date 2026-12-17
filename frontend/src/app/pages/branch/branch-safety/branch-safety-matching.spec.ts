@@ -1,0 +1,115 @@
+import { TestBed } from '@angular/core/testing';
+import { ActivatedRoute, convertToParamMap } from '@angular/router';
+import { Subject, of } from 'rxjs';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { BranchSafetyApiService } from '../../../core/api/branch-safety-api.service';
+import { SafetyDocumentsApi } from '../../../core/api/safety-documents.api';
+import { AuthService } from '../../../core/auth.service';
+import { ToastService } from '../../../shared/toast/toast.service';
+import { BranchSafetyComponent } from './branch-safety.component';
+
+const master = (id: number, document_name: string, category: string, frequency: string) => ({
+  id, document_name, category, frequency, applicable_to: 'ALL', is_mandatory: true, sort_order: id,
+});
+const MASTERS = [
+  master(10, 'Chemical Storage Inspection Checklist', 'Safety Inspections', 'MONTHLY'),
+  master(8, 'First Aid Box Inspection Checklist', 'Safety Inspections', 'MONTHLY'),
+  master(94, 'Visitor Entry Register', 'Safety Inspections', 'MONTHLY'),
+  master(57, 'Safety Policy', 'Statutory Safety Certificates', 'ANNUAL'),
+  master(58, 'Annual Safety Report', 'Statutory Safety Certificates', 'ANNUAL'),
+  master(74, 'Factory Safety Policy', 'Statutory Safety Certificates', 'AS_NEEDED'),
+];
+const doc = (id: string, over: object) => ({
+  id, branchId: 'a', documentType: '', documentName: '', fileName: id + '.pdf', status: 'ACTIVE',
+  category: 'Safety Inspections', frequency: 'MONTHLY', masterDocumentId: null, createdAt: '2081-01-02T00:00:00Z', ...over,
+});
+
+describe('Branch safety requirements', () => {
+  const setup = (docs: any[], opts: { required?: any; ids?: string[]; api?: object } = {}) => {
+    const api = {
+      listForBranch: vi.fn((): any => of(docs)),
+      getExpiringBranch: vi.fn((_b?: string): any => of([])),
+      getSafetyScoreBranch: vi.fn((_b?: string): any => of(null)),
+      getMasterList: vi.fn((): any => of(MASTERS)),
+      uploadDocument: vi.fn((_f: FormData): any => of({})),
+      ...opts.api,
+    };
+    const getRequiredDocs = vi.fn((_b: string): any => of(opts.required ?? null));
+    TestBed.configureTestingModule({
+      imports: [BranchSafetyComponent],
+      providers: [
+        { provide: AuthService, useValue: { getBranchIds: () => opts.ids ?? ['a'] } },
+        { provide: ActivatedRoute, useValue: { snapshot: { queryParamMap: convertToParamMap({}) } } },
+        { provide: SafetyDocumentsApi, useValue: api },
+        { provide: BranchSafetyApiService, useValue: { getRequiredDocs } },
+        { provide: ToastService, useValue: { error: vi.fn(), success: vi.fn() } },
+      ],
+    });
+    const c = TestBed.createComponent(BranchSafetyComponent).componentInstance;
+    c.ngOnInit();
+    const filed = () => Object.fromEntries(c.requirements.filter((r) => r.latestDocument).map((r) => [r.docMasterId, r.latestDocument!.id]));
+    return { c, api, getRequiredDocs, filed };
+  };
+  beforeEach(() => TestBed.resetTestingModule());
+
+  it('marks only the requirement a document was uploaded for', () => {
+    const { c, filed } = setup([doc('chem', { masterDocumentId: 10, documentName: 'Chemical Storage Inspection Checklist' })]);
+    expect(filed()).toEqual({ 10: 'chem' });
+    expect(c.uploadedCount).toBe(1);
+  });
+
+  it('matches documents stored without a requirement number by their own name', () => {
+    const annual = { category: 'Statutory Safety Certificates', frequency: 'ANNUAL' };
+    const { filed } = setup([
+      doc('exact', { documentType: 'First Aid Box Inspection Checklist', documentName: 'First aid March' }),
+      doc('longer', { documentName: 'Annual Safety Report 2081 signed', ...annual }),
+      doc('shorter', { documentName: 'Visitor Entry' }),
+      doc('stranger', { documentName: 'Inspection', documentType: 'Other' }),
+      doc('unnamed', {}),
+      doc('replaced', { masterDocumentId: 999, documentName: 'Safety Policy', ...annual }),
+    ]);
+    expect(filed()).toEqual({ 8: 'exact', 58: 'longer', 94: 'shorter', 57: 'replaced' });
+  });
+
+  it('does not show a document for a requirement this branch lacks under a similar name', () => {
+    const required = { required: [{ docMasterId: 57, documentName: 'Safety Policy', category: 'Statutory Safety Certificates', frequency: 'ANNUAL', isMandatory: true }] };
+    const over = { documentName: 'Factory Safety Policy', frequency: 'AS_NEEDED' };
+    expect(setup([doc('f', { masterDocumentId: 74, ...over })], { required }).filed()).toEqual({});
+    TestBed.resetTestingModule();
+    expect(setup([doc('f', over)], { required }).filed()).toEqual({});
+  });
+
+  it('never carries a chosen file over to another requirement', () => {
+    const { c } = setup([]);
+    c.selectedFile = new File(['x'], 'a.pdf');
+    c.searchTerm = c.requirements.find((r) => r !== c.selectedRequirement)!.documentName;
+    c.applyFilters();
+    expect(c.selectedFile).toBeNull();
+  });
+
+  it('shows and uploads only for the chosen branch, and drops a late answer for the previous one', () => {
+    const late = new Subject<any>();
+    const score = vi.fn((b?: string): any => (b === 'a' ? late : of(null)));
+    const { c, api, getRequiredDocs, filed } = setup(
+      [doc('for-a', { masterDocumentId: 10 }), doc('for-b', { branchId: 'b', masterDocumentId: 8 })],
+      { ids: ['a', 'b'], api: { getSafetyScoreBranch: score } },
+    );
+    c.selectedRequirement = { docMasterId: 10 } as any;
+    c.selectedFile = new File(['x'], 'a.pdf');
+    c.changeBranch('b');
+    expect(c.selectedFile).toBeNull();
+    expect(filed()).toEqual({ 8: 'for-b' });
+    expect(c.documents.map((d) => d.id)).toEqual(['for-b']);
+    late.next({ overallScore: 99, categoryScores: [] });
+    late.complete();
+    expect(c.safetyScore).toBeNull();
+    expect(c.loading).toBe(false);
+    expect(getRequiredDocs.mock.lastCall![0]).toBe('b');
+    expect(api.getExpiringBranch.mock.lastCall![0]).toBe('b');
+    expect(score.mock.lastCall![0]).toBe('b');
+
+    c.selectedFile = new File(['x'], 'b.pdf');
+    c.uploadForSelectedRequirement();
+    expect(api.uploadDocument.mock.lastCall![0].get('branchId')).toBe('b');
+  });
+});

@@ -24,6 +24,7 @@ export interface SafetyDocument {
   periodQuarter: number | null;
   periodYear: number | null;
   isMandatory: boolean;
+  masterDocumentId?: number | null;
   verifiedByCrm: boolean;
   crmVerifiedAt: string | null;
   verifiedByAuditor: boolean;
@@ -142,8 +143,9 @@ export class SafetyDocumentsApi {
     return this.http.get(`${this.base}/branch/safety-documents/${docId}/download`, { responseType: 'blob' });
   }
 
-  getExpiringBranch(): Observable<ExpiringDocument[]> {
-    return this.http.get<ExpiringDocument[]>(`${this.base}/branch/safety-documents/expiring`);
+  getExpiringBranch(branchId?: string): Observable<ExpiringDocument[]> {
+    const params = branchId ? new HttpParams().set('branchId', branchId) : undefined;
+    return this.http.get<ExpiringDocument[]>(`${this.base}/branch/safety-documents/expiring`, { params });
   }
 
   getMasterList(filters?: {
@@ -162,8 +164,9 @@ export class SafetyDocumentsApi {
     return this.http.get<string[]>(`${this.base}/branch/safety-documents/categories`);
   }
 
-  getSafetyScoreBranch(): Observable<SafetyScore> {
-    return this.http.get<SafetyScore>(`${this.base}/branch/safety-documents/safety-score`);
+  getSafetyScoreBranch(branchId?: string): Observable<SafetyScore> {
+    const params = branchId ? new HttpParams().set('branchId', branchId) : undefined;
+    return this.http.get<SafetyScore>(`${this.base}/branch/safety-documents/safety-score`, { params });
   }
 
   listForClient(filters?: {

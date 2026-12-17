@@ -8,6 +8,7 @@ import {
 } from '@angular/core';
 
 import { FormsModule } from '@angular/forms';
+import { ActivatedRoute } from '@angular/router';
 import { Subject, forkJoin, of } from 'rxjs';
 import { catchError, finalize, takeUntil } from 'rxjs/operators';
 
@@ -20,6 +21,7 @@ import {
   SafetyDocumentsApi,
   SafetyScore,
 } from '../../../core/api/safety-documents.api';
+import { BranchPickerComponent, openingBranch } from '../../../shared/branch-picker/branch-picker.component';
 import { ToastService } from '../../../shared/toast/toast.service';
 
 type PeriodicityTab =
@@ -59,13 +61,14 @@ interface SafetyRequirementRow {
 @Component({
   selector: 'app-branch-safety',
   standalone: true,
-  imports: [IconComponent, FormsModule],
+  imports: [IconComponent, FormsModule, BranchPickerComponent],
   templateUrl: './branch-safety.component.html',
   styleUrls: ['./branch-safety.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class BranchSafetyComponent implements OnInit, OnDestroy {
   private readonly destroy$ = new Subject<void>();
+  private readonly load$ = new Subject<void>();
 
   loading = true;
   uploading = false;
@@ -99,6 +102,7 @@ export class BranchSafetyComponent implements OnInit, OnDestroy {
 
   constructor(
     private readonly auth: AuthService,
+    private readonly route: ActivatedRoute,
     private readonly safetyApi: SafetyDocumentsApi,
     private readonly branchSafetyApi: BranchSafetyApiService,
     private readonly toast: ToastService,
@@ -106,8 +110,21 @@ export class BranchSafetyComponent implements OnInit, OnDestroy {
   ) {}
 
   ngOnInit(): void {
-    const branchIds = this.auth.getBranchIds();
-    this.branchId = branchIds.length ? String(branchIds[0]) : '';
+    this.branchId = openingBranch(this.auth, this.route);
+    this.loadWorkspace();
+  }
+
+  /** Nothing of the previous branch may stay open: an upload would go to the new one. */
+  changeBranch(branchId: string): void {
+    this.branchId = branchId;
+    this.documents = [];
+    this.expiringDocs = [];
+    this.safetyScore = null;
+    this.requirements = [];
+    this.filteredRequirements = [];
+    this.selectedRequirement = null;
+    this.selectedFile = null;
+    this.uploadRemarks = '';
     this.loadWorkspace();
   }
 
@@ -279,6 +296,8 @@ export class BranchSafetyComponent implements OnInit, OnDestroy {
       )
       .subscribe({
         next: () => {
+          this.selectedFile = null;
+          this.uploadRemarks = '';
           this.toast.success(req.uploadId ? 'Safety document reuploaded.' : 'Safety document uploaded.');
           this.loadWorkspace();
         },
@@ -346,17 +365,20 @@ export class BranchSafetyComponent implements OnInit, OnDestroy {
   }
 
   private loadWorkspace(): void {
+    const branchId = this.branchId || undefined;
+    this.load$.next(); // a late answer for the previous branch is dropped
     this.loading = true;
     forkJoin({
       docs: this.safetyApi.listForBranch().pipe(catchError(() => of([] as SafetyDocument[]))),
-      expiring: this.safetyApi.getExpiringBranch().pipe(catchError(() => of([] as ExpiringDocument[]))),
-      score: this.safetyApi.getSafetyScoreBranch().pipe(catchError(() => of(null))),
+      expiring: this.safetyApi.getExpiringBranch(branchId).pipe(catchError(() => of([] as ExpiringDocument[]))),
+      score: this.safetyApi.getSafetyScoreBranch(branchId).pipe(catchError(() => of(null))),
       master: this.safetyApi.getMasterList().pipe(catchError(() => of([] as MasterDocument[]))),
       required: this.branchId
         ? this.branchSafetyApi.getRequiredDocs(this.branchId).pipe(catchError(() => of(null)))
         : of(null),
     })
       .pipe(
+        takeUntil(this.load$),
         takeUntil(this.destroy$),
         finalize(() => {
           this.loading = false;
@@ -365,7 +387,7 @@ export class BranchSafetyComponent implements OnInit, OnDestroy {
       )
       .subscribe({
         next: ({ docs, expiring, score, master, required }) => {
-          this.documents = docs || [];
+          this.documents = (docs || []).filter((doc) => !branchId || String(doc.branchId) === branchId);
           this.expiringDocs = expiring || [];
           this.safetyScore = score;
           this.masterList = master || [];
@@ -390,43 +412,38 @@ export class BranchSafetyComponent implements OnInit, OnDestroy {
     docs: SafetyDocument[],
     masters: MasterDocument[],
   ): SafetyRequirementRow[] {
-    const requiredPayload = this.extractRequiredPayload(requiredRaw);
-    const rows: SafetyRequirementRow[] = [];
+    const all: SafetyRequiredDocPayload[] = masters.map((m) => ({
+      docMasterId: m.id,
+      documentName: m.document_name,
+      category: m.category,
+      frequency: m.frequency,
+      isMandatory: !!m.is_mandatory,
+    }));
+    // Fallback when branch-required API is unavailable: the whole safety master list.
+    const listed = this.extractRequiredPayload(requiredRaw);
+    const required = listed.length ? listed : all;
 
-    if (requiredPayload.length) {
-      for (const item of requiredPayload) {
-        rows.push(this.mapRequirementItem(item, docs));
-      }
-      return rows.sort((a, b) => this.compareByStatusThenName(a, b));
+    // Matched against every known requirement, so a document filed for one this
+    // branch does not need is not shown under one with a similar name.
+    const listedIds = new Set(required.map((item) => Number(item.docMasterId)));
+    const known = [...required, ...all.filter((item) => !listedIds.has(Number(item.docMasterId)))];
+    const filed = new Map<SafetyRequiredDocPayload, SafetyDocument[]>();
+    for (const doc of docs) {
+      const item = this.requirementFor(doc, known);
+      if (item) filed.set(item, [...(filed.get(item) || []), doc]);
     }
-
-    // Fallback when branch-required API is unavailable: derive from safety master list.
-    for (const m of masters) {
-      rows.push(
-        this.mapRequirementItem(
-          {
-            docMasterId: m.id,
-            documentName: m.document_name,
-            category: m.category,
-            frequency: m.frequency,
-            isMandatory: !!m.is_mandatory,
-          },
-          docs,
-        ),
-      );
-    }
-    return rows.sort((a, b) => this.compareByStatusThenName(a, b));
+    return required
+      .map((item) => this.mapRequirementItem(item, filed.get(item) || []))
+      .sort((a, b) => this.compareByStatusThenName(a, b));
   }
 
   private mapRequirementItem(
     raw: SafetyRequiredDocPayload,
-    docs: SafetyDocument[],
+    matches: SafetyDocument[],
   ): SafetyRequirementRow {
     const normalizedFrequency = this.normalizeFrequency(raw.frequency);
-    const matches = docs
-      .filter((doc) => this.matchesRequirementDoc(raw, doc))
-      .sort((a, b) => this.timeValue(b.createdAt) - this.timeValue(a.createdAt));
-    const latest = matches[0] || null;
+    const latest =
+      [...matches].sort((a, b) => this.timeValue(b.createdAt) - this.timeValue(a.createdAt))[0] || null;
 
     const expiryDays =
       latest?.validTo && !Number.isNaN(new Date(latest.validTo).getTime())
@@ -456,31 +473,42 @@ export class BranchSafetyComponent implements OnInit, OnDestroy {
     };
   }
 
-  private matchesRequirementDoc(
-    required: SafetyRequiredDocPayload,
+  /**
+   * The one requirement a document was filed for. Uploads made on this page carry
+   * the requirement's number. Those the CRM files for the branch carry only a name:
+   * the exact name first, then the longest requirement name found in it, then a
+   * shortened name if it can mean only one requirement.
+   */
+  private requirementFor(
     doc: SafetyDocument,
-  ): boolean {
-    if (required.uploadId && String(required.uploadId) === String(doc.id)) return true;
+    known: SafetyRequiredDocPayload[],
+  ): SafetyRequiredDocPayload | null {
+    if (doc.masterDocumentId) {
+      const own = known.find((item) => Number(item.docMasterId) === Number(doc.masterDocumentId));
+      if (own) return own;
+    }
 
-    const reqFreq = this.normalizeFrequency(required.frequency);
+    const text = (value: string | null | undefined) => String(value || '').trim().toLowerCase();
     const docFreq = this.normalizeFrequency(doc.frequency);
-    const reqName = String(required.documentName || '').trim().toLowerCase();
-    const docName = String(doc.documentName || '').trim().toLowerCase();
-    const docType = String(doc.documentType || '').trim().toLowerCase();
-    const reqCategory = String(required.category || '').trim().toLowerCase();
-    const docCategory = String(doc.category || '').trim().toLowerCase();
+    const candidates = known.filter((item) => {
+      const freq = this.normalizeFrequency(item.frequency);
+      return !!text(item.documentName) && (freq === docFreq || freq === 'ALL' || docFreq === 'ALL');
+    });
+    const names = [text(doc.documentName), text(doc.documentType)].filter(Boolean);
 
-    const nameMatch =
-      !!reqName &&
-      (docName === reqName ||
-        docType === reqName ||
-        docName.includes(reqName) ||
-        reqName.includes(docName));
-    const categoryMatch = !!reqCategory && !!docCategory && reqCategory === docCategory;
-
-    if (nameMatch && (reqFreq === docFreq || reqFreq === 'ALL' || docFreq === 'ALL')) return true;
-    if (!nameMatch && categoryMatch && reqFreq === docFreq) return true;
-    return false;
+    for (const name of names) {
+      const exact = candidates.find((item) => text(item.documentName) === name);
+      if (exact) return exact;
+    }
+    for (const name of names) {
+      const inside = candidates
+        .filter((item) => name.includes(text(item.documentName)))
+        .sort((x, y) => text(y.documentName).length - text(x.documentName).length);
+      if (inside.length) return inside[0];
+      const shortened = candidates.filter((item) => text(item.documentName).includes(name));
+      if (shortened.length === 1) return shortened[0];
+    }
+    return null;
   }
 
   private extractRequiredPayload(requiredRaw: unknown): SafetyRequiredDocPayload[] {
@@ -508,7 +536,8 @@ export class BranchSafetyComponent implements OnInit, OnDestroy {
       }
     }
 
-    this.selectedRequirement = this.filteredRequirements[0];
+    // A file chosen for one requirement must not be uploaded for the next one.
+    this.selectRequirement(this.filteredRequirements[0]);
   }
 
   private compareByStatusThenName(a: SafetyRequirementRow, b: SafetyRequirementRow): number {
