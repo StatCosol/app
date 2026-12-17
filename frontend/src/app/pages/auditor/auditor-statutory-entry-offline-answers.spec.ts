@@ -85,6 +85,41 @@ describe('Statutory audit entry: answers without a connection', () => {
     expect(c.saved.p1.version).toBe(3);
   });
 
+  it('retries a conflict when verification returns 500 and continues sending other points', async () => {
+    let attempts = 0;
+    const get = vi.fn((url: string) => {
+      if (url.endsWith('/assignments')) return of([]);
+      if (++attempts === 1) return throwError(() => ({ status: 500 }));
+      return of({ answers: [{ item_id: 'p1', ...savedRow() }] });
+    });
+    const put = vi.fn((url: string) =>
+      url.endsWith('/p1') ? throwError(() => ({ status: 409 })) : of(savedRow()),
+    );
+    const { c, store, queue } = page({ get, put });
+    withNew(c);
+    c.retryLater = vi.fn();
+    for (const itemId of ['p1', 'p2']) {
+      await queue.add({
+        auditId: 'audit-1', itemId, kind: 'answer', filename: itemId,
+        fields: { ...typed(), version: '2' },
+      });
+    }
+    c.dirty.clear();
+
+    await c.sendQueued();
+    expect([...store.rows.values()].map((row) => row.itemId)).toEqual(['p1']);
+    expect([...store.rows.values()][0].problem).toBeUndefined();
+    expect(c.error).toBe('');
+    expect(c.retryLater).toHaveBeenCalled();
+    expect(c.saved.p2.version).toBe(3);
+
+    await c.sendQueued();
+    expect(attempts).toBe(2);
+    expect(store.rows.size).toBe(0);
+    expect(c.saved.p1.version).toBe(3);
+    expect(put).toHaveBeenCalledTimes(3);
+  });
+
   it('still refuses an answer when somebody else wrote something different, and drops the promise to send it', async () => {
     const get = vi.fn((url: string) => of(url.endsWith('/assignments') ? [] : { answers: [{ item_id: 'p1', ...savedRow({ remarks: 'Seen at the gate' }) }] }));
     const put = vi.fn(() => throwError(() => ({ status: 409, error: { message: 'This point changed in another session' } })));

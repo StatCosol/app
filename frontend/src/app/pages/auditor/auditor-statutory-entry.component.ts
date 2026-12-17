@@ -95,6 +95,10 @@ function answerOf(entry: QueuedCapture): Answer {
 function worthKeeping(e: any): boolean {
   return serverUnavailable(e) && e?.status !== 401;
 }
+
+function retryQueuedAnswer(error: unknown): boolean {
+  return serverUnavailable(error) || (error as { status?: number } | null)?.status === 500;
+}
 function noConnection(e: unknown): string {
   return neverReachedServer(e) ? 'No connection' : 'The server is not available';
 }
@@ -376,8 +380,8 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
     try {
       data = await audits.get(entry.auditId);
     } catch (failure) {
-      // Not known yet: wait, rather than call the answer refused.
-      if (serverUnavailable(failure)) throw failure;
+      // A failed verification leaves the answer undecided. A 500 retries only this item.
+      if (retryQueuedAnswer(failure)) throw failure;
       return null;
     }
     const kept = answerOf(entry);
@@ -426,7 +430,7 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
             });
             this.showSent(entry, saved);
           } catch (e: any) {
-            if (!serverUnavailable(e) && e?.status !== 500 && entry.auditId === auditOnScreen)
+            if (!retryQueuedAnswer(e) && entry.auditId === auditOnScreen)
               refusedPoints.push(entry.itemId);
             throw e;
           }
