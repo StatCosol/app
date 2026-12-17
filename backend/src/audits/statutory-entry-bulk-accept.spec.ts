@@ -28,6 +28,7 @@ function setup(ai?: any) {
     },
     documents: [] as any[],
     updates: [] as any[][],
+    logs: [] as any[],
   };
   const audit = {
     id: 'audit',
@@ -44,6 +45,10 @@ function setup(ai?: any) {
       if (sql.startsWith('SELECT * FROM audit_entry_sessions'))
         return [state.session];
       if (sql.startsWith('SELECT DISTINCT ON')) return state.documents;
+      if (sql.startsWith('INSERT INTO audit_logs')) {
+        state.logs.push([params[1], params[2], JSON.parse(params[3])]);
+        return [];
+      }
       if (sql.includes('UPDATE audit_entry_documents')) {
         state.updates.push([sql, params]);
         return [];
@@ -121,6 +126,46 @@ describe('Statutory audit entry: accepting several documents', () => {
       { documentId: uuid(5), reason: 'It is already accepted' },
     ]);
     expect(state.updates).toHaveLength(1);
+  });
+
+  it('keeps every decision in the log, so a returned acceptance can be seen', async () => {
+    const { service, state } = setup();
+    state.documents = [pending(1, first, { revision: 1, filename: 'a.pdf' })];
+    await service.acceptDocuments(auditor, 'audit', {
+      documents: [{ documentId: uuid(1), version: 0 }],
+    });
+    Object.assign(state.documents[0], {
+      review_status: 'APPROVED',
+      review_version: 1,
+    });
+    await service.reviewDocument(auditor, 'audit', uuid(1), {
+      status: 'REJECTED',
+      remarks: 'Wrong period',
+      version: 1,
+    });
+    expect(state.logs).toEqual([
+      [
+        'DOCUMENT_ACCEPTED',
+        'auditor',
+        expect.objectContaining({
+          documentId: uuid(1),
+          itemId: first.id,
+          revision: 1,
+          previousStatus: 'PENDING',
+          status: 'APPROVED',
+          bulk: true,
+        }),
+      ],
+      [
+        'DOCUMENT_RETURNED',
+        'auditor',
+        expect.objectContaining({
+          previousStatus: 'APPROVED',
+          status: 'REJECTED',
+          remarks: 'Wrong period',
+        }),
+      ],
+    ]);
   });
 
   it('accepts nothing on a submitted checklist', async () => {
