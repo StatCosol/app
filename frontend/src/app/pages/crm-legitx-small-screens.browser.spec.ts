@@ -234,3 +234,27 @@ describe('LegitX Raise Query on a phone', () => {
     expect(select.getBoundingClientRect().width).toBeGreaterThanOrEqual(widest + parseFloat(style.paddingLeft) + 24);
   });
 });
+
+describe('Monthly tracker lowest-coverage branch cards', () => {
+  it.each([768, 1024])('show the whole branch name at %s', async (width) => {
+    await page.viewport(width, 800);
+    const { root } = await mountPage(
+      CrmComplianceComponent,
+      (c: any) => {
+        c.activeTab = 'MCD';
+        c.mcdLoading = false;
+        c.mcdRows = [
+          { branchId: 'b1', branchName: 'Alpha Warehouse Two Long Name', clientName: 'Alpha', pct: 10 },
+          { branchId: 'b2', branchName: 'Alpha Head Office', clientName: 'Alpha', pct: 20 },
+        ];
+      },
+      { removeImports: [ClientContextStripComponent] },
+    );
+    const names = [...root.querySelectorAll('[data-testid="mcd-low-branch-name"]')] as HTMLElement[];
+    expect(names.length).toBe(2);
+    for (const name of names) {
+      expect(name.scrollWidth).toBeLessThanOrEqual(name.clientWidth);
+      expect(name.title).toBe(name.textContent!.trim());
+    }
+  });
+});

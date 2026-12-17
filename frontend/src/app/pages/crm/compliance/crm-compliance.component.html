@@ -529,7 +529,7 @@
              [ngClass]="rowHighlightClass(x.pct)"
              (click)="jumpToDocsFromMcdCard(x)">
           <div class="text-xs text-gray-500">{{ x.clientName }}</div>
-          <div class="font-medium text-sm truncate">{{ x.branchName }}</div>
+          <div class="font-medium text-sm break-words" data-testid="mcd-low-branch-name" [title]="x.branchName">{{ x.branchName }}</div>
           <div class="mt-2 flex items-center gap-2">
             <span class="px-2 py-1 text-xs rounded" [ngClass]="pctClass(x.pct)">{{ x.pct }}%</span>
             <div class="flex-1 h-2 bg-gray-200 rounded overflow-hidden">
