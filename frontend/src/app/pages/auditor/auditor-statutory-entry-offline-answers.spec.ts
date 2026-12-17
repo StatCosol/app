@@ -42,7 +42,110 @@ function page(http: { put?: any; post?: any; get?: any }, store = memory(), over
 const savedRow = (over: object = {}) => ({ answer: 'Yes', status: 'NON_COMPLIED', remarks: 'Register not kept', version: 3, ...over });
 
 describe('Statutory audit entry: answers without a connection', () => {
-  afterEach(() => vi.restoreAllMocks());
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+  const withNew = (c: any) => {
+    for (const name of ['serverReady', 'alreadySaved', 'connectionBack', 'retryLater', 'stopRetry', 'groupOtherKept', 'openKept']) c[name] = proto[name];
+    return c;
+  };
+
+  it('renews a sign-in that ran out on site before sending, and sends nothing if that fails', async () => {
+    const calls: string[] = [];
+    let signedIn = false;
+    const get = vi.fn((url: string) => { calls.push('get ' + url); return signedIn ? of([]) : throwError(() => ({ status: 401 })); });
+    const put = vi.fn((_url: string, _body: any) => { calls.push('put'); return of(savedRow()); });
+    const { c, store } = page({ get, put });
+    c.retryLater = vi.fn();
+    c.serverReady = proto.serverReady;
+    await c.keepForLater(point, 'answer', undefined, 'the answer to point 4', { answer: 'Yes', status: 'NON_COMPLIED', remarks: 'Register not kept', version: '2' });
+    await c.sendQueued();
+    expect(put).not.toHaveBeenCalled();
+    expect([...store.rows.values()][0].problem).toBeUndefined();
+    expect(c.retryLater).toHaveBeenCalled();
+    signedIn = true;
+    calls.length = 0;
+    await c.sendQueued();
+    expect(calls).toEqual(['get /x/assignments', 'put']);
+    expect(store.rows.size).toBe(0);
+  });
+
+  it('treats an answer the server already holds as saved: only the reply to the first attempt was lost', async () => {
+    const get = vi.fn((url: string) => of(url.endsWith('/assignments') ? [] : { answers: [{ item_id: 'p1', ...savedRow() }] }));
+    const put = vi.fn(() => throwError(() => ({ status: 409, error: { message: 'This point changed in another session' } })));
+    const { c, store } = page({ get, put });
+    withNew(c);
+    c.retryLater = vi.fn();
+    await c.keepForLater(point, 'answer', undefined, 'the answer to point 4', { answer: 'Yes', status: 'NON_COMPLIED', remarks: 'Register not kept ', version: '2' });
+    c.dirty.clear();
+    await c.sendQueued();
+    expect(store.rows.size).toBe(0);
+    expect(c.error).toBe('');
+    expect(c.saved.p1.version).toBe(3);
+  });
+
+  it('still refuses an answer when somebody else wrote something different, and drops the promise to send it', async () => {
+    const get = vi.fn((url: string) => of(url.endsWith('/assignments') ? [] : { answers: [{ item_id: 'p1', ...savedRow({ remarks: 'Seen at the gate' }) }] }));
+    const put = vi.fn(() => throwError(() => ({ status: 409, error: { message: 'This point changed in another session' } })));
+    const { c, store } = page({ get, put });
+    withNew(c);
+    c.retryLater = vi.fn();
+    await c.keepForLater(point, 'answer', undefined, 'the answer to point 4', { answer: 'Yes', status: 'NON_COMPLIED', remarks: 'Register not kept', version: '2' });
+    c.dirty.clear();
+    c.message = 'It will be saved when the connection returns.';
+    await c.sendQueued();
+    expect([...store.rows.values()][0].problem).toContain('another session');
+    expect(c.message).toBe('');
+    expect(c.error).toContain('1 answer was not accepted');
+    // The next automatic pass neither repeats the refusal nor wipes a newer message.
+    c.error = '';
+    c.message = 'Point 5 saved.';
+    await c.sendQueued();
+    expect([c.error, c.message]).toEqual(['', 'Point 5 saved.']);
+  });
+
+  it('keeps an answer on the device when the server is restarting', async () => {
+    const { c, store } = page({ put: vi.fn(() => throwError(() => ({ status: 503 }))) });
+    await proto.save.call(c, point);
+    expect(store.rows.size).toBe(1);
+    expect(c.error).toBe('');
+    expect(c.message).toContain('The server is not available: point 4 is kept on this device');
+  });
+
+  it('tries again by itself although the browser never reported a lost connection, until the page is left', async () => {
+    vi.useFakeTimers();
+    let up = false;
+    const get = vi.fn(() => (up ? of([]) : offline()));
+    const { c } = page({ get });
+    withNew(c);
+    c.sendQueued = vi.fn();
+    c.retryLater();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(c.sendQueued).not.toHaveBeenCalled();
+    up = true;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(c.sendQueued).toHaveBeenCalledTimes(1);
+    c.retryLater();
+    c.stopRetry();
+    await vi.advanceTimersByTimeAsync(180_000);
+    expect(get).toHaveBeenCalledTimes(2);
+  });
+
+  it('names the other audits this device still holds work for, including one no longer assigned', async () => {
+    const { c, queue } = page({});
+    withNew(c);
+    c.assignments = [{ id: 'audit-2', clientName: 'Test client', branchName: 'Unit 2', periodCode: '2044-02' }];
+    for (const auditId of ['audit-1', 'audit-2', 'audit-3'])
+      await queue.add({ auditId, itemId: 'p1', kind: 'answer', filename: 'the answer to point 4', fields: { answer: 'Yes' } });
+    await c.refreshQueued();
+    expect(c.queuedCaptures.length).toBe(1);
+    expect(c.otherKept.map((g: any) => [g.name, g.entries.length, g.canOpen])).toEqual([
+      ['Test client · Unit 2 · 2044-02', 1, true],
+      ['An audit no longer assigned to you', 1, false],
+    ]);
+  });
 
   it('keeps a saved answer on the device, with the version it was written against, when the save cannot reach the server', async () => {
     const { c, store } = page({ put: vi.fn(offline) });
