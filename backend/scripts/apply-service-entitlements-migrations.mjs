@@ -161,6 +161,9 @@ const serviceMigrationFiles = new Set([
   '20261212_statutory_entry_field_evidence.sql',
   // Contractor audits use the statutory checklist: widens the unit-type check.
   '20261211b_statutory_entry_contractor_unit_type.sql',
+  // A point corrected after a CRM query changes the submitted score. Replaces
+  // the function of 20261128_audit_report_publications.sql, not the file.
+  '20261217_audit_query_correction_score.sql',
 ]);
 
 const config = {

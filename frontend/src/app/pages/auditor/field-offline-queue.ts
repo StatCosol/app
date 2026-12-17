@@ -120,6 +120,19 @@ export function neverReachedServer(e: unknown): boolean {
   return status === undefined && typeof navigator !== 'undefined' && navigator.onLine === false;
 }
 
+/**
+ * The server could not take the request now, which says nothing about the
+ * capture itself: no connection, a restart, too many requests at once, or a
+ * sign-in that ran out. The same request can succeed later.
+ */
+export function serverUnavailable(e: unknown): boolean {
+  if (neverReachedServer(e)) return true;
+  const { status, name } = (e || {}) as { status?: unknown; name?: unknown };
+  // The app drops a request without an answer while it signs the user out.
+  if (status === undefined) return name === 'EmptyError';
+  return [401, 408, 429, 502, 503, 504].includes(status as number);
+}
+
 function newVersion(): string {
   const c = typeof crypto === 'undefined' ? undefined : crypto;
   return c?.randomUUID ? c.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -201,9 +214,10 @@ export class FieldCaptureQueue {
   }
 
   /**
-   * Sends what is waiting, oldest first. Stops at the first capture that still
-   * cannot reach the server. A capture the server refuses stays, marked with
-   * the reason, until the auditor discards it or captures the point again.
+   * Sends what is waiting, oldest first. Stops at the first capture the server
+   * cannot take now. One it failed on (a server error) keeps waiting and the
+   * next is tried. A capture the server refuses stays, marked with the reason,
+   * until the auditor discards it or captures the point again.
    */
   flush(send: (entry: QueuedCapture) => Promise<unknown>, retryRefused = false): Promise<FlushResult> {
     this.flushing ??= this.run(send, retryRefused).finally(() => (this.flushing = null));
@@ -225,9 +239,13 @@ export class FieldCaptureQueue {
         await this.store!.swap(entry.key, entry.version, null);
         result.sent.push(entry);
       } catch (e) {
-        if (neverReachedServer(e)) {
-          result.waiting = entries.slice(i).filter((x) => !x.problem || retryRefused).length;
+        if (serverUnavailable(e)) {
+          result.waiting += entries.slice(i).filter((x) => !x.problem || retryRefused).length;
           break;
+        }
+        if ((e as { status?: unknown } | null)?.status === 500) {
+          result.waiting++;
+          continue;
         }
         const refused = { ...entry, problem: reason(e) };
         // A retake queued meanwhile is a different capture: the refusal is not its.

@@ -13,6 +13,210 @@ const {
   ENTRY_CATEGORIES,
 } = require('../src/audits/statutory-audit-entry.catalogue');
 
+async function verifyFactoryCoverage({ db, em, service, auditor, auditee }) {
+  // Exercise the whole factory catalogue as one multi-category schedule.
+  // The earlier lifecycle case deliberately uses only the smallest checklist.
+  const factory = ENTRY_CATEGORIES.filter((c) => c.unitTypes.includes('FACTORY'));
+  const names = factory.map((c) => c.name);
+  for (const required of [
+    'Telangana Factory_Part A_2018',
+    'Telangana Factory_Part B_2018',
+    'FSSAI 2018',
+    'Fire Extinguisher 2018',
+    'Telengana_Fire Force_2018',
+  ]) {
+    assert(names.includes(required), required);
+  }
+  const catalogue = service.catalogue().categories.filter((c) => c.unitTypes.includes('FACTORY'));
+  assert.deepEqual(
+    catalogue
+      .filter((c) => c.provenance === 'INTERNAL_DRAFT')
+      .map((c) => c.name)
+      .sort(),
+    ['Arms Act 2018', 'Dangerous Machine 2018', 'Telengana_Fire Force_2018'],
+  );
+  const points = factory.flatMap((c) =>
+    c.items.map((p, index) => ({ ...p, category: c.name, index })),
+  );
+  assert.equal(new Set(points.map((p) => p.id)).size, points.length);
+  const byPoint = (rows) => rows.map((p) => [p.id, p.category]);
+  const { fieldworkAppendix } = require('../src/audits/audit-fieldwork-report');
+  await db.query(`ALTER TABLE audit_checklist_items ADD COLUMN id uuid, ADD COLUMN item_label text,
+        ADD COLUMN remarks text, ADD COLUMN sort_order int, ADD COLUMN created_at timestamp;
+      CREATE TABLE audit_item_evidence(id uuid, item_id uuid, file_name text, uploaded_role text,
+        revision int, description text, location text, created_at timestamp);`);
+  for (const mode of ['PHYSICAL', 'ONLINE']) {
+    const id = randomUUID();
+    await db.query(
+      'INSERT INTO audits(id,client_id,assigned_auditor_id,branch_id) VALUES($1,$2,$3,$4)',
+      [id, auditee.clientId, auditor.userId, randomUUID()],
+    );
+    await service.configure(auditor, id, {
+      unitType: 'FACTORY',
+      auditMode: mode,
+      auditeeName: 'Synthetic plant',
+      categories: [names[0]],
+      scopeAcknowledged: true,
+    });
+    await assert.rejects(
+      service.save(auditor, id, factory[1].items[0].id, {
+        answer: 'Out of scope',
+        status: 'COMPLIED',
+        remarks: '',
+        version: 0,
+      }),
+      /outside this audit scope/,
+    );
+    await service.changeScope(auditor, id, {
+      categories: [...names].reverse(),
+      scopeAcknowledged: true,
+    });
+    // A changed catalogue must block writes on the old session.
+    const [session] = await em.query(
+      'SELECT catalogue_version FROM audit_entry_sessions WHERE audit_id=$1',
+      [id],
+    );
+    await db.query(
+      "UPDATE audit_entry_sessions SET catalogue_version='synthetic-old' WHERE audit_id=$1",
+      [id],
+    );
+    await assert.rejects(
+      service.save(auditor, id, points[0].id, {
+        answer: 'Stale',
+        status: 'COMPLIED',
+        remarks: '',
+        version: 0,
+      }),
+      /Checklist version changed/,
+    );
+    await assert.rejects(service.auditeeRead(auditee, id), /Checklist version changed/);
+    await db.query('UPDATE audit_entry_sessions SET catalogue_version=$2 WHERE audit_id=$1', [
+      id,
+      session.catalogue_version,
+    ]);
+    const start = await service.read(auditor, id);
+    assert.equal(start.answers.length, 0);
+    const client = await service.auditeeRead(auditee, id);
+    assert.deepEqual(start.session.categories, names);
+    assert.deepEqual(byPoint(start.items), byPoint(points));
+    assert.deepEqual(byPoint(client.items), byPoint(points));
+    assert.equal(client.readonly, mode === 'PHYSICAL');
+    let maximum = 0,
+      obtained = 0;
+    const statuses = [];
+    for (const [idx, point] of points.entries()) {
+      if (idx === points.length - 1)
+        await assert.rejects(service.submit(auditor, id), /Save every point/);
+      // Physical inspection covers the site. Online, sample one approved
+      // document and one missing requirement per category, with the rest out of scope.
+      const status =
+        point.index === 1
+          ? 'NON_COMPLIED'
+          : point.index === 0 || (mode === 'PHYSICAL' && point.index % 5 !== 0)
+            ? 'COMPLIED'
+            : 'NOT_APPLICABLE';
+      if (point.index === 0) {
+        const file = {
+          originalname: mode + '-' + idx + '.pdf',
+          mimetype: 'application/pdf',
+          buffer: Buffer.from('%PDF-1.7\nSynthetic evidence'),
+        };
+        if (mode === 'ONLINE') {
+          const doc = await service.auditeeUpload(auditee, id, point.id, file);
+          await service.reviewDocument(auditor, id, doc.id, {
+            status: 'APPROVED',
+            remarks: 'Sample verified',
+            version: 0,
+          });
+        } else await service.upload(auditor, id, point.id, file, 'Synthetic site evidence');
+      }
+      await service.save(auditor, id, point.id, {
+        status,
+        answer: point.answerOptions?.[0] || 'Synthetic response',
+        remarks: 'Synthetic decision ' + idx,
+        version: 0,
+      });
+      statuses.push(status);
+      if (status !== 'NOT_APPLICABLE') maximum += point.maxMarks;
+      if (status === 'COMPLIED') obtained += point.maxMarks;
+    }
+    await assert.rejects(
+      service.save(auditor, id, points[0].id, {
+        answer: points[0].answerOptions?.[0] || 'Old browser tab',
+        status: 'COMPLIED',
+        remarks: 'Stale change',
+        version: 0,
+      }),
+      /another session/,
+    );
+    await assert.rejects(
+      service.changeScope(auditor, id, { categories: names.slice(1), scopeAcknowledged: true }),
+      /cannot be removed/,
+    );
+    const expected = Math.round((obtained * 10000) / maximum) / 100;
+    const saved = await service.read(auditor, id);
+    assert.equal(saved.answers.length, points.length);
+    assert.deepEqual(saved.score, { maximum, obtained, percentage: expected });
+    const result = await service.submit(auditor, id);
+    assert.equal(result.completed, points.length);
+    assert.equal(result.total, points.length);
+    assert.equal(result.status, 'CORRECTION_PENDING');
+    assert.equal(result.score, expected);
+    const [stored] = await em.query('SELECT score,status FROM audits WHERE id=$1', [id]);
+    assert.equal(Number(stored.score), expected);
+    assert.equal(stored.status, result.status);
+    const findings = await em.query(
+      'SELECT entry_item_id FROM audit_non_compliances WHERE audit_id=$1',
+      [id],
+    );
+    assert.deepEqual(
+      findings.map((f) => f.entry_item_id).sort(),
+      factory.map((c) => c.items[1].id).sort(),
+    );
+    const appendix = await fieldworkAppendix(em, id);
+    assert.equal(appendix.length, points.length);
+    for (const [idx, point] of points.entries()) {
+      assert.equal(
+        appendix[idx].label,
+        point.category + ' / ' + point.serial + ': ' + point.description,
+      );
+      assert.equal(appendix[idx].status, statuses[idx]);
+      assert(appendix[idx].remarks.endsWith('Synthetic decision ' + idx));
+      if (point.index === 0) assert(appendix[idx].evidence.includes(mode + '-' + idx + '.pdf'));
+    }
+    // The correction team is simulated here. Exercise the actual final
+    // submission path after all findings have been accepted.
+    await db.query(
+      "UPDATE audit_non_compliances SET status='ACCEPTED',closed_at=now() WHERE audit_id=$1",
+      [id],
+    );
+    await db.query("UPDATE audits SET status='IN_PROGRESS' WHERE id=$1", [id]);
+    const finished = await service.submit(auditor, id);
+    assert.equal(finished.status, 'SUBMITTED');
+    assert.equal(finished.score, expected);
+    assert.equal(finished.completed, points.length);
+    const [finalAudit] = await em.query('SELECT score,status FROM audits WHERE id=$1', [id]);
+    assert.equal(Number(finalAudit.score), expected);
+    assert.equal(finalAudit.status, 'SUBMITTED');
+    assert.deepEqual(await fieldworkAppendix(em, id), appendix);
+    console.log(
+      mode,
+      names.length,
+      'categories,',
+      points.length,
+      'points,',
+      findings.length,
+      'findings, score',
+      obtained,
+      '/',
+      maximum,
+      '=',
+      expected,
+      'and report appendix passed',
+    );
+  }
+}
+
 async function main() {
   const url = process.env.AUDIT_ENTRY_TEST_URL;
   if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname))
@@ -425,6 +629,7 @@ async function main() {
         `${mode}: scope, saves, submission and immutable results passed`,
       );
     }
+    await verifyFactoryCoverage({ db, em, service, auditor, auditee });
     console.log(
       'PostgreSQL migration and document revision/review lifecycle passed',
     );

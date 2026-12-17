@@ -32,6 +32,9 @@ export interface PendingLeave {
   appliedAt?: string;
 }
 
+/** The server names the leave type and the days after its own columns. */
+type LeaveRow = PendingLeave & { leaveType?: string; totalDays?: string };
+
 @Injectable({ providedIn: 'root' })
 export class BranchApprovalsApiService {
   private base = '/api/v1/branch-approvals';
@@ -60,10 +63,14 @@ export class BranchApprovalsApiService {
   listPendingLeaves(branchId?: string): Observable<PendingLeave[]> {
     const params: any = {};
     if (branchId) params.branchId = branchId;
-    return this.http.get<PendingLeave[]>(`${this.base}/leaves`, {
+    return this.http.get<LeaveRow[]>(`${this.base}/leaves`, {
       params,
       context: new HttpContext().set(SKIP_ERROR_TOAST, true),
-    }).pipe(map(rows => rows.map(approvalEmployeeLabel)));
+    }).pipe(map(rows => rows.map(row => ({
+      ...approvalEmployeeLabel(row),
+      leaveTypeCode: row.leaveTypeCode ?? row.leaveType ?? '',
+      numberOfDays: Number(row.numberOfDays ?? row.totalDays),
+    }))));
   }
 
   approveLeave(id: string): Observable<any> {
