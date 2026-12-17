@@ -52,6 +52,19 @@ describe('observations stay hidden from client logins until findings are publish
     expect(later).toBeLessThan(sql.indexOf('r.selected_observation_ids @>'));
   });
 
+  it('lets a later preliminary publication override the issued selection only while a revision is open', () => {
+    const sql = published();
+    const rule = sql.match(
+      /WHEN a\.preliminary_published_at >[\s\S]*?THEN TRUE/,
+    )?.[0];
+    expect(rule).toBeDefined();
+    // a newer client report version that is not issued yet = an open revision
+    expect(rule).toMatch(/AND EXISTS \(/);
+    expect(rule).toContain('rev.version_no > r.version_no');
+    expect(rule).toContain("rev.status <> 'PUBLISHED'");
+    expect(rule).toContain("rev.report_type = 'CLIENT'");
+  });
+
   it.each([
     ['CLIENT', false],
     ['BRANCH_DESK', false],
