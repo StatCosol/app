@@ -119,6 +119,27 @@ describe('Monthly documents returned by the CRM', () => {
     expect(title.scrollWidth).toBeLessThanOrEqual(title.clientWidth + 1);
     expect(title.getBoundingClientRect().right).toBeLessThanOrEqual(375);
   });
+
+  it('names a flagged document and its status in words, not codes', () => {
+    const rows = [
+      { id: 'r1', status: 'REJECTED', documentType: 'COMPLIANCE_EVIDENCE', deadlineDate: '2000-01-01' },
+      { id: 'r2', status: 'REVERIFIED', documentType: 'COMPLIANCE_EVIDENCE' },
+      { id: 'r3', status: 'OPEN', documentType: 'COMPLIANCE_EVIDENCE', deadlineDate: '2000-01-01' },
+    ];
+    TestBed.overrideProvider(ComplianceApiService, { useValue: { branchListReuploadRequests: () => of({ data: rows }) } });
+    const f = TestBed.createComponent(BranchReuploadInboxComponent);
+    f.componentInstance.setTab('ALL');
+    f.detectChanges();
+    const cards = [...f.nativeElement.querySelectorAll('.space-y-4 > div')].map((c: any) => c.textContent.replace(/\s+/g, ' '));
+    expect(cards).toHaveLength(3);
+    for (const text of cards) {
+      expect(text).toContain('Compliance evidence');
+      expect(text).not.toMatch(/COMPLIANCE_EVIDENCE|REJECTED|REVERIFIED|OVERDUE|\bOPEN\b/);
+    }
+    expect(cards.join(' ')).toContain('Rejected');
+    expect(cards.join(' ')).toContain('Re-verified');
+    expect(cards.join(' ')).toContain('Overdue');
+  });
 });
 
 describe('Periodic uploads for a user of several branches', () => {

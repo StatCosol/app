@@ -114,14 +114,14 @@
               class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium whitespace-nowrap"
               [ngClass]="statusBadgeClass(r)"
             >
-              {{ statusText(r) }}
+              {{ statusLabel(r) }}
             </span>
             @if (isOverdue(r) && (statusText(r) === 'OPEN' || statusText(r) === 'SUBMITTED')) {
 <span
 
               class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-red-100 text-red-700"
             >
-              OVERDUE
+              Overdue
             </span>
 }
           </div>
