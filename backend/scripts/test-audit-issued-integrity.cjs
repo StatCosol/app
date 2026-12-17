@@ -191,7 +191,12 @@ async function main() {
   await addReport(picks[1].id,'DRAFT',8);
   assert(!(await queued()).includes(picks[0].id),'a replaced report must leave the queue');
   await db.query('UPDATE audits SET score=71 WHERE id=$1',[clean]);
-  assert.equal(Number((await reportQaQueue(db,[client],pick.id))[0].score),71,'the CCO must see the audit score');
+  // The report was issued before the audit had a score: the CCO sees what was
+  // issued (no score), not the score the audit carries now.
+  const [issuedCopy]=await db.query('SELECT assessment_score FROM audit_report_publications WHERE report_id=$1',[pick.id]);
+  assert(issuedCopy,'the published report must have an issued copy');
+  assert.equal(issuedCopy.assessment_score,null);
+  assert.equal((await reportQaQueue(db,[client],pick.id))[0].score,null,'the CCO must see the issued score, not the later audit score');
   console.log('PASS: recall after publication, replaced reports and the score shown to the CCO');
   await verifyLegacyReconstruction(client);
   await db.query("UPDATE audits SET status='SUBMITTED',score=62,submitted_at=now() WHERE id=$1",[audit]);
