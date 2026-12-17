@@ -102,8 +102,18 @@ describe('CRM queries on statutory checklist points', () => {
             answer: params[2],
             status: params[3],
             remarks: params[4],
+            updated_at: 2,
           });
           return [{ item_id: answer.item_id }];
+        }
+        if (q.startsWith("UPDATE audit_non_compliances nc SET status='NC_R")) {
+          const done = ncs.filter(
+            (n) => n.status !== 'NC_RAISED' && n.closed_at < answer.updated_at,
+          );
+          done.forEach((n) =>
+            Object.assign(n, { status: 'NC_RAISED', remark: params[2] }),
+          );
+          return done.map(() => ({ id: 'nc-1' }));
         }
         if (q.includes('FROM audit_entry_answers')) return [answer];
         if (
@@ -254,7 +264,53 @@ describe('CRM queries on statutory checklist points', () => {
     );
   });
 
-  it('rewrites the open non-compliance when a Non-complied point is reworded, and leaves a closed one alone', async () => {
+  it.each(['ACCEPTED', 'CLOSED'])(
+    'opens an %s finding again when the auditor corrected the point and it is still Non-complied',
+    async (status) => {
+      ncs = [{ item: item.id, status, remark: 'settled', closed_at: 1 }];
+      await svc.raise(crm, 'audit-1', item.id, 'The file is for another month');
+      await svc.reply(auditor, 'audit-1', 'query-1', 'Accepted by mistake', {
+        status: 'NON_COMPLIED',
+        answer: answer.answer,
+        remarks: 'File was for another month',
+      });
+      expect(ncs[0].status).toBe(status);
+      expect(await svc.resolve(crm, 'audit-1', 'query-1')).toMatchObject({
+        changed: true,
+        nonCompliance: 'RAISED',
+      });
+      expect(ncs[0]).toMatchObject({
+        status: 'NC_RAISED',
+        remark: expect.stringContaining('File was for another month'),
+      });
+      expect(audit.status).toBe('CORRECTION_PENDING');
+      expect(ncTasks.createTaskForNc).toHaveBeenCalledTimes(1);
+      expect(sql.some((q) => q.includes('NC_RAISED_AGAIN'))).toBe(true);
+    },
+  );
+
+  it('keeps an accepted correction when the query was only answered, or the point saved unchanged', async () => {
+    for (const change of [
+      null,
+      {
+        status: 'NON_COMPLIED',
+        answer: answer.answer,
+        remarks: answer.remarks,
+      },
+    ]) {
+      ncs = [{ item: item.id, status: 'ACCEPTED', closed_at: 1 }];
+      await svc.raise(crm, 'audit-1', item.id, 'Was this really corrected?');
+      await svc.reply(auditor, 'audit-1', 'query-1', 'Yes, checked', change);
+      expect(await svc.resolve(crm, 'audit-1', 'query-1')).toMatchObject({
+        changed: false,
+        nonCompliance: null,
+      });
+      expect(ncs[0].status).toBe('ACCEPTED');
+      expect(audit.status).toBe('SUBMITTED');
+    }
+  });
+
+  it('rewrites the open non-compliance when a Non-complied point is reworded, and leaves one settled afterwards alone', async () => {
     ncs = [{ item: item.id, status: 'NC_RAISED', remark: 'old wording' }];
     audit.status = 'CORRECTION_PENDING';
     await svc.raise(crm, 'audit-1', item.id, 'Please state what is missing');
@@ -272,7 +328,10 @@ describe('CRM queries on statutory checklist points', () => {
     expect(ncs[0].status).toBe('NC_RAISED');
     expect(audit.status).toBe('CORRECTION_PENDING');
 
-    ncs = [{ item: item.id, status: 'CLOSED', remark: 'settled' }];
+    // Accepted after the auditor saved the new wording, so it is dealt with.
+    ncs = [
+      { item: item.id, status: 'CLOSED', remark: 'settled', closed_at: 3 },
+    ];
     await svc.raise(crm, 'audit-1', item.id, 'One more wording question');
     await svc.reply(auditor, 'audit-1', 'query-1', 'Reworded again', {
       status: 'NON_COMPLIED',
