@@ -914,6 +914,8 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
         if (epoch !== this.aiEpoch) return;
         const before = this.aiQueued.size;
         this.applyServerDrafts(data);
+        // A long run keeps being followed for as long as it makes progress.
+        if (this.aiQueued.size && this.aiQueued.size < before) this.aiPollsLeft = 100;
         if (before && !this.aiQueued.size) this.message = this.aiFinishedMessage();
       } catch {
         // A missed poll is not an error worth showing; Refresh still works.
@@ -1410,8 +1412,9 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
       if (epoch === this.aiEpoch) {
         this.fail(e);
         // Kept on the point, so the reason is still there after the banner is gone.
-        delete this.aiScrutiny[point.id];
-        this.aiFailures[point.id] = { code: 'FAILED', reason: this.error, sourceFile: null };
+        // A draft already on the point is still good: only the new attempt failed.
+        if (this.aiScrutiny[point.id]) this.error += ' The earlier AI draft is kept.';
+        else this.aiFailures[point.id] = { code: 'FAILED', reason: this.error, sourceFile: null };
       }
     } finally {
       if (epoch === this.aiEpoch) this.aiLoading.delete(point.id);

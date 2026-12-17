@@ -3,6 +3,8 @@ import { BadRequestException, Injectable, Optional } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { ReqUser } from '../access/access-scope.service';
 import { AiCoreService } from '../ai/ai-core.service';
+import { AiFailureKind, aiFailureText } from '../ai/ai-failure';
+import { maskIdentityNumbers } from '../common/identity-mask';
 import { readDocumentContent } from '../ai/document-reading/document-content';
 import { StatutoryAuditEntryService } from './statutory-audit-entry.service';
 import { ENTRY_CATEGORIES } from './statutory-audit-entry.catalogue';
@@ -48,9 +50,14 @@ const POINTS = new Map(
   ENTRY_CATEGORIES.flatMap((c) => c.items).map((i) => [i.id, i] as const),
 );
 
-/** Model output is text or a number; anything else is not a value. */
+/**
+ * Model output is text or a number; anything else is not a value. Scans go to
+ * the model unmasked, so an identity number it copied out is masked here.
+ */
 const text = (value: unknown, max: number) =>
-  (typeof value === 'string' || typeof value === 'number' ? String(value) : '')
+  maskIdentityNumbers(
+    typeof value === 'string' || typeof value === 'number' ? String(value) : '',
+  )
     .trim()
     .slice(0, max);
 
@@ -415,25 +422,31 @@ export class StatutoryEntryCrossCheckService {
         });
         return;
       }
-      const report: { failure?: string } = {};
-      const completion = await this.aiCore!.complete(
+      const report: { failure?: AiFailureKind } = {};
+      const completion = await this.aiCore!.completeWithTracking(
         SYSTEM_PROMPT,
-        [
-          `Audit mode: ${session.audit_mode === 'ONLINE' ? 'Online document audit' : 'Physical onsite audit'}`,
-          `Documents to compare: ${compared.length}`,
-          ...parts,
-        ].join('\n\n'),
+        maskIdentityNumbers(
+          [
+            `Audit mode: ${session.audit_mode === 'ONLINE' ? 'Online document audit' : 'Physical onsite audit'}`,
+            `Documents to compare: ${compared.length}`,
+            ...parts,
+          ].join('\n\n'),
+        ),
+        {
+          clientId: await this.entry.clientOf(id),
+          module: 'audit-cross-check',
+        },
         {
           images: images.length ? images : undefined,
           maxTokens: 1800,
-          report: report as any,
+          report,
         },
       );
       if (!completion) {
         await this.store(id, token, 'FAILED', {
           sources,
           failure: report.failure
-            ? `The cross-register check could not complete (${report.failure}). Compare the documents yourself or run it again.`
+            ? `${aiFailureText(report.failure)} You can compare the documents yourself meanwhile.`
             : 'AI scrutiny is not configured yet. Configure the AI API key in AI Settings, or compare the documents yourself.',
         });
         return;

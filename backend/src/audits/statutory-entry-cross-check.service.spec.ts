@@ -142,6 +142,7 @@ describe('Statutory audit entry: cross-register check', () => {
     }));
     entry = {
       auditorSession: jest.fn(async () => session),
+      clientOf: jest.fn(async () => 'client'),
     };
     const ds: any = {
       query: jest.fn(async (sql: string, params: any[] = []) => {
@@ -180,8 +181,32 @@ describe('Statutory audit entry: cross-register check', () => {
       }),
     };
     service = new StatutoryEntryCrossCheckService(ds, entry, {
-      complete,
+      completeWithTracking: complete,
     } as any);
+  });
+
+  it('masks an identity number on the way to the AI and in what it writes back', async () => {
+    docs = [{ ...doc(0), filename: 'Aadhaar 2341 2341 2346.pdf' }, doc(1)];
+    complete.mockResolvedValueOnce({
+      model: 'm',
+      content: JSON.stringify({
+        summary: 'Compared the slips of Aadhaar 2341 2341 2346.',
+        findings: [
+          {
+            title: 'Wage differs',
+            detail: 'Aadhaar 234123412346 is paid twice.',
+            severity: 'HIGH',
+            documents: [1, 2],
+          },
+        ],
+      }),
+    });
+    await service.run(auditor, 'audit');
+    await settle();
+    expect(complete.mock.calls[0][1]).not.toContain('2341 2341');
+    const view: any = await service.read(auditor, 'audit');
+    expect(view.findings).toHaveLength(1);
+    expect(view.summary + view.findings[0].detail).not.toMatch(/2341 ?2341/);
   });
 
   it('compares the documents of the audit and keeps only contradictions between them', async () => {
@@ -320,15 +345,17 @@ describe('Statutory audit entry: cross-register check', () => {
   });
 
   it('records why when the AI service does not answer', async () => {
-    complete.mockImplementationOnce(async (_s, _u, opts: any) => {
-      opts.report.failure = 'QUOTA';
+    complete.mockImplementationOnce(async (_s, _u, _c, opts: any) => {
+      opts.report.failure = 'ACCOUNT';
       return null;
     });
     await service.run(auditor, 'audit');
     await settle();
     const view: any = await service.read(auditor, 'audit');
     expect(view.state).toBe('FAILED');
-    expect(view.failureReason).toContain('QUOTA');
+    // In words, not the internal code.
+    expect(view.failureReason).toContain('Tell your StatCo administrator');
+    expect(view.failureReason).not.toContain('ACCOUNT');
   });
 
   it('reads the first twelve documents and lists the rest as not compared', async () => {
@@ -358,7 +385,7 @@ describe('Statutory audit entry: cross-register check', () => {
     docs = [doc(0), doc(1), doc(2), doc(3)];
     await service.run(auditor, 'audit');
     await settle();
-    expect(complete.mock.calls[0][2].images).toHaveLength(6);
+    expect(complete.mock.calls[0][3].images).toHaveLength(6);
     const view: any = await service.read(auditor, 'audit');
     expect(view.sources.map((s: any) => s.read)).toEqual([
       'IMAGE',

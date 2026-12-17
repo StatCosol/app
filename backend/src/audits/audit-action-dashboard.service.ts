@@ -563,7 +563,9 @@ export class AuditActionDashboardService {
               [factoryAuditIds],
             )
           : Promise.resolve([]),
-        // AI drafts on statutory points the auditor has not saved since. Kept
+        // AI drafts on statutory points with no saved decision, counted as the
+        // audit page counts them: an answer about a replaced document is open
+        // again, and one saved while AI was still writing is not waiting. Kept
         // apart, and allowed to fail, so the dashboard never depends on it.
         factoryAuditIds.length
           ? this.db
@@ -579,7 +581,16 @@ export class AuditActionDashboardService {
                     SELECT 1 FROM audit_entry_answers w
                      WHERE w.audit_id = d.audit_id
                        AND w.item_id = d.item_id
-                       AND w.updated_at >= d.updated_at
+                       AND (
+                         s.audit_mode IS DISTINCT FROM 'ONLINE'
+                         OR w.document_token = COALESCE((
+                           SELECT doc.id::text || ':' || doc.review_version::text
+                             FROM audit_entry_documents doc
+                            WHERE doc.audit_id = w.audit_id AND doc.item_id = w.item_id
+                            ORDER BY doc.revision DESC
+                            LIMIT 1
+                         ), '')
+                       )
                   )
                 GROUP BY d.audit_id`,
                 [factoryAuditIds],

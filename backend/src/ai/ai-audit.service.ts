@@ -9,6 +9,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, DataSource } from 'typeorm';
 import { AiAuditObservationEntity } from './entities/ai-audit-observation.entity';
 import { AiCoreService } from './ai-core.service';
+import { maskIdentityNumbers } from '../common/identity-mask';
 import { AiAuditObservationLearningService } from './ai-audit-observation-learning.service';
 
 /** "telangana" -> "Telangana", "west bengal" -> "West Bengal"; codes and mixed case are kept as typed. */
@@ -47,7 +48,9 @@ export class AiAuditService {
       findingType,
       applicableState,
     } = params;
-    const findingDescription = rawDescription.trim();
+    // The finding goes to the AI, or word for word into the standard draft, and
+    // from there to the report: an identity number in it must not travel along.
+    const findingDescription = maskIdentityNumbers(rawDescription.trim());
     if (!findingDescription)
       throw new BadRequestException('Finding description is required');
 
@@ -160,7 +163,7 @@ export class AiAuditService {
 
     const isReady = await this.aiCore.isReady();
     if (isReady) {
-      const result = await this.aiCore.complete(
+      const result = await this.aiCore.completeWithTracking(
         AUDIT_OBSERVATION_SYSTEM_PROMPT,
         JSON.stringify({
           clientName: clientInfo[0]?.client_name || 'Client',
@@ -170,11 +173,14 @@ export class AiAuditService {
           findingDescription,
           currentDate: new Date().toISOString(),
         }),
+        { clientId, module: 'audit-observation' },
       );
 
       if (result) {
         try {
-          const parsed = JSON.parse(result.content);
+          const parsed = JSON.parse(result.content, (_key, value) =>
+            typeof value === 'string' ? maskIdentityNumbers(value) : value,
+          );
           observation = {
             ...observation,
             observationTitle: parsed.observationTitle || '',
