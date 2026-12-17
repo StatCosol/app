@@ -217,3 +217,90 @@ describe('re-upload inboxes', () => {
     expect(row.latestUpload?.fileName).toBe('fixed.pdf');
   });
 });
+
+describe('auditor returns a document to its owner', () => {
+  function create(task: any) {
+    const requests = repo();
+    const service = new ComplianceReuploadService(
+      repo([task]) as any,
+      repo([{ id: 11, taskId: 5 }]) as any,
+      repo() as any,
+      requests as any,
+      repo() as any,
+      repo() as any,
+      repo([
+        { id: 'branch-a', clientId: 'c1', branchName: 'North' },
+        { id: 'branch-other', clientId: 'c2', branchName: 'Elsewhere' },
+      ]) as any,
+      {
+        getAssignedClientsForAuditor: jest.fn(async () => [{ id: 'c1' }]),
+      } as any,
+      { notifyUser: jest.fn(), createTicket: jest.fn() } as any,
+      { send: jest.fn(async () => undefined) } as any,
+      { invalidateBranch: jest.fn() } as any,
+    );
+    const auditor = { roleCode: 'AUDITOR', userId: 'aud-1' } as any;
+    const send = () =>
+      service.createReuploadRequestsFromAuditor(auditor, {
+        taskId: '5',
+        items: [{ docId: '11', remarks: 'wrong month' }],
+      });
+    return { requests, send };
+  }
+
+  it('sends a branch document to the branch', async () => {
+    const { requests, send } = create({
+      id: 5,
+      clientId: 'c1',
+      branchId: 'branch-a',
+    });
+    await send();
+    expect(requests.rows[0]).toEqual(
+      expect.objectContaining({ targetRole: 'BRANCH', unitId: 'branch-a' }),
+    );
+  });
+
+  it('sends a company-level document to the client', async () => {
+    const { requests, send } = create({
+      id: 5,
+      clientId: 'c1',
+      branchId: null,
+    });
+    await send();
+    expect(requests.rows[0]).toEqual(
+      expect.objectContaining({ targetRole: 'CLIENT', unitId: null }),
+    );
+  });
+
+  it('keeps a contractor document with the contractor', async () => {
+    const { requests, send } = create({
+      id: 5,
+      clientId: 'c1',
+      branchId: 'branch-a',
+      assignedToUserId: 'con-1',
+    });
+    await send();
+    expect(requests.rows[0].targetRole).toBe('CONTRACTOR');
+  });
+
+  it("never routes to another client's branch", async () => {
+    const { requests, send } = create({
+      id: 5,
+      clientId: 'c1',
+      branchId: 'branch-other',
+    });
+    await expect(send()).rejects.toThrow('does not belong');
+    expect(requests.rows).toHaveLength(0);
+  });
+
+  it('does not return the same document twice while a request is open', async () => {
+    const { requests, send } = create({
+      id: 5,
+      clientId: 'c1',
+      branchId: 'branch-a',
+    });
+    await send();
+    await expect(send()).rejects.toThrow('already returned');
+    expect(requests.rows).toHaveLength(1);
+  });
+});

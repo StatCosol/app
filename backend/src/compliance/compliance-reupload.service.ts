@@ -767,6 +767,34 @@ export class ComplianceReuploadService {
           `Evidence #${item.docId} not found for task #${dto.taskId}`,
         );
       }
+      const open = await this.reuploadReqRepo.findOne({
+        where: {
+          documentId: Number(item.docId),
+          documentType: 'COMPLIANCE_EVIDENCE',
+          status: In(['OPEN', 'SUBMITTED']),
+        },
+      });
+      if (open) {
+        throw new BadRequestException(
+          `Evidence #${item.docId} was already returned and is not closed yet`,
+        );
+      }
+    }
+
+    // The request goes to whoever owns the document: the assigned contractor,
+    // else the branch, else (a company-level task) the client.
+    let targetRole: 'CONTRACTOR' | 'BRANCH' | 'CLIENT' = 'CLIENT';
+    if (task.assignedToUserId) targetRole = 'CONTRACTOR';
+    else if (task.branchId) {
+      const branch = await this.branches.findOne({
+        where: { id: String(task.branchId) },
+      });
+      if (!branch || String(branch.clientId) !== String(task.clientId)) {
+        throw new BadRequestException(
+          'Task branch does not belong to its client',
+        );
+      }
+      targetRole = 'BRANCH';
     }
 
     const created: DocumentReuploadRequest[] = [];
@@ -784,7 +812,7 @@ export class ComplianceReuploadService {
         contractorUserId: task.assignedToUserId
           ? String(task.assignedToUserId)
           : null,
-        targetRole: 'CONTRACTOR',
+        targetRole,
         requestedByRole: 'AUDITOR',
         requestedByUserId: String(user.userId),
         reason: item.remarks.substring(0, 200),
@@ -876,6 +904,10 @@ export class ComplianceReuploadService {
       });
       qb.andWhere('r.deadlineDate >= :today', { today });
       qb.andWhere('r.deadlineDate <= :dueSoon', { dueSoon: dueSoonStr });
+    } else if (q?.status === 'ACTIVE') {
+      qb.andWhere('r.status IN (:...activeStatuses)', {
+        activeStatuses: ['OPEN', 'SUBMITTED'],
+      });
     } else if (q?.status) {
       qb.andWhere('r.status = :status', { status: q.status });
     } else {
