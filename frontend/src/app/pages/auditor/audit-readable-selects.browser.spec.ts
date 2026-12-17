@@ -22,7 +22,7 @@ function readable(select: HTMLSelectElement) {
 /** Portal page frame (workspace styles apply under .workspace-ui main) at a given content width. */
 @Component({
   standalone: true,
-  selector: 'test-frame',
+  selector: 'app-test-frame',
   template: `<div class="workspace-ui"><main [style.width.px]="width"><ng-content /></main></div>`,
 })
 class Frame {
