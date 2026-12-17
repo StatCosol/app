@@ -24,6 +24,7 @@ describe('Audit report closure and holds', () => {
     };
     const query = jest.fn(async (sql: string) => {
       if (sql.includes('information_schema')) return [];
+      if (sql.startsWith('SELECT 1 FROM audit_entry_sessions')) return [];
       if (sql.includes('FROM audit_observations')) return [];
       if (sql.startsWith('SELECT id, status, assigned_auditor_id FROM audits'))
         return [{ ...audit, assigned_auditor_id: audit.assignedAuditorId }];
@@ -193,6 +194,7 @@ describe('Audit report closure and holds', () => {
     t.report.status = 'DRAFT';
     t.query.mockImplementation(async (sql) => {
       if (sql.includes('information_schema')) return [];
+      if (sql.startsWith('SELECT 1 FROM audit_entry_sessions')) return [];
       if (sql.includes('FROM audit_observations')) return [];
       if (sql.startsWith('SELECT id, status, assigned_auditor_id FROM audits'))
         return [
@@ -209,6 +211,23 @@ describe('Audit report closure and holds', () => {
       false,
     );
     expect(t.report.status).toBe('DRAFT');
+  });
+
+  it('asks for the checklist first instead of failing in the database', async () => {
+    const t = setup();
+    t.report.status = 'DRAFT';
+    const original = t.query.getMockImplementation()!;
+    t.query.mockImplementation(async (sql) => {
+      if (sql.includes('FROM audit_checklist_items')) return [];
+      if (sql.includes('FROM audit_entry_sessions')) return [{}] as any;
+      return original(sql);
+    });
+    await expect(
+      t.service.finalizeReportForAuditor(auditor, 'audit'),
+    ).rejects.toThrow('Submit the audit checklist first');
+    expect(
+      t.query.mock.calls.some(([sql]) => sql.startsWith('WITH changed')),
+    ).toBe(false);
   });
 
   it('locks the audit then report and rechecks finalization state in one transaction', async () => {
