@@ -56,7 +56,7 @@ describe('Monthly documents returned by the CRM', () => {
     const text = f.nativeElement.querySelector('app-branch-reupload-inbox').textContent;
     expect(listBranchDocs).toHaveBeenCalledWith(expect.objectContaining({ branchId: 'a', status: 'REUPLOAD_REQUIRED', frequency: 'MONTHLY' }));
     for (const part of ['Returned by the CRM (1)', 'Muster roll', 'April 2048', 'Nashik', 'Page 2 is missing']) expect(text).toContain(part);
-    const tab = [...f.nativeElement.querySelectorAll('button')].find((b: any) => b.textContent.trim() === 'OPEN (1)') as HTMLElement;
+    const tab = [...f.nativeElement.querySelectorAll('button')].find((b: any) => b.textContent.trim() === 'Open (1)') as HTMLElement;
     expect(tab.querySelector('.compact-action-label')).toBeNull();
     expect(tab.classList).not.toContain('compact-action');
   });
@@ -139,6 +139,13 @@ describe('Monthly documents returned by the CRM', () => {
     expect(cards.join(' ')).toContain('Rejected');
     expect(cards.join(' ')).toContain('Re-verified');
     expect(cards.join(' ')).toContain('Overdue');
+    // The filter tabs above the cards use the same words; filtering still uses the codes.
+    const tabs = [...f.nativeElement.querySelectorAll('.flex-wrap > button')].map((b: any) => b.textContent.trim());
+    expect(tabs).toEqual(['Open (1)', 'Submitted (0)', 'Rejected (1)', 'Re-verified (1)', 'All (3)']);
+    (f.nativeElement.querySelectorAll('.flex-wrap > button')[2] as HTMLElement).click();
+    f.detectChanges();
+    expect(f.componentInstance.statusTab).toBe('REJECTED');
+    expect(f.nativeElement.querySelectorAll('.space-y-4 > div')).toHaveLength(1);
   });
 });
 

@@ -70,7 +70,10 @@ export class ClientReuploadInboxComponent implements OnInit {
 
   /** The status in words for the card badge; statusText keeps the code for the logic. */
   statusLabel(row: any): string {
-    const status = this.statusText(row);
+    return this.statusWords(this.statusText(row));
+  }
+
+  private statusWords(status: string): string {
     return status === 'REVERIFIED' ? 'Re-verified' : this.words(status);
   }
 
@@ -177,7 +180,7 @@ export class ClientReuploadInboxComponent implements OnInit {
 
   tabLabel(status: 'OPEN' | 'SUBMITTED' | 'REJECTED' | 'REVERIFIED' | 'ALL'): string {
     const c = (this.tabCounts as any)[status] ?? 0;
-    return `${status} (${c})`;
+    return `${this.statusWords(status)} (${c})`;
   }
 
   /* ═══════ Status guardrails ═══════ */

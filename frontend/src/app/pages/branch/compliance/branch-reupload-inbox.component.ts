@@ -165,7 +165,10 @@ export class BranchReuploadInboxComponent implements OnInit {
 
   /** The status in words for the card badge; statusText keeps the code for the logic. */
   statusLabel(row: any): string {
-    const status = this.statusText(row);
+    return this.statusWords(this.statusText(row));
+  }
+
+  private statusWords(status: string): string {
     return status === 'REVERIFIED' ? 'Re-verified' : this.words(status);
   }
 
@@ -267,7 +270,7 @@ export class BranchReuploadInboxComponent implements OnInit {
   }
 
   tabLabel(status: string): string {
-    return `${status} (${this.tabCounts[status] ?? 0})`;
+    return `${this.statusWords(status)} (${this.tabCounts[status] ?? 0})`;
   }
 
   /* ═══════ Status guardrails ═══════ */
