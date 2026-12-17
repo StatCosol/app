@@ -47,7 +47,7 @@ import { HeaderSearchComponent } from '../../../shared/components/header-search/
       </button>
 <app-statco-wordmark></app-statco-wordmark>
                 <!-- Contact links (xl+) -->
-                <div class="hidden xl:flex flex-col items-start gap-0.5 ml-4 text-[11px] text-gray-400 border-l border-gray-100 pl-4">
+                <div class="hidden 2xl:flex flex-col items-start gap-0.5 ml-4 text-[11px] text-gray-400 border-l border-gray-100 pl-4">
                   <a href="mailto:compliance@statcosol.com" class="flex items-center gap-1 hover:text-brand-600 transition-colors">
                     <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/></svg>
                     compliance&#64;statcosol.com
