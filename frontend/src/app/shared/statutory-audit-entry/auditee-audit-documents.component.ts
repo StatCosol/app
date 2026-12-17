@@ -1,4 +1,4 @@
-import { Component, HostListener, OnInit, inject, ChangeDetectionStrategy } from '@angular/core';
+import { Component, ElementRef, HostListener, OnInit, inject, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
@@ -22,6 +22,7 @@ export class AuditeeAuditDocumentsComponent implements OnInit {
   private files = inject(ProtectedFileService);
   private router = inject(Router, { optional: true });
   private toast = inject(ToastService, { optional: true });
+  private host = inject<ElementRef<HTMLElement>>(ElementRef, { optional: true });
   readonly base = `${environment.apiBaseUrl}/api/v1/auditee/statutory-audit-entry`;
   audits: any[] = [];
   auditId = '';
@@ -83,6 +84,13 @@ export class AuditeeAuditDocumentsComponent implements OnInit {
   }
   get visible() {
     return this.filtered.slice((this.page - 1) * this.pageSize, this.page * this.pageSize);
+  }
+  /** The pager sits below twenty long points: show the new page from its first point. */
+  goToPage(page: number) {
+    this.page = Math.min(Math.max(1, page), this.pages);
+    setTimeout(() =>
+      this.host?.nativeElement.querySelector('article.point')?.scrollIntoView({ block: 'start' }),
+    );
   }
   fail(e: any) {
     this.error = Array.isArray(e?.error?.message)
