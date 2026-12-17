@@ -35,6 +35,13 @@ import {
 export class CrmSafetyDocumentsController {
   constructor(private readonly svc: SafetyDocumentsService) {}
 
+  /** The safety document list, to choose which one an upload on behalf is for. */
+  @ApiOperation({ summary: 'Get Master List' })
+  @Get('master')
+  async getMasterList() {
+    return this.svc.getMasterList();
+  }
+
   /** Get master categories */
   @ApiOperation({ summary: 'Get Categories' })
   @Get('categories')
