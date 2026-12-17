@@ -45,6 +45,7 @@ type AuditFrequency =
 interface AuditRow {
   reportStatus?: string | null;
   reportHeld?: boolean;
+  publishedReportAvailable?: boolean;
   id: string;
   auditCode: string;
   clientId: string;
@@ -339,15 +340,20 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
     return this.filteredAudits.filter((x) => x.status === 'IN_PROGRESS').length;
   }
 
+  /** An audit stays SUBMITTED after the client has its report; it is finished all the same. */
+  private isFinished(x: { status: string; publishedReportAvailable?: boolean }): boolean {
+    return ['COMPLETED', 'CLOSED'].includes(x.status) || (x.status === 'SUBMITTED' && !!x.publishedReportAvailable);
+  }
+
   get completedCount(): number {
-    return this.filteredAudits.filter((x) => ['COMPLETED', 'CLOSED'].includes(x.status)).length;
+    return this.filteredAudits.filter((x) => this.isFinished(x)).length;
   }
 
   get overdueCount(): number {
     // Calendar dates in India: an audit due today is not overdue yet.
     const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
     return this.filteredAudits.filter(
-      (x) => !!x.dueDate && !['COMPLETED', 'CLOSED', 'CANCELLED'].includes(x.status) && x.dueDate.slice(0, 10) < today,
+      (x) => !!x.dueDate && x.status !== 'CANCELLED' && !this.isFinished(x) && x.dueDate.slice(0, 10) < today,
     ).length;
   }
 
@@ -1136,7 +1142,7 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
       };
       if (row.status === 'PLANNED') found.planned += 1;
       if (row.status === 'IN_PROGRESS') found.inProgress += 1;
-      if (['COMPLETED', 'CLOSED'].includes(row.status)) found.completed += 1;
+      if (this.isFinished(row)) found.completed += 1;
       found.total += 1;
       map.set(key, found);
     }
@@ -1221,6 +1227,7 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
     const id = this.currentAudit?.id;
     const requiredStatus = action === 'approve' ? 'SUBMITTED' : 'APPROVED';
     if (!id || this.governanceBusy || this.latestReportStatus?.held || this.latestReportStatus?.status !== requiredStatus) return;
+    const seen = this.latestReportStatus.updatedAt;
     this.governanceBusy = true;
     const result = await this.dialog.prompt(
       action === 'approve' ? 'Approve report' : 'Publish report',
@@ -1249,40 +1256,56 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
     }
     const internal = this.internalReport;
     const request = action === 'approve'
-      ? this.auditsService.crmApproveReport(id, remarks)
-      : this.auditsService.crmPublishReport(id, remarks);
+      ? this.auditsService.crmApproveReport(id, remarks, seen)
+      : this.auditsService.crmPublishReport(id, remarks, seen);
     request.pipe(takeUntil(this.destroy$)).subscribe({
       next: () => {
         if (action === 'publish' && internal) this.toast.warning('Internal report published. The client has not received a report.');
         else this.toast.success(action === 'approve' ? 'Report approved' : 'Report published');
         this.reviewRemarksDraft = null;
         this.governanceBusy = false;
-        if (this.currentAudit?.id === id) this.loadAuditInsights(id);
+        // The list owns the client publication flag, including earlier issued revisions.
+        if (action === 'publish') this.refreshWorkspace(this.currentAudit?.id ?? null);
+        else if (this.currentAudit?.id === id) this.loadAuditInsights(id);
         this.cdr.markForCheck();
       },
       error: (e: any) => {
         this.toast.error(e?.error?.message || 'Failed to save report decision');
         this.governanceBusy = false;
+        this.reloadRefusedReport(id, e);
         this.cdr.markForCheck();
       },
     });
   }
 
+  /** The server refused the decision, so the report on screen is out of date: show the current one. */
+  private reloadRefusedReport(id: string, e: any): void {
+    if ([400, 409].includes(e?.status) && this.currentAudit?.id === id) {
+      this.reportPreview = null;
+      this.loadAuditInsights(id);
+    }
+  }
+
   async sendBackReport(): Promise<void> {
     const id = this.currentAudit?.id;
     if (!id || this.governanceBusy) return;
+    const seen = this.latestReportStatus?.updatedAt;
+    const draft = this.reviewRemarksDraft;
     const result = await this.dialog.prompt(
       'Send Back Report',
       'Reason for sending back (required):',
-      { placeholder: 'Reason', confirmText: 'Send Back' },
+      { placeholder: 'Reason', confirmText: 'Send Back',
+        defaultValue: draft?.auditId === id && draft.action === 'send-back' ? draft.value : '' },
     );
     if (!result.confirmed) return;
     const reason = (result.value ?? '').trim();
+    this.reviewRemarksDraft = { auditId: id, action: 'send-back', value: reason };
     if (!reason) { this.toast.error('Enter the corrections the auditor needs to make'); return; }
     this.governanceBusy = true;
-    this.auditsService.crmSendBackReport(id, reason).pipe(takeUntil(this.destroy$)).subscribe({
+    this.auditsService.crmSendBackReport(id, reason, seen).pipe(takeUntil(this.destroy$)).subscribe({
       next: () => {
         this.toast.success('Report sent back to auditor');
+        this.reviewRemarksDraft = null;
         this.governanceBusy = false;
         this.loadAuditInsights(id);
         this.cdr.markForCheck();
@@ -1290,6 +1313,7 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
       error: (e: any) => {
         this.toast.error(e?.error?.message || 'Failed to send back report');
         this.governanceBusy = false;
+        this.reloadRefusedReport(id, e);
         this.cdr.markForCheck();
       },
     });

@@ -255,6 +255,7 @@ export class AuditDocumentReviewService {
       );
     }
     const remark = `Approval reversed: ${reason.trim()}`;
+    let auditType = '' as AuditEntity['auditType'];
     const result = await this.dataSource.transaction(async (manager) => {
       const [audit] = await manager.query(
         'SELECT * FROM audits WHERE id=$1 FOR UPDATE',
@@ -263,6 +264,7 @@ export class AuditDocumentReviewService {
       if (!audit) throw new NotFoundException('Audit not found');
       if (audit.assigned_auditor_id !== user.userId)
         throw new ForbiddenException('Not your audit');
+      auditType = audit.audit_type;
       const [report] = await manager.query(
         'SELECT status,held_at FROM audit_reports WHERE audit_id=$1 ORDER BY updated_at DESC,created_at DESC LIMIT 1',
         [auditId],
@@ -371,6 +373,13 @@ export class AuditDocumentReviewService {
         }),
       );
       const docName = doc.title || doc.file_name || 'Document';
+      // Synthetic corrections raise no task; they wait to be sent as before.
+      const synthetic =
+        isTestAudit({
+          notes: audit.notes,
+          branchId: audit.branch_id,
+          auditCode: audit.audit_code,
+        }) || isTestContractorDocument(null, docName);
       const nc = await ncs.save(
         ncs.create({
           auditId,
@@ -383,8 +392,10 @@ export class AuditDocumentReviewService {
           requestedToUserId,
           remark,
           status: 'NC_RAISED',
-          // Findings already sent: a later one must not stay hidden.
-          publishedAt: audit.preliminary_published_at ? new Date() : null,
+          // The auditee is asked for this correction at once, by the task raised
+          // below, so it must be there to act on. Other findings stay unsent.
+          publishedAt:
+            audit.preliminary_published_at || !synthetic ? new Date() : null,
         }),
       );
       if (sourceTable === 'branch_documents') {
@@ -398,11 +409,18 @@ export class AuditDocumentReviewService {
           [docId, remark, user.userId, auditId],
         );
       }
-      await manager.query(
-        "UPDATE audits SET status='CORRECTION_PENDING',updated_at=NOW() WHERE id=$1",
-        [auditId],
-      );
-      await syncReuploadTask(manager, auditId);
+      // Before the first submission fieldwork goes on, as after a plain
+      // rejection: the checklist and the auditee's uploads must stay open.
+      const inFieldwork =
+        ['PLANNED', 'IN_PROGRESS'].includes(audit.status) &&
+        !audit.submitted_at;
+      if (!inFieldwork) {
+        await manager.query(
+          "UPDATE audits SET status='CORRECTION_PENDING',updated_at=NOW() WHERE id=$1",
+          [auditId],
+        );
+        await syncReuploadTask(manager, auditId);
+      }
       await manager.query(
         `UPDATE audit_checklist_items SET status='NON_COMPLIED',automated_remarks=$4,automation_reviewed=false,updated_at=NOW()
         WHERE audit_id=$1 AND linked_doc_id=$2 AND linked_doc_table=$3 AND status <> 'NOT_APPLICABLE' AND evidence_revision=0
@@ -418,6 +436,28 @@ export class AuditDocumentReviewService {
         docName,
       };
     });
+    // The same observation a plain rejection leaves. The reversal is saved: a
+    // report locked in the meantime may refuse the observation, not undo it.
+    try {
+      await this.autoCreateObservationFromRejection(
+        auditId,
+        docId,
+        sourceTable,
+        reason.trim(),
+        user.userId,
+        { auditType },
+      );
+    } catch {
+      Logger.warn(
+        {
+          event: 'AUDIT_DOCUMENT_FOLLOW_UP_FAILED',
+          auditId,
+          documentId: docId,
+          operation: 'Observation creation',
+        },
+        AuditDocumentReviewService.name,
+      );
+    }
     return result;
   }
 
@@ -872,7 +912,7 @@ export class AuditDocumentReviewService {
     sourceTable: string,
     remarks: string,
     auditorUserId: string,
-    audit: AuditEntity,
+    audit: Pick<AuditEntity, 'auditType'>,
   ): Promise<void> {
     // Fetch doc name and docType for the observation text
     const docQuery =

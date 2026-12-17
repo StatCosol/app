@@ -127,7 +127,7 @@ export class CrmAmendmentsComponent implements OnInit, OnDestroy {
   detailLoading = false;
   actionBusy = false;
 
-  readonly tabs: DueTab[] = ['OVERDUE', 'DUE_SOON', 'THIS_MONTH', 'COMPLETED'];
+  readonly tabs: DueTab[] = ['OVERDUE', 'DUE_SOON', 'THIS_MONTH', 'AWAITING_APPROVAL', 'COMPLETED'];
 
   constructor(
     private readonly svc: CrmDueItemsService,
@@ -167,6 +167,9 @@ export class CrmAmendmentsComponent implements OnInit, OnDestroy {
       page: this.page,
       limit: this.limit,
     };
+    // The server's COMPLETED tab also holds submitted filings, which still need this CRM.
+    if (this.tab === 'AWAITING_APPROVAL') Object.assign(params, { tab: '', status: 'SUBMITTED' });
+    if (this.tab === 'COMPLETED') params['status'] = 'APPROVED';
     if (this.clientId.trim()) params['clientId'] = this.clientId.trim();
     if (this.branchId.trim()) params['branchId'] = this.branchId.trim();
     if (this.q) params['q'] = this.q;
@@ -477,6 +480,10 @@ export class CrmAmendmentsComponent implements OnInit, OnDestroy {
     return 'due-chip due-chip--ok';
   }
 
+  get approvedCount(): number {
+    return Math.max(0, this.kpis.completed - (this.kpis.awaitingApproval || 0));
+  }
+
   get evidenceCount(): number {
     return this.viewItems.filter((x) => x.evidenceUrl !== null && x.evidenceUrl !== '').length;
   }
@@ -646,7 +653,8 @@ export class CrmAmendmentsComponent implements OnInit, OnDestroy {
   }
 
   private normalizedStatus(item: DueItemRow): WorkflowStatus {
-    if (item.status === 'OVERDUE') return 'PENDING';
+    // Overdue replaces the real status; of the overdue ones only work in progress can be rejected.
+    if (item.status === 'OVERDUE') return item.canReject ? 'IN_PROGRESS' : 'PENDING';
     return item.status as WorkflowStatus;
   }
 

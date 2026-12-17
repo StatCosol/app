@@ -27,7 +27,7 @@ describe('Client / Branch Desk follow-up workflows',()=>{
  });
  it('preserves document records when one branch fails and recovers on retry',()=>{
    const listDocuments=vi.fn().mockReturnValueOnce(of([])).mockReturnValueOnce(throwError(()=>new Error('offline'))).mockReturnValue(of([]));
-   const c=new BranchDocumentsComponent({markForCheck:vi.fn()} as any,{listDocuments} as any,{} as any);
+   const c=new BranchDocumentsComponent({markForCheck:vi.fn()} as any,{listDocuments} as any,{} as any,{} as any,{} as any);
    c.branches=[{id:'b1',name:'One'},{id:'b2',name:'Two'}];
    c.documents=[{id:'existing'} as any];c.loadAllDocs();expect(c.loadError).toContain('could not be refreshed');expect(c.documents[0].id).toBe('existing');
    c.loadAllDocs();expect(c.loadError).toBe('');expect(c.documents).toEqual([]);c.ngOnDestroy();

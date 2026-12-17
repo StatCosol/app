@@ -42,7 +42,7 @@ it.each([false, true])('renders an audit summary without an observation-close ac
   expect(Array.from(root.querySelectorAll('button')).some(button => /close/i.test(button.textContent || ''))).toBe(false);
   expect(root.querySelectorAll('table th').length).toBe(9);
   if (empty) expect(root.querySelector('td[colspan="9"]')?.textContent).toContain('No audit closures found');
-  else expect(root.textContent).toContain('50%');
+  else { expect(root.textContent).toContain('50%'); expect(root.textContent).toContain('1 open observations'); }
   (root.querySelector('button[aria-label="Refresh"]') as HTMLButtonElement).click();
   await fixture.whenStable();
   expect(api.crmGetAuditClosures).toHaveBeenCalledTimes(1);

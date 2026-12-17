@@ -32,6 +32,7 @@ type CapaWorkflow = 'OPEN' | 'IN_PROGRESS' | 'READY_FOR_VERIFICATION' | 'CLOSED'
 interface ObservationRow {
   id: string;
   observationRef: string;
+  auditCode: string | null;
   category: string;
   description: string;
   raisedDate: string;
@@ -283,7 +284,7 @@ export class BranchAuditObservationsComponent implements OnInit, OnDestroy {
       if (this.statusFilter !== 'ALL' && obs.status !== this.statusFilter) return false;
       if (this.severityFilter !== 'ALL' && obs.severity !== this.severityFilter) return false;
       if (!q) return true;
-      const text = `${obs.observationRef} ${obs.category} ${obs.description}`.toLowerCase();
+      const text = `${obs.observationRef} ${obs.auditCode || ''} ${obs.category} ${obs.description}`.toLowerCase();
       return text.includes(q);
     });
 
@@ -779,6 +780,7 @@ export class BranchAuditObservationsComponent implements OnInit, OnDestroy {
     return {
       id: String(raw?.id || ''),
       observationRef: String(raw?.observationRef || raw?.id?.slice(0, 8) || '-'),
+      auditCode: raw?.auditCode || null,
       category: String(raw?.category || 'General'),
       description: String(raw?.description || ''),
       raisedDate: String(raw?.raisedDate || '-'),

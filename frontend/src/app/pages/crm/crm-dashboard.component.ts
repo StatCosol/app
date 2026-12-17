@@ -59,6 +59,8 @@ interface AgeingBucket {
 
 const CLOSED_RETURN_STATUSES = new Set(['APPROVED', 'SUBMITTED', 'FILED', 'NOT_APPLICABLE']);
 
+const DUE_LIST_LIMIT = '200';
+
 function coerceDateValue(value: unknown): string {
   if (typeof value === 'string' || typeof value === 'number') {
     return String(value);
@@ -130,6 +132,7 @@ export class CrmDashboardComponent implements OnInit, OnDestroy {
   };
 
   dueItems: ComplianceDueItem[] = [];
+  dueTotal = 0;
   lowCoverage: CrmLowCoverageResponse['items'] = [];
   pendingDocs: CrmPendingDocumentsResponse['items'] = [];
   openQueries: CrmQueriesResponse['items'] = [];
@@ -270,20 +273,14 @@ export class CrmDashboardComponent implements OnInit, OnDestroy {
     });
   }
 
-  openReviewQueue(): void {
-    this.router.navigate(['/crm/branch-docs-review']);
+  openContractorReviews(): void {
+    this.router.navigate(['/crm/compliance-tracker'], {
+      queryParams: { tab: 'DOCS', status: 'AWAITING_REVIEW' },
+    });
   }
 
   openClients(): void {
     this.router.navigate(['/crm/clients']);
-  }
-
-  openReuploadBacklog(): void {
-    this.router.navigate(['/crm/reupload-backlog']);
-  }
-
-  openAudits(): void {
-    this.router.navigate(['/crm/audits']);
   }
 
   openClientWorkspace(clientId: string): void {
@@ -349,8 +346,6 @@ export class CrmDashboardComponent implements OnInit, OnDestroy {
             );
 
           const months = this.lastMonths(4);
-          const month = this.currentMonth();
-          const dueLimit = this.dueTab === 'OVERDUE' ? '50' : '20';
 
           return forkJoin({
             kpis: capture<CrmKpis, CrmKpis | null>(
@@ -359,9 +354,9 @@ export class CrmDashboardComponent implements OnInit, OnDestroy {
               null,
             ),
             due: capture(
-              this.dashboardSvc.getCrmDueCompliances({ tab: this.dueTab, limit: dueLimit }),
+              this.dashboardSvc.getCrmDueCompliances({ tab: this.dueTab, limit: DUE_LIST_LIMIT }),
               'Due Compliances',
-              { items: [] as ComplianceDueItem[] },
+              { items: [] as ComplianceDueItem[], total: 0 },
             ),
             lowCoverage: capture(
               this.dashboardSvc.getCrmLowCoverage({ limit: '12' }),
@@ -394,12 +389,12 @@ export class CrmDashboardComponent implements OnInit, OnDestroy {
               { items: [] },
             ),
             renewals: capture(
-              this.dueItemsSvc.list({ month, tab: 'OVERDUE', category: 'RENEWAL', page: 1, limit: 1 }),
+              this.dueItemsSvc.list({ tab: 'OVERDUE', category: 'RENEWAL', page: 1, limit: 1 }),
               'Renewals',
               { total: 0 } as any,
             ),
             amendments: capture(
-              this.dueItemsSvc.list({ month, tab: 'OVERDUE', category: 'AMENDMENT', page: 1, limit: 1 }),
+              this.dueItemsSvc.list({ tab: 'OVERDUE', category: 'AMENDMENT', page: 1, limit: 1 }),
               'Amendments',
               { total: 0 } as any,
             ),
@@ -446,6 +441,7 @@ export class CrmDashboardComponent implements OnInit, OnDestroy {
           if (res.kpis) {
             this.kpis = res.kpis;
           }
+          this.dueTotal = res.due?.total ?? 0;
           this.dueItems = (res.due?.items || []).map((row) => ({
             ...row,
             dueDate: coerceDateValue(row?.dueDate),
@@ -519,11 +515,11 @@ export class CrmDashboardComponent implements OnInit, OnDestroy {
           this.detailLoading = true;
           this.cdr.markForCheck();
           return this.dashboardSvc
-            .getCrmDueCompliances({ tab, limit: tab === 'OVERDUE' ? '50' : '20' })
+            .getCrmDueCompliances({ tab, limit: DUE_LIST_LIMIT })
             .pipe(
               catchError(() => {
                 this.toast.error('Unable to load due compliances tab.');
-                return of({ items: [] as ComplianceDueItem[] });
+                return of({ items: [] as ComplianceDueItem[], total: 0 });
               }),
               finalize(() => {
                 if (seq === this.dueTabSeq) {
@@ -538,6 +534,7 @@ export class CrmDashboardComponent implements OnInit, OnDestroy {
       )
       .subscribe(({ res, seq }) => {
         if (seq !== this.dueTabSeq) return;
+        this.dueTotal = res?.total ?? 0;
         this.dueItems = (res?.items || []).map((row) => ({
           ...row,
           dueDate: coerceDateValue(row?.dueDate),
@@ -567,11 +564,6 @@ export class CrmDashboardComponent implements OnInit, OnDestroy {
       { label: '4-7d', count: buckets['4-7d'], pct: Math.round((buckets['4-7d'] / total) * 100) },
       { label: '8+d', count: buckets['8+d'], pct: Math.round((buckets['8+d'] / total) * 100) },
     ];
-  }
-
-  private currentMonth(): string {
-    const d = new Date();
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
   }
 
   private lastMonths(count: number): string[] {

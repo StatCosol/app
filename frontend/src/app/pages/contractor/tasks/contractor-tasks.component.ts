@@ -59,6 +59,8 @@ interface UnifiedWorkRow {
   evidenceCount?: number;
   // Audit-specific
   score?: number | null;
+  // A report was issued: an empty score then means the report has none.
+  reportIssued?: boolean;
   auditorName?: string;
   periodCode?: string;
   frequency?: string;
@@ -803,7 +805,9 @@ export class ContractorTasksComponent implements OnInit, OnDestroy {
           }
 
           this.allRows = [...taskRows, ...reuploadRows, ...auditRows].sort(
-            (a, b) => this.dateValue(a.dueDate) - this.dateValue(b.dueDate),
+            (a, b) =>
+              Number(this.isFinishedAudit(a)) - Number(this.isFinishedAudit(b)) ||
+              this.dateValue(a.dueDate) - this.dateValue(b.dueDate),
           );
           this.applyFilters();
           this.tryRestoreSelection();
@@ -1204,7 +1208,7 @@ export class ContractorTasksComponent implements OnInit, OnDestroy {
 
   uploadAuditDocument(): void {
     const row = this.selectedRow;
-    if (!row || row.rowType !== 'AUDIT' || this.auditDocUploading) return;
+    if (!row || row.rowType !== 'AUDIT' || this.isFinishedAudit(row) || this.auditDocUploading) return;
     if (this.auditUploadScopeError) {
       this.toast.error(this.auditUploadScopeError);
       return;
@@ -1304,7 +1308,16 @@ export class ContractorTasksComponent implements OnInit, OnDestroy {
       .replace(/\b\w/g, (c) => c.toUpperCase());
   }
 
+  /** The auditor has submitted or closed it: shown for reference, with nothing left to upload. */
+  isFinishedAudit(row: UnifiedWorkRow | null): boolean {
+    return row?.rowType === 'AUDIT' && ['SUBMITTED', 'COMPLETED', 'CLOSED', 'CANCELLED'].includes(row.status);
+  }
+
   nextStepHint(row: UnifiedWorkRow): string {
+    if (this.isFinishedAudit(row)) {
+      if (row.status === 'CANCELLED') return 'Audit cancelled';
+      return row.status === 'SUBMITTED' ? 'Audit submitted by the auditor, nothing to upload' : 'Audit completed';
+    }
     if (row.rowType === 'TASK') {
       if (row.status === 'PENDING' || row.status === 'OPEN') return 'Click to start';
       if (row.status === 'IN_PROGRESS') return 'Upload evidence & submit';
@@ -1326,12 +1339,12 @@ export class ContractorTasksComponent implements OnInit, OnDestroy {
       if (checklist) return checklist.mode === 'PHYSICAL' ? 'On-site audit: keep the checklist records ready' : 'Upload documents on the checklist';
       if (row.status === 'PLANNED') return 'Upload your compliance docs';
       if (row.status === 'IN_PROGRESS') return 'Audit in progress';
-      if (row.status === 'COMPLETED') return 'Audit completed';
     }
     return '';
   }
 
   dueText(row: UnifiedWorkRow): string {
+    if (this.isFinishedAudit(row)) return 'No action due';
     if (!row.dueDate) return 'No due date';
     const due = new Date(row.dueDate);
     const today = new Date();
@@ -1953,9 +1966,8 @@ export class ContractorTasksComponent implements OnInit, OnDestroy {
       scheduledDate: this.firstDefined(audit?.scheduledDate, audit?.scheduled_date, null),
       branchName: String(branchName || '-'),
       clientName: this.firstDefined(audit?.client?.clientName, audit?.clientName, '-') as string,
-      reason: this.firstDefined(audit?.notes, ''),
-      remarks: this.firstDefined(audit?.notes, ''),
       score,
+      reportIssued: audit?.reportIssued === true,
       auditorName,
       periodCode: String(periodCode || ''),
       frequency: this.firstDefined(audit?.frequency, '') as string,
@@ -2068,7 +2080,7 @@ export class ContractorTasksComponent implements OnInit, OnDestroy {
 
   private matchDueFilter(row: UnifiedWorkRow): boolean {
     if (this.dueFilter === 'ALL') return true;
-    if (!row.dueDate) return false;
+    if (!row.dueDate || this.isFinishedAudit(row)) return false;
 
     const due = new Date(row.dueDate);
     const today = new Date();

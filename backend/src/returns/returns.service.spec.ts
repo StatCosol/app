@@ -51,6 +51,9 @@ describe('ReturnsService', () => {
 
   beforeEach(async () => {
     returnsRepo = mockRepo();
+    returnsRepo.manager = {
+      transaction: (run: any) => run({ getRepository: () => returnsRepo }),
+    };
     masterRepo = mockRepo();
     assignmentsRepo = mockRepo();
     branchRepo = mockRepo();
@@ -235,6 +238,220 @@ describe('ReturnsService', () => {
   });
 
   // ── updateStatusAsCrm ──
+
+  describe('two people acting on one filing', () => {
+    const read = new Date('2077-03-01T10:00:00.000Z');
+    const filing = (extra: Record<string, unknown> = {}) => ({
+      id: 'r1',
+      clientId: 'c1',
+      branchId: 'b1',
+      status: 'SUBMITTED',
+      ackFilePath: 'uploads/ack.pdf',
+      ackNumber: 'ACK-1',
+      updatedAt: read,
+      ...extra,
+    });
+    /** First read is the request's own; the second is the locked row. */
+    const changedMeanwhile = (first = filing()) => {
+      assignmentsRepo.findOne.mockResolvedValue({ id: 'a1' });
+      returnsRepo.findOne
+        .mockResolvedValueOnce(first)
+        .mockResolvedValueOnce(
+          filing({ status: 'APPROVED', updatedAt: new Date(+read + 5) }),
+        );
+    };
+
+    it.each([
+      [
+        'approve',
+        () => service.updateStatusAsCrm(crmUser, 'r1', { status: 'APPROVED' }),
+      ],
+      [
+        'reject',
+        () => service.updateStatusAsCrm(crmUser, 'r1', { status: 'REJECTED' }),
+      ],
+      [
+        'return',
+        () => service.requestUpdateAsCrm(crmUser, 'r1', 'RETURN', 'Fix it'),
+      ],
+      [
+        'note',
+        () => service.requestUpdateAsCrm(crmUser, 'r1', 'NOTE', 'Hello'),
+      ],
+      [
+        'admin',
+        () => service.updateStatusAsAdmin('r1', { status: 'REJECTED' }),
+      ],
+    ])('refuses the late one with a 409 (%s)', async (_name, act) => {
+      changedMeanwhile();
+      await expect(act()).rejects.toMatchObject({ status: 409 });
+      expect(returnsRepo.save).not.toHaveBeenCalled();
+      expect((service as any).auditLogs.logApproval).not.toHaveBeenCalled();
+    });
+
+    it('locks the filing it compares', async () => {
+      assignmentsRepo.findOne.mockResolvedValue({ id: 'a1' });
+      returnsRepo.findOne.mockImplementation(async () => filing());
+      await service.updateStatusAsCrm(crmUser, 'r1', { status: 'APPROVED' });
+      expect(returnsRepo.findOne).toHaveBeenLastCalledWith({
+        where: { id: 'r1', isDeleted: false },
+        lock: { mode: 'pessimistic_write' },
+      });
+    });
+
+    it.each(['APPROVED', 'REJECTED'])(
+      'answers a repeated %s decision with a 409',
+      async (status) => {
+        assignmentsRepo.findOne.mockResolvedValue({ id: 'a1' });
+        returnsRepo.findOne.mockResolvedValue(filing({ status }));
+        await expect(
+          service.updateStatusAsCrm(crmUser, 'r1', { status } as any),
+        ).rejects.toMatchObject({ status: 409 });
+        expect(returnsRepo.save).not.toHaveBeenCalled();
+      },
+    );
+
+    it('sends a reminder only when it is saved', async () => {
+      const notify = (service as any).notifCenter.createNotification;
+      changedMeanwhile(filing({ status: 'IN_PROGRESS' }));
+      const lost = await service.sendBulkReminders(crmUser, ['r1']);
+      expect(lost[0]).toMatchObject({ ok: false });
+      expect(notify).not.toHaveBeenCalled();
+      returnsRepo.findOne.mockReset();
+      returnsRepo.findOne.mockImplementation(async () =>
+        filing({ status: 'IN_PROGRESS' }),
+      );
+      const sent = await service.sendBulkReminders(crmUser, ['r1']);
+      expect(sent[0]).toMatchObject({ ok: true });
+      expect(notify).toHaveBeenCalledTimes(1);
+      expect(returnsRepo.save.mock.invocationCallOrder[0]).toBeLessThan(
+        notify.mock.invocationCallOrder[0],
+      );
+    });
+
+    it('removes the stored proof file when the upload loses', async () => {
+      const fs = require('fs');
+      const rm = jest.spyOn(fs, 'rmSync').mockImplementation(() => undefined);
+      jest
+        .spyOn(service as any, 'saveFile')
+        .mockReturnValue('/uploads/returns/123_ab_ack_x.pdf');
+      changedMeanwhile(filing({ status: 'IN_PROGRESS' }));
+      await expect(
+        service.uploadProof(
+          crmUser,
+          'r1',
+          'ack',
+          { mimetype: 'application/pdf', originalname: 'x.pdf' } as never,
+          'ACK-2',
+        ),
+      ).rejects.toMatchObject({ status: 409 });
+      expect(rm).toHaveBeenCalledWith(
+        expect.stringMatching(/uploads[\\/]returns[\\/]123_ab_ack_x\.pdf$/),
+        { force: true },
+      );
+      rm.mockRestore();
+    });
+
+    it.each([
+      ['delete', () => service.softDeleteAsAdmin('r1', 'admin'), false],
+      ['restore', () => service.restoreAsAdmin('r1'), true],
+    ])('refuses a stale admin %s', async (_name, act, deleted) => {
+      returnsRepo.findOne
+        .mockResolvedValueOnce(filing({ isDeleted: deleted }))
+        .mockResolvedValueOnce(filing({ updatedAt: new Date(+read + 5) }));
+      await expect(act()).rejects.toMatchObject({ status: 409 });
+      expect(returnsRepo.save).not.toHaveBeenCalled();
+      expect(returnsRepo.findOne).toHaveBeenLastCalledWith({
+        where: { id: 'r1', isDeleted: deleted },
+        lock: { mode: 'pessimistic_write' },
+      });
+    });
+
+    it('says a decided filing was already decided', async () => {
+      assignmentsRepo.findOne.mockResolvedValue({ id: 'a1' });
+      returnsRepo.findOne.mockResolvedValue(filing({ status: 'APPROVED' }));
+      await expect(
+        service.updateStatusAsCrm(crmUser, 'r1', { status: 'REJECTED' }),
+      ).rejects.toMatchObject({
+        status: 409,
+        message: expect.stringContaining('already approved'),
+      });
+    });
+  });
+
+  describe('CRM remarks on a decision', () => {
+    const decide = async (status: string, reason?: unknown) => {
+      assignmentsRepo.findOne.mockResolvedValue({ id: 'a1' });
+      returnsRepo.findOne.mockResolvedValue({
+        id: 'r1',
+        clientId: 'c1',
+        status: 'SUBMITTED',
+        ackFilePath: 'uploads/ack.pdf',
+        ackNumber: 'ACK-1',
+        crmLastNote: 'Earlier note',
+      });
+      return service.updateStatusAsCrm(crmUser, 'r1', {
+        status,
+        reason,
+      } as any);
+    };
+
+    it('keeps a rejection reason where the branch reads it and in the history', async () => {
+      const saved = await decide('REJECTED', '  Wrong month  ');
+      expect(saved).toMatchObject({
+        statusChangeReason: 'Wrong month',
+        crmLastNote: 'Wrong month',
+        crmLastNoteAt: expect.any(Date),
+      });
+      const logs = (service as any).auditLogs;
+      expect(logs.log).toHaveBeenCalledWith(
+        expect.objectContaining({ reason: 'Wrong month' }),
+      );
+      expect(logs.logApproval).toHaveBeenCalledWith(
+        expect.objectContaining({
+          decision: 'REJECTED',
+          remarks: 'Wrong month',
+        }),
+      );
+    });
+
+    it('keeps the remarks of a bulk return to the branch', async () => {
+      assignmentsRepo.findOne.mockResolvedValue({ id: 'a1' });
+      returnsRepo.findOne.mockResolvedValue({
+        id: 'r2',
+        clientId: 'c1',
+        status: 'SUBMITTED',
+      });
+      await service.bulkUpdateStatus(
+        crmUser,
+        ['r2'],
+        'REJECTED',
+        'Challan missing',
+      );
+      expect(returnsRepo.save).toHaveBeenLastCalledWith(
+        expect.objectContaining({ crmLastNote: 'Challan missing' }),
+      );
+    });
+
+    it('does not show approval remarks to the branch as a correction', async () => {
+      const saved = await decide('APPROVED', 'Checked');
+      expect(saved).toMatchObject({
+        statusChangeReason: 'Checked',
+        crmLastNote: 'Earlier note',
+      });
+    });
+
+    it.each([undefined, null, '   ', { text: 'x' }])(
+      'does not leave an older reason showing after a rejection without one (%p)',
+      async (reason) => {
+        const saved = await decide('REJECTED', reason);
+        expect(saved.crmLastNote).toBe(
+          'Rejected without a reason. Ask your CRM what to correct.',
+        );
+        expect(saved.statusChangeReason).toBeNull();
+      },
+    );
+  });
 
   describe('updateStatusAsCrm', () => {
     it('rejects SUBMITTED without challan proof', async () => {
@@ -566,10 +783,12 @@ describe('ReturnsService', () => {
     });
 
     it('hands only successful bulk submissions back to the CRM', async () => {
-      returnsRepo.findOne
-        .mockResolvedValueOnce(rec({ id: 'r1', status: 'IN_PROGRESS' }))
-        .mockResolvedValueOnce(rec({ id: 'r2', status: 'APPROVED' }))
-        .mockResolvedValueOnce(rec({ id: 'r3', status: 'IN_PROGRESS' }));
+      returnsRepo.findOne.mockImplementation(async ({ where }: any) =>
+        rec({
+          id: where.id,
+          status: where.id === 'r2' ? 'APPROVED' : 'IN_PROGRESS',
+        }),
+      );
       returnsRepo.save
         .mockResolvedValueOnce(rec({ id: 'r1' }))
         .mockRejectedValueOnce(new Error('save failed'));
