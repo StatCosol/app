@@ -73,7 +73,7 @@ import { HeaderSearchComponent } from '../../../shared/components/header-search/
 
                   [src]="clientLogoUrl"
                   alt="Client logo"
-                  class="h-8 w-auto hidden sm:block mr-1"
+                  class="h-8 w-auto max-w-[88px] xl:max-w-[140px] object-contain hidden sm:block mr-1"
                   (error)="onLogoError()"
                 />
 }
@@ -104,11 +104,11 @@ import { HeaderSearchComponent } from '../../../shared/components/header-search/
                 <div class="hidden sm:block w-px h-7 bg-gray-200 mx-1"></div>
 
                 <!-- User avatar + name -->
-                <div class="hidden sm:flex items-center gap-2 px-2 py-1.5 rounded-xl hover:bg-gray-50 transition-colors cursor-default">
+                <div class="hidden lg:flex items-center gap-2 px-2 py-1.5 rounded-xl hover:bg-gray-50 transition-colors cursor-default">
                   <div class="w-8 h-8 rounded-full bg-brand-600 flex items-center justify-center flex-shrink-0 shadow-sm">
                     <span class="text-sm font-bold text-white">{{ userInitial }}</span>
                   </div>
-                  <div class="hidden lg:block leading-tight">
+                  <div class="hidden xl:block leading-tight">
                     <div class="text-sm font-semibold text-gray-900 leading-none">{{ userName }}</div>
                     <div class="text-[11px] text-gray-400 mt-0.5">Client User</div>
                   </div>
@@ -123,7 +123,7 @@ import { HeaderSearchComponent } from '../../../shared/components/header-search/
                   <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/>
                   </svg>
-                  <span class="hidden sm:inline">Logout</span>
+                  <span class="hidden xl:inline">Logout</span>
                 </button>
               </div>
 

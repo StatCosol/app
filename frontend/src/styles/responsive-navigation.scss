@@ -45,3 +45,14 @@ app-crm-payroll-status .payroll-runs-table {
     img { width: 100%; min-width: 0; max-width: 132px; }
   }
 }
+
+/* Below 360px the header's own spacing gives way first, then the logo, so no button lands on it. */
+@media (max-width: 359.98px) {
+  :is(app-client-layout, app-branch-layout, app-crm-layout, app-auditor-layout,
+      app-contractor-layout, app-payroll-layout, app-cco-layout) header.sticky {
+    > div { padding-left: 6px; padding-right: 6px; }
+    > div > div, > div > div > div { gap: 4px; }
+    .portal-nav-toggle + app-statco-wordmark { flex: 0 1 132px; min-width: 0; }
+    .portal-nav-toggle + app-statco-wordmark img { width: 100%; min-width: 0; max-width: 132px; }
+  }
+}
