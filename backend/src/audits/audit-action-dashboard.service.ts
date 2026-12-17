@@ -1,13 +1,13 @@
+import {
+  documentSourceToken,
+  evidenceSourceToken,
+  interruptedDraft,
+} from './statutory-draft-source';
 import { auditChecklistEntries } from './audit-checklist-template.helpers';
 import {
   ENTRY_CATEGORIES,
   entryTypeOf,
 } from './statutory-audit-entry.catalogue';
-import {
-  documentSourceToken,
-  draftInterrupted,
-  evidenceSourceToken,
-} from './statutory-audit-entry.service';
 import { Injectable, ForbiddenException } from '@nestjs/common';
 
 import { DataSource } from 'typeorm';
@@ -28,6 +28,12 @@ import {
   documentsForItem,
   CopilotDocument,
 } from './copilot/audit-copilot-rules';
+
+const categoryByItem = new Map(
+  ENTRY_CATEGORIES.flatMap((category) =>
+    category.items.map((item) => [item.id, category.name] as const),
+  ),
+);
 
 export interface AuditDashboardAction {
   kind: string;
@@ -570,41 +576,30 @@ export class AuditActionDashboardService {
           : Promise.resolve([]),
         // AI drafts on statutory points with no saved decision, counted as the
         // audit page counts them: an answer about a replaced document is open
-        // again, and one saved while AI was still writing is not waiting. The
-        // rows are counted below, where out-of-date drafts are left out. Kept
+        // again, and one saved while AI was still writing is not waiting. Kept
         // apart, and allowed to fail, so the dashboard never depends on it.
         factoryAuditIds.length
           ? this.db
               .query(
-                `SELECT d.audit_id AS "auditId", d.state, d.source_token, d.updated_at,
-                      s.audit_mode, doc.id AS document_id,
-                      e.artifact_brief, e.uploaded_at
+                `SELECT d.audit_id AS "auditId", d.item_id, d.state, d.source_token, d.updated_at,
+                        s.audit_mode, doc.id AS document_id, e.uploaded_at, e.artifact_brief
                  FROM audit_entry_ai_drafts d
                  JOIN audit_entry_sessions s
                    ON s.audit_id = d.audit_id AND s.submitted_at IS NULL
                  LEFT JOIN LATERAL (
-                   SELECT latest.id FROM audit_entry_documents latest
-                    WHERE latest.audit_id = d.audit_id AND latest.item_id = d.item_id
-                    ORDER BY latest.revision DESC
-                    LIMIT 1
+                   SELECT f.id, f.review_version FROM audit_entry_documents f
+                   WHERE s.audit_mode = 'ONLINE' AND f.audit_id = d.audit_id AND f.item_id = d.item_id
+                   ORDER BY f.revision DESC LIMIT 1
                  ) doc ON TRUE
                  LEFT JOIN audit_entry_evidence e
-                   ON e.audit_id = d.audit_id AND e.item_id = d.item_id
+                   ON s.audit_mode IS DISTINCT FROM 'ONLINE'
+                  AND e.audit_id = d.audit_id AND e.item_id = d.item_id
                 WHERE d.audit_id = ANY($1::uuid[])
                   AND NOT EXISTS (
                     SELECT 1 FROM audit_entry_answers w
-                     WHERE w.audit_id = d.audit_id
-                       AND w.item_id = d.item_id
-                       AND (
-                         s.audit_mode IS DISTINCT FROM 'ONLINE'
-                         OR w.document_token = COALESCE((
-                           SELECT doc.id::text || ':' || doc.review_version::text
-                             FROM audit_entry_documents doc
-                            WHERE doc.audit_id = w.audit_id AND doc.item_id = w.item_id
-                            ORDER BY doc.revision DESC
-                            LIMIT 1
-                         ), '')
-                       )
+                     WHERE w.audit_id = d.audit_id AND w.item_id = d.item_id
+                       AND (s.audit_mode IS DISTINCT FROM 'ONLINE'
+                         OR w.document_token = COALESCE(doc.id::text || ':' || doc.review_version::text, ''))
                   )`,
                 [factoryAuditIds],
               )
@@ -628,26 +623,6 @@ export class AuditActionDashboardService {
     for (const row of allCrmQueries || []) {
       crmQueriesByAudit.set(row.auditId, +row.open || 0);
     }
-    const entryDraftsByAudit = new Map<
-      string,
-      { ready: number; failed: number }
-    >();
-    for (const row of allEntryDrafts || []) {
-      // The audit page hides a draft about a replaced file or a changed brief.
-      const current =
-        row.audit_mode === 'ONLINE'
-          ? documentSourceToken(row.document_id && { id: row.document_id })
-          : evidenceSourceToken(row.uploaded_at && row);
-      if (row.source_token !== current) continue;
-      const count = entryDraftsByAudit.get(row.auditId) || {
-        ready: 0,
-        failed: 0,
-      };
-      if (row.state === 'READY') count.ready++;
-      if (row.state === 'FAILED' || draftInterrupted(row)) count.failed++;
-      entryDraftsByAudit.set(row.auditId, count);
-    }
-
     const itemsByAudit = new Map<string, any[]>();
     for (const row of allItems || []) {
       const list = itemsByAudit.get(row.auditId) || [];
@@ -661,6 +636,32 @@ export class AuditActionDashboardService {
     const statutoryByAudit = new Map<string, any>();
     for (const row of allStatutory || []) {
       statutoryByAudit.set(row.auditId, row);
+    }
+
+    // Only counts leave the service. Never load the evidence file or draft text.
+    const entryDraftsByAudit = new Map<
+      string,
+      { ready: number; failed: number }
+    >();
+    for (const row of allEntryDrafts || []) {
+      const category = categoryByItem.get(row.item_id);
+      const selected = statutoryByAudit.get(row.auditId)?.categories;
+      if (!category || !Array.isArray(selected) || !selected.includes(category))
+        continue;
+      const current =
+        row.audit_mode === 'ONLINE'
+          ? documentSourceToken(
+              row.document_id ? { id: row.document_id } : null,
+            )
+          : evidenceSourceToken(row.uploaded_at ? row : null);
+      if (row.source_token !== current) continue;
+      const counts = entryDraftsByAudit.get(row.auditId) || {
+        ready: 0,
+        failed: 0,
+      };
+      if (row.state === 'READY') counts.ready++;
+      if (row.state === 'FAILED' || interruptedDraft(row)) counts.failed++;
+      entryDraftsByAudit.set(row.auditId, counts);
     }
 
     const templateCache = new Map<

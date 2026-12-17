@@ -5,7 +5,7 @@ import {
   statutoryPending,
   AuditActionDashboardService,
 } from './audit-action-dashboard.service';
-import { evidenceSourceToken } from './statutory-audit-entry.service';
+import { evidenceSourceToken } from './statutory-draft-source';
 import { ENTRY_CATEGORIES } from './statutory-audit-entry.catalogue';
 const item = {
   id: 'point',
@@ -508,8 +508,10 @@ describe('audit action dashboard', () => {
     const uploaded_at = new Date('2026-12-01T04:00:00Z');
     const artifact = { artifact_brief: 'Licence seen', uploaded_at };
     const now = new Date();
+    const category = ENTRY_CATEGORIES[0];
     const draft = (over: any) => ({
       auditId: 'audit',
+      item_id: category.items[0].id,
       state: 'READY',
       audit_mode: 'PHYSICAL',
       updated_at: now,
@@ -531,6 +533,8 @@ describe('audit action dashboard', () => {
               },
             ];
           if (sql.includes('FROM audit_entry_ai_drafts')) return drafts;
+          if (sql.includes('FROM audit_entry_sessions s'))
+            return [{ auditId: 'audit', categories: [category.name] }];
           return [];
         }),
       };
@@ -548,7 +552,12 @@ describe('audit action dashboard', () => {
         .filter((a: any) => a.kind.startsWith('AI_'))
         .map((a: any) => `${a.kind} ${/\d+/.exec(a.text)![0]}`);
     };
-    expect(await kinds([draft({}), draft({})])).toEqual(['AI_READY 2']);
+    expect(
+      await kinds([draft({}), draft({ item_id: category.items[1].id })]),
+    ).toEqual(['AI_READY 2']);
+    expect(
+      await kinds([draft({ item_id: ENTRY_CATEGORIES[1].items[0].id })]),
+    ).toEqual([]);
     // The brief was changed, or the file replaced, after the draft was written.
     expect(await kinds([draft({ artifact_brief: 'Changed' })])).toEqual([]);
     expect(

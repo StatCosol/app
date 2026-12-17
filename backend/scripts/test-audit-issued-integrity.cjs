@@ -44,7 +44,9 @@ async function main() {
   await db.query(fs.readFileSync(path.join(__dirname,'../migrations/20261210c_audit_report_qa_reviews.sql'),'utf8'));
   const {recordReportQa,reportQaQueue,publicationQa}=require('../dist/src/audits/audit-report-qa');
   const migration = fs.readFileSync(path.join(__dirname,'../migrations/20261128_audit_report_publications.sql'),'utf8');
+  const queryScore = fs.readFileSync(path.join(__dirname,'../migrations/20261217_audit_query_correction_score.sql'),'utf8');
   await db.query(migration); await db.query(migration);
+  await db.query(queryScore); await db.query(queryScore);
   const client = randomUUID(), audit = randomUUID(), report = randomUUID(), observation = randomUUID();
   await db.query('INSERT INTO clients(id,client_name) VALUES ($1,$2)',[client,'TEST ONLY — isolated client']);
   await db.query("INSERT INTO audits(id,client_id,audit_code,audit_type,period_code,status,score) VALUES($1,$2,'TEST-ISSUED-PDF','FACTORY','2026-11','IN_PROGRESS',NULL)",[audit,client]);
@@ -55,6 +57,21 @@ async function main() {
   await db.query("UPDATE audit_reports SET status='SUBMITTED' WHERE id=$1",[report]);
   await db.query("UPDATE audits SET score=100 WHERE id=$1",[audit]);
   assert.equal(Number((await db.query('SELECT score FROM audits WHERE id=$1',[audit]))[0].score),62);
+  // Only the transaction correcting a point the CRM queried may change it, for that audit alone.
+  const correct = async (named, set) => {
+    await db.transaction(async (em) => {
+      await em.query("SELECT set_config('statco.audit_query_correction',$1,true)",[named]);
+      await em.query(`UPDATE audits SET ${set} WHERE id=$1`,[audit]);
+    });
+    const [row] = await db.query('SELECT score,status,submitted_at FROM audits WHERE id=$1',[audit]);
+    return { score: Number(row.score), status: row.status, submitted: !!row.submitted_at };
+  };
+  const locked = { score: 62, status: 'SUBMITTED', submitted: true };
+  assert.deepEqual(await correct(audit,'score=55.5,submitted_at=NULL'),{ ...locked, score: 55.5 });
+  assert.deepEqual(await correct(audit,'score=62'),locked);
+  assert.deepEqual(await correct(randomUUID(),'score=90'),locked,'another audit was named');
+  await db.query('UPDATE audits SET score=100 WHERE id=$1',[audit]);
+  assert.equal(Number((await db.query('SELECT score FROM audits WHERE id=$1',[audit]))[0].score),62,'the permission ends with its transaction');
   for (const sql of ["UPDATE audit_observations SET observation='forbidden' WHERE id=$1",'DELETE FROM audit_observations WHERE id=$1'])
     await assert.rejects(db.query(sql,[observation]),/read-only/);
   await assert.rejects(db.query("INSERT INTO audit_observations(id,audit_id,status) VALUES($1,$2,'OPEN')",[randomUUID(),audit]),/read-only/);

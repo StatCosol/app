@@ -14,7 +14,7 @@ import {
   Optional,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { Subject, forkJoin, of } from 'rxjs';
+import { Subject, Subscription, forkJoin, of } from 'rxjs';
 import { catchError, finalize, takeUntil } from 'rxjs/operators';
 
 import { environment } from '../../../../environments/environment';
@@ -178,8 +178,11 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
   auditors: AuditorOption[] = [];
   branchesByClient: Record<string, BranchDto[]> = {};
   contractorsByClient: Record<string, ContractorOption[]> = {};
-  /** Ids of the contractors working at a branch; absent until loaded. */
-  contractorIdsByBranch: Record<string, string[]> = {};
+  private branchLookup?: Subscription;
+  private branchContractors?: { branchId: string; ids: Set<string> };
+  private branchLookupFailed = false;
+  readonly failedBranchLists = new Set<string>();
+  private readonly failedClientLookups = new Set<string>();
 
   audits: AuditRow[] = [];
   filteredAudits: AuditRow[] = [];
@@ -619,6 +622,7 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
     this.scheduleError = '';
     this.clientWideSchedule = false;
     this.assignmentPreview = null;
+    this.loadContractorsForBranch('');
     this.scheduleModel = this.defaultScheduleModel();
     this.scheduleMode = base ? 'ASSIGN' : 'CREATE';
     this.scheduleAuditId = base?.id || null;
@@ -653,6 +657,7 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
 
   onScheduleClientChange(): void {
     this.scheduleError = '';
+    this.loadContractorsForBranch('');
     this.scheduleModel.branchId = '';
     this.scheduleModel.contractorUserId = '';
     if (this.scheduleModel.clientId) {
@@ -661,16 +666,28 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
     }
   }
 
-  get modalContractors(): ContractorOption[] {
-    const clientId = this.scheduleModel.clientId;
-    if (!clientId) return [];
-    const all = this.contractorsByClient[clientId] || [];
-    const atBranch = this.isAssignMode ? undefined : this.contractorIdsByBranch[this.scheduleModel.branchId];
-    return atBranch ? all.filter((c) => atBranch.includes(c.id)) : all;
+  get contractorLookupState(): 'branch' | 'loading' | 'failed' | 'ready' {
+    const { clientId, branchId } = this.scheduleModel;
+    if (this.isAssignMode) return 'ready';
+    if (!branchId && this.isContractorSchedule) return 'branch';
+    if (this.failedClientLookups.has(clientId) || (branchId && this.branchLookupFailed)) return 'failed';
+    if (clientId && !this.contractorsByClient[clientId]) return 'loading';
+    if (branchId && this.branchContractors?.branchId !== branchId) return 'loading';
+    return 'ready';
   }
 
-  get branchHasNoContractors(): boolean {
-    return !!this.contractorIdsByBranch[this.scheduleModel.branchId] && !this.modalContractors.length;
+  get modalContractors(): ContractorOption[] {
+    if (this.contractorLookupState !== 'ready') return [];
+    const { clientId, branchId } = this.scheduleModel;
+    const all = this.contractorsByClient[clientId] || [];
+    if (this.isAssignMode || !branchId) return all;
+    return all.filter((c) => this.branchContractors?.ids.has(c.id));
+  }
+
+  retryContractors(): void {
+    const { clientId, branchId } = this.scheduleModel;
+    if (this.failedClientLookups.has(clientId)) this.loadContractorsForClient(clientId);
+    if (this.branchLookupFailed) this.loadContractorsForBranch(branchId);
   }
 
   get isContractorSchedule(): boolean {
@@ -678,8 +695,10 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
   }
 
   get contractorScheduleScopeIncomplete(): boolean {
-    return !this.isAssignMode && !this.clientWideSchedule && this.isContractorSchedule &&
-      (!this.scheduleModel.branchId?.trim() || !this.scheduleModel.contractorUserId?.trim());
+    if (this.isAssignMode || this.clientWideSchedule) return false;
+    const { branchId, contractorUserId } = this.scheduleModel;
+    if (this.isContractorSchedule && (!branchId || !contractorUserId)) return true;
+    return !!contractorUserId && !this.modalContractors.some((c) => c.id === contractorUserId);
   }
 
   onScheduleBranchChange(): void {
@@ -1030,40 +1049,49 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
       });
   }
 
-  private loadBranchesForClient(clientId: string): void {
+  loadBranchesForClient(clientId: string): void {
     if (!clientId || this.branchesByClient[clientId]) return;
+    this.failedBranchLists.delete(clientId);
     this.crmClientsApi
       .getBranchesForClient(clientId)
       .pipe(takeUntil(this.destroy$))
       .subscribe({
         next: (rows) => {
+          this.failedBranchLists.delete(clientId);
           this.branchesByClient[clientId] = rows || [];
           this.cdr.markForCheck();
         },
         error: () => {
-          this.branchesByClient[clientId] = [];
+          this.failedBranchLists.add(clientId);
           this.cdr.markForCheck();
         },
       });
   }
 
-  /** If this fails the list stays client-wide; the server refuses a wrong pair. */
   private loadContractorsForBranch(branchId: string): void {
+    // A late response must not restore stale mappings, even on A → B → A.
+    this.branchLookup?.unsubscribe();
+    this.branchContractors = undefined;
+    this.branchLookupFailed = false;
     if (!branchId || this.isAssignMode) return;
-    this.crmClientsApi
+    this.branchLookup = this.crmClientsApi
       .listBranchContractors(branchId)
       .pipe(takeUntil(this.destroy$))
       .subscribe({
         next: (rows) => {
-          this.contractorIdsByBranch[branchId] = (rows || []).map((r) => r.userId);
+          this.branchContractors = { branchId, ids: new Set((rows || []).map((r) => r.userId)) };
           this.cdr.markForCheck();
         },
-        error: () => undefined,
+        error: () => {
+          this.branchLookupFailed = true;
+          this.cdr.markForCheck();
+        },
       });
   }
 
   private loadContractorsForClient(clientId: string): void {
     if (!clientId || this.contractorsByClient[clientId]) return;
+    this.failedClientLookups.delete(clientId);
     this.http
       .get<ContractorOption[]>(`${this.baseUrl}/api/v1/crm/users/contractors`, {
         params: { clientId },
@@ -1071,11 +1099,12 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
       .pipe(takeUntil(this.destroy$))
       .subscribe({
         next: (rows) => {
+          this.failedClientLookups.delete(clientId);
           this.contractorsByClient[clientId] = rows || [];
           this.cdr.markForCheck();
         },
         error: () => {
-          this.contractorsByClient[clientId] = [];
+          this.failedClientLookups.add(clientId);
           this.cdr.markForCheck();
         },
       });
