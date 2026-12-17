@@ -83,11 +83,20 @@ const {AUDIT_COPILOT_SUGGESTIONS_DDL}=require('../src/audits/copilot/audit-copil
  assert.deepEqual(await aiCounts(),[0,0],'failure about replaced register');
  await draft('FAILED','doc:'+other);
  assert.deepEqual(await aiCounts(),[0,1],'failure about current register');
+ // Exercise a replacement while the draft remains unchanged.
+ await draft('READY','doc:'+other);
+ assert.deepEqual(await aiCounts(),[1,0],'current online draft');
+ await db.query('INSERT INTO audit_entry_documents VALUES($1,$2,$3,3,1)',[schedule,audit,itemId]);
+ assert.deepEqual(await aiCounts(),[0,0],'new upload invalidates the existing draft');
+ await draft('QUEUED','doc:'+schedule);
+ await db.query("UPDATE audit_entry_ai_drafts SET updated_at=now()-interval '11 minutes' WHERE audit_id=$1 AND item_id=$2",[audit,itemId]);
+ assert.deepEqual(await aiCounts(),[0,1],'interrupted review of the new upload');
  await db.query("DELETE FROM audit_entry_answers WHERE audit_id=$1 AND item_id=$2",[audit,itemId]);
  await db.query("UPDATE audit_entry_sessions SET audit_mode='PHYSICAL' WHERE audit_id=$1",[audit]);
- const time=new Date('2026-10-01T09:15:00.123Z');
+ const uploadedAt='2026-12-01T04:00:00.123456Z';
+ const time=new Date(uploadedAt);
  const token=brief=>'ev:'+time.getTime()+':'+require('node:crypto').createHash('sha1').update(brief).digest('hex').slice(0,12);
- await db.query('INSERT INTO audit_entry_evidence VALUES($1,$2,$3,$4)',[audit,itemId,time,'Site record']);
+ await db.query('INSERT INTO audit_entry_evidence VALUES($1,$2,$3,$4)',[audit,itemId,uploadedAt,'Site record']);
  await draft('READY',token('Site record'));
  assert.deepEqual(await aiCounts(),[1,0],'current artifact');
  await db.query("UPDATE audit_entry_evidence SET artifact_brief='Revised note' WHERE audit_id=$1",[audit]);
