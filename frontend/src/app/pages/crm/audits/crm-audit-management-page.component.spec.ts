@@ -34,6 +34,16 @@ describe('CRM report holds', () => {
     expect([component.completedCount, component.overdueCount, component.completionPct]).toEqual([2, 1, 50]);
   });
 
+  it('counts an audit whose report the client has as completed, not overdue', () => {
+    const { component } = setup();
+    component.filteredAudits = [
+      { status: 'SUBMITTED', dueDate: '2026-01-05', publishedReportAvailable: true },
+      { status: 'SUBMITTED', dueDate: '2026-01-05', publishedReportAvailable: false },
+      { status: 'CORRECTION_PENDING', dueDate: '2026-01-05', publishedReportAvailable: true },
+    ] as any;
+    expect([component.completedCount, component.overdueCount]).toEqual([1, 2]);
+  });
+
   it('blocks approve and publish when server status is held', () => {
     const { component, api } = setup();
     component.approveReport(); component.publishReport();

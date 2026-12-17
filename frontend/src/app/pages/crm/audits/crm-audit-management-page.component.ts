@@ -42,6 +42,7 @@ type AuditFrequency =
 interface AuditRow {
   reportStatus?: string | null;
   reportHeld?: boolean;
+  publishedReportAvailable?: boolean;
   id: string;
   auditCode: string;
   clientId: string;
@@ -312,15 +313,20 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
     return this.filteredAudits.filter((x) => x.status === 'IN_PROGRESS').length;
   }
 
+  /** An audit stays SUBMITTED after the client has its report; it is finished all the same. */
+  private isFinished(x: { status: string; publishedReportAvailable?: boolean }): boolean {
+    return ['COMPLETED', 'CLOSED'].includes(x.status) || (x.status === 'SUBMITTED' && !!x.publishedReportAvailable);
+  }
+
   get completedCount(): number {
-    return this.filteredAudits.filter((x) => ['COMPLETED', 'CLOSED'].includes(x.status)).length;
+    return this.filteredAudits.filter((x) => this.isFinished(x)).length;
   }
 
   get overdueCount(): number {
     // Calendar dates in India: an audit due today is not overdue yet.
     const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
     return this.filteredAudits.filter(
-      (x) => !!x.dueDate && !['COMPLETED', 'CLOSED', 'CANCELLED'].includes(x.status) && x.dueDate.slice(0, 10) < today,
+      (x) => !!x.dueDate && x.status !== 'CANCELLED' && !this.isFinished(x) && x.dueDate.slice(0, 10) < today,
     ).length;
   }
 
@@ -1072,7 +1078,7 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
       };
       if (row.status === 'PLANNED') found.planned += 1;
       if (row.status === 'IN_PROGRESS') found.inProgress += 1;
-      if (['COMPLETED', 'CLOSED'].includes(row.status)) found.completed += 1;
+      if (this.isFinished(row)) found.completed += 1;
       found.total += 1;
       map.set(key, found);
     }
