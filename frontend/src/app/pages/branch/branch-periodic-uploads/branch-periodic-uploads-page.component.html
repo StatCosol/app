@@ -10,6 +10,8 @@
   </div>
 }
 
+  <app-branch-picker [branchId]="branchId" [disabled]="uploading || !!smart?.busy" (branchIdChange)="changeBranch($event)"></app-branch-picker>
+
   @if (recordScope === 'ACTUAL') {
     <app-smart-upload [branchId]="branchId || null" (filed)="load()"></app-smart-upload>
   }
