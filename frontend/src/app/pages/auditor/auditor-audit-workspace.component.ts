@@ -2125,8 +2125,10 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
             return true;
           });
         },
-        error: () => {
+        error: (err) => {
           this.evidenceRows = [];
+          // Refused (403) means this auditor holds the audit only, not the client: there is simply no extra evidence to show.
+          if (err?.status !== 403) this.toast.error('Supporting evidence could not be loaded. Use Refresh to try again.');
         },
       });
   }
@@ -2283,7 +2285,8 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
       if (status !== 'SUBMITTED') return `Current status ${status} cannot move to ${next}.`;
       if (!this.isReportFinalized) return 'Finalize report before completing audit.';
       if (this.openObservationsCount > 0) return 'Close all open observations before completion.';
-      if (!this.hasScore) return 'Calculate severity score before completion.';
+      // A statutory checklist is scored on submission; with every point not applicable it has no score.
+      if (!this.hasScore && !this.statutoryInUse) return 'Calculate severity score before completion.';
       return null;
     }
 

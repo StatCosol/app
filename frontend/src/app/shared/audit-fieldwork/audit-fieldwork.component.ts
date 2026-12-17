@@ -157,8 +157,10 @@ export class AuditFieldworkComponent implements OnChanges, OnDestroy {
   get counts() {
     return {
       total: this.items.length,
-      reviewed: this.items.filter((i) =>
-        ['COMPLIED', 'NON_COMPLIED', 'NOT_APPLICABLE'].includes(i.status),
+      reviewed: this.items.filter(
+        (i) =>
+          ['COMPLIED', 'NON_COMPLIED', 'NOT_APPLICABLE'].includes(i.status) &&
+          !this.needsCrossCheck(i),
       ).length,
       waiting: this.items.filter((i) => this.readyForReview(i)).length,
       corrections: this.items.filter((i) => i.status === 'NON_COMPLIED').length,
@@ -175,16 +177,28 @@ export class AuditFieldworkComponent implements OnChanges, OnDestroy {
         (this.filter === 'ALL' ||
           (this.filter === 'SITE_INSPECTION' && i.kind === 'SITE_INSPECTION') ||
           (this.filter === 'DOCUMENT' && i.kind === 'DOCUMENT') ||
-          (this.filter === 'PENDING' && ['PENDING', 'UPLOADED'].includes(i.status)) ||
+          (this.filter === 'PENDING' && this.awaitsAuditor(i)) ||
           (this.filter === 'UPLOADED' && this.readyForReview(i)) ||
-          i.status === this.filter),
+          (i.status === this.filter && !(this.filter === 'COMPLIED' && this.needsCrossCheck(i)))),
     );
   }
+  /**
+   * Decided, but the remarks generated with that decision were never confirmed by the
+   * auditor. Finish Audit holds the audit for these, so the list must not call them done.
+   */
+  needsCrossCheck(point: AuditPoint): boolean {
+    return this.auditor && !!point.automatedRemarks && !point.automationReviewed &&
+      !['PENDING', 'UPLOADED'].includes(point.status);
+  }
+  private awaitsAuditor(point: AuditPoint): boolean {
+    return ['PENDING', 'UPLOADED'].includes(point.status) || this.needsCrossCheck(point);
+  }
   readyForReview(point: AuditPoint): boolean {
-    return point.status === 'UPLOADED' ||
+    return point.status === 'UPLOADED' || this.needsCrossCheck(point) ||
       (point.status === 'PENDING' && point.evidence.length > 0);
   }
   pointLabel(point: AuditPoint): string {
+    if (this.needsCrossCheck(point)) return `${this.label(point.status)}: cross-check needed`;
     if (this.readyForReview(point)) return 'Ready for review';
     if (point.status === 'PENDING' && point.kind === 'SITE_INSPECTION')
       return 'Inspection pending';
@@ -344,7 +358,7 @@ export class AuditFieldworkComponent implements OnChanges, OnDestroy {
   nextUnreviewedId(fromId = this.selectedId): string {
     const rows = this.visible;
     const at = rows.findIndex((i) => i.id === fromId);
-    const open = (i: AuditPoint) => i.id !== fromId && ['PENDING', 'UPLOADED'].includes(i.status);
+    const open = (i: AuditPoint) => i.id !== fromId && this.awaitsAuditor(i);
     return (rows.slice(at + 1).find(open) || rows.slice(0, Math.max(at, 0)).find(open))?.id || '';
   }
   step(by: number) {

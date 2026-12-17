@@ -1,4 +1,5 @@
 import { syncReuploadTask } from './audit-entry-reupload-task';
+import { carriedForwardDocumentSql } from './carried-forward-document';
 import { branchCorrectionRecipient } from './audit-correction-recipient';
 import { PayrollDocumentReconciliationService } from '../payroll-reconciliation/payroll-document-reconciliation.service';
 import {
@@ -150,6 +151,7 @@ export class AuditDocumentReviewService {
                 cd.reviewed_by_user_id AS "reviewedByUserId",
                 cd.reviewed_at AS "reviewedAt",
                 cd.doc_month AS "docMonth", cd.expiry_date AS "expiryDate",
+                ${carriedForwardDocumentSql('cd')} AS "carriedForward",
                 cd.created_at AS "createdAt",
                 u.name AS "contractorName", u.email AS "contractorEmail",
                 cb.branchname AS "branchName"
