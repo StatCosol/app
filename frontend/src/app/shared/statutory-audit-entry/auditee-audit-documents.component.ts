@@ -6,6 +6,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { ProtectedFileService } from '../files/services/protected-file.service';
+import { ToastService } from '../toast/toast.service';
 
 @Component({
   standalone: true,
@@ -20,6 +21,7 @@ export class AuditeeAuditDocumentsComponent implements OnInit {
   private route = inject(ActivatedRoute);
   private files = inject(ProtectedFileService);
   private router = inject(Router, { optional: true });
+  private toast = inject(ToastService, { optional: true });
   readonly base = `${environment.apiBaseUrl}/api/v1/auditee/statutory-audit-entry`;
   audits: any[] = [];
   auditId = '';
@@ -152,6 +154,9 @@ export class AuditeeAuditDocumentsComponent implements OnInit {
       !/\.(pdf|png|jpe?g|docx?|xlsx?|csv|txt)$/i.test(file.name)
     ) {
       this.error = 'Choose a PDF, image, Word, Excel, CSV or text document up to 10 MB.';
+      this.message = '';
+      // The page's own message sits at the top, far above the point being answered.
+      this.toast?.error('File not uploaded', this.error);
       input.value = '';
       return;
     }
@@ -178,6 +183,7 @@ export class AuditeeAuditDocumentsComponent implements OnInit {
       );
       this.documents[point.id] = document;
       this.message = `Document for point ${point.serial} uploaded. Awaiting auditor review.`;
+      this.toast?.success('Document uploaded', this.message);
       this.page = Math.min(this.page, this.pages);
     } catch (e) {
       this.fail(e);

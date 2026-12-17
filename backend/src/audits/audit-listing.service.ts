@@ -367,7 +367,9 @@ export class AuditListingService {
         key: 'auditor_assigned',
         label: 'Auditor assigned',
         ok: !!audit.assignedAuditorId,
-        hint: audit.assignedAuditorId || 'Assignment required',
+        hint: audit.assignedAuditorId
+          ? audit.assignedAuditor?.name || 'Assigned'
+          : 'Assignment required',
       },
       {
         key: 'schedule_locked',

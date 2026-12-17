@@ -77,8 +77,10 @@
   @if (loading) {
 <div class="loader">Loading audit observations...</div>
 }
-  @if (!loading && !filteredObservations.length) {
-<div class="empty-state">No observations available for this branch.</div>
+  @if (!loading && !observations.length) {
+<div class="empty-state">No published observations for this branch. Observations appear here once the auditor publishes the findings.</div>
+} @else if (!loading && !filteredObservations.length) {
+<div class="empty-state">No observations match these filters.</div>
 }
 
   @if (!loading && filteredObservations.length) {
@@ -194,9 +196,9 @@
           <label>
             CAPA Status
             <select id="bao-capa-status" name="capaStatus" [(ngModel)]="draft.capaStatus">
-              <option value="OPEN">OPEN</option>
-              <option value="IN_PROGRESS">IN_PROGRESS</option>
-              <option value="READY_FOR_VERIFICATION">READY_FOR_VERIFICATION</option>
+              <option value="OPEN">Open</option>
+              <option value="IN_PROGRESS">In Progress</option>
+              <option value="READY_FOR_VERIFICATION">Ready for Verification</option>
               <option value="CLOSED" disabled>Closed by reviewer</option>
 
             </select>
@@ -204,9 +206,9 @@
           <div class="capa-status-row">
             <span>Quick Move</span>
             <div class="owner-chip-row">
-              <button type="button" [class.active]="isCapaStatus('OPEN')" (click)="setCapaStatus('OPEN')">OPEN</button>
-              <button type="button" [class.active]="isCapaStatus('IN_PROGRESS')" (click)="setCapaStatus('IN_PROGRESS')">IN_PROGRESS</button>
-              <button type="button" [class.active]="isCapaStatus('READY_FOR_VERIFICATION')" (click)="setCapaStatus('READY_FOR_VERIFICATION')">READY_FOR_VERIFICATION</button>
+              <button type="button" [class.active]="isCapaStatus('OPEN')" (click)="setCapaStatus('OPEN')">Open</button>
+              <button type="button" [class.active]="isCapaStatus('IN_PROGRESS')" (click)="setCapaStatus('IN_PROGRESS')">In Progress</button>
+              <button type="button" [class.active]="isCapaStatus('READY_FOR_VERIFICATION')" (click)="setCapaStatus('READY_FOR_VERIFICATION')">Ready for Verification</button>
             </div>
           </div>
           <label>

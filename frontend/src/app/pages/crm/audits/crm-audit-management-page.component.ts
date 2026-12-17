@@ -31,6 +31,8 @@ import {
   PageHeaderComponent,
   StatusBadgeComponent,
 } from '../../../shared/ui';
+import { ElementRef, ViewChild } from '@angular/core';
+import { auditTypeLabel } from '../../auditor/audit-context';
 
 type AuditStatus = 'PLANNED' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
 type AuditFrequency =
@@ -500,6 +502,7 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
           this.auditClientName(row),
           this.auditAuditorName(row),
           row.auditType,
+          auditTypeLabel(row.auditType),
           row.periodCode,
         ]
           .join(' ')
@@ -542,6 +545,14 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
     this.actionRequests = [];
     this.reportPreview = null;
     this.detailBusy = false;
+  }
+
+  readonly typeLabel = auditTypeLabel;
+  @ViewChild('auditDetail') private detailCard?: ElementRef<HTMLElement>;
+  /** On a phone or tablet the details open below the list: take the reader there. */
+  showDetail(): void {
+    const card = this.detailCard?.nativeElement;
+    if (card && card.getBoundingClientRect().top > window.innerHeight - 100) card.scrollIntoView({ block: 'start' });
   }
 
   selectAudit(row: AuditRow): void {

@@ -30,7 +30,7 @@
       <header>
         <div>
           <h2>{{ row.auditCode || 'Audit' }} · {{ row.clientName || 'Client unavailable' }}</h2>
-          <p>{{ row.branchName || 'Unit unavailable' }} · {{ row.auditType }}@if (row.contractorName) { · {{ row.contractorName }} } · Period {{ row.periodCode || 'not set' }}</p>
+          <p>{{ row.branchName || 'Unit unavailable' }} · {{ typeLabel(row.auditType) }}@if (row.contractorName) { · {{ row.contractorName }} } · Period {{ row.periodCode || 'not set' }}</p>
           <p>Auditor: {{ row.auditorName || 'Unavailable' }} · @if (row.status === 'APPROVED') { Approved {{ row.approvedDate | date: 'mediumDate' }} · {{ row.heldAt ? 'On hold' : row.verdict === 'RECALL_REQUESTED' ? 'Correction required' : row.reviewId ? 'Cleared for publication' : 'Awaiting CCO verification' }} } @else { Published {{ row.publishedDate | date: 'mediumDate' }} } · {{ row.ncCount }} non-compliance{{ row.ncCount === 1 ? '' : 's' }}</p>
         </div>
         <span class="chip" [class.risk]="row.sampleReason === 'HIGH_RISK'">{{ reason(row.sampleReason) }}</span>
@@ -77,7 +77,7 @@
             <h4>Non-compliances ({{ detail.nonCompliances.length }})</h4>
             @for (n of detail.nonCompliances; track $index) {
               <div class="finding">
-                <p><strong>{{ n.documentName || 'Document' }}</strong> · {{ n.status }}@if (n.isRecurring) { · repeat }</p>
+                <p><strong>{{ n.documentName || 'Document' }}</strong> · {{ statusLabel(n.status) }}@if (n.isRecurring) { · repeat }</p>
                 <p class="text">{{ n.remark || 'No remark written.' }}</p>
               </div>
             } @empty { <p>No non-compliances raised.</p> }

@@ -825,7 +825,7 @@
                 @for (doc of auditUploadedDocs; track doc.id) {
                   <li>
                     <button type="button" class="standard-action" [disabled]="!doc.filePath" (click)="downloadAuditDoc(doc)">{{ doc.fileName || doc.title || doc.docType }}</button>
-                    <span>{{ doc.title || doc.docType }} · {{ statusLabel(doc.status) }}</span>
+                    <span>{{ doc.title || doc.docType }} · {{ statusLabel(doc.status) }}@if (doc.docMonth) { · {{ doc.docMonth + '-01' | date: 'MMM yyyy' }} }@if (doc.carriedForward) { · <strong>Carried forward</strong> }</span>
                   </li>
                 }
               </ul>

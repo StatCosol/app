@@ -29,6 +29,7 @@ import {
   needsUploaderAttention,
   toAiDocCheckView,
 } from '../../../shared/ai-doc-check/ai-doc-check.api';
+import { auditTypeLabel } from '../../auditor/audit-context';
 import { AiDocCheckResultComponent } from '../../../shared/ai-doc-check/ai-doc-check-result.component';
 
 type AiUploadContext = 'AUDIT' | 'CHECKLIST';
@@ -269,7 +270,7 @@ export class ContractorTasksComponent implements OnInit, OnDestroy {
   auditDocActiveSection = '';
 
   // Already-uploaded docs for the selected audit
-  auditUploadedDocs: { id: string; docType: string; title: string; status: string; uploadedAt: string; reviewNotes?: string; fileName?: string; filePath?: string }[] = [];
+  auditUploadedDocs: { id: string; docType: string; title: string; status: string; uploadedAt: string; reviewNotes?: string; fileName?: string; filePath?: string; docMonth?: string; carriedForward?: boolean }[] = [];
   auditUploadedDocsLoading = false;
 
   // Upload lock for the selected audit
@@ -1513,6 +1514,8 @@ export class ContractorTasksComponent implements OnInit, OnDestroy {
             reviewNotes: d.reviewNotes ?? d.review_notes ?? '',
             fileName: d.fileName ?? d.file_name ?? '',
             filePath: d.filePath ?? d.file_path ?? '',
+            docMonth: d.docMonth ?? '',
+            carriedForward: !!d.carriedForward,
           }));
         },
         error: () => {
@@ -1957,7 +1960,7 @@ export class ContractorTasksComponent implements OnInit, OnDestroy {
       auditType: String(auditType),
       contractorUserId: this.firstDefined(audit?.contractorUserId, audit?.contractor_user_id, null),
       contractorName: this.firstDefined(audit?.contractorUser?.name, audit?.contractorName, ''),
-      title: `${auditCode} — ${auditType}${periodCode ? ' (' + periodCode + ')' : ''}`,
+      title: `${auditCode} — ${auditTypeLabel(auditType)}${periodCode ? ' (' + periodCode + ')' : ''}`,
       status: this.normalizeStatus(audit?.status || 'PLANNED'),
       dueDate: this.firstDefined(audit?.scheduledDate, audit?.scheduled_date, audit?.dueDate, audit?.due_date, null),
       scheduledDate: this.firstDefined(audit?.scheduledDate, audit?.scheduled_date, null),

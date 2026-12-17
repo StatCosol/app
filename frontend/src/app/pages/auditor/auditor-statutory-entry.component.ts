@@ -24,6 +24,7 @@ import {
   mapLink,
   positionLabel,
 } from './field-capture';
+import { ToastService } from '../../shared/toast/toast.service';
 
 interface Assignment {
   scheduleId?: string | null;
@@ -562,6 +563,7 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
   error = '';
   message = '';
   showSubmit = false;
+  private toast = inject(ToastService, { optional: true });
   documents: Record<string, any> = {};
   reviewRemarks: Record<string, string> = {};
   get clients() {
@@ -878,6 +880,9 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
       if (e instanceof VoiceStartCancelled || run !== this.fieldRun) return;
       this.error =
         'The microphone could not be used. Allow microphone access for this site in the browser, then try again.';
+      this.message = '';
+      // The page's message is at the top, far above this point: say it where the auditor is.
+      this.toast?.error('Voice note not recorded', this.error);
     } finally {
       this.cdr?.markForCheck();
     }
@@ -891,10 +896,16 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
       const clip = await this.recorder.stop();
       if (!clip.file.size) {
         this.error = 'Nothing was recorded. Try again.';
+        this.message = '';
+        // The page's message is at the top, far above this point: say it where the auditor is.
+        this.toast?.error('Voice note not saved', this.error);
         return;
       }
       if (clip.file.size > VOICE_NOTE_MAX_BYTES) {
         this.error = 'The recording is over 2 MB. Record a shorter note.';
+        this.message = '';
+        // The page's message is at the top, far above this point: say it where the auditor is.
+        this.toast?.error('Voice note not saved', this.error);
         return;
       }
       const form = new FormData();
@@ -1453,6 +1464,9 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
       !['image/png', 'image/jpeg', 'application/pdf'].includes(file.type)
     ) {
       this.error = 'Choose a PNG, JPEG or PDF up to 5 MB.';
+      this.message = '';
+      // The page's message is at the top, far above this point: say it where the auditor is.
+      this.toast?.error('Not saved', this.error);
       input.value = '';
       return;
     }
@@ -1710,6 +1724,7 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
       );
       this.showSubmit = false;
       this.message = 'Audit submitted. Non-compliances are available in the correction workflow.';
+      this.toast?.success('Audit submitted', 'Non-compliances are available in the correction workflow.');
       await this.load();
     } catch (e) {
       this.fail(e);

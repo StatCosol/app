@@ -1,6 +1,7 @@
 import { AuditType } from '../common/enums';
 import { operationalDate } from '../common/operational-date';
 import { assertContractorAuditScope } from '../audits/contractor-audit-scope';
+import { carriedForwardDocumentSql } from '../audits/carried-forward-document';
 import {
   actualContractorDocumentSql,
   isTestAudit,
@@ -426,6 +427,17 @@ export class ContractorDocumentsService {
     qb.orderBy('d.created_at', 'DESC');
 
     const rows = await qb.getMany();
+    // Inside one audit, say which files came from an earlier audit.
+    const carried = new Set<string>(
+      q?.auditId && rows.length
+        ? (
+            await this.repo.query(
+              `SELECT d.id FROM contractor_documents d WHERE d.id = ANY($1::uuid[]) AND ${carriedForwardDocumentSql('d')}`,
+              [rows.map((r) => r.id)],
+            )
+          ).map((r: { id: string }) => r.id)
+        : [],
+    );
     return rows.map((r) => ({
       id: r.id,
       contractorUserId: r.contractorUserId,
@@ -445,6 +457,8 @@ export class ContractorDocumentsService {
       reviewedAt: r.reviewedAt,
       reviewedByUserId: r.reviewedByUserId,
       reviewNotes: r.reviewNotes,
+      docMonth: r.docMonth,
+      carriedForward: carried.has(r.id),
       createdAt: r.createdAt,
     }));
   }
