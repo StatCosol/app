@@ -36,7 +36,8 @@ export class IdleTimeoutService implements OnDestroy {
   /** sessionStorage key for persisting last activity timestamp. */
   private readonly STORAGE_KEY = 'idle_last_activity';
 
-  /** sessionStorage mark: this tab has an open site audit. Kept there so it survives a phone reloading the tab. */
+  // Manual selections pause only the current page. A reload can restore only a linked audit.
+  private siteAuditOpen = false;
   private readonly SITE_AUDIT_KEY = 'idle_site_audit';
   private readonly SITE_AUDIT_PAGE = /\/auditor\/entry\/?$/;
 
@@ -133,21 +134,29 @@ export class IdleTimeoutService implements OnDestroy {
   }
 
   /** The audit checklist page says whether an open site audit is on screen. */
-  setSiteAuditOpen(open: boolean): void {
+  setSiteAuditOpen(open: boolean, auditId?: string): void {
+    this.siteAuditOpen = open;
     try {
-      if (open) sessionStorage.setItem(this.SITE_AUDIT_KEY, '1');
-      else sessionStorage.removeItem(this.SITE_AUDIT_KEY);
+      if (open && auditId && auditId === this.requestedAuditId()) {
+        sessionStorage.setItem(this.SITE_AUDIT_KEY, auditId);
+      } else {
+        sessionStorage.removeItem(this.SITE_AUDIT_KEY);
+      }
     } catch { /* ignore */ }
+  }
+
+  private requestedAuditId(): string | null {
+    return new URLSearchParams(window.location.search).get('auditId');
   }
 
   /** Only while the browser itself reports no connection, and only on the checklist page. */
   private pausedOnSite(): boolean {
     try {
-      return (
-        navigator.onLine === false &&
-        this.SITE_AUDIT_PAGE.test(window.location.pathname) &&
-        sessionStorage.getItem(this.SITE_AUDIT_KEY) === '1'
-      );
+      if (navigator.onLine !== false || !this.SITE_AUDIT_PAGE.test(window.location.pathname)) return false;
+      if (this.siteAuditOpen) return true;
+      // Bridge startup only for the audit the entry page is about to restore.
+      const requested = this.requestedAuditId();
+      return !!requested && sessionStorage.getItem(this.SITE_AUDIT_KEY) === requested;
     } catch {
       return false;
     }

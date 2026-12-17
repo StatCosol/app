@@ -42,7 +42,7 @@ describe('Idle sign-out during a site audit without a connection', () => {
 
   it('keeps the auditor signed in, then gives a full idle period once the connection is back', () => {
     start(service);
-    service.setSiteAuditOpen(true);
+    service.setSiteAuditOpen(true, 'a1');
     vi.advanceTimersByTime(HOUR);
     expect(signOut).not.toHaveBeenCalled();
     online = true;
@@ -53,10 +53,10 @@ describe('Idle sign-out during a site audit without a connection', () => {
   });
 
   it.each([
-    ['there is a connection', () => { online = true; service.setSiteAuditOpen(true); }],
+    ['there is a connection', () => { online = true; service.setSiteAuditOpen(true, 'a1'); }],
     ['no site audit is open', () => service.setSiteAuditOpen(false)],
-    ['the audit was left', () => { service.setSiteAuditOpen(true); service.setSiteAuditOpen(false); }],
-    ['another page is on screen', () => { service.setSiteAuditOpen(true); window.history.replaceState(null, '', '/app/auditor/dashboard'); }],
+    ['the audit was left', () => { service.setSiteAuditOpen(true, 'a1'); service.setSiteAuditOpen(false); }],
+    ['another page is on screen', () => { service.setSiteAuditOpen(true, 'a1'); window.history.replaceState(null, '', '/app/auditor/dashboard'); }],
   ])('still signs out when %s', (_when, arrange) => {
     start(service);
     arrange();
@@ -65,15 +65,81 @@ describe('Idle sign-out during a site audit without a connection', () => {
   });
 
   it('survives a phone closing the tab: reopened on site, still without a connection', () => {
-    service.setSiteAuditOpen(true);
+    service.setSiteAuditOpen(true, 'a1');
     sessionStorage.setItem(KEY, String(Date.now() - HOUR));
     service = make();
     start(service);
     expect(signOut).not.toHaveBeenCalled();
   });
 
+  it('pauses for a manual selection only until the tab reloads without an audit ID', () => {
+    window.history.replaceState(null, '', '/app/auditor/entry');
+    service.setSiteAuditOpen(true, 'a1');
+    start(service);
+    vi.advanceTimersByTime(HOUR);
+    expect(signOut).not.toHaveBeenCalled();
+    service.stop();
+
+    service = make();
+    start(service);
+    vi.advanceTimersByTime(LIMIT + 20_000);
+    expect(signOut).toHaveBeenCalled();
+  });
+
+  it('does not transfer a pause to a different audit on reload', () => {
+    service.setSiteAuditOpen(true, 'a1');
+    window.history.replaceState(null, '', '/app/auditor/entry?auditId=a2');
+    sessionStorage.setItem(KEY, String(Date.now() - HOUR));
+    service = make();
+    start(service);
+    expect(signOut).toHaveBeenCalled();
+  });
+
+  it.each(['no selection', 'missing assignment', 'lists unavailable'])(
+    'clears a saved pause when initialization ends with %s',
+    async (scenario) => {
+      service.setSiteAuditOpen(true, 'a1');
+      if (scenario === 'no selection') {
+        window.history.replaceState(null, '', '/app/auditor/entry');
+        sessionStorage.setItem('idle_site_audit', '1'); // Legacy marker from before the fix.
+      }
+      service = make();
+      const page = Object.create(AuditorStatutoryEntryComponent.prototype);
+      Object.assign(page, {
+        idle: service, onOnline: vi.fn(), assignments: [], sendKept: vi.fn(), fail: vi.fn(),
+        route: { snapshot: { queryParamMap: new URLSearchParams(window.location.search) } },
+        loadLists: async () => { if (scenario === 'lists unavailable') throw new Error('Offline'); },
+      });
+      try {
+        await page.ngOnInit();
+        expect(sessionStorage.getItem('idle_site_audit')).toBeNull();
+        start(service);
+        vi.advanceTimersByTime(LIMIT + 20_000);
+        expect(signOut).toHaveBeenCalled();
+      } finally {
+        window.removeEventListener('online', page.onOnline);
+      }
+    },
+  );
+
+  it('ignores a site audit response that arrives after leaving the checklist', async () => {
+    const { Subject } = await import('rxjs');
+    const response = new Subject();
+    const page = Object.create(AuditorStatutoryEntryComponent.prototype);
+    Object.assign(page, {
+      idle: service, auditId: 'a1', base: '/x', offlineCopies: () => null,
+      http: { get: () => response }, fail: (e: unknown) => { throw e; },
+    });
+    const loading = page.load();
+    page.destroyed = true;
+    response.next({ session: { audit_mode: 'PHYSICAL' }, auditStatus: 'IN_PROGRESS' });
+    await loading;
+    expect(page.session).toBeFalsy();
+    expect(sessionStorage.getItem('idle_site_audit')).toBeNull();
+  });
+
   it('signs out a tab that slept past the limit and wakes with a connection', () => {
-    service.setSiteAuditOpen(true);
+    service.setSiteAuditOpen(true, 'a1');
     sessionStorage.setItem(KEY, String(Date.now() - HOUR));
     online = true;
     start(service);
@@ -93,6 +159,7 @@ describe('Idle sign-out during a site audit without a connection', () => {
         http: { get: () => of({ session: { audit_mode, submitted_at }, items: [], answers: [], evidence: [], documents: [], auditStatus }) },
       });
       await page.load();
+      expect(idle.setSiteAuditOpen).toHaveBeenCalledWith(expect.any(Boolean), 'a1');
       return idle.setSiteAuditOpen.mock.calls.at(-1)?.[0];
     };
     expect(await load('PHYSICAL', 'IN_PROGRESS')).toBe(true);

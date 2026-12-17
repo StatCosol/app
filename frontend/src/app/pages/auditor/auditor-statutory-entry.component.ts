@@ -1191,6 +1191,7 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
     try {
       // With no connection the lists kept on this device at the last visit are used.
       await this.loadLists();
+      if (this.destroyed) return;
       this.scope = [];
       const requested = this.route.snapshot.queryParamMap.get('auditId');
       const selected = this.assignments.find((a) => a.id === requested);
@@ -1204,6 +1205,7 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
     } catch (e) {
       this.fail(e);
     } finally {
+      if (!this.destroyed && !this.session) this.idle?.setSiteAuditOpen(false);
       this.loading = false;
     }
   }
@@ -1313,6 +1315,7 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
       const got = await fromServerOrKept(this.offlineCopies?.(), auditCopyName(auditId), () =>
         firstValueFrom(this.http.get<any>(`${this.base}/${auditId}`)),
       );
+      if (this.destroyed || this.auditId !== auditId) return;
       const data = got.data;
       this.offlineCopyAt = got.keptAt;
       if (got.keptAt) this.keptAudit = data;
@@ -1325,7 +1328,7 @@ export class AuditorStatutoryEntryComponent implements OnInit, OnDestroy {
       this.resetAiState();
       if (this.audit) this.audit.status = data.auditStatus;
       // On site with no connection the auditor could not sign in again.
-      this.idle?.setSiteAuditOpen(this.physical && !this.readonly);
+      this.idle?.setSiteAuditOpen(this.physical && !this.readonly, auditId);
       for (const p of this.items)
         this.drafts[p.id] = { answer: '', status: '', remarks: '', version: 0 };
       for (const a of data.answers) {
