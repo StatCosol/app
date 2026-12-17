@@ -25,6 +25,7 @@ type ReminderRow = {
  * Client Visibility layer: provides aggregated views of returns,
  * renewals, compliance calendar and reminders for the client portal.
  */
+/** `branchIds` limits a list to those branches; leave it out for the whole client. */
 @Injectable()
 export class ClientVisibilityService {
   constructor(private readonly dataSource: DataSource) {}
@@ -32,7 +33,10 @@ export class ClientVisibilityService {
   /**
    * Returns filing summary grouped by law_type for a client.
    */
-  async getReturnsSummary(clientId: string): Promise<any> {
+  async getReturnsSummary(
+    clientId: string,
+    branchIds?: string[],
+  ): Promise<any> {
     const rows = await this.dataSource.query(
       `SELECT cr.law_type,
               COUNT(*)::int AS total,
@@ -43,9 +47,10 @@ export class ClientVisibilityService {
               COUNT(*) FILTER (WHERE cr.due_date < NOW() AND cr.status NOT IN ('APPROVED','NOT_APPLICABLE'))::int AS overdue
        FROM compliance_returns cr
        WHERE cr.client_id = $1 AND cr.is_deleted = false
+         AND ($2::uuid[] IS NULL OR cr.branch_id = ANY($2::uuid[]))
        GROUP BY cr.law_type
        ORDER BY cr.law_type`,
-      [clientId],
+      [clientId, branchIds ?? null],
     );
     return rows;
   }
@@ -53,7 +58,7 @@ export class ClientVisibilityService {
   /**
    * Renewal / expiry items for client: registrations expiring in next 90 days.
    */
-  async getRenewals(clientId: string): Promise<any[]> {
+  async getRenewals(clientId: string, branchIds?: string[]): Promise<any[]> {
     return this.dataSource.query(
       `SELECT br.id, br.type AS registration_name, br.expiry_date,
               b.branchname AS branch_name, b.id AS branch_id,
@@ -65,8 +70,9 @@ export class ClientVisibilityService {
          AND br.expiry_date IS NOT NULL
          AND br.expiry_date > NOW()
          AND br.expiry_date <= NOW() + INTERVAL '90 days'
+         AND ($2::uuid[] IS NULL OR b.id = ANY($2::uuid[]))
        ORDER BY br.expiry_date ASC`,
-      [clientId],
+      [clientId, branchIds ?? null],
     );
   }
 
@@ -77,10 +83,12 @@ export class ClientVisibilityService {
     clientId: string,
     month?: number,
     year?: number,
+    branchIds?: string[],
   ): Promise<CalendarEventRow[]> {
     const targetYear = year || new Date().getFullYear();
     const targetMonth = month || new Date().getMonth() + 1;
 
+    const params = [clientId, targetYear, targetMonth, branchIds ?? null];
     const events: CalendarEventRow[] = [];
 
     // Returns due this month
@@ -93,8 +101,9 @@ export class ClientVisibilityService {
          AND EXTRACT(YEAR FROM cr.due_date) = $2
          AND EXTRACT(MONTH FROM cr.due_date) = $3
          AND cr.is_deleted = false
+         AND ($4::uuid[] IS NULL OR cr.branch_id = ANY($4::uuid[]))
        ORDER BY cr.due_date`,
-      [clientId, targetYear, targetMonth],
+      params,
     );
     events.push(...returns);
 
@@ -109,8 +118,9 @@ export class ClientVisibilityService {
          AND ${actualRegistrationSql('br')}
          AND EXTRACT(YEAR FROM br.expiry_date) = $2
          AND EXTRACT(MONTH FROM br.expiry_date) = $3
+         AND ($4::uuid[] IS NULL OR b.id = ANY($4::uuid[]))
        ORDER BY br.expiry_date`,
-      [clientId, targetYear, targetMonth],
+      params,
     );
     events.push(...registrations);
 
@@ -124,8 +134,9 @@ export class ClientVisibilityService {
        WHERE a.client_id = $1
          AND EXTRACT(YEAR FROM a.due_date) = $2
          AND EXTRACT(MONTH FROM a.due_date) = $3
+         AND ($4::uuid[] IS NULL OR a.branch_id = ANY($4::uuid[]))
        ORDER BY a.due_date`,
-      [clientId, targetYear, targetMonth],
+      params,
     );
     events.push(...audits);
 
@@ -141,20 +152,12 @@ export class ClientVisibilityService {
   async getReminders(
     clientId: string,
     daysAhead: number = 30,
-    branchId?: string,
+    branchIds?: string[],
   ): Promise<ReminderRow[]> {
+    const params = [clientId, daysAhead, branchIds ?? null];
     const reminders: ReminderRow[] = [];
 
     // Upcoming returns
-    const returnsParams: any[] = [clientId, daysAhead];
-    let returnsWhere = `cr.client_id = $1
-         AND cr.due_date BETWEEN NOW() AND NOW() + INTERVAL '1 day' * $2
-         AND cr.status NOT IN ('APPROVED','NOT_APPLICABLE')
-         AND cr.is_deleted = false`;
-    if (branchId) {
-      returnsParams.push(branchId);
-      returnsWhere += ` AND cr.branch_id = $${returnsParams.length}`;
-    }
     const upcomingReturns = await this.dataSource.query(
       `SELECT cr.id, cr.return_type AS title, cr.due_date,
               'RETURN_DUE' AS reminder_type, cr.status,
@@ -162,20 +165,17 @@ export class ClientVisibilityService {
               b.branchname AS branch_name
        FROM compliance_returns cr
        JOIN client_branches b ON b.id = cr.branch_id
-       WHERE ${returnsWhere}
+       WHERE cr.client_id = $1
+         AND cr.due_date BETWEEN NOW() AND NOW() + INTERVAL '1 day' * $2
+         AND cr.status NOT IN ('APPROVED','NOT_APPLICABLE')
+         AND cr.is_deleted = false
+         AND ($3::uuid[] IS NULL OR cr.branch_id = ANY($3::uuid[]))
        ORDER BY cr.due_date`,
-      returnsParams,
+      params,
     );
     reminders.push(...upcomingReturns);
 
     // Expiring registrations
-    const regsParams: any[] = [clientId, daysAhead];
-    let regsWhere = `b.clientid = $1
-         AND br.expiry_date BETWEEN NOW() AND NOW() + INTERVAL '1 day' * $2`;
-    if (branchId) {
-      regsParams.push(branchId);
-      regsWhere += ` AND b.id = $${regsParams.length}`;
-    }
     const expiringRegs = await this.dataSource.query(
       `SELECT br.id, br.type AS title, br.expiry_date AS due_date,
               'REGISTRATION_EXPIRY' AS reminder_type, 'EXPIRING' AS status,
@@ -183,9 +183,12 @@ export class ClientVisibilityService {
               b.branchname AS branch_name
        FROM branch_registrations br
        JOIN client_branches b ON b.id = br.branch_id
-       WHERE ${regsWhere} AND ${actualRegistrationSql('br')}
+       WHERE b.clientid = $1
+         AND br.expiry_date BETWEEN NOW() AND NOW() + INTERVAL '1 day' * $2
+         AND ${actualRegistrationSql('br')}
+         AND ($3::uuid[] IS NULL OR b.id = ANY($3::uuid[]))
        ORDER BY br.expiry_date`,
-      regsParams,
+      params,
     );
     reminders.push(...expiringRegs);
 

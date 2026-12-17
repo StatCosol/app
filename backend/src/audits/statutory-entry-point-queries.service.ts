@@ -527,6 +527,35 @@ export class StatutoryEntryPointQueriesService {
           [id, item.id, this.ncRemark(item, answer)],
         );
         if (updated.length) nonCompliance = 'UPDATED';
+        else {
+          // The correction was already accepted, and the auditor then saved the
+          // point as Non-complied again: the finding still stands. Same rule as
+          // a second submission. A change made before the acceptance was dealt
+          // with by it, and an unchanged point never gets here.
+          const [reopened] = await em.query(
+            `WITH changed AS (UPDATE audit_non_compliances nc
+                SET status='NC_RAISED', remark=$3, closed_at=NULL, due_date=NULL,
+                    vendor_window_until=NULL, published_at=now(), updated_at=now()
+               FROM audit_entry_answers a
+              WHERE nc.audit_id=$1 AND nc.entry_item_id=$2
+                AND a.audit_id=nc.audit_id AND a.item_id=nc.entry_item_id
+                AND nc.status IN ('ACCEPTED','CLOSED') AND nc.closed_at < a.updated_at
+              RETURNING nc.id) SELECT id FROM changed`,
+            [id, item.id, this.ncRemark(item, answer)],
+          );
+          if (reopened) {
+            nonCompliance = 'RAISED';
+            await this.ncEngine?.createTaskForNc(reopened.id, em);
+            await em.query(
+              `INSERT INTO audit_logs(entity_type,entity_id,action,performed_by,snapshot) VALUES('AUDIT_NC',$1,'NC_RAISED_AGAIN',$2,$3::jsonb)`,
+              [
+                reopened.id,
+                user.userId,
+                JSON.stringify({ auditId: id, queryId }),
+              ],
+            );
+          }
+        }
       }
       if (changed && answer.status !== before.status) {
         await this.assertOpenForReview(em, audit, session);
@@ -537,7 +566,7 @@ export class StatutoryEntryPointQueriesService {
              VALUES($1,$2,$3,$4,$5,$6,'NC_RAISED',now())
              ON CONFLICT(audit_id,entry_item_id) WHERE entry_item_id IS NOT NULL
              DO UPDATE SET status='NC_RAISED', remark=EXCLUDED.remark, closed_at=NULL, published_at=now(), updated_at=now()
-               WHERE audit_non_compliances.status='CLOSED'
+               WHERE audit_non_compliances.status IN ('ACCEPTED','CLOSED')
              RETURNING id`,
             [
               id,
@@ -571,20 +600,20 @@ export class StatutoryEntryPointQueriesService {
             await this.ncEngine?.closeTasksForNc(withdrawn[0].id, em);
           }
         }
-        if (nonCompliance) {
-          const [open] = await em.query(
-            `SELECT (SELECT count(*)::int FROM audit_non_compliances WHERE audit_id=$1 AND status NOT IN ('ACCEPTED','CLOSED')) AS ncs,
-                    EXISTS(SELECT 1 FROM audit_checklist_items WHERE audit_id=$1 AND status='NON_COMPLIED') AS workspace`,
-            [id],
+      }
+      if (nonCompliance === 'RAISED' || nonCompliance === 'WITHDRAWN') {
+        const [open] = await em.query(
+          `SELECT (SELECT count(*)::int FROM audit_non_compliances WHERE audit_id=$1 AND status NOT IN ('ACCEPTED','CLOSED')) AS ncs,
+                  EXISTS(SELECT 1 FROM audit_checklist_items WHERE audit_id=$1 AND status='NON_COMPLIED') AS workspace`,
+          [id],
+        );
+        const status =
+          open.ncs > 0 || open.workspace ? 'CORRECTION_PENDING' : 'SUBMITTED';
+        if (status !== audit.status)
+          await em.query(
+            'UPDATE audits SET status=$2, updated_at=now() WHERE id=$1',
+            [id, status],
           );
-          const status =
-            open.ncs > 0 || open.workspace ? 'CORRECTION_PENDING' : 'SUBMITTED';
-          if (status !== audit.status)
-            await em.query(
-              'UPDATE audits SET status=$2, updated_at=now() WHERE id=$1',
-              [id, status],
-            );
-        }
       }
       await em.query(
         `UPDATE audit_entry_point_queries

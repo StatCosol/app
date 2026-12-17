@@ -135,7 +135,7 @@ export interface ComplianceQuery {
   lastUpdated?: string;
 }
 
-export interface CrmDueCompliancesResponse { items: ComplianceDueItem[]; }
+export interface CrmDueCompliancesResponse { items: ComplianceDueItem[]; total?: number; }
 export interface CrmLowCoverageResponse { items: LowCoverageBranch[]; }
 export interface CrmPendingDocumentsResponse { items: PendingDocument[]; }
 export interface CrmQueriesResponse { items: ComplianceQuery[]; }
