@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, ChangeDetectorRef, Component, OnDestroy, OnInit } from '@angular/core';
+import { ChangeDetectionStrategy, ChangeDetectorRef, Component, ElementRef, OnDestroy, OnInit, ViewChild } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
@@ -94,6 +94,7 @@ function coerceDateValue(value: unknown): string {
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class CrmDashboardComponent implements OnInit, OnDestroy {
+  @ViewChild('dueSection') dueSection?: ElementRef<HTMLElement>;
   dataUnavailable = false;
   partialWarning = '';
 
@@ -260,6 +261,12 @@ export class CrmDashboardComponent implements OnInit, OnDestroy {
     if (this.dueTab === tab) return;
     this.dueTab = tab;
     this.loadDueTab();
+  }
+
+  /** Overdue Items and Due Next 30d tiles: open that tab and bring the list into view (on a phone it sits far below). */
+  showDueList(tab: DueTab): void {
+    this.setDueTab(tab);
+    setTimeout(() => this.dueSection?.nativeElement.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   }
 
   loadDueTab(): void {
