@@ -73,6 +73,11 @@ const sampleSql = `WITH published AS (
  FROM scored s LEFT JOIN audit_report_qa_reviews q
  ON q.report_id=s.report_id AND q.version_no=s.version_no
  )`;
+/** The issued copy keeps its own score, also an empty one. Needs reports as r, audits as a. */
+const REPORT_SCORE = `CASE WHEN issued.report_id IS NOT NULL THEN issued.assessment_score
+            ELSE COALESCE(r.blended_score, a.score) END`;
+const ISSUED_COPY_JOIN =
+  'LEFT JOIN audit_report_publications issued ON issued.report_id = r.id';
 const sampleArgs = (ids: string[] | null, reportId: string | null) => [
   ids,
   QA_RANDOM_PERCENT,
@@ -105,7 +110,7 @@ export function reportQaQueue(
   return db.query(
     `${sampleSql}
      SELECT s.report_id AS "reportId", s.audit_id AS "auditId", s.version_no AS "versionNo",
-            s.published_date AS "publishedDate", COALESCE(r.blended_score, (SELECT p.assessment_score FROM audit_report_publications p WHERE p.report_id = r.id), a.score) AS "score",
+            s.published_date AS "publishedDate", ${REPORT_SCORE} AS "score",
             s.audit_code AS "auditCode", s.audit_type AS "auditType", s.period_code AS "periodCode",
             s.client_id AS "clientId", c.client_name AS "clientName", b.branchname AS "branchName",
             au.name AS "auditorName", v.name AS "contractorName",
@@ -116,6 +121,7 @@ export function reportQaQueue(
             q.brief_professionalism AS "briefProfessionalism", q.ai_override_accuracy AS "aiOverrideAccuracy",
             rv.name AS "reviewedByName"
        FROM candidates s JOIN audit_reports r ON r.id=s.report_id
+       ${ISSUED_COPY_JOIN}
        JOIN audits a ON a.id = s.audit_id
        LEFT JOIN clients c ON c.id = s.client_id
        LEFT JOIN client_branches b ON b.id = s.branch_id
@@ -311,11 +317,12 @@ export async function reportQaDetail(
             r.executive_summary AS "executiveSummary", r.scope, r.methodology,
             r.findings, r.recommendations, r.published_date AS "publishedDate",
             r.doc_score AS "docScore", r.obs_score AS "obsScore",
-            COALESCE(r.blended_score, (SELECT p.assessment_score FROM audit_report_publications p WHERE p.report_id = r.id), a.score) AS "score",
+            ${REPORT_SCORE} AS "score",
             r.selected_observation_ids AS "selectedObservationIds",
             a.client_id AS "clientId", a.audit_code AS "auditCode"
        FROM audit_reports r
        JOIN audits a ON a.id = r.audit_id
+       ${ISSUED_COPY_JOIN}
       WHERE r.id = $1`,
     [reportId],
   );

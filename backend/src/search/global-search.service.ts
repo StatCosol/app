@@ -179,7 +179,7 @@ export class GlobalSearchService {
               `/crm/clients/${enc(String(r.client_id))}/contractors`,
             document: (r) =>
               `/crm/clients/${enc(String(r.client_id))}/compliance-docs`,
-            audit: () => '/crm/audits',
+            audit: (r) => `/crm/audits?auditId=${enc(r.id)}`,
             ticket: () => '/crm/helpdesk',
           },
         };
@@ -215,7 +215,7 @@ export class GlobalSearchService {
               employee: (r) => `/branch/employees/${enc(r.id)}`,
               contractor: () => '/branch/contractors',
               document: () => '/branch/compliance-library',
-              audit: () => '/branch/audits',
+              audit: (r) => `/branch/audits?auditId=${enc(r.id)}`,
               ticket: () => '/branch/helpdesk',
             },
           };
@@ -227,7 +227,7 @@ export class GlobalSearchService {
             employee: (r) => `/client/employees/${enc(r.id)}`,
             contractor: () => '/client/contractors',
             document: () => '/client/compliance/library',
-            audit: () => '/client/audits',
+            audit: (r) => `/client/audits?auditId=${enc(r.id)}`,
             ticket: (r) => `/client/queries/${enc(r.id)}`,
           },
         };
@@ -239,7 +239,7 @@ export class GlobalSearchService {
           routes: {
             employee: (r) => `/branch/employees/${enc(r.id)}`,
             document: () => '/branch/compliance-library',
-            audit: () => '/branch/audits',
+            audit: (r) => `/branch/audits?auditId=${enc(r.id)}`,
           },
         };
       case 'CONTRACTOR':

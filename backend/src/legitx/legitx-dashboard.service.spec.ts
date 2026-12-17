@@ -65,6 +65,19 @@ describe('LegitxDashboardService', () => {
     expect(one.mock.calls[0][0]).toContain("ct.status <> 'NOT_APPLICABLE'");
   });
 
+  it('raises low compliance only for branches that have tasks and a low share done', async () => {
+    const many = jest
+      .fn()
+      .mockResolvedValue([{ id: 'b1', name: 'One', percent: '25' }]);
+    const svc = new LegitxDashboardService({ one: jest.fn(), many } as any);
+    const scope = { month: 9, year: 2026, clientId: 'c1' };
+    const rank = await (svc as any).getBranchComplianceRanking(scope);
+    expect(rank).toEqual({ labels: ['One'], values: [25], branchIds: ['b1'] });
+    const [sql, params] = many.mock.calls[0];
+    expect(params).toEqual([2026, 9, 'c1']);
+    expect(sql).toMatch(/\sJOIN compliance_tasks ct/);
+    expect(sql).not.toContain('LEFT JOIN');
+  });
   it('excludes NOT_APPLICABLE tasks in compliance trend SQL', async () => {
     const many = jest.fn().mockResolvedValue([]);
     const svc = new LegitxDashboardService({ one: jest.fn(), many } as any);

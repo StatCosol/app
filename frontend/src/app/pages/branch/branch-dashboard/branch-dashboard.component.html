@@ -376,6 +376,7 @@
         @for (action of pendingActions; track action) {
 <a
            [routerLink]="action.route"
+           [queryParams]="action.queryParams"
            class="action-item"
            [class.action-high]="action.severity === 'high'"
            [class.action-medium]="action.severity === 'medium'"

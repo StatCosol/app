@@ -15,7 +15,7 @@ describe('Client audit record scope', () => {
       list: vi.fn((filters: any) => of(filters.recordScope === 'TEST' ? [test] : [actual])),
       publishedReport: vi.fn(() => of(new Blob())),
     };
-    const component = new ClientAuditsComponent(api as any, { markForCheck: vi.fn() } as any, { snapshot: { queryParamMap: new Map() } } as any);
+    const component = new ClientAuditsComponent(api as any, { markForCheck: vi.fn() } as any, { queryParamMap: of(new Map()) } as any);
     return { api, component };
   }
 
