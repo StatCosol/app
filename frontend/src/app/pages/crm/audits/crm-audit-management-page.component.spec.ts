@@ -13,6 +13,7 @@ describe('CRM report holds', () => {
     const api = {
       crmApproveReport: vi.fn(() => of({})),
       crmPublishReport: vi.fn(() => of({})),
+      crmSendBackReport: vi.fn(() => of({})),
       crmReleaseReportHold: vi.fn(() => of({})),
       crmGetReadiness: vi.fn(() => of({})),
       crmAuditActionRequests: vi.fn(() => of([])),
@@ -42,11 +43,11 @@ describe('CRM report holds', () => {
   });
   it.each(['approve','publish'] as const)('sends %s remarks and reloads saved review history', async action => {
     const {component,api} = setup();
-    component.latestReportStatus = {status:action==='approve'?'SUBMITTED':'APPROVED',held:false};
+    component.latestReportStatus = {status:action==='approve'?'SUBMITTED':'APPROVED',held:false,updatedAt:'2077-01-05T10:00:00.123Z'};
     const saved = {decision:action==='approve'?'APPROVED':'PUBLISHED',remarks:'Evidence reviewed',revision:'2',reviewedAt:'2026-11-28T05:00:00Z',reviewedBy:'Synthetic CRM'};
     api.crmGetReportStatus.mockReturnValue(of({status:saved.decision,held:false,reviewHistory:[saved]} as any));
     await (action==='approve'?component.approveReport():component.publishReport());
-    expect(action==='approve'?api.crmApproveReport:api.crmPublishReport).toHaveBeenCalledWith('sample-audit','Evidence reviewed');
+    expect(action==='approve'?api.crmApproveReport:api.crmPublishReport).toHaveBeenCalledWith('sample-audit','Evidence reviewed','2077-01-05T10:00:00.123Z');
     expect(component.latestReportStatus?.reviewHistory).toEqual([saved]);
   });
   it('warns before and after publishing an internal version, which the client never receives', async () => {
@@ -81,6 +82,25 @@ describe('CRM report holds', () => {
     component.selectedAudit={...sampleAudit,id:'other-audit'};
     await component.approveReport();
     expect(dialog.prompt.mock.calls[2][2].defaultValue).toBe('');
+  });
+  it.each(['approve','publish','send-back'] as const)('decides on the version that was read, then loads the new one when %s is refused', async action => {
+    const {component,api,toast,dialog}=setup();
+    const call={approve:api.crmApproveReport,publish:api.crmPublishReport,'send-back':api.crmSendBackReport}[action] as any;
+    const run=()=>action==='approve'?component.approveReport():action==='publish'?component.publishReport():component.sendBackReport();
+    const status=action==='publish'?'APPROVED':'SUBMITTED';
+    component.latestReportStatus={status,held:false,updatedAt:'first'};
+    component.reportPreview={blob:new Blob(),name:'old.pdf'};
+    api.crmGetReportStatus.mockReturnValue(of({status,held:false,updatedAt:'second'} as any));
+    call.mockReturnValue(throwError(()=>({status:409,error:{message:'This report changed after you opened it.'}})));
+    await run();
+    expect(call.mock.calls[0]).toEqual(['sample-audit','Evidence reviewed','first']);
+    expect(toast.error).toHaveBeenCalledWith('This report changed after you opened it.');
+    expect(component.latestReportStatus?.updatedAt).toBe('second');
+    expect(component.reportPreview).toBeNull();
+    expect(component.governanceBusy).toBe(false);
+    await run();
+    expect(dialog.prompt.mock.calls[1][2].defaultValue).toBe('Evidence reviewed');
+    expect(call.mock.calls[1][2]).toBe('second');
   });
   it('does not approve a different selection after the remarks dialog opens', async () => {
     const {component,api,dialog}=setup();
