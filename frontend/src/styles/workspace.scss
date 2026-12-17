@@ -21,9 +21,10 @@
 .workspace-ui ui-data-table { display: block; min-width: 0; }
 .workspace-ui ui-data-table .table-tools { display: flex; justify-content: flex-end; align-items: start; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
 .workspace-ui ui-data-table details { border: 1px solid #cbd5e1; border-radius: 9px; padding: 8px 12px; font-size: 13px; background: white; }
-.workspace-ui ui-data-table summary { cursor: pointer; font-weight: 600; }
-.workspace-ui ui-data-table .column-options { display: grid; gap: 8px; margin-top: 12px; max-height: 240px; overflow: auto; }
-.workspace-ui ui-data-table .column-options label { display: flex; gap: 8px; align-items: center; }
+/* Column picker: the toggle and each column choice are 44px finger targets. */
+.workspace-ui ui-data-table summary { cursor: pointer; font-weight: 600; padding: 12px 0; margin: -8px 0; }
+.workspace-ui ui-data-table .column-options { display: grid; gap: 0; margin-top: 12px; max-height: 240px; overflow: auto; }
+.workspace-ui ui-data-table .column-options label { display: flex; gap: 8px; align-items: center; min-height: 44px; cursor: pointer; }
 .workspace-ui ui-data-table .table-pagination { flex-wrap: wrap; gap: 12px; }
 .workspace-ui ui-page-header ol { flex-wrap: wrap; row-gap: 6px; }
 @media (max-width: 640px) {

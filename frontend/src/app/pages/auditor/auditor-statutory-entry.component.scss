@@ -38,6 +38,13 @@ a,
   color: #086c79;
   text-decoration: underline;
 }
+/* Page links (Assigned audits, CRM queries, Review workspace…) are finger-sized. */
+.entry-page > header > a,
+.context > a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
 .filters,
 .answers,
 .category-grid {
