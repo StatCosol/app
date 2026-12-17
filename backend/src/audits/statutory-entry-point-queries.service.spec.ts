@@ -228,7 +228,15 @@ describe('CRM queries on statutory checklist points', () => {
     expect(result).toMatchObject({ status: 'ANSWERED', changed: true });
     expect(answer.status).toBe('COMPLIED');
     expect(sql.some((q) => q.includes('audit_non_compliances'))).toBe(false);
-    expect(sql.some((q) => q.startsWith('UPDATE audits SET score'))).toBe(true);
+    const scored = sql.findIndex((q) =>
+      q.startsWith('UPDATE audits SET score'),
+    );
+    expect(scored).toBeGreaterThan(-1);
+    expect(
+      sql.findIndex((q) =>
+        q.includes("set_config('statco.audit_query_correction', id::text"),
+      ),
+    ).toBe(scored - 1);
     expect(notices[1]).toMatchObject({ to: 'crm-1' });
     await expect(
       svc.reply(auditor, 'audit-1', 'query-1', 'Again please'),
