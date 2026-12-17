@@ -90,29 +90,50 @@ describe('ComplianceCronService', () => {
 
     afterEach(() => jest.useRealTimers());
 
-    it('claims each 01:00 notice once a day and only for live branches', async () => {
-      // The database hands a task over once; a second run on the day gets none.
-      const claimed = new Set<string>();
+    it('sends each 01:00 notice once a day, marking a task only when its notice was saved', async () => {
+      // Fake table: a task is marked by the UPDATE inside the transaction, and
+      // the mark is undone when that transaction fails.
+      const marked = new Set<string>();
       const notifyUser = (service as any).notifications.notifyUser;
+      let failing = true;
+      notifyUser.mockImplementation(async () => {
+        if (failing) throw new Error('notification store down');
+      });
       (service as any).findAdminUserId = async () => 'admin';
-      (service as any).dataSource.query.mockImplementation(
-        async (sql: string, params: string[]) => {
-          if (!/SET last_notified_at = now\(\)/.test(sql)) return [];
-          const key = String(params);
-          if (claimed.has(key)) return [];
-          claimed.add(key);
-          return [
-            {
-              id: claimed.size,
-              clientId: 'c',
-              branchId: 'b',
-              assignedByUserId: 'crm',
-              assignedToUserId: 'vendor',
-              dueDate: params[0],
-            },
-          ];
-        },
+      const ds = (service as any).dataSource;
+      ds.query.mockImplementation(async (sql: string, p: string[]) =>
+        /SELECT t\.id FROM compliance_tasks/.test(sql) && !marked.has(p[0])
+          ? [{ id: p[0] }]
+          : [],
       );
+      ds.transaction = async (fn: (m: unknown) => Promise<void>) => {
+        let key = '';
+        await fn({
+          query: async (sql: string, p: string[]) => {
+            if (!/SET last_notified_at = now\(\)/.test(sql)) return [];
+            expect(sql).toMatch(LIVE);
+            expect(sql).toMatch(/^\s*WITH claimed AS/); // plain rows, not [rows, count]
+            key = p[0];
+            return marked.has(key)
+              ? []
+              : [
+                  {
+                    id: p[2],
+                    clientId: 'c',
+                    branchId: 'b',
+                    assignedByUserId: 'crm',
+                    assignedToUserId: 'vendor',
+                    dueDate: p[0],
+                  },
+                ];
+          },
+        });
+        marked.add(key);
+      };
+      await service.sendSlaReminders();
+      expect(marked.size).toBe(0);
+      notifyUser.mockClear();
+      failing = false;
       await service.sendSlaReminders();
       // due soon: contractor; due today: contractor and CRM; 3 days late: admin
       expect(notifyUser.mock.calls.map(([to]: [string]) => to)).toEqual([
@@ -121,15 +142,15 @@ describe('ComplianceCronService', () => {
         'crm',
         'admin',
       ]);
+      for (const call of notifyUser.mock.calls)
+        expect(call[2]).toHaveProperty('manager');
       await service.sendSlaReminders();
       expect(notifyUser).toHaveBeenCalledTimes(4);
-
-      const claims = queries();
-      expect(claims).toHaveLength(6);
-      for (const { sql } of claims) expect(sql).toMatch(LIVE);
-      expect(claims[0].sql).toContain('t.last_notified_at IS NULL AND');
-      for (const { sql } of claims.slice(1, 3))
-        expect(sql).toContain("last_notified_at < now() - interval '20 hours'");
+      const selects = queries().map((x: { sql: string }) => x.sql);
+      expect(selects[0]).toContain('t.last_notified_at IS NULL AND');
+      expect(selects[1]).toContain(
+        "t.last_notified_at < (date_trunc('day', now() AT TIME ZONE 'Asia/Kolkata')",
+      );
     });
 
     it('does not mark or notify overdue tasks of a removed branch', async () => {
