@@ -149,7 +149,7 @@
         </dl>
         @if (documents[p.id]; as doc) {
           <section class="auditee-document">
-            <button type="button" (click)="download(doc)">{{ doc.filename }}</button>
+            <button type="button" class="standard-action" (click)="download(doc)">{{ doc.filename }}</button>
             <p>
               Version {{ doc.revision }} ·
               <strong>{{

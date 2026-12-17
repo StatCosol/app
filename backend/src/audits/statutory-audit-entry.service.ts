@@ -1775,6 +1775,9 @@ export class StatutoryAuditEntryService {
         `UPDATE audit_entry_documents SET review_status=$3,review_remarks=$4,review_version=review_version+1,reviewed_by=$5,reviewed_at=now() WHERE audit_id=$1 AND id=$2`,
         [id, documentId, dto.status, dto.remarks.trim(), user.userId],
       );
+      await this.logDocumentReview(em, user, id, document, dto.status, {
+        remarks: dto.remarks.trim(),
+      });
       await syncReuploadTask(em, id);
       return {
         item_id: document.item_id,
@@ -1836,6 +1839,9 @@ export class StatutoryAuditEntryService {
           `UPDATE audit_entry_documents SET review_status='APPROVED',review_version=review_version+1,reviewed_by=$3,reviewed_at=now() WHERE audit_id=$1 AND id=$2`,
           [id, document.id, user.userId],
         );
+        await this.logDocumentReview(em, user, id, document, 'APPROVED', {
+          bulk: true,
+        });
         accepted.push({
           item_id: document.item_id,
           documentId: document.id,
@@ -1844,6 +1850,36 @@ export class StatutoryAuditEntryService {
       }
       return { accepted, skipped };
     });
+  }
+  /**
+   * The document row keeps only the latest decision. The log keeps each one, so
+   * an acceptance that was later returned can still be seen.
+   */
+  private logDocumentReview(
+    em: EntityManager,
+    user: ReqUser,
+    id: string,
+    document: any,
+    status: string,
+    detail: Record<string, unknown>,
+  ) {
+    return em.query(
+      `INSERT INTO audit_logs(entity_type,entity_id,action,performed_by,snapshot) VALUES('AUDIT',$1,$2,$3,$4::jsonb)`,
+      [
+        id,
+        status === 'APPROVED' ? 'DOCUMENT_ACCEPTED' : 'DOCUMENT_RETURNED',
+        user.userId,
+        JSON.stringify({
+          documentId: document.id,
+          itemId: document.item_id,
+          revision: document.revision,
+          fileName: document.filename,
+          previousStatus: document.review_status,
+          status,
+          ...detail,
+        }),
+      ],
+    );
   }
   async documentFile(user: ReqUser, id: string, documentId: string) {
     if (user.roleCode === 'AUDITOR') await this.audit(user, id);

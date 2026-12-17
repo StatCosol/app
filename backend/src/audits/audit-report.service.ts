@@ -22,6 +22,7 @@ import { generateAuditReportPdfBuffer } from './utils/report-pdf';
 import { AuditEntity } from './entities/audit.entity';
 import { AuditObservationEntity } from './entities/audit-observation.entity';
 import {
+  assertReportAsSeen,
   normalizeReportRemarks,
   transitionGovernedReport,
 } from './report-governance';
@@ -130,7 +131,12 @@ export class AuditReportService {
     return this.buildReportStatus(audit);
   }
 
-  async approveReportForCrm(user: ReqUser, auditId: string, remarks?: string) {
+  async approveReportForCrm(
+    user: ReqUser,
+    auditId: string,
+    remarks?: string,
+    seenUpdatedAt?: string,
+  ) {
     const savedRemarks = normalizeReportRemarks(remarks);
     const audit = await this.getForCrm(user, auditId);
     this.assertSubmittedAudit(audit);
@@ -153,6 +159,8 @@ export class AuditReportService {
       'approve',
       user.userId,
       savedRemarks,
+      undefined,
+      seenUpdatedAt,
     );
     await tellCcoReportWaiting(
       this.dataSource,
@@ -171,7 +179,12 @@ export class AuditReportService {
     };
   }
 
-  async publishReportForCrm(user: ReqUser, auditId: string, remarks?: string) {
+  async publishReportForCrm(
+    user: ReqUser,
+    auditId: string,
+    remarks?: string,
+    seenUpdatedAt?: string,
+  ) {
     const savedRemarks = normalizeReportRemarks(remarks);
     const audit = await this.getForCrm(user, auditId);
     this.assertSubmittedAudit(audit);
@@ -194,6 +207,8 @@ export class AuditReportService {
       'publishCrm',
       user.userId,
       savedRemarks,
+      undefined,
+      seenUpdatedAt,
     );
     return {
       auditId: audit.id,
@@ -203,7 +218,12 @@ export class AuditReportService {
     };
   }
 
-  async sendBackReportForCrm(user: ReqUser, auditId: string, remarks?: string) {
+  async sendBackReportForCrm(
+    user: ReqUser,
+    auditId: string,
+    remarks?: string,
+    seenUpdatedAt?: string,
+  ) {
     const audit = await this.getForCrm(user, auditId);
     if (['COMPLETED', 'CLOSED', 'CANCELLED'].includes(audit.status)) {
       throw new BadRequestException(
@@ -215,7 +235,7 @@ export class AuditReportService {
     }
 
     const rows = await this.dataSource.query(
-      `SELECT id, status, held_at
+      `SELECT id, status, held_at, updated_at, updated_at::text AS revision
        FROM audit_reports
        WHERE audit_id = $1
        ORDER BY updated_at DESC, created_at DESC
@@ -226,6 +246,7 @@ export class AuditReportService {
     if (!current) {
       throw new BadRequestException('No report draft found for this audit');
     }
+    assertReportAsSeen(seenUpdatedAt, current.updated_at);
 
     const status = String(current.status || '').toUpperCase();
     if (!['SUBMITTED', 'APPROVED'].includes(status)) {
@@ -242,7 +263,8 @@ export class AuditReportService {
     const changed = await this.dataSource.query(
       `WITH previous AS MATERIALIZED (
          SELECT * FROM audit_reports WHERE id = $1
-           AND status IN ('SUBMITTED', 'APPROVED') FOR UPDATE
+           AND status IN ('SUBMITTED', 'APPROVED')
+           AND updated_at::text = $5 FOR UPDATE
        ), changed AS (
          UPDATE audit_reports ar
          SET ${draftSet}, version_no=COALESCE(p.version_no,1)+1, held_at = NULL, held_by_user_id = NULL, hold_remarks = NULL,
@@ -255,7 +277,7 @@ export class AuditReportService {
            jsonb_build_object('reportId', id, 'reason', $4::text, 'before', prior_report)
          FROM changed RETURNING id
        ) SELECT id FROM changed`,
-      [current.id, auditId, user.userId, remarks.trim()],
+      [current.id, auditId, user.userId, remarks.trim(), current.revision],
     );
     if (!changed.length)
       throw new BadRequestException('Report changed; reload before continuing');

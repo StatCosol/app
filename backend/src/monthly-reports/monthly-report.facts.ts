@@ -3,6 +3,7 @@ import {
   actualAuditSql,
   actualRegistrationSql,
 } from '../common/actual-records';
+import { publishedObservationSql } from '../audits/client-audit-progress';
 
 /**
  * Monthly report facts. These numbers are the single source of truth for a
@@ -267,6 +268,7 @@ export const CORRECTIONS_SQL = `
      AND o.created_at < ${istMidnight('$2')}
      AND ${actualAuditSql('a')}
      AND ${actualAuditObservationSql('o')}
+     AND ${publishedObservationSql('o', 'a')}
    GROUP BY a.client_id`;
 
 export const AUDITS_DONE_SQL = `
@@ -292,6 +294,7 @@ export const KEY_FINDINGS_SQL = `
      AND COALESCE(a.submitted_at, a.updated_at) < ${istMidnight('$3')}
      AND ${actualAuditSql('a')}
      AND ${actualAuditObservationSql('o')}
+     AND ${publishedObservationSql('o', 'a')}
    ORDER BY CASE UPPER(COALESCE(o.risk,'')) WHEN 'CRITICAL' THEN 0 WHEN 'HIGH' THEN 1
               WHEN 'MEDIUM' THEN 2 ELSE 3 END, o.created_at
    LIMIT 5`;

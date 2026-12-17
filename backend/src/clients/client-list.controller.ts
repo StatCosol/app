@@ -8,6 +8,7 @@ import { ReturnListService } from '../list-queries/return-list.service';
 import { DocListService } from '../list-queries/doc-list.service';
 import { ThreadListService } from '../list-queries/thread-list.service';
 import { AuditListService } from '../list-queries/audit-list.service';
+import { clientAuditRow } from '../audits/audit-listing.service';
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 
 /**
@@ -44,8 +45,16 @@ export class ClientListController {
   /** Client Audits list */
   @ApiOperation({ summary: 'List Audits' })
   @Get('audit-list')
-  listAudits(@CurrentUser() user: ReqUser, @Query() q: ScopedListQueryDto) {
-    return this.audits.list(user, q);
+  async listAudits(
+    @CurrentUser() user: ReqUser,
+    @Query() q: ScopedListQueryDto,
+  ) {
+    // Sorting by score would tell the order of scores that are not published yet.
+    const page = await this.audits.list(user, {
+      ...q,
+      sort: q.sort === 'score' ? undefined : q.sort,
+    });
+    return { ...page, items: page.items.map(clientAuditRow) };
   }
 
   /** Client Documents list */

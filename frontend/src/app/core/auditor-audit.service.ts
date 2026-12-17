@@ -1,7 +1,8 @@
 import { Injectable } from '@angular/core';
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpContext } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { environment } from '../../environments/environment';
+import { SKIP_ERROR_TOAST } from './interceptors/error.interceptor';
 
 const API = `${environment.apiBaseUrl}/api/v1`;
 
@@ -36,8 +37,12 @@ export interface ReuploadRequest {
 export class AuditorAuditService {
   constructor(private http: HttpClient) {}
 
+  /** The caller reports a failure: an auditor can hold an audit of a client without being assigned to that client. */
   listDocs(filters: any = {}): Observable<{ data: AuditorDocRow[] }> {
-    return this.http.get<{ data: AuditorDocRow[] }>(`${API}/auditor/compliance/docs`, { params: filters });
+    return this.http.get<{ data: AuditorDocRow[] }>(`${API}/auditor/compliance/docs`, {
+      params: filters,
+      context: new HttpContext().set(SKIP_ERROR_TOAST, true),
+    });
   }
 
   createReuploadRequests(
@@ -55,5 +60,13 @@ export class AuditorAuditService {
 
   listReuploadRequests(filters: any = {}): Observable<{ data: ReuploadRequest[] }> {
     return this.http.get<{ data: ReuploadRequest[] }>(`${API}/auditor/compliance/reupload-requests`, { params: filters });
+  }
+
+  approveReuploadRequest(id: string, remarks?: string): Observable<any> {
+    return this.http.post(`${API}/auditor/compliance/reupload-requests/${id}/approve`, { remarks });
+  }
+
+  rejectReuploadRequest(id: string, remarks: string): Observable<any> {
+    return this.http.post(`${API}/auditor/compliance/reupload-requests/${id}/reject`, { remarks });
   }
 }

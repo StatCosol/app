@@ -61,6 +61,15 @@ export class SafetyDocumentsService {
   ) {}
 
   /** Verify CRM user is assigned to this client */
+  /** Whether a live branch belongs to the client. */
+  async isClientBranch(branchId: string, clientId: string): Promise<boolean> {
+    const rows = await this.repo.manager.query(
+      `SELECT 1 FROM client_branches WHERE id = $1 AND clientid = $2 AND deletedat IS NULL`,
+      [branchId, clientId],
+    );
+    return !!rows?.length;
+  }
+
   async assertCrmAssigned(clientId: string, crmUserId: string): Promise<void> {
     const result = await this.repo.manager.query(
       `SELECT 1 FROM client_assignments_current

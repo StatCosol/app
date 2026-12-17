@@ -91,8 +91,8 @@ export interface ScheduledAudit {
         @if (crm && auditType) {
           <ul class="components">
             @for (a of visible; track a.id) {
-              <li><strong>{{ a.contractorName || a.auditType }}</strong> · {{ a.auditCode || a.id }}
-                <span>{{ a.periodCode }} · {{ a.status }} · {{ a.score === null ? 'Not scored' : 'Score ' + a.score + '%' }}</span>
+              <li><strong>{{ a.contractorName || typeLabel(a.auditType) }}</strong> · {{ a.auditCode || a.id }}
+                <span>{{ a.periodCode }} · {{ statusLabel(a.status) }} · {{ a.score === null ? 'Not scored' : 'Score ' + a.score + '%' }}</span>
                 @if (!crm) { <a class="btn btn-primary" [routerLink]="['/auditor/audits',a.id,'workspace']"
                   [queryParams]="{mode:mode, tab: mode === 'ONLINE' ? 'documents' : 'checklist'}">Open {{ mode === 'ONLINE' ? 'online' : 'offline' }} audit</a> }
               </li>
@@ -112,7 +112,7 @@ export interface ScheduledAudit {
             </select></label>
             @for (a of allocationRows; track a.id) {
               <label class="allocation"><input type="checkbox" [checked]="selected.has(a.id)" (change)="toggle(a.id)" [disabled]="saving" />
-                {{ a.branchName || 'Missing branch — correct assignment first' }} · {{ a.auditType }} · {{ a.contractorName || a.auditCode }}
+                {{ a.branchName || 'Missing branch — correct assignment first' }} · {{ typeLabel(a.auditType) }} · {{ a.contractorName || a.auditCode }}
               </label>
             }
             <button type="button" (click)="create()" [disabled]="saving || !selected.size || (!targetSchedule && title.trim().length < 3)">{{ saving ? 'Saving…' : 'Allocate selected audits' }}</button>

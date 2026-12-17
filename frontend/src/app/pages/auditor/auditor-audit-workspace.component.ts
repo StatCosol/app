@@ -34,6 +34,7 @@ import { AuditContextComponent } from './audit-context.component';
 import { auditContext } from './audit-context';
 import { ProtectedFileService } from '../../shared/files/services/protected-file.service';
 import { ConfirmDialogService } from '../../shared/ui/confirm-dialog/confirm-dialog.service';
+import { describeApiError } from '../../shared/utils/api-error.util';
 
 /** One uploader of documents for this audit: the branch, or one contractor at one branch. */
 interface DocumentScope {
@@ -99,6 +100,9 @@ interface WorkspaceTabItem {
   step?: number;
 }
 
+/** An open or resubmitted re-upload request for a supporting file. */
+type EvidenceReturn = { id: string; status: string; targetRole: string; latestUpload?: { fileName: string; filePath: string } | null };
+
 @Component({
   standalone: true,
   selector: 'app-auditor-audit-workspace',
@@ -115,6 +119,8 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
   loading = true;
   loadingAudit = false;
   loadingEvidence = false;
+  /** Supporting evidence was refused (403): this login holds the audit, not the client's task evidence. */
+  evidenceRefused = false;
   loadingObservations = false;
   aiDrafting = false;
   busy = false;
@@ -124,6 +130,9 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
   assignedAudits: any[] = [];
 
   evidenceRows: AuditorDocRow[] = [];
+  /** Open or resubmitted re-upload requests for supporting evidence, by document id. */
+  evidenceReturns: Record<string, EvidenceReturn> = {};
+  returningEvidenceId: number | null = null;
   /** Documents whose AI check panel is open (loaded on demand). */
   aiOpen: Record<string, boolean> = {};
   evidenceSearch = '';
@@ -916,11 +925,20 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
   }
 
   get canCompleteAudit(): boolean {
-    return this.openObservationsCount === 0 && this.isReportFinalized && this.hasScore;
+    return this.openObservationsCount === 0 && this.isReportFinalized && this.scoreSettled;
   }
 
   get hasScore(): boolean {
     return this.audit?.score !== null && this.audit?.score !== undefined;
+  }
+
+  /** A statutory checklist sets its own score on submission and may have none (nothing scored); closing does not wait for one. */
+  get scoreSettled(): boolean {
+    return this.hasScore || this.statutoryInUse;
+  }
+
+  private get evidenceAccessHint(): string {
+    return this.evidenceRefused ? ' Supporting task evidence for this client is not shared with your login; ask your audit manager if you need it.' : '';
   }
 
   get statusGuardrails(): GuardrailItem[] {
@@ -935,7 +953,7 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
         passed: this.availableDocumentCount > 0,
         detail: this.availableDocumentCount
           ? `${this.auditDocuments.length} uploaded documents and ${this.evidenceFileCount} additional evidence files`
-          : 'No evidence uploaded in this scope',
+          : 'No evidence uploaded in this scope.' + this.evidenceAccessHint,
       },
       {
         label: 'Observation Closure',
@@ -954,8 +972,12 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
       },
       {
         label: 'Severity Score',
-        passed: this.hasScore,
-        detail: this.hasScore ? `Score ${this.audit?.score}` : 'Calculated when the audit is submitted',
+        passed: this.scoreSettled,
+        detail: this.hasScore
+          ? `Score ${this.audit?.score}`
+          : this.statutoryInUse
+            ? 'Not scored: no checkpoint in the statutory checklist carried a score'
+            : 'Calculated when the audit is submitted',
       },
     ];
   }
@@ -1428,6 +1450,112 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
         error: (err) => {
           this.toast.error(err?.error?.message || 'Failed to generate AI draft');
         },
+      });
+  }
+
+  evidenceReturn(row: AuditorDocRow): EvidenceReturn | null {
+    return this.evidenceReturns[String(row.id)] || null;
+  }
+
+  evidenceReturnLabel(row: AuditorDocRow): string {
+    const r = this.evidenceReturn(row);
+    if (!r) return '';
+    const who = r.targetRole === 'BRANCH' ? 'branch' : r.targetRole === 'CLIENT' ? 'client' : 'contractor';
+    return r.status === 'SUBMITTED' ? `Corrected file sent by the ${who}` : `Returned to the ${who} for re-upload`;
+  }
+
+  /** Return a supporting file to whoever owns it (contractor, branch or client) for a corrected upload. */
+  async returnEvidence(row: AuditorDocRow): Promise<void> {
+    const taskId = row.task?.id;
+    if (!taskId || !this.canReviewDocuments || this.returningEvidenceId || this.evidenceReturn(row)) return;
+    const owner = row.task?.assignedToUserId ? 'the contractor' : row.task?.branchId ? 'the branch' : 'the client';
+    const res = await this.dialog.prompt('Return for re-upload', `Tell ${owner} what to correct in ${row.fileName}.`, {
+      placeholder: 'What needs to be corrected (at least 5 characters)',
+      confirmText: 'Return',
+    });
+    if (!res.confirmed) return;
+    const remarks = (res.value || '').trim();
+    if (remarks.length < 5) {
+      this.toast.warning('Add at least 5 characters saying what to correct.');
+      return;
+    }
+    this.returningEvidenceId = row.id;
+    this.cdr.markForCheck();
+    this.auditApi
+      .createReuploadRequests(taskId, [{ docId: row.id, remarks }])
+      .pipe(
+        takeUntil(this.destroy$),
+        finalize(() => {
+          this.returningEvidenceId = null;
+          this.cdr.markForCheck();
+        }),
+      )
+      .subscribe({
+        next: () => {
+          this.toast.success(`Returned to ${owner} for re-upload.`);
+          this.loadEvidenceReturns();
+        },
+        error: (err) => this.toast.error(describeApiError(err, 'Could not return the file. Please try again.')),
+      });
+  }
+
+  /** The corrected file of a resubmitted return, opened with the sign-in. */
+  openCorrectedFile(row: AuditorDocRow): void {
+    const upload = this.evidenceReturn(row)?.latestUpload;
+    if (!upload?.filePath) return;
+    this.openEvidenceFile(this.getDownloadUrl({ filePath: upload.filePath } as AuditorDocRow), upload.fileName);
+  }
+
+  /** Accept the corrected file (closes the request) or send it back with remarks (opens a new one). */
+  async decideCorrectedFile(row: AuditorDocRow, accept: boolean): Promise<void> {
+    const req = this.evidenceReturn(row);
+    if (!req || req.status !== 'SUBMITTED' || !this.canReviewDocuments || this.returningEvidenceId) return;
+    let remarks = '';
+    if (!accept) {
+      const res = await this.dialog.prompt('Send back for re-upload', `Say what is still wrong in ${row.fileName}.`, {
+        placeholder: 'What still needs to be corrected (at least 5 characters)',
+        confirmText: 'Send back',
+      });
+      if (!res.confirmed) return;
+      remarks = (res.value || '').trim();
+      if (remarks.length < 5) {
+        this.toast.warning('Add at least 5 characters saying what to correct.');
+        return;
+      }
+    }
+    this.returningEvidenceId = row.id;
+    this.cdr.markForCheck();
+    (accept ? this.auditApi.approveReuploadRequest(req.id) : this.auditApi.rejectReuploadRequest(req.id, remarks))
+      .pipe(
+        takeUntil(this.destroy$),
+        finalize(() => {
+          this.returningEvidenceId = null;
+          this.cdr.markForCheck();
+        }),
+      )
+      .subscribe({
+        next: () => {
+          this.toast.success(accept ? 'Corrected file accepted.' : 'Sent back for another re-upload.');
+          this.loadEvidence();
+        },
+        error: (err) => this.toast.error(describeApiError(err, 'Could not save your decision. Please try again.')),
+      });
+  }
+
+  private loadEvidenceReturns(): void {
+    if (!this.audit?.clientId) return;
+    this.auditApi
+      .listReuploadRequests({ status: 'ACTIVE', clientId: String(this.audit.clientId) })
+      .pipe(takeUntil(this.scopeChanged$), takeUntil(this.destroy$), catchError(() => of({ data: [] })))
+      .subscribe((res) => {
+        const map: Record<string, EvidenceReturn> = {};
+        for (const r of (res?.data || []) as any[]) {
+          if (r.documentType === 'COMPLIANCE_EVIDENCE') {
+            map[String(r.documentId)] = { id: r.id, status: r.status, targetRole: r.targetRole, latestUpload: r.latestUpload || null };
+          }
+        }
+        this.evidenceReturns = map;
+        this.cdr.markForCheck();
       });
   }
 
@@ -1982,6 +2110,7 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
     this.audit = null;
     this.assignedAudits = [];
     this.evidenceRows = [];
+    this.evidenceRefused = false;
     this.observations = [];
     this.ncLoaded = false;
     this.nonCompliances = [];
@@ -2081,7 +2210,9 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
 
   private loadEvidence(): void {
     if (!this.audit) return;
+    this.evidenceRefused = false;
     this.loadingEvidence = true;
+    this.loadEvidenceReturns();
     const filters: {
       clientId: string;
       month?: string;
@@ -2125,8 +2256,11 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
             return true;
           });
         },
-        error: () => {
+        error: (err) => {
           this.evidenceRows = [];
+          this.evidenceRefused = err?.status === 403;
+          // Refused (403) means this auditor holds the audit only, not the client: there is no extra evidence to show, so say so quietly in the page instead of a toast.
+          if (err?.status !== 403) this.toast.error('Supporting evidence could not be loaded. Use Refresh to try again.');
         },
       });
   }
@@ -2273,7 +2407,7 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
       }
       if (status !== 'PLANNED') return `Current status ${status} cannot move to ${next}.`;
       if (!this.audit) return 'Audit scope is not loaded.';
-      if (!this.availableDocumentCount) return 'Add evidence before starting fieldwork.';
+      if (!this.availableDocumentCount) return 'Add evidence before starting fieldwork.' + this.evidenceAccessHint;
       return null;
     }
 
@@ -2283,7 +2417,8 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
       if (status !== 'SUBMITTED') return `Current status ${status} cannot move to ${next}.`;
       if (!this.isReportFinalized) return 'Finalize report before completing audit.';
       if (this.openObservationsCount > 0) return 'Close all open observations before completion.';
-      if (!this.hasScore) return 'Calculate severity score before completion.';
+      // A statutory checklist is scored on submission; with every point not applicable it has no score.
+      if (!this.hasScore && !this.statutoryInUse) return 'Calculate severity score before completion.';
       return null;
     }
 

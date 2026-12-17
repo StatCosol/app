@@ -6,6 +6,7 @@ import { finalize } from 'rxjs';
 import { ComplianceApiService } from '../../../shared/services/compliance-api.service';
 import { ToastService } from '../../../shared/toast/toast.service';
 import { ConfirmDialogService } from '../../../shared/ui/confirm-dialog/confirm-dialog.service';
+import { ProtectedFileService } from '../../../shared/files/services/protected-file.service';
 
 @Component({
   selector: 'app-client-reupload-inbox',
@@ -31,6 +32,7 @@ export class ClientReuploadInboxComponent implements OnInit {
     private toast: ToastService,
     private dialog: ConfirmDialogService,
     private zone: NgZone,
+    private files: ProtectedFileService,
   ) {}
 
   ngOnInit() {
@@ -68,6 +70,20 @@ export class ClientReuploadInboxComponent implements OnInit {
 
   latestFileUrl(row: any): string | null {
     return this.pick(row, 'latestFileUrl', 'latest_file_url', 'fileUrl', 'file_url') || null;
+  }
+
+  /** A corrected file was uploaded for this request, so it can be submitted. */
+  hasCorrectedUpload(row: any): boolean {
+    return !!this.pick(row, 'latestUpload', 'latest_upload');
+  }
+
+  /** Stored files need the sign-in, so they are fetched rather than linked. */
+  openLatest(row: any): void {
+    const url = this.latestFileUrl(row);
+    if (!url) return;
+    this.files.open(url, this.pick(row, 'latestFileName') || null).subscribe({
+      error: () => this.toast.error('Could not open the file. Please try again.'),
+    });
   }
 
   deadlineDate(row: any): string | null {
@@ -159,7 +175,7 @@ export class ClientReuploadInboxComponent implements OnInit {
 
   canSubmit(row: any): boolean {
     if (!this.canUpload(row)) return false;
-    return !!this.latestFileUrl(row);
+    return this.hasCorrectedUpload(row);
   }
 
   statusHint(row: any): string {

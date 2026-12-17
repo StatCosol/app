@@ -447,7 +447,7 @@
                   <tbody>
                     @for (row of audits; track trackById($index, row)) {
 <tr>
-                      <td>{{ row.auditType || row.type || '-' }}</td>
+                      <td>{{ typeLabel(row.auditType || row.type) }}</td>
                       <td>{{ row.frequency || '-' }}</td>
                       <td>{{ row.periodCode || row.period || '-' }} {{ row.periodYear || '' }}</td>
                       <td><ui-status-badge [status]="row.status || 'PLANNED'" size="sm"></ui-status-badge></td>

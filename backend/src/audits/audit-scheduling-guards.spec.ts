@@ -4,7 +4,12 @@ import { AuditsService } from './audits.service';
 const crm = { userId: 'crm', roleCode: 'CRM' } as any;
 
 describe('Scheduling the same audit twice', () => {
-  const schedule = async (existing: any[], notes?: string) => {
+  const schedule = async (
+    existing: any[],
+    notes?: string,
+    carryForwardContractorDocuments: () => Promise<void> = async () =>
+      undefined,
+  ) => {
     const save = jest.fn(async (a: any) => ({ ...a, id: 'new' }));
     const query = jest.fn(async (sql: string, _params?: any[]) =>
       sql.includes('SELECT a.audit_code')
@@ -20,7 +25,8 @@ describe('Scheduling the same audit twice', () => {
       assignmentsService: { isClientAssignedToCrm: async () => true },
       dataSource: { query, transaction: (fn: any) => fn(manager) },
       repo: { create: (a: any) => a },
-      carryForwardContractorDocuments: async () => undefined,
+      carryForwardContractorDocuments,
+      logger: { warn: jest.fn() },
     });
     const result = service.createForCrm(crm, {
       clientId: 'client',
@@ -41,6 +47,25 @@ describe('Scheduling the same audit twice', () => {
       'already scheduled for 2026-12 (AUD-2026-001)',
     );
     expect(save).not.toHaveBeenCalled();
+  });
+
+  it('answers only after the documents are carried, so the next audit finds them', async () => {
+    let finish!: () => void;
+    const carried = new Promise<void>((done) => (finish = done));
+    const { result } = await schedule([], undefined, () => carried);
+    let answered = false;
+    void result.then(() => (answered = true));
+    await new Promise((r) => setImmediate(r));
+    expect(answered).toBe(false);
+    finish();
+    await expect(result).resolves.toMatchObject({ id: 'new' });
+  });
+
+  it('still schedules the audit when carrying documents fails', async () => {
+    const { result } = await schedule([], undefined, async () => {
+      throw new Error('synthetic copy failure');
+    });
+    await expect(result).resolves.toMatchObject({ id: 'new' });
   });
 
   it.each([

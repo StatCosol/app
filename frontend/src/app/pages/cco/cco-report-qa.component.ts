@@ -5,6 +5,7 @@ import { Subject, finalize, takeUntil } from 'rxjs';
 import { AuditsService } from '../../core/audits.service';
 import { AuditFilePreviewComponent, AuditFilePreview } from '../../shared/files/components/audit-file-preview.component';
 import { ActionButtonComponent, LoadingSpinnerComponent, PageHeaderComponent } from '../../shared/ui';
+import { auditTypeLabel } from '../auditor/audit-context';
 import { describeApiError } from '../../shared/utils/api-error.util';
 
 type Verdict = 'BENCHMARK' | 'COACHING_NOTE' | 'RECALL_REQUESTED';
@@ -75,6 +76,8 @@ export class CcoReportQaComponent implements OnInit, OnDestroy {
 
   reason(code: string) { return REASONS[code] || REASONS['RANDOM']; }
   verdictLabel(code: Verdict) { return VERDICTS[code] || code; }
+  readonly typeLabel = auditTypeLabel;
+  statusLabel(code: string) { return String(code || '').toLowerCase().replace(/_/g, ' ').replace(/^nc\b/, 'NC').replace(/^./, (c) => c.toUpperCase()); }
 
   load() {
     this.loading = true;

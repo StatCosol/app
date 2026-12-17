@@ -278,7 +278,7 @@
           <ul class="doc-list">
             @for (d of selected.documents; track d) {
 <li>
-              <a [href]="d.fileUrl" target="_blank" class="text-brand-600 text-xs hover:underline">{{ d.fileName }}</a>
+              <button type="button" class="standard-action text-left break-words text-brand-600 text-xs hover:underline" (click)="openDocument(d)">{{ d.fileName }}</button>
               <span class="text-gray-400 text-xs ml-2">{{ d.documentType }} · {{ d.uploadedAt | date:'short' }}</span>
             </li>
 }

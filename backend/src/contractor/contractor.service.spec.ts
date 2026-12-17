@@ -11,6 +11,7 @@ import { ContractorDocumentEntity } from './entities/contractor-document.entity'
 import { AuditEntity } from '../audits/entities/audit.entity';
 import { UsersService } from '../users/users.service';
 import { AssignmentsService } from '../assignments/assignments.service';
+import { publishedObservationSql } from '../audits/client-audit-progress';
 
 describe('ContractorService', () => {
   let service: ContractorService;
@@ -143,5 +144,30 @@ describe('ContractorService', () => {
       uploadPercent: null,
       requiredCount: 0,
     });
+  });
+
+  it('counts audit risk only from observations whose findings are published', async () => {
+    usersService.findById.mockResolvedValue({
+      id: 'ctr-1',
+      clientId: 'client-1',
+    });
+    clientRepo.findOne.mockResolvedValue({ id: 'client-1', clientName: 'A' });
+    branchContractorRepo.find.mockResolvedValue([{ branchId: 'b-1' }]);
+    branchRepo.find.mockResolvedValue([{ id: 'b-1', branchName: 'Main' }]);
+    branchContractorRepo.manager.query.mockResolvedValueOnce([
+      { requiredCount: 0, uploadedDistinct: 0 },
+    ]);
+    contractorDocsRepo.manager.query
+      .mockResolvedValueOnce([{ rejectedCount: 0, expiredCount: 0 }])
+      .mockResolvedValueOnce([{ riskPoints: '0' }])
+      .mockResolvedValueOnce([{ rejectedDocs: 0, pendingReviewDocs: 0 }]);
+
+    await service.getDashboard('ctr-1');
+
+    expect(contractorDocsRepo.manager.query).toHaveBeenNthCalledWith(
+      2,
+      expect.stringContaining(publishedObservationSql('ao', 'a')),
+      expect.any(Array),
+    );
   });
 });

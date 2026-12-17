@@ -1,4 +1,7 @@
-import { isClientAuditFinished } from './client-audit-progress';
+import {
+  isClientAuditFinished,
+  seesUnpublishedObservations,
+} from './client-audit-progress';
 import { AuditorSummaryQueryDto } from '../auditor/dto/auditor-dashboard-query.dto';
 import {
   Body,
@@ -83,7 +86,12 @@ export class AuditKpiController {
     if (user.roleCode === 'CCO') {
       await this.accessScope.assertCcoBranchAllowed(user, branchId);
     }
-    return this.svc.getBranchAuditKpi(branchId, from, to);
+    return this.svc.getBranchAuditKpi(
+      branchId,
+      from,
+      to,
+      !seesUnpublishedObservations(user.roleCode),
+    );
   }
 
   @ApiOperation({ summary: 'Get Branch Kpi Single' })
@@ -103,7 +111,11 @@ export class AuditKpiController {
     if (user.roleCode === 'CCO') {
       await this.accessScope.assertCcoBranchAllowed(user, branchId);
     }
-    return this.svc.getBranchAuditKpiSingle(branchId, periodCode);
+    return this.svc.getBranchAuditKpiSingle(
+      branchId,
+      periodCode,
+      !seesUnpublishedObservations(user.roleCode),
+    );
   }
 }
 
@@ -262,9 +274,14 @@ export class CrmAuditsController {
   approveReport(
     @CurrentUser() user: ReqUser,
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() body: { remarks?: string },
+    @Body() body: { remarks?: string; seenUpdatedAt?: string },
   ) {
-    return this.svc.approveReportForCrm(user, id, body?.remarks);
+    return this.svc.approveReportForCrm(
+      user,
+      id,
+      body?.remarks,
+      body?.seenUpdatedAt,
+    );
   }
 
   @ApiOperation({ summary: 'Publish approved report (CRM)' })
@@ -272,9 +289,14 @@ export class CrmAuditsController {
   publishReport(
     @CurrentUser() user: ReqUser,
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() body: { remarks?: string },
+    @Body() body: { remarks?: string; seenUpdatedAt?: string },
   ) {
-    return this.svc.publishReportForCrm(user, id, body?.remarks);
+    return this.svc.publishReportForCrm(
+      user,
+      id,
+      body?.remarks,
+      body?.seenUpdatedAt,
+    );
   }
 
   @ApiOperation({ summary: 'Send report back to draft (CRM)' })
@@ -282,9 +304,14 @@ export class CrmAuditsController {
   sendBackReport(
     @CurrentUser() user: ReqUser,
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() body: { remarks: string },
+    @Body() body: { remarks: string; seenUpdatedAt?: string },
   ) {
-    return this.svc.sendBackReportForCrm(user, id, body?.remarks);
+    return this.svc.sendBackReportForCrm(
+      user,
+      id,
+      body?.remarks,
+      body?.seenUpdatedAt,
+    );
   }
 
   @ApiOperation({ summary: 'Hold report in review queue (CRM)' })

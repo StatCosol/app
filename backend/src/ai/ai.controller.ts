@@ -16,6 +16,7 @@ import { Throttle } from '@nestjs/throttler';
 import { Roles } from '../auth/roles.decorator';
 import { BranchAccessService } from '../auth/branch-access.service';
 import { AiRiskEngineService } from './ai-risk-engine.service';
+import { seesUnpublishedObservations } from '../audits/client-audit-progress';
 import { AiAuditService } from './ai-audit.service';
 import { AiPayrollAnomalyService } from './ai-payroll-anomaly.service';
 import { AiCoreService } from './ai-core.service';
@@ -543,7 +544,12 @@ export class AiController {
       throw new HttpException('Invalid year/month', HttpStatus.BAD_REQUEST);
     }
     try {
-      return await this.riskEngine.getBranchRiskSnapshot(branchId, year, month);
+      return await this.riskEngine.getBranchRiskSnapshot(
+        branchId,
+        year,
+        month,
+        !seesUnpublishedObservations(user.roleCode),
+      );
     } catch (err: any) {
       throw new HttpException(
         err?.message || 'Branch risk lookup failed',

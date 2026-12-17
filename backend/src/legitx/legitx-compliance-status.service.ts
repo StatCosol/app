@@ -2,6 +2,7 @@ import {
   CLIENT_AUDIT_FINISHED,
   CLIENT_AUDIT_SCORE,
   ISSUED_REPORT_JOIN,
+  publishedObservationSql,
 } from '../audits/client-audit-progress';
 import {
   actualAuditSql,
@@ -36,6 +37,8 @@ interface StatusQueryParams {
   upcomingOnly?: boolean;
   limit?: number;
   offset?: number;
+  /** Client or branch login: only observations of published findings count. */
+  clientView?: boolean;
 }
 
 @Injectable()
@@ -630,7 +633,7 @@ export class LegitxComplianceStatusService {
          COUNT(*) FILTER (WHERE ao.status = 'REVERIFY')::int AS reverify_count
        FROM audit_observations ao
        JOIN audits a ON a.id = ao.audit_id
-       ${whereClause}`,
+       ${whereClause}${this.observationScope(p)}`,
       qParams,
       { open_count: 0, critical_count: 0, high_count: 0, reverify_count: 0 },
     );
@@ -654,7 +657,7 @@ export class LegitxComplianceStatusService {
        FROM audit_observations ao
        JOIN audits a ON a.id = ao.audit_id
        LEFT JOIN audit_observation_categories aoc ON aoc.id = ao.category_id
-       ${whereClause}
+       ${whereClause}${this.observationScope(p)}
        AND ao.status IN ('OPEN','ACKNOWLEDGED','IN_PROGRESS','REVERIFY')
        ORDER BY
          CASE ao.risk WHEN 'CRITICAL' THEN 0 WHEN 'HIGH' THEN 1 WHEN 'MEDIUM' THEN 2 ELSE 3 END,
@@ -987,6 +990,11 @@ export class LegitxComplianceStatusService {
     }
   }
 
+  /** Client and branch logins count only observations whose findings are published. */
+  private observationScope(p: StatusQueryParams): string {
+    return p.clientView ? ` AND ${publishedObservationSql('ao', 'a')}` : '';
+  }
+
   private async getObsCounts(
     p: StatusQueryParams,
   ): Promise<{ high: number; critical: number }> {
@@ -1005,7 +1013,7 @@ export class LegitxComplianceStatusService {
          COUNT(*) FILTER (WHERE ao.risk = 'CRITICAL' AND ao.status IN ('OPEN','ACKNOWLEDGED','IN_PROGRESS'))::int AS critical
        FROM audit_observations ao
        JOIN audits a ON a.id = ao.audit_id
-       WHERE ${conditions.join(' AND ')}`,
+       WHERE ${conditions.join(' AND ')}${this.observationScope(p)}`,
       qParams,
       { high: 0, critical: 0 },
     );
@@ -1032,7 +1040,7 @@ export class LegitxComplianceStatusService {
        COUNT(*) FILTER (WHERE ao.risk = 'HIGH')::int AS high,
        COUNT(*) FILTER (WHERE ao.risk = 'CRITICAL')::int AS critical
        FROM audit_observations ao JOIN audits a ON a.id = ao.audit_id
-       WHERE ${conditions.join(' AND ')} AND ao.status IN ('OPEN','ACKNOWLEDGED','IN_PROGRESS')
+       WHERE ${conditions.join(' AND ')}${this.observationScope(p)} AND ao.status IN ('OPEN','ACKNOWLEDGED','IN_PROGRESS')
        GROUP BY a.branch_id`,
       params,
       [],
