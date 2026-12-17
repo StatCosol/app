@@ -284,8 +284,8 @@ interface SidebarItem {
     .sidebar-toggle {
       position: absolute;
       top: 18px;
-      right: -10px;
-      width: 26px;
+      right: -13px;
+      width: 32px;
       height: 32px;
       background: rgba(255, 255, 255, 0.08);
       border-radius: 999px;
