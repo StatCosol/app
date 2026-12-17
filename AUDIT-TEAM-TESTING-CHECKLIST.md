@@ -8,14 +8,14 @@ The fixes named below count as tested on their own branch; they reach users only
 
 | Module | Verified | Partly | Not tested | Complete |
 |---|---|---|---|---|
-| AuditXpert (Auditor) | 6 | 9 | 1 | 66% |
+| AuditXpert (Auditor) | 9 | 7 | 0 | 78% |
 | CRM | 7 | 2 | 1 | 80% |
 | BranchDesk | 6 | 2 | 2 | 70% |
 | LegitX | 4 | 3 | 1 | 69% |
 | ConTrack (audit documents and corrections only) | 4 | 1 | 0 | 90% |
 | CCO (audit samples) | 8 | 1 | 0 | 94% |
 | Screens (all modules) | 1 | 3 | 0 | 63% |
-| **All** | | | | **75%** |
+| **All** | | | | **78%** |
 
 ## AuditXpert (Auditor)
 
@@ -23,12 +23,12 @@ The fixes named below count as tested on their own branch; they reach users only
 |---|---|---|
 | Schedule an audit; duplicates refused; reassignment | Verified | Live, 3 simultaneous requests and overlapping reassignments. #1060 |
 | Several branches and contractors on one schedule | Verified | Live: client-wide and one by one, requests at the same moment, a contractor added later, audit numbers past 999, and who can open each audit |
-| Factory Part A/B, fire and safety, FSSAI and other categories | Partly | Scope and completion run for sample categories only |
-| Checklist preparation, mapping, versioning | Partly | CI fieldwork script; no version-upgrade run |
+| Factory Part A/B, fire and safety, FSSAI and other categories | Verified | Local PostgreSQL with all 21 factory categories in physical and online modes. See the factory checks below. |
+| Checklist preparation, mapping, versioning | Partly | Scope changes and stale catalogue and answer edits tested locally. Migration of saved answers to a newer catalogue remains untested. |
 | Online contractor document mapping | Partly | Rejection and correction routing run live |
 | Evidence upload and site inspection | Partly | Upload and review live; offline queue not tested |
-| AI verification and remarks | Not tested | No external AI calls are made in testing; states still to test with a stub |
-| Scores | Partly | Kept through correction and revision; weighted score not recomputed independently |
+| AI verification and remarks | Verified | Run live against a stand-in AI service: good, refused, failed, unusable and missing replies; point drafts, cross-register check, workspace suggestions, observation and summary. The quality of a real model's remarks was not tested |
+| Scores | Verified | Independently recomputed both weighted factory scores and checked persisted totals after simulated corrections. Prior checks covered revision. |
 | Finding, correction, resubmission, verification | Verified | Live for branch findings, documents and workspace points. #1054, #1064 |
 | Approval reversal with history | Partly | CI database script only; reported missing observation not reproduced |
 | Submit, reopen, submit again | Verified | Live, including audits that were stuck. #1056 |
@@ -38,11 +38,19 @@ The fixes named below count as tested on their own branch; they reach users only
 | Alerts open the exact audit | Partly | My Work links followed; search results open general lists |
 | Auditor isolation | Verified | Other auditor refused, live |
 
+### Factory checks · 17 December 2026
+
+- Local synthetic data only. Both the auditor and auditee loaded the same 1,537 points across 18 supplied categories and three internal drafts. Fire Force, Arms Act and Dangerous Machine stayed marked as internal drafts.
+- Each mode saved all points, raised one finding per category and produced a matching report appendix. Physical inspection used site evidence. Online review used a sample approved upload and a missing requirement in each category, with other points marked inapplicable for this fixture.
+- The physical score was 3,338 / 3,396 (98.29%). The online score was 56 / 114 (49.12%). These different fixtures test the scoring rules. They do not measure any actual business.
+- Simulating acceptance of the findings allowed final submission and preserved both scores and appendices. This test stops before CRM approval and publication.
+- The Auditor assignment filters now retain branch, contractor and period choices while searching, and refresh contractor choices on branch change. Verified in local Chromium.
+
 ## CRM
 
 | Workflow | State | Evidence |
 |---|---|---|
-| Audit scheduling and reassignment | Verified | Live. #1060 |
+| Audit scheduling and reassignment | Verified | Previous run #1060. Local retest after #1082 covered exact branch and contractor pairs, delayed responses and lookup retries. See below. |
 | Audit report review, return, approval | Partly | CI database scripts; not run live end to end |
 | Monthly document review, return, approval | Verified | Live. #1061 |
 | Filings queue, totals, Excel, history | Verified | Live, Excel opened and read. #1063 |
@@ -52,6 +60,13 @@ The fixes named below count as tested on their own branch; they reach users only
 | Add and renew a registration | Verified | Live. #1062 |
 | Amendments | Partly | Specs only. #1063 |
 | Reminders and escalation | Not tested | T-5/T-2 reminders go to admins only (see decisions) |
+
+### CRM scheduling retest · 17 December 2026
+
+- [x] Local Chromium at 390, 768 and 1440 px. Branch A listed two active contractors and branch B listed only the shared contractor in the coverage preview. Confirmation used the reviewed preview and a changed due date required a fresh preview.
+- [x] The individual form waits for branch mappings, ignores late responses after A → B → A and allows retries after failed branch or contractor requests. A confirmed empty list is distinct from a failed lookup.
+- [x] Disposable PostgreSQL. Three active branches, one without eligible contractors. Exactly three branch–contractor pairs were saved under one schedule. Two concurrent confirmations created a single batch. Repeated submissions, changed mappings, conflicting auditors, access checks and rollback passed.
+- [ ] After deployment, check the updated selector on the live CRM form without saving a schedule.
 
 ## BranchDesk
 
@@ -135,7 +150,9 @@ The fixes named below count as tested on their own branch; they reach users only
 | #1077 | The CCO is told what is waiting and can read the full report |
 | #1079 | Contractor, branch and client portals follow the auditor's checklist |
 | #1081 | LegitX counts published audits as completed and shows the published score |
-| `codex/audit-team-multi-audit` | Audits for several branches and contractors can be scheduled together |
+| #1082 | Audits for several branches and contractors can be scheduled together |
+| #1083 | Pop-up forms and menus open above the Ask StatCo button |
+| #1085 | AI checks stop waiting, keep good drafts, explain failures and hide identity numbers |
 
 ## Decisions needed
 
@@ -154,5 +171,6 @@ The fixes named below count as tested on their own branch; they reach users only
 - Reports approved through Ask StatCo also tell the CCO; unit tested with the other approval paths, not run live.
 - The CCO's report screens can show a later score for a report that was published without one.
 - Contractors hear about a correction only through My Work, not through a notification.
+- On a site audit, changing an artifact's brief makes its AI draft out of date, but the dashboard still counts that draft as waiting.
 - Safety page opens the first branch only.
 - Search results in CRM and LegitX open general lists, not the record.

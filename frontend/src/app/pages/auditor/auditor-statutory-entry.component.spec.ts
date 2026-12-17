@@ -165,6 +165,12 @@ describe('Statutory audit entry scope', () => {
     await proto.scrutinize.call(c, { id: 'p1' });
     expect(c.aiFailures.p1).toBeUndefined();
     expect(c.aiScrutiny.p1.suggestedRemarks).toBe('Readable now');
+    // A later attempt that fails does not take the good draft away.
+    c.http.post = vi.fn(() => throwError(() => ({ error: { message: 'The AI service did not answer.' } })));
+    await proto.scrutinize.call(c, { id: 'p1' });
+    expect(c.aiScrutiny.p1.suggestedRemarks).toBe('Readable now');
+    expect(c.aiFailures.p1).toBeUndefined();
+    expect(c.error).toContain('earlier AI draft is kept');
   });
   it('says plainly when scrutinise-all finds nothing to read', async () => {
     const { of } = await import('rxjs');

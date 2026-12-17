@@ -1,6 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import { AiCoreService } from './ai-core.service';
+import { AI_REPLY_TIMEOUT_MS, AiCoreService } from './ai-core.service';
 import { AiConfigurationEntity } from './entities/ai-configuration.entity';
 import { AiCostTrackingService } from './ai-cost-tracking.service';
 import { ConfigService } from '@nestjs/config';
@@ -96,7 +96,10 @@ describe('AiCoreService API key handling', () => {
     expect(config.apiKeyEncrypted).not.toBe(plain);
     expect(config.apiKeyEncrypted).not.toContain('sk-');
     const OpenAI = jest.requireMock('openai').default;
-    expect(OpenAI).toHaveBeenLastCalledWith({ apiKey: plain });
+    expect(OpenAI).toHaveBeenLastCalledWith({
+      apiKey: plain,
+      timeout: AI_REPLY_TIMEOUT_MS,
+    });
   });
 
   it('decrypts a key saved through updateConfig', async () => {
@@ -108,6 +111,7 @@ describe('AiCoreService API key handling', () => {
     const OpenAI = jest.requireMock('openai').default;
     expect(OpenAI).toHaveBeenLastCalledWith({
       apiKey: NEW_KEY,
+      timeout: AI_REPLY_TIMEOUT_MS,
     });
   });
 
@@ -120,6 +124,7 @@ describe('AiCoreService API key handling', () => {
     await svc.isReady();
     expect(jest.requireMock('openai').default).toHaveBeenLastCalledWith({
       apiKey: NEW_KEY,
+      timeout: AI_REPLY_TIMEOUT_MS,
     });
   });
 
