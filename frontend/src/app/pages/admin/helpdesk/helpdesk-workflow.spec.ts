@@ -137,6 +137,19 @@ describe('Admin on a registration request', () => {
     expect(admin.ticket?.status).toBe('CLOSED'); expect(admin.closeReasonOpen).toBe(false);
     expect(api.getMessages).toHaveBeenCalledTimes(2);
   });
+  it.each(['OPEN', 'IN_PROGRESS', 'RESOLVED'])('asks the branch for a correction from %s only with what to correct', async status => {
+    const { c, api, f } = await setup(false, { ...request, status });
+    const admin = c as AdminHelpdeskDetailComponent;
+    const button = (label: string) => [...f.nativeElement.querySelectorAll('button')].find((b: HTMLButtonElement) => b.textContent?.trim() === label) as HTMLButtonElement;
+    button('AWAITING CLIENT').click(); f.detectChanges();
+    expect(api.updateStatus).not.toHaveBeenCalled();
+    expect(f.nativeElement.textContent).toContain('What the branch must correct');
+    expect(button('Ask for correction').disabled).toBe(true);
+    admin.closeReason = ' Upload the signed form '; f.detectChanges();
+    button('Ask for correction').click(); f.detectChanges();
+    expect(api.updateStatus).toHaveBeenCalledWith('ticket', 'AWAITING_CLIENT', 'Upload the signed form');
+    expect(admin.ticket?.status).toBe('AWAITING_CLIENT');
+  });
   it('closes an approved request without asking again', async () => {
     const { c, api } = await setup(false, { ...request, status: 'RESOLVED' });
     c.changeStatus('CLOSED');

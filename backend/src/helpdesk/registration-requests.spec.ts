@@ -330,7 +330,7 @@ describe('Registration request isolation and review', () => {
   });
   it.each([
     ['OPEN', 'IN_PROGRESS'],
-    ['IN_PROGRESS', 'AWAITING_CLIENT'],
+    ['AWAITING_CLIENT', 'IN_PROGRESS'],
     ['AWAITING_CLIENT', 'OPEN'],
     ['IN_PROGRESS', 'OPEN'],
   ])('allows the ordinary move %s to %s', async (from, to) => {
@@ -342,6 +342,38 @@ describe('Registration request isolation and review', () => {
       expect(h.manager.save).not.toHaveBeenCalled();
     }
   });
+  it.each([
+    [false, 'OPEN'],
+    [true, 'OPEN'],
+    [false, 'IN_PROGRESS'],
+    [false, 'RESOLVED'],
+  ])(
+    'asks the branch for a correction only with a reason it can read (test %s, from %s)',
+    async (isTest, from) => {
+      for (const user of [crm, admin]) {
+        const h = setup();
+        Object.assign(h.ticket, { isTest, status: from });
+        for (const reason of [undefined, '  '])
+          await expect(
+            h.svc.updateTicketStatusScoped(user, 'test', {
+              status: 'AWAITING_CLIENT',
+              reason,
+            }),
+          ).rejects.toThrow('Say what the branch must correct');
+        expect(h.repo.update).not.toHaveBeenCalled();
+        await h.svc.updateTicketStatusScoped(user, 'test', {
+          status: 'AWAITING_CLIENT',
+          reason: ' Upload the signed form ',
+        });
+        expect(h.ticket.status).toBe('AWAITING_CLIENT');
+        expect(h.manager.save).toHaveBeenCalledWith(expect.anything(), {
+          ticketId: 'test',
+          senderUserId: user.id,
+          message: '[CORRECTION] Upload the signed form',
+        });
+      }
+    },
+  );
   it('lets an approved request be closed, and leaves other compliance tickets alone', async () => {
     const h = setup();
     Object.assign(h.ticket, { isTest: false, status: 'IN_PROGRESS' });

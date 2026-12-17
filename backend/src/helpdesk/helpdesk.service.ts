@@ -691,8 +691,20 @@ export class HelpdeskService {
       throw new ForbiddenException('Access denied');
     }
     // Only the CRM's review approves a registration request (with remarks).
-    // Closing one that was never approved declines it and needs a reason.
-    let declineReason = '';
+    // Closing one that was never approved declines it, and asking the branch
+    // for a correction says what to correct: both need a reason, kept in the
+    // ticket history the branch reads, as the review's own actions do.
+    let note = '';
+    const reason = typeof dto.reason === 'string' ? dto.reason.trim() : '';
+    if (isRegistrationRequest(t) && dto.status === 'AWAITING_CLIENT') {
+      if (!reason)
+        throw new BadRequestException(
+          user.roleCode === 'CRM'
+            ? 'Say what the branch must correct: use Request correction on the Registrations & Licences page, with remarks.'
+            : 'Say what the branch must correct. The branch sees the reason.',
+        );
+      note = '[CORRECTION] ' + reason;
+    }
     if (isRegistrationRequest(t) && t.status !== 'RESOLVED') {
       if (dto.status === 'RESOLVED')
         throw new BadRequestException(
@@ -701,8 +713,8 @@ export class HelpdeskService {
             : 'Only the CRM can approve a registration request, through the registration review. To stop it, close it with a reason.',
         );
       if (dto.status === 'CLOSED') {
-        declineReason = typeof dto.reason === 'string' ? dto.reason.trim() : '';
-        if (!declineReason)
+        note = '[DECLINED] ' + reason;
+        if (!reason)
           throw new BadRequestException(
             user.roleCode === 'CRM'
               ? 'Give a reason to close a registration request that was not approved: use Decline and close on the Registrations & Licences page. The branch sees the reason.'
@@ -725,19 +737,21 @@ export class HelpdeskService {
     }
     // ADMIN allowed unconditionally
     if (previewOnly) return t;
-    if (declineReason) {
-      const decline = async (tx: EntityManager) => {
+    if (note) {
+      const withNote = async (tx: EntityManager) => {
         await tx.save(
           HelpdeskMessageEntity,
           tx.create(HelpdeskMessageEntity, {
             ticketId: t.id,
             senderUserId: user.id,
-            message: '[DECLINED] ' + declineReason,
+            message: note,
           }),
         );
         return this.saveTicketChange(t, { status: dto.status }, tx);
       };
-      return manager ? decline(manager) : this.dataSource.transaction(decline);
+      return manager
+        ? withNote(manager)
+        : this.dataSource.transaction(withNote);
     }
     return this.saveTicketChange(t, { status: dto.status }, manager);
   }

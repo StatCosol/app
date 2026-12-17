@@ -78,15 +78,15 @@ import { HelpdeskAttachmentsComponent } from '../../../shared/helpdesk/helpdesk-
 }
         </div>
         @if (awaitsCrmApproval) {
-          <p class="text-xs text-gray-500 mt-3">This is a registration request. Only the assigned CRM can approve it, with remarks. You can close it with a reason, which the branch will see.</p>
+          <p class="text-xs text-gray-500 mt-3">This is a registration request. Only the assigned CRM can approve it, with remarks. You can ask the branch for a correction or close it, with a reason the branch will see.</p>
         }
         @if (closeReasonOpen) {
           <div class="mt-3 flex flex-col gap-2">
-            <label for="ahd-close-reason" class="text-sm font-medium text-gray-700">Reason for closing this request (shown to the branch)</label>
+            <label for="ahd-close-reason" class="text-sm font-medium text-gray-700">{{ reasonStatus === 'AWAITING_CLIENT' ? 'What the branch must correct (shown to the branch)' : 'Reason for closing this request (shown to the branch)' }}</label>
             <textarea id="ahd-close-reason" name="closeReason" [(ngModel)]="closeReason" maxlength="5000" rows="3" [disabled]="updatingStatus"
                       class="text-sm border border-gray-300 rounded-lg px-3 py-2 max-w-full"></textarea>
             <div class="flex flex-wrap gap-2">
-              <button type="button" (click)="closeWithReason()" [disabled]="!closeReason.trim() || updatingStatus" class="px-3 py-1.5 text-xs font-medium rounded-lg border border-brand-600 bg-brand-600 text-white disabled:opacity-40">Close request</button>
+              <button type="button" (click)="closeWithReason()" [disabled]="!closeReason.trim() || updatingStatus" class="px-3 py-1.5 text-xs font-medium rounded-lg border border-brand-600 bg-brand-600 text-white disabled:opacity-40">{{ reasonStatus === 'AWAITING_CLIENT' ? 'Ask for correction' : 'Close request' }}</button>
               <button type="button" (click)="closeReasonOpen = false" [disabled]="updatingStatus" class="px-3 py-1.5 text-xs font-medium rounded-lg border border-gray-300 text-gray-700">Cancel</button>
             </div>
           </div>
@@ -330,6 +330,14 @@ export class AdminHelpdeskDetailComponent implements OnInit, OnDestroy {
 
   closeReasonOpen = false;
   closeReason = '';
+  /** The move the reason box is for: closing, or asking for a correction. */
+  reasonStatus: 'CLOSED' | 'AWAITING_CLIENT' = 'CLOSED';
+
+  /** Any registration request, whatever its status. */
+  get registrationRequest(): boolean {
+    const t = this.ticket;
+    return !!t && t.category === 'COMPLIANCE' && /^REGISTRATION_(APPLY|AMEND|RENEW|CLOSE)$/.test(t.subCategory || '');
+  }
 
   /** A registration request is approved only through the CRM's review. */
   get awaitsCrmApproval(): boolean {
@@ -341,7 +349,10 @@ export class AdminHelpdeskDetailComponent implements OnInit, OnDestroy {
   changeStatus(status: string, reason?: string): void {
     if (!this.ticket || this.updatingStatus || this.assigning) return;
     if (this.awaitsCrmApproval && status === 'RESOLVED') return;
-    if (this.awaitsCrmApproval && status === 'CLOSED' && !reason) {
+    const needsReason = (this.awaitsCrmApproval && status === 'CLOSED') || (this.registrationRequest && status === 'AWAITING_CLIENT');
+    if (needsReason && !reason) {
+      this.reasonStatus = status as 'CLOSED' | 'AWAITING_CLIENT';
+      this.closeReason = '';
       this.closeReasonOpen = true;
       return;
     }
@@ -368,7 +379,7 @@ export class AdminHelpdeskDetailComponent implements OnInit, OnDestroy {
 
   closeWithReason(): void {
     const reason = this.closeReason.trim();
-    if (reason) this.changeStatus('CLOSED', reason);
+    if (reason) this.changeStatus(this.reasonStatus, reason);
   }
 
   assignTicket(): void {
