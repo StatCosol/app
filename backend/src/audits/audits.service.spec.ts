@@ -404,6 +404,20 @@ describe('AuditsService', () => {
   it('should be defined', () => {
     expect(service).toBeDefined();
   });
+  it('refuses an upload lock on a day that is not on the calendar, before saving', async () => {
+    audits.findOne.mockResolvedValue({
+      id: 'audit',
+      assignedAuditorId: 'auditor',
+      status: 'IN_PROGRESS',
+    });
+    await expect(
+      service.setUploadLock(user, 'audit', '2082-02-30', '2082-03-05'),
+    ).rejects.toThrow('lockFrom must be a real date (YYYY-MM-DD)');
+    await expect(
+      service.setUploadLock(user, 'audit', '2082-02-01', '2082-04-31'),
+    ).rejects.toThrow('lockUntil must be a real date (YYYY-MM-DD)');
+    expect(audits.save).not.toHaveBeenCalled();
+  });
   it.each(['COMPLETED', 'CLOSED'])(
     'preserves the submitted assessment when marking an audit %s',
     async (target) => {
