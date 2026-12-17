@@ -143,3 +143,22 @@ describe('CRM pop-up windows that are not shared dialogs', () => {
     await expectDialog(root, fixture, 'Branch Quotation', () => !!(fixture.componentInstance as any).quoteUploadFor);
   });
 });
+
+describe('LegitX audits published report link', () => {
+  it.each([375, 768, 1024, 1366])('stays inside its table cell at %s', async (width) => {
+    await page.viewport(width, 800);
+    const { root } = await mountPage(ClientAuditsComponent, (c: any) => {
+      c.loading = false;
+      c.audits = [{ id: 'a1', auditCode: 'AUD-2081-0001', branchName: 'Alpha Factory One', auditType: 'FACTORY', period: 'Jan 2081', auditor: 'Auditor One', status: 'CLOSED', frequency: 'MONTHLY', publishedReportAvailable: true }];
+    }, { portal: true });
+    const button = [...root.querySelectorAll('button')].find((b) => b.textContent!.includes('View published report'))!;
+    expect(button).toBeTruthy();
+    button.scrollIntoView({ block: 'center', inline: 'nearest' });
+    const cell = button.closest('td')!.getBoundingClientRect();
+    const box = button.getBoundingClientRect();
+    expect(box.right).toBeLessThanOrEqual(cell.right + 0.5);
+    expect(box.height).toBeGreaterThanOrEqual(32);
+    const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    expect(button.contains(hit)).toBe(true);
+  });
+});

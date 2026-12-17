@@ -138,7 +138,7 @@
       <ng-template uiTableCell="branchName" let-row><span class="whitespace-normal" [title]="row.branchName">{{row.branchName}}</span>@if(row.auditType === 'CONTRACTOR' && row.contractor !== 'Not recorded'){<small class="block text-gray-500">{{row.contractor}}</small>}</ng-template>
       <ng-template uiTableCell="report" let-row>
         @if (row.publishedReportAvailable) {
-          <button type="button" (click)="openReport(row)" [disabled]="!!openingReport" class="text-sm font-semibold text-brand-700 underline">{{ openingReport === row.id ? 'Opening…' : 'View published report' }}</button>
+          <button type="button" (click)="openReport(row)" [disabled]="!!openingReport" class="text-button min-h-8 text-sm font-semibold text-brand-700 underline whitespace-normal text-left">{{ openingReport === row.id ? 'Opening…' : 'View published report' }}</button>
         } @else { <span class="text-sm text-gray-500">Not published</span> }
       </ng-template>
       <ng-template uiTableCell="frequency" let-value="value">
