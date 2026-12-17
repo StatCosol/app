@@ -34,6 +34,7 @@ import { AuditContextComponent } from './audit-context.component';
 import { auditContext } from './audit-context';
 import { ProtectedFileService } from '../../shared/files/services/protected-file.service';
 import { ConfirmDialogService } from '../../shared/ui/confirm-dialog/confirm-dialog.service';
+import { describeApiError } from '../../shared/utils/api-error.util';
 
 /** One uploader of documents for this audit: the branch, or one contractor at one branch. */
 interface DocumentScope {
@@ -124,6 +125,9 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
   assignedAudits: any[] = [];
 
   evidenceRows: AuditorDocRow[] = [];
+  /** Open or resubmitted re-upload requests for supporting evidence, by document id. */
+  evidenceReturns: Record<string, { status: string; targetRole: string }> = {};
+  returningEvidenceId: number | null = null;
   /** Documents whose AI check panel is open (loaded on demand). */
   aiOpen: Record<string, boolean> = {};
   evidenceSearch = '';
@@ -1431,6 +1435,67 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
       });
   }
 
+  evidenceReturn(row: AuditorDocRow): { status: string; targetRole: string } | null {
+    return this.evidenceReturns[String(row.id)] || null;
+  }
+
+  evidenceReturnLabel(row: AuditorDocRow): string {
+    const r = this.evidenceReturn(row);
+    if (!r) return '';
+    const who = r.targetRole === 'BRANCH' ? 'branch' : r.targetRole === 'CLIENT' ? 'client' : 'contractor';
+    return r.status === 'SUBMITTED' ? `Corrected file sent by the ${who}` : `Returned to the ${who} for re-upload`;
+  }
+
+  /** Return a supporting file to whoever owns it (contractor, branch or client) for a corrected upload. */
+  async returnEvidence(row: AuditorDocRow): Promise<void> {
+    const taskId = row.task?.id;
+    if (!taskId || !this.canReviewDocuments || this.returningEvidenceId || this.evidenceReturn(row)) return;
+    const owner = row.task?.assignedToUserId ? 'the contractor' : row.task?.branchId ? 'the branch' : 'the client';
+    const res = await this.dialog.prompt('Return for re-upload', `Tell ${owner} what to correct in ${row.fileName}.`, {
+      placeholder: 'What needs to be corrected (at least 5 characters)',
+      confirmText: 'Return',
+    });
+    if (!res.confirmed) return;
+    const remarks = (res.value || '').trim();
+    if (remarks.length < 5) {
+      this.toast.warning('Add at least 5 characters saying what to correct.');
+      return;
+    }
+    this.returningEvidenceId = row.id;
+    this.cdr.markForCheck();
+    this.auditApi
+      .createReuploadRequests(taskId, [{ docId: row.id, remarks }])
+      .pipe(
+        takeUntil(this.destroy$),
+        finalize(() => {
+          this.returningEvidenceId = null;
+          this.cdr.markForCheck();
+        }),
+      )
+      .subscribe({
+        next: () => {
+          this.toast.success(`Returned to ${owner} for re-upload.`);
+          this.loadEvidenceReturns();
+        },
+        error: (err) => this.toast.error(describeApiError(err, 'Could not return the file. Please try again.')),
+      });
+  }
+
+  private loadEvidenceReturns(): void {
+    if (!this.audit?.clientId) return;
+    this.auditApi
+      .listReuploadRequests({ status: 'ACTIVE', clientId: String(this.audit.clientId) })
+      .pipe(takeUntil(this.scopeChanged$), takeUntil(this.destroy$), catchError(() => of({ data: [] })))
+      .subscribe((res) => {
+        const map: Record<string, { status: string; targetRole: string }> = {};
+        for (const r of res?.data || []) {
+          if (r.documentType === 'COMPLIANCE_EVIDENCE') map[String(r.documentId)] = { status: r.status, targetRole: r.targetRole };
+        }
+        this.evidenceReturns = map;
+        this.cdr.markForCheck();
+      });
+  }
+
   evidenceStatus(row: AuditorDocRow): string {
     return this.statusKey(row?.task?.status || 'PENDING_REVIEW');
   }
@@ -2082,6 +2147,7 @@ export class AuditorAuditWorkspaceComponent implements OnInit, OnDestroy {
   private loadEvidence(): void {
     if (!this.audit) return;
     this.loadingEvidence = true;
+    this.loadEvidenceReturns();
     const filters: {
       clientId: string;
       month?: string;
