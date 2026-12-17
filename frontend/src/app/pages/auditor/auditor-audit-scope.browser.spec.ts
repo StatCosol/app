@@ -116,6 +116,21 @@ it('restores the client, branch, contractor, period and test scope after returni
   expect(t.fixture.nativeElement.querySelectorAll('[data-testid="assigned-branch"]')).toHaveLength(2);
 });
 
+it('keeps assignment choices stable while searching and refreshes contractors on branch change',async()=>{
+  const t=await setup({clientId:'c1',branchId:'b1'});
+  t.requests[0].next(assignedFixtures);t.requests[0].complete();await t.render();
+  const root=t.fixture.nativeElement as HTMLElement;
+  const select=(label:string)=>root.querySelector('ui-form-select[label="'+label+'"] select') as HTMLSelectElement;
+  const labels=['Branch','Contractor','Audit period'];
+  const options=labels.map(label=>select(label).options[1]);
+  expect(options.every(Boolean)).toBe(true);
+  t.vm.filters.search='UNH';t.vm.onSearchChange();await t.render();
+  labels.forEach((label,i)=>expect(select(label).options[1]).toBe(options[i]));
+  t.vm.selectBranch('b2');await t.render();
+  expect(select('Contractor').options.length).toBe(1);
+  expect(select('Contractor').textContent).not.toContain('UNH');
+});
+
 it('does not broaden an assignment whose branch is unavailable and retains filters on retry',async()=>{
   const t=await setup({clientId:'c1',branchId:'not-assigned'});t.requests[0].next(assignedFixtures);t.requests[0].complete();await t.render();
   expect(t.vm.filteredAudits).toEqual([]);t.vm.load();t.requests[1].error(new Error('network'));await t.render();
