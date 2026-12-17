@@ -17,7 +17,9 @@ async function main() {
       CREATE TEMP TABLE users (id uuid, name text);
       CREATE TEMP TABLE client_assignments_current (client_id uuid, assignment_type text, assigned_to_user_id uuid);
       CREATE TEMP TABLE compliance_tasks (id uuid DEFAULT gen_random_uuid(), client_id uuid, branch_id uuid, due_date date, status text, approved_at timestamptz, updated_at timestamptz DEFAULT now());
-      CREATE TEMP TABLE audits (id uuid, client_id uuid, branch_id uuid, audit_code text, status text, notes text, submitted_at timestamptz, updated_at timestamptz DEFAULT now());
+      CREATE TEMP TABLE audits (id uuid, client_id uuid, branch_id uuid, audit_code text, status text, notes text, submitted_at timestamptz, updated_at timestamptz DEFAULT now(), preliminary_published_at timestamptz);
+      CREATE TEMP TABLE audit_reports (id uuid DEFAULT gen_random_uuid(), audit_id uuid, status text, held_at timestamptz, report_type text DEFAULT 'CLIENT', version_no int DEFAULT 1, created_at timestamptz DEFAULT now(), published_date date, selected_observation_ids jsonb);
+      CREATE TEMP TABLE audit_report_publications (report_id uuid, archived_at timestamptz DEFAULT now());
       CREATE TEMP TABLE audit_observations (id uuid DEFAULT gen_random_uuid(), audit_id uuid, observation text, risk text, status text, created_at timestamptz);
       CREATE TEMP TABLE branch_registrations (id uuid DEFAULT gen_random_uuid(), client_id uuid, branch_id uuid, type text, registration_number text, remarks text, expiry_date date);
       CREATE TEMP TABLE compliance_returns (id uuid DEFAULT gen_random_uuid(), client_id uuid, period_year int, period_month int, status text, due_date date, filed_date date, is_deleted boolean DEFAULT false);
@@ -35,6 +37,7 @@ async function main() {
     const audA = '00000000-0000-4000-8000-0000000000d1';
     const audTest = '00000000-0000-4000-8000-0000000000d2';
     const audB = '00000000-0000-4000-8000-0000000000d3';
+    const audDraft = '00000000-0000-4000-8000-0000000000d4';
 
     await db.query(`INSERT INTO clients (id, client_name, assigned_crm_id) VALUES ($1,'Alpha Ltd',$3),($2,'Beta Ltd',NULL)`, [A, B, crm1]);
     await db.query(`INSERT INTO clients (id, client_name, is_active) VALUES (gen_random_uuid(),'Inactive Co',false)`);
@@ -60,6 +63,10 @@ async function main() {
       ($1,$4,$5,'AX-1','COMPLETED',NULL,'2026-11-18T12:00:00+05:30'),
       ($2,$4,$5,'AX-T','COMPLETED','TEST ONLY fixture','2026-11-18T12:00:00+05:30'),
       ($3,$6,$7,'AX-B','COMPLETED',NULL,'2026-11-19T12:00:00+05:30')`, [audA, audTest, audB, A, a1, B, b1]);
+    // Clients see observations only once the findings are published (preliminary publication or issued report).
+    await db.query(`UPDATE audits SET preliminary_published_at = '2026-11-18T13:00:00+05:30'`);
+    // An audit still in progress whose findings the auditor has not published.
+    await db.query(`INSERT INTO audits (id, client_id, branch_id, audit_code, status) VALUES ($1,$2,$3,'AX-D','IN_PROGRESS')`, [audDraft, A, a1]);
     await db.query(`INSERT INTO audit_observations (audit_id, observation, risk, status, created_at) VALUES
       ($1,'Wage register not maintained','CRITICAL','OPEN','2026-11-18'),
       ($1,'Display board missing','HIGH','OPEN','2026-11-18'),
@@ -67,7 +74,8 @@ async function main() {
       ($1,'TEST ONLY synthetic','HIGH','OPEN','2026-11-18'),
       ($1,'Raised after period','HIGH','OPEN','2026-12-05'),
       ($2,'From a test audit','CRITICAL','OPEN','2026-11-18'),
-      ($3,'Beta secret finding','CRITICAL','OPEN','2026-11-19')`, [audA, audTest, audB]);
+      ($3,'Beta secret finding','CRITICAL','OPEN','2026-11-19'),
+      ($4,'Unpublished draft finding','CRITICAL','OPEN','2026-11-20')`, [audA, audTest, audB, audDraft]);
 
     await db.query(`INSERT INTO branch_registrations (client_id, branch_id, type, registration_number, expiry_date) VALUES
       ($1,$2,'Factory Licence','F-1','2026-12-20'),
@@ -126,6 +134,12 @@ async function main() {
     const dump = JSON.stringify(fa);
     assert.ok(!dump.includes('Beta'), 'client A facts must not mention client B data');
     assert.ok(!dump.includes(B) && !dump.includes(b1));
+    // An observation whose findings are not published is in no count or finding.
+    assert.ok(!dump.includes('Unpublished draft finding'));
+    await db.query(`UPDATE audits SET preliminary_published_at = '2026-11-21T10:00:00+05:30' WHERE id = $1`, [audDraft]);
+    const published = await computeClientFacts(q, { id: A, name: 'Alpha Ltd' }, '2026-11');
+    assert.deepEqual(published.openCorrections, { total: 3, critical: 2, high: 1 });
+    await db.query(`UPDATE audits SET preliminary_published_at = NULL WHERE id = $1`, [audDraft]);
 
     /* ---- client B ---- */
     const fb = await computeClientFacts(q, { id: B, name: 'Beta Ltd' }, '2026-11');
