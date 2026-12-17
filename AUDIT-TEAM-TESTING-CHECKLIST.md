@@ -8,14 +8,14 @@ The fixes named below count as tested on their own branch; they reach users only
 
 | Module | Verified | Partly | Not tested | Complete |
 |---|---|---|---|---|
-| AuditXpert (Auditor) | 6 | 9 | 1 | 66% |
+| AuditXpert (Auditor) | 8 | 7 | 1 | 72% |
 | CRM | 7 | 2 | 1 | 80% |
 | BranchDesk | 6 | 2 | 2 | 70% |
 | LegitX | 4 | 3 | 1 | 69% |
 | ConTrack (audit documents and corrections only) | 4 | 1 | 0 | 90% |
 | CCO (audit samples) | 8 | 1 | 0 | 94% |
 | Screens (all modules) | 1 | 3 | 0 | 63% |
-| **All** | | | | **75%** |
+| **All** | | | | **77%** |
 
 ## AuditXpert (Auditor)
 
@@ -23,12 +23,12 @@ The fixes named below count as tested on their own branch; they reach users only
 |---|---|---|
 | Schedule an audit; duplicates refused; reassignment | Verified | Live, 3 simultaneous requests and overlapping reassignments. #1060 |
 | Several branches and contractors on one schedule | Verified | Live: client-wide and one by one, requests at the same moment, a contractor added later, audit numbers past 999, and who can open each audit |
-| Factory Part A/B, fire and safety, FSSAI and other categories | Partly | Scope and completion run for sample categories only |
-| Checklist preparation, mapping, versioning | Partly | CI fieldwork script; no version-upgrade run |
+| Factory Part A/B, fire and safety, FSSAI and other categories | Verified | Local PostgreSQL with all 21 factory categories in physical and online modes. See the factory checks below. |
+| Checklist preparation, mapping, versioning | Partly | Scope changes and stale catalogue and answer edits tested locally. Migration of saved answers to a newer catalogue remains untested. |
 | Online contractor document mapping | Partly | Rejection and correction routing run live |
 | Evidence upload and site inspection | Partly | Upload and review live; offline queue not tested |
 | AI verification and remarks | Not tested | No external AI calls are made in testing; states still to test with a stub |
-| Scores | Partly | Kept through correction and revision; weighted score not recomputed independently |
+| Scores | Verified | Independently recomputed both weighted factory scores and checked persisted totals after simulated corrections. Prior checks covered revision. |
 | Finding, correction, resubmission, verification | Verified | Live for branch findings, documents and workspace points. #1054, #1064 |
 | Approval reversal with history | Partly | CI database script only; reported missing observation not reproduced |
 | Submit, reopen, submit again | Verified | Live, including audits that were stuck. #1056 |
@@ -37,6 +37,14 @@ The fixes named below count as tested on their own branch; they reach users only
 | Dashboard next step, uploads, overdue | Partly | Live for new uploads and next step. #1058 |
 | Alerts open the exact audit | Partly | My Work links followed; search results open general lists |
 | Auditor isolation | Verified | Other auditor refused, live |
+
+### Factory checks · 17 December 2026
+
+- Local synthetic data only. Both the auditor and auditee loaded the same 1,537 points across 18 supplied categories and three internal drafts. Fire Force, Arms Act and Dangerous Machine stayed marked as internal drafts.
+- Each mode saved all points, raised one finding per category and produced a matching report appendix. Physical inspection used site evidence. Online review used a sample approved upload and a missing requirement in each category, with other points marked inapplicable for this fixture.
+- The physical score was 3,338 / 3,396 (98.29%). The online score was 56 / 114 (49.12%). These different fixtures test the scoring rules. They do not measure any actual business.
+- Simulating acceptance of the findings allowed final submission and preserved both scores and appendices. This test stops before CRM approval and publication.
+- The Auditor assignment filters now retain branch, contractor and period choices while searching, and refresh contractor choices on branch change. Verified in local Chromium.
 
 ## CRM
 
