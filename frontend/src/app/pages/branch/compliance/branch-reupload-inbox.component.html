@@ -154,11 +154,10 @@
         <!-- Download latest -->
         @if (latestFileUrl(r)) {
 <div class="mt-2">
-          <a
-            [href]="latestFileUrl(r)"
-            target="_blank"
+          <button type="button"
+            (click)="openLatest(r)"
             class="compact-action inline-flex items-center text-xs text-brand-600 hover:text-brand-800 font-medium"
-           title="Download latest" aria-label="Download latest" data-action-label="Download latest" data-action-icon="download"><ui-icon name="download" [size]="20" /></a>
+           title="Download latest" aria-label="Download latest" data-action-label="Download latest" data-action-icon="download"><ui-icon name="download" [size]="20" /></button>
         </div>
 }
 

@@ -61,4 +61,12 @@ export class AuditorAuditService {
   listReuploadRequests(filters: any = {}): Observable<{ data: ReuploadRequest[] }> {
     return this.http.get<{ data: ReuploadRequest[] }>(`${API}/auditor/compliance/reupload-requests`, { params: filters });
   }
+
+  approveReuploadRequest(id: string, remarks?: string): Observable<any> {
+    return this.http.post(`${API}/auditor/compliance/reupload-requests/${id}/approve`, { remarks });
+  }
+
+  rejectReuploadRequest(id: string, remarks: string): Observable<any> {
+    return this.http.post(`${API}/auditor/compliance/reupload-requests/${id}/reject`, { remarks });
+  }
 }

@@ -14,6 +14,8 @@ import {
   ActionButtonComponent,
 } from '../../../shared/ui';
 import { ClientReuploadInboxComponent } from './client-reupload-inbox.component';
+import { ProtectedFileService } from '../../../shared/files/services/protected-file.service';
+import { ToastService } from '../../../shared/toast/toast.service';
 
 @Component({
   standalone: true,
@@ -34,6 +36,8 @@ import { ClientReuploadInboxComponent } from './client-reupload-inbox.component'
 })
 export class ClientMcdComponent implements OnDestroy {
   private auth = inject(AuthService);
+  private files = inject(ProtectedFileService);
+  private toast = inject(ToastService);
   get canWrite(): boolean {
     return this.auth.getUser()?.userType === 'BRANCH';
   }
@@ -86,6 +90,17 @@ export class ClientMcdComponent implements OnDestroy {
     if (month >= 1 && month <= 12) this.filters.month = month;
     if (year >= 2000) this.filters.year = year;
     this.loadBranches();
+  }
+
+  /** Evidence files need the sign-in, so they are fetched rather than linked. */
+  openEvidence(ev: any): void {
+    if (!ev?.filePath) return;
+    this.files
+      .open(ev.filePath, ev.fileName || null)
+      .pipe(takeUntil(this.destroy$))
+      .subscribe({
+        error: () => this.toast.error('Could not open the file. Please try again.'),
+      });
   }
 
   ngOnDestroy() {
