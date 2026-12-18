@@ -52,9 +52,10 @@
     padding: 10px 12px !important;
     border: 1px solid #e5e7eb !important;
     border-radius: 10px;
-    background: #fff;
     box-shadow: 0 1px 2px rgb(15 23 42 / 0.04);
   }
+  /* White by default, at zero weight: a row class (selected, SLA risk) keeps its colour. */
+  :where(table.phone-cards) > tbody > tr { background: #fff; }
   table.phone-cards.phone-cards > tbody > tr:last-child { margin-bottom: 0; }
   table.phone-cards.phone-cards > tbody > tr > td {
     display: block !important;

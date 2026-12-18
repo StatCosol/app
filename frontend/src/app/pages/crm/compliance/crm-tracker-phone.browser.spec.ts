@@ -49,7 +49,7 @@ async function tracker(width: number, height: number, box: number, tab: 'DOCS' |
     activeTab: tab,
     docs: [contractorDoc(1), contractorDoc(2)],
     complianceDocs: [monthlyDoc(1), monthlyDoc(2)],
-    mcdRows: [mcdRow(1), mcdRow(2)],
+    mcdRows: [mcdRow(1), mcdRow(2), { ...mcdRow(3), pct: 20 }],
   });
   const el: HTMLElement = fixture.nativeElement;
   el.style.display = 'block';
@@ -106,6 +106,20 @@ describe('CRM compliance tracker lists on a phone', () => {
   it('shows the monthly MCD tracker as cards with View Items and Finalize on screen', async () => {
     const t = await tracker(375, 812, 343, 'MCD');
     phoneCards(t.table('Reviewed'), ['View Items', 'Finalize']);
+  });
+
+  it('keeps the SLA risk colour of an MCD row on its card', async () => {
+    const t = await tracker(375, 812, 343, 'MCD');
+    const rows = [...t.table('Reviewed').querySelectorAll<HTMLElement>(':scope > tbody > tr')];
+    const risky = rows.find((r) => r.classList.contains('bg-red-50'))!;
+    const probe = document.createElement('div');
+    probe.className = 'bg-red-50';
+    document.body.appendChild(probe);
+    const red = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    expect(red).not.toBe('rgb(255, 255, 255)');
+    expect(getComputedStyle(risky).display).toBe('flex');
+    expect(getComputedStyle(risky).backgroundColor).toBe(red);
   });
 
   it.each([[768, 1024, 662], [1366, 900, 1004]])('keeps the three tables at %ipx', async (width, height, box) => {
