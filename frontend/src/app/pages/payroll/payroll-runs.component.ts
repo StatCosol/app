@@ -198,6 +198,7 @@ export class PayrollRunsComponent implements OnInit, OnDestroy {
     employeeId: string | null;
     attendanceSheetOt: number;
     branchClientOt: number;
+    approvedAttendanceOt?: number | null;
     essOt: number;
     sheetAvailable?: boolean;
     branchAvailable?: boolean;

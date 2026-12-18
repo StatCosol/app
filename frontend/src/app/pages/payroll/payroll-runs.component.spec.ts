@@ -464,7 +464,7 @@ function processedFixture() {
     component.loadOtValidation();
     controller.expectOne('/api/v1/payroll/runs/test-run/ot-validation').flush({ rows: [{
       empCode: 'TEST-OT', employeeName: 'Test', employeeId: 'test-employee',
-      attendanceSheetOt: 2, branchClientOt: 0, essOt: 1, maxDiff: 1, status: 'MISMATCH',
+      attendanceSheetOt: 2, approvedAttendanceOt: 1.75, branchClientOt: 0, essOt: 1, maxDiff: 1, status: 'MISMATCH',
       sheetAvailable: true, branchAvailable: false, essAvailable: true,
     }] });
     expect(component.otValidationRows[0].resolveSource).toBe('ESS');
@@ -476,6 +476,8 @@ function processedFixture() {
     expect(source.querySelector<HTMLOptionElement>('option[value="BRANCH"]')!.disabled).toBe(true);
     expect(source.querySelector<HTMLOptionElement>('option[value="ESS"]')!.disabled).toBe(false);
     expect(source.closest('tr')!.textContent).toContain('Unavailable');
+    expect(tableRow.textContent).toContain('1.75');
+    expect(source.textContent).not.toContain('1.75');
   });
 
 });

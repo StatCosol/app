@@ -1312,6 +1312,7 @@ export class PayrollProcessingService {
       attendanceSheetOt: number;
       branchClientOt: number;
       essOt: number;
+      approvedAttendanceOt: number | null;
       sheetAvailable: boolean;
       branchAvailable: boolean;
       essAvailable: boolean;
@@ -1336,6 +1337,11 @@ export class PayrollProcessingService {
       ? await this.attendanceRepo
           .createQueryBuilder('a')
           .where('a.employee_id IN (:...empIds)', { empIds: employeeIds })
+          .andWhere('a.client_id = :clientId', { clientId: run.clientId })
+          .andWhere(
+            '(CAST(:branchId AS uuid) IS NULL OR a.branch_id = :branchId)',
+            { branchId: run.branchId ?? null },
+          )
           .andWhere('a.date BETWEEN :start AND :end', {
             start: monthStart,
             end: monthEnd,
@@ -1373,7 +1379,19 @@ export class PayrollProcessingService {
 
     const branchByEmp = new Map<string, number>();
     const essByEmp = new Map<string, number>();
+    // Payroll imports approved stored OT. The independent daily comparison
+    // is a review control, not the hours recorded by the time office.
+    const approvedByEmp = new Map<string, number>();
     for (const r of records) {
+      if (r.approvalStatus === 'APPROVED' && r.overtimeHours != null) {
+        const hours = Number(r.overtimeHours);
+        if (Number.isFinite(hours)) {
+          approvedByEmp.set(
+            r.employeeId,
+            (approvedByEmp.get(r.employeeId) ?? 0) + hours,
+          );
+        }
+      }
       const ot = dailyOt(r);
       // A recorded zero is evidence; a source with no records is unavailable.
       const map = r.selfMarked ? essByEmp : branchByEmp;
@@ -1446,6 +1464,10 @@ export class PayrollProcessingService {
           attendanceSheetOt,
           branchClientOt,
           essOt,
+          approvedAttendanceOt:
+            emp.employeeId && approvedByEmp.has(emp.employeeId)
+              ? round(approvedByEmp.get(emp.employeeId)!)
+              : null,
           sheetAvailable,
           branchAvailable,
           essAvailable,
