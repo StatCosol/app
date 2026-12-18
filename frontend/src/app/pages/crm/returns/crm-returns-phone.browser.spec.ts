@@ -79,6 +79,15 @@ describe('CRM returns and filings on a phone', () => {
     expect(r.component.selected?.id).toBe('filing-3');
   });
 
+  it.each([[375, 812, 325, true], [768, 1024, 702, false], [1366, 900, 591, false]])('a card tap brings the filing detail into view on a phone only (%ipx)', async (width, height, box, reveals) => {
+    const r = await returnsList(width, height, box);
+    const scrolled: Element[] = [];
+    vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) { scrolled.push(this); });
+    (r.rows[1].cells[2] as HTMLElement).click();
+    expect(r.component.selected?.id).toBe('filing-2');
+    expect(scrolled.some((e) => e.matches('aside.detail-panel'))).toBe(reveals);
+  });
+
   it.each([[375, 812, 325, true], [1366, 900, 591, false]])('names the bulk icon buttons on a phone only (%ipx)', async (width, height, box, named) => {
     const r = await returnsList(width, height, box);
     (r.rows[0].querySelector('label.row-check') as HTMLElement).click();

@@ -395,7 +395,7 @@
 <tr
              
               [class.active]="selected?.id === row.id"
-              (click)="selectFiling(row)">
+              (click)="onFilingRowClick(row)">
               <td class="row-select-cell" (click)="$event.stopPropagation()">
                 <label class="row-check">
                   <input

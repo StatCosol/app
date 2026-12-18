@@ -495,6 +495,16 @@ export class CrmReturnsFilingsComponent implements OnInit, OnDestroy {
   openFilingDetail(row: ReturnFiling, event: Event): void {
     event.stopPropagation();
     this.selectFiling(row);
+    this.revealDetail();
+  }
+
+  /** A row tap. On a phone the card opens its filing like View details; wider screens keep the panel where it is. */
+  onFilingRowClick(row: ReturnFiling): void {
+    this.selectFiling(row);
+    if (window.matchMedia?.('(max-width: 639.98px)').matches) this.revealDetail();
+  }
+
+  private revealDetail(): void {
     this.cdr.detectChanges();
     this.detailPanel?.nativeElement.scrollIntoView({ block: 'start' });
   }
