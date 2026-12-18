@@ -1,10 +1,17 @@
+import { ThrottlerStorageService } from '@nestjs/throttler';
 import express from 'express';
 import request from 'supertest';
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { uploadsAuthorization } from './uploads-authorization';
 
 describe('static upload authorization', () => {
-  function appFor(roleCode = 'CLIENT', denied = true) {
+  let storage: ThrottlerStorageService;
+  beforeEach(() => {
+    storage = new ThrottlerStorageService();
+  });
+  afterEach(() => storage.onApplicationShutdown());
+
+  function appFor(roleCode = 'CLIENT', denied = true, limit = 120) {
     const files = {
       assertCanDownload: jest.fn(async () => {
         if (denied) throw new ForbiddenException();
@@ -25,10 +32,13 @@ describe('static upload authorization', () => {
     const app = express();
     app.use(
       '/uploads',
-      uploadsAuthorization(jwt as any, strategy as any, files as any),
+      uploadsAuthorization(jwt as any, strategy as any, files as any, storage, {
+        limit,
+        ttl: 60000,
+      }),
     );
     app.use('/uploads', (_req, res) => res.send('file bytes'));
-    return { app, files, strategy };
+    return { app, files, strategy, jwt };
   }
 
   it.each([
@@ -57,6 +67,43 @@ describe('static upload authorization', () => {
       .get('/uploads/' + p)
       .set('Authorization', 'Bearer test')
       .expect(404);
+  });
+  it('shares the limit across paths and token renewal, but not between users', async () => {
+    const { app, jwt, strategy, files } = appFor('CLIENT', false, 1);
+    await request(app)
+      .get('/uploads/forms/a.pdf')
+      .set('Authorization', 'Bearer first')
+      .expect(200);
+    await request(app)
+      .get('/uploads/notices/b.pdf')
+      .set('Authorization', 'Bearer renewed')
+      .expect('Retry-After', /^[1-9][0-9]*$/)
+      .expect(429);
+    expect(strategy.validate).toHaveBeenCalledTimes(1);
+    expect(files.assertCanDownload).toHaveBeenCalledTimes(1);
+    jwt.verify.mockReturnValueOnce({ sub: 'other', type: 'access' });
+    await request(app)
+      .get('/uploads/forms/b.pdf')
+      .set('Authorization', 'Bearer other')
+      .expect(200);
+    await request(app).get('/uploads/logos/logo.png').expect(200);
+  });
+  it('rejects non-access tokens before counting and fails closed on storage errors', async () => {
+    const { app, jwt, strategy, files } = appFor('CLIENT', false);
+    const counter = jest.spyOn(storage, 'increment');
+    jwt.verify.mockReturnValueOnce({ sub: 'other', type: 'refresh' });
+    await request(app)
+      .get('/uploads/forms/a.pdf')
+      .set('Authorization', 'Bearer wrong')
+      .expect(401);
+    expect(counter).not.toHaveBeenCalled();
+    counter.mockRejectedValueOnce(new Error('unavailable'));
+    await request(app)
+      .get('/uploads/forms/a.pdf')
+      .set('Authorization', 'Bearer valid')
+      .expect(503);
+    expect(files.assertCanDownload).not.toHaveBeenCalled();
+    expect(strategy.validate).not.toHaveBeenCalled();
   });
   it('allows an authorized document and rejects an unregistered document', async () => {
     const { app, files } = appFor('CLIENT', false);

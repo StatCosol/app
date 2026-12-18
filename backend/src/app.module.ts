@@ -29,6 +29,7 @@ import { envValidationSchema } from './config/env.validation';
 import { HealthModule } from './health/health.module';
 import { LawTrackerModule } from './law-tracker/law-tracker.module';
 import { APP_GUARD } from '@nestjs/core';
+import { requestLimits } from './common/guards/request-limits';
 import { RequestThrottlerGuard } from './common/guards/request-throttler.guard';
 import { JwtAuthGuard } from './auth/jwt-auth.guard';
 import { RolesGuard } from './auth/roles.guard';
@@ -82,12 +83,6 @@ import { AccessModule } from './access/access.module';
 import { ListQueriesModule } from './list-queries/list-queries.module';
 import { ServiceEntitlementsModule } from './service-entitlements/service-entitlements.module';
 import { ServiceEntitlementsGuard } from './service-entitlements/service-entitlements.guard';
-
-/** An env override only counts if it parses to a positive number. */
-function positiveIntEnv(raw: string | undefined, fallback: number): number {
-  const n = Number(raw);
-  return Number.isFinite(n) && n > 0 ? Math.floor(n) : fallback;
-}
 
 @Module({
   imports: [
@@ -171,12 +166,7 @@ function positiveIntEnv(raw: string | undefined, fallback: number): number {
     // Per signed-in user (see RequestThrottlerGuard), not per source address.
     // THROTTLE_LIMIT exists so the ceiling can be raised without a code
     // change if a legitimate heavy user starts seeing 429s.
-    ThrottlerModule.forRoot([
-      {
-        ttl: positiveIntEnv(process.env.THROTTLE_TTL_MS, 60000),
-        limit: positiveIntEnv(process.env.THROTTLE_LIMIT, 120),
-      },
-    ]),
+    ThrottlerModule.forRoot([requestLimits()]),
     ScheduleModule.forRoot(),
     ClientsModule,
     BranchesModule,
