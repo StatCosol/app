@@ -143,6 +143,25 @@ describe('CRM compliance tracker lists on a phone', () => {
     }
   });
 
+  it('fits the reject remarks and buttons on a branch item card at 375px', async () => {
+    const items = [{ id: 'item-0', complianceName: 'Register of wages (Form XVII)', itemLabel: 'Wage register for March', unitType: 'FACTORY', status: 'SUBMITTED' }];
+    const t = await tracker(375, 812, 343, 'MCD', { expandedMcdBranchId: 'branch-1', mcdItems: items, rejectingItemId: 'item-0' });
+    const nested = t.el.querySelector<HTMLTableElement>('td table.phone-cards')!;
+    const box = nested.closest<HTMLElement>('.table-wrap')!;
+    expect(box.scrollWidth).toBeLessThanOrEqual(box.clientWidth + 1);
+    const edge = box.getBoundingClientRect();
+    const remarks = nested.querySelector<HTMLInputElement>('input[placeholder="Remarks (required)"]')!;
+    const buttons = [...nested.querySelectorAll<HTMLButtonElement>('button')].filter((b) => /Confirm Reject|Cancel/.test(b.textContent!));
+    expect(buttons).toHaveLength(2);
+    for (const el of [remarks, ...buttons]) {
+      el.scrollIntoView({ block: 'center' });
+      const r = el.getBoundingClientRect();
+      expect(r.left).toBeGreaterThanOrEqual(edge.left - 1);
+      expect(r.right).toBeLessThanOrEqual(edge.right + 1);
+      expect(el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))).toBe(true);
+    }
+  });
+
   it.each([[768, 1024, 662], [1366, 900, 1004]])('keeps the three tables at %ipx', async (width, height, box) => {
     const docs = await tracker(width, height, box, 'DOCS');
     keepsTable(docs.table('Contractor'));

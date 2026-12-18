@@ -378,7 +378,7 @@
                     [checked]="filteredFilings.length > 0 && selectedTaskIds.length === filteredFilings.length"
                     (change)="toggleAllCurrent($any($event.target).checked)"
                   />
-                  <span class="phone-cards__only select-all-label">Select all shown</span>
+                  <span class="phone-cards__only select-all-label" aria-hidden="true">Select all shown</span>
                 </label>
               </th>
               <th role="columnheader">Return</th>

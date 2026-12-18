@@ -83,6 +83,8 @@ describe('CRM returns and filings on a phone', () => {
     expect(r.component.selectedTaskIds).toEqual([]);
     const words = [...head.querySelectorAll<HTMLElement>('span')].find((e) => e.textContent!.trim() === 'Select all shown')!;
     expect(words.closest('label')).not.toBeNull();
+    // Read once: the box already has the name Select all filings shown.
+    expect(words.getAttribute('aria-hidden')).toBe('true');
     words.scrollIntoView({ block: 'center' });
     const w = words.getBoundingClientRect();
     expect(words.contains(document.elementFromPoint(w.x + w.width / 2, w.y + w.height / 2))).toBe(true);

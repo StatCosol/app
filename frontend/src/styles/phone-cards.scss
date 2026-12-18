@@ -100,8 +100,8 @@
     word-break: normal;
   }
   /* A card inside a card (an expanded row) has less room: a narrower name column. */
-  td table.phone-cards.phone-cards > tbody > tr > td[data-label] { padding-left: 5.5rem !important; }
-  td table.phone-cards.phone-cards > tbody > tr > td[data-label]::before { width: 5rem; }
+  td table.phone-cards.phone-cards > tbody > tr > td[data-label]:not(.phone-cards__actions) { padding-left: 5.5rem !important; }
+  td table.phone-cards.phone-cards > tbody > tr > td[data-label]:not(.phone-cards__actions)::before { width: 5rem; }
 
   table.phone-cards.phone-cards > tbody > tr > td.phone-cards__title {
     order: -2;
