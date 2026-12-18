@@ -181,7 +181,7 @@
         Document Work Queue
         <span class="text-sm font-normal text-gray-500 ml-2">({{ filteredDocs.length }} records{{ docs.length >= 200 ? ', latest 200 loaded' : '' }})</span>
       </h3>
-      <div class="overflow-x-auto max-h-[600px] overflow-y-auto">
+      <div class="overflow-x-auto max-h-[600px] overflow-y-auto phone-cards-fit-760">
         <table role="table" class="min-w-full divide-y divide-gray-200 phone-cards">
           <thead role="rowgroup" class="bg-gray-50">
             <tr role="row">
@@ -366,7 +366,7 @@
         </span></button>
       </div>
 }
-      <div class="overflow-x-auto max-h-[600px] overflow-y-auto">
+      <div class="overflow-x-auto max-h-[600px] overflow-y-auto phone-cards-fit-760">
         <table role="table" class="min-w-full divide-y divide-gray-200 phone-cards">
           <thead role="rowgroup" class="bg-gray-50">
             <tr role="row">
@@ -555,7 +555,7 @@
     <!-- MCD Grid -->
     @if (!mcdLoading) {
 <p class="mb-2 text-sm text-gray-600" role="status">{{ mcdTotal('submitted') }} submitted for review, {{ mcdTotal('rejected') }} rejected and waiting for re-upload ({{ mcdMonthKey }}).</p>
-<div class="overflow-auto border rounded">
+<div class="overflow-auto border rounded phone-cards-fit-1000">
       <table role="table" class="min-w-full text-sm phone-cards">
         <thead role="rowgroup" class="bg-gray-50">
           <tr role="row">
@@ -589,7 +589,7 @@
                 <span class="px-2 py-1 text-xs rounded" [ngClass]="pctClass(getPct(row, 'pct', 'pct'))">
                   {{ clampPct(getPct(row, 'pct', 'pct')) }}%
                 </span>
-                <div class="w-28 h-2 bg-gray-200 rounded overflow-hidden">
+                <div class="mcd-coverage-bar w-28 h-2 bg-gray-200 rounded overflow-hidden">
                   <div class="h-2" [ngClass]="barClass(getPct(row, 'pct', 'pct'))" [style.width.%]="clampPct(getPct(row, 'pct', 'pct'))"></div>
                 </div>
               </div>
