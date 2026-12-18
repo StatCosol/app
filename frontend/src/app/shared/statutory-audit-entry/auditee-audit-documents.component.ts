@@ -15,6 +15,8 @@ import { ToastService } from '../toast/toast.service';
   templateUrl: './auditee-audit-documents.component.html',
   changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['../../pages/auditor/auditor-statutory-entry.component.scss'],
+  // Leave room for the 60px sticky portal header, its border and the focus ring.
+  styles: ['article.point { scroll-margin-top: 72px; }'],
 })
 export class AuditeeAuditDocumentsComponent implements OnInit {
   private http = inject(HttpClient);
