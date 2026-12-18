@@ -29,7 +29,7 @@ const request = (n: number, status: string) => ({
   updatedAt: '2026-01-02T10:00:00Z',
 });
 
-async function backlog(width: number, height: number, box: number) {
+async function backlog(width: number, height: number, box: number, items = [request(1, 'OPEN'), request(2, 'REVERIFIED')]) {
   await page.viewport(width, height);
   vi.spyOn(CrmReuploadBacklogComponent.prototype, 'ngOnInit').mockImplementation(() => {});
   TestBed.configureTestingModule({
@@ -39,8 +39,8 @@ async function backlog(width: number, height: number, box: number) {
   const fixture = TestBed.createComponent(CrmReuploadBacklogComponent);
   Object.assign(fixture.componentInstance, {
     loading: false,
-    items: [request(1, 'OPEN'), request(2, 'REVERIFIED')],
-    total: 2,
+    items,
+    total: items.length,
     kpi: { open: 1, submitted: 0, rejected: 0 },
   });
   const el: HTMLElement = fixture.nativeElement;
@@ -125,8 +125,17 @@ describe('CRM re-upload backlog', () => {
 
   // From 1150px of box (1536 and wider, or 1366 with the sidebar collapsed) it stays a table,
   // which now fits: client, branch and time may wrap instead of pushing Action off screen.
+  // Real-length names and an overdue submission: as one-line cells this needed about 1320px.
+  const realLength = (n: number, status: string) => ({
+    ...request(n, status),
+    clientName: 'Vedha Entech India Private Limited',
+    unitName: 'Vedha Entech Gummidipoondi Industrial Estate Unit 2',
+    deadlineDate: '2026-01-05',
+    updatedAt: '2026-12-31T18:29:00Z',
+  });
   it.each([[1536, 900, 1230], [1920, 1080, 1230]])('keeps a table that fits, View document in view (%ipx x %ipx window, %ipx box)', async (width, height, box) => {
-    const b = await backlog(width, height, box);
+    const b = await backlog(width, height, box, [realLength(1, 'SUBMITTED'), realLength(2, 'REVERIFIED')]);
+    expect(b.rows[0].cells[4].textContent!.replace(/\s+/g, ' ').trim()).toBe('Submitted Overdue');
     expect(getComputedStyle(b.table).display).toBe('table');
     expect(getComputedStyle(b.table.querySelector('thead')!).display).toBe('table-header-group');
     expect(getComputedStyle(b.rows[0]).display).toBe('table-row');
