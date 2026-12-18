@@ -1,5 +1,5 @@
 import '@angular/compiler';
-import { Component } from '@angular/core';
+import { CUSTOM_ELEMENTS_SCHEMA, Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
@@ -33,6 +33,15 @@ class BlankPage {}
 })
 class Portal {}
 
+/** The page inside the CRM portal shell, as live: the shell's list styles and phone button sizes apply. */
+@Component({
+  standalone: true,
+  imports: [CrmComplianceTasksComponent],
+  schemas: [CUSTOM_ELEMENTS_SCHEMA],
+  template: '<app-crm-layout class="workspace-ui" style="display:block"><app-crm-compliance-tasks /></app-crm-layout>',
+})
+class Shell {}
+
 function fill(component: CrmComplianceTasksComponent) {
   Object.assign(component, { loading: false, tasks: TASKS, total: TASKS.length });
 }
@@ -42,14 +51,14 @@ async function tasks(width: number, height: number, listWidth: number) {
   await page.viewport(width, height);
   vi.spyOn(CrmComplianceTasksComponent.prototype, 'ngOnInit').mockImplementation(() => {});
   TestBed.configureTestingModule({
-    imports: [CrmComplianceTasksComponent],
+    imports: [Shell],
     providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
   });
-  const fixture = TestBed.createComponent(CrmComplianceTasksComponent);
-  const component = fixture.componentInstance;
+  const fixture = TestBed.createComponent(Shell);
+  const tasksPage = fixture.debugElement.query((d) => d.name === 'app-crm-compliance-tasks');
+  const component: CrmComplianceTasksComponent = tasksPage.componentInstance;
   fill(component);
-  const el: HTMLElement = fixture.nativeElement;
-  el.parentElement!.classList.add('workspace-ui'); // the portal's list styles, as live
+  const el: HTMLElement = tasksPage.nativeElement;
   el.style.display = 'block';
   el.style.width = `${listWidth + 48}px`;
   fixture.detectChanges();
@@ -165,6 +174,42 @@ describe('CRM compliance tasks on phones, tablets and desktops', () => {
     expect(approve).toHaveBeenCalledWith(TASKS[2]);
     expect(reject).toHaveBeenCalledWith(TASKS[2]);
   });
+
+  // The bulk buttons are icon-only (a hover tooltip names them); a phone has no hover, so they show their names.
+  it.each([[375, 812, 317, true], [414, 896, 356, true], [1366, 900, 1028, false]])(
+    'bulk buttons at %ipx (%ipx high, list %ipx): names shown = %s, inside the list and tappable',
+    async (width, height, list, named) => {
+      const t = await tasks(width, height, list);
+      for (const i of [0, 2]) t.rows[i].querySelector<HTMLInputElement>('input[type=checkbox]')!.click();
+      t.fixture.detectChanges();
+      const bulk = [...t.el.querySelectorAll<HTMLElement>('[tableActions] button')];
+      expect(bulk.map((b) => b.getAttribute('aria-label'))).toEqual(['Bulk Approve', 'Bulk Reject']);
+      const box = t.wrap.getBoundingClientRect();
+      for (const b of bulk) {
+        const name = b.querySelector<HTMLElement>('.action-label-hidden')!;
+        b.scrollIntoView({ block: 'center' });
+        const r = b.getBoundingClientRect();
+        if (named) {
+          expect(getComputedStyle(name).display).not.toBe('none');
+          expect(name.getBoundingClientRect().width).toBeGreaterThan(40);
+          expect(name.textContent!.trim()).toBe(b.getAttribute('aria-label'));
+          expect(name.getBoundingClientRect().left).toBeGreaterThanOrEqual(r.left);
+          expect(name.getBoundingClientRect().right).toBeLessThanOrEqual(r.right);
+          expect(r.height).toBeGreaterThanOrEqual(40);
+        } else {
+          // Unchanged on a desktop: the square icon button, its name in the tooltip only.
+          expect(getComputedStyle(name).display).toBe('none');
+          expect(Math.round(r.width)).toBe(40);
+        }
+        expect(r.left).toBeGreaterThanOrEqual(box.left - 1);
+        expect(r.right).toBeLessThanOrEqual(box.right + 1);
+        expect(b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))).toBe(true);
+      }
+      // The two do not overlap.
+      const [x, y] = bulk.map((b) => b.getBoundingClientRect());
+      expect(x.right <= y.left || x.bottom <= y.top).toBe(true);
+    },
+  );
 
   it("leaves the last card's buttons and the pager clear of Ask StatCo at the bottom of the page", async () => {
     await page.viewport(375, 812);
