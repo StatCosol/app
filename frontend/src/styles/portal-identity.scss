@@ -16,6 +16,11 @@
       .contractor-content, .payroll-content, .cco-content) {
     background: var(--portal-surface) !important;
   }
+  /* The page ends below the Ask StatCo button (styles.scss); that space matches the page. */
+  main:has(> :is(.client-content, .branch-content, .crm-content, .auditor-content,
+      .contractor-content, .payroll-content, .cco-content)) {
+    background: var(--portal-surface);
+  }
   :is(.dash-hero, .dashboard-hero) {
     background: #163f32 !important;
     color: #fff;

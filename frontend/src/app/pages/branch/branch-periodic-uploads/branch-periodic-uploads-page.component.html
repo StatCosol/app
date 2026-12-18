@@ -339,9 +339,14 @@
 
       <div
         class="upload-zone"
+        role="button"
+        tabindex="0"
+        [attr.aria-label]="selectedFile ? 'Chosen file ' + selectedFile.name + '. Choose a different file' : 'Choose a file to upload'"
         (drop)="onFileDrop($event)"
         (dragover)="onDragOver($event)"
-        (click)="fileInput.click()">
+        (click)="fileInput.click()"
+        (keydown.enter)="$event.preventDefault(); fileInput.click()"
+        (keydown.space)="$event.preventDefault(); fileInput.click()">
         <input
           #fileInput
           type="file"

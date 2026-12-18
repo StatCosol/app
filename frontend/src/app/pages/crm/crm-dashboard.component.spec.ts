@@ -162,4 +162,31 @@ describe('CrmDashboardComponent', () => {
     expect(open('Reupload Required')).toEqual(tracker({ tab: 'MCD' }));
     expect(open('Open Observations')).toEqual(tracker({ tab: 'AUDIT_CLOSURES' }));
   });
+
+  it('brings the due list into view when an Overdue or Due Next 30d tile is clicked', async () => {
+    vi.useFakeTimers();
+    try {
+      fixture.detectChanges();
+      fixture.detectChanges();
+      const section = fixture.nativeElement.querySelector('[data-testid="crm-due-compliances"]') as HTMLElement;
+      expect(section).toBeTruthy();
+      const scrolled = vi.spyOn(section, 'scrollIntoView').mockImplementation(() => {});
+      const click = (label: string) => {
+        const tile = [...fixture.nativeElement.querySelectorAll('ui-kpi-tile')].find((e: any) =>
+          e.textContent.includes(label),
+        ) as HTMLElement;
+        (tile.firstElementChild as HTMLElement).click();
+        vi.runOnlyPendingTimers();
+      };
+      // Overdue is already the open tab, so the click used to change nothing on screen.
+      expect(component.dueTab).toBe('OVERDUE');
+      click('Overdue Items');
+      expect(scrolled).toHaveBeenCalledTimes(1);
+      click('Due Next 30d');
+      expect(component.dueTab).toBe('DUE_SOON');
+      expect(scrolled).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

@@ -170,9 +170,12 @@ interface SidebarItem {
     }
 
     @media (min-width: 1024px) {
+      /* Above the z-40 top bar and unclipped, so the half of the collapse button
+         outside the sidebar can be seen and clicked; the panel sits beside the bar. */
       .sidebar-panel {
         position: sticky;
-        z-index: 30;
+        z-index: 41;
+        overflow: visible;
         width: 15rem;
         transform: none;
       }
@@ -201,8 +204,8 @@ interface SidebarItem {
     .sidebar-toggle {
       position: absolute;
       top: 18px;
-      right: -10px;
-      width: 26px;
+      right: -16px;
+      width: 32px;
       height: 32px;
       background: rgba(255, 255, 255, 0.08);
       border-radius: 999px;

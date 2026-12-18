@@ -1,4 +1,5 @@
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
+import { DialogFocusDirective } from '../../../shared/directives/dialog-focus.directive';
 import * as XLSX from 'xlsx';
 import { downloadBlob } from '../../../shared/utils/download-blob';
 import { ChangeDetectorRef, Component, OnInit, OnDestroy, ChangeDetectionStrategy } from '@angular/core';
@@ -17,7 +18,7 @@ const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.s
 @Component({
   standalone: true,
   selector: 'app-crm-contractors',
-  imports: [IconComponent, CommonModule, FormsModule, PageHeaderComponent, LoadingSpinnerComponent, ActionButtonComponent, DataTableComponent, TableCellDirective, ClientContextStripComponent],
+  imports: [IconComponent, DialogFocusDirective, CommonModule, FormsModule, PageHeaderComponent, LoadingSpinnerComponent, ActionButtonComponent, DataTableComponent, TableCellDirective, ClientContextStripComponent],
   templateUrl: './crm-contractors.component.html',
   changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['./crm-contractors.component.scss'],

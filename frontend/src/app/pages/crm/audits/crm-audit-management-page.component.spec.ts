@@ -257,6 +257,17 @@ describe('CRM schedule actions', () => {
     expect(t.component.selectedAudit).toBe(t.audit); expect(t.component.refreshWorkspace).toHaveBeenCalledWith('test');
     expect(t.toast.success).toHaveBeenCalledWith('Deletion request sent to CCO; schedule unchanged');
   });
+  it('shows the server reason in plain words when a reschedule is refused', () => {
+    const t = setup();
+    const api = t.api as any;
+    api.crmAssignAuditor = vi.fn(() => throwError(() => ({ status: 400, error: { message: ['Due date must be a real date in the form YYYY-MM-DD, for example 2025-03-31'] } })));
+    t.component.scheduleMode = 'ASSIGN' as any;
+    (t.component as any).scheduleAuditId = 'test';
+    Object.assign(t.component.scheduleModel, { assignedAuditorId: 'auditor', dueDate: '2099-02-30', periodYear: 2099 });
+    t.component.saveSchedule();
+    expect(api.crmAssignAuditor).toHaveBeenCalled();
+    expect(t.toast.error).toHaveBeenCalledWith('Due date must be a real date in the form YYYY-MM-DD, for example 2025-03-31');
+  });
   it('preserves contractor, due date and notes when editing an assignment', async () => {
     const t = setup();
     vi.spyOn(t.component as any,'loadBranchesForClient').mockImplementation(() => {});
