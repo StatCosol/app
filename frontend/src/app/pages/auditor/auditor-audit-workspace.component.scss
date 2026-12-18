@@ -856,3 +856,75 @@ textarea:focus {
   color: #4a5a66;
   font-size: 13px;
 }
+
+/* Corrections: the Approve / Reject Again buttons stack in their cell when
+   the table is short of room, so a tablet does not need a sideways swipe. */
+.corrections-table .correction-actions > button {
+  margin: 2px 0 2px 4px;
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+
+/* On a phone each correction is a card: label above value, remark box and
+   buttons full width, nothing off the side of the screen. */
+@media (max-width: 640px) {
+  /* The page scrolls the cards, not a capped box (global .table-wrap is 70vh);
+     the space below the last card keeps its buttons clear of Ask StatCo. */
+  .corrections-wrap {
+    max-height: none;
+    overflow: visible;
+    padding-bottom: 72px;
+  }
+  .corrections-table,
+  .corrections-table tbody,
+  .corrections-table tr,
+  .corrections-table td {
+    display: block;
+    width: 100%;
+  }
+  .corrections-table thead {
+    display: none;
+  }
+  .corrections-table tr {
+    border: 1px solid #e5e7eb;
+    border-radius: 10px;
+    padding: 4px 12px;
+    margin-bottom: 12px;
+    background: #fff;
+  }
+  .corrections-table td {
+    padding: 8px 0;
+    text-align: left;
+  }
+  .corrections-table tr td:last-child {
+    border-bottom: 0;
+  }
+  .corrections-table td::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 2px;
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: #5b6472;
+  }
+  .corrections-table td input {
+    min-width: 0;
+    font-size: 16px;
+  }
+  .corrections-table .correction-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .corrections-table .correction-actions::before {
+    flex-basis: 100%;
+    margin-bottom: 0;
+  }
+  .corrections-table .correction-actions > button {
+    flex: 1 1 120px;
+    margin: 0;
+    justify-content: center;
+  }
+}

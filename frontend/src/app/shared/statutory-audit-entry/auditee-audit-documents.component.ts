@@ -1,4 +1,4 @@
-import { Component, HostListener, OnInit, inject, ChangeDetectionStrategy } from '@angular/core';
+import { Component, ElementRef, HostListener, OnInit, inject, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
@@ -15,6 +15,8 @@ import { ToastService } from '../toast/toast.service';
   templateUrl: './auditee-audit-documents.component.html',
   changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['../../pages/auditor/auditor-statutory-entry.component.scss'],
+  // Leave room for the 60px sticky portal header, its border and the focus ring.
+  styles: ['article.point { scroll-margin-top: 72px; }'],
 })
 export class AuditeeAuditDocumentsComponent implements OnInit {
   private http = inject(HttpClient);
@@ -22,6 +24,7 @@ export class AuditeeAuditDocumentsComponent implements OnInit {
   private files = inject(ProtectedFileService);
   private router = inject(Router, { optional: true });
   private toast = inject(ToastService, { optional: true });
+  private host = inject<ElementRef<HTMLElement>>(ElementRef, { optional: true });
   readonly base = `${environment.apiBaseUrl}/api/v1/auditee/statutory-audit-entry`;
   audits: any[] = [];
   auditId = '';
@@ -46,6 +49,10 @@ export class AuditeeAuditDocumentsComponent implements OnInit {
   readonly pageSize = 20;
   get categories(): string[] {
     return [...new Set(this.items.map((p) => p.category as string))];
+  }
+  /** The picker is too narrow to show period and mode, so the context line repeats them. */
+  get selectedAudit(): any {
+    return this.audits.find((a) => a.id === this.auditId) || null;
   }
   get uploaded() {
     return Object.keys(this.documents).length;
@@ -79,6 +86,19 @@ export class AuditeeAuditDocumentsComponent implements OnInit {
   }
   get visible() {
     return this.filtered.slice((this.page - 1) * this.pageSize, this.page * this.pageSize);
+  }
+  /**
+   * The pager sits below twenty long points: show the new page from its first point and
+   * move focus there, so keyboard users neither stay on Next nor lose focus when Previous
+   * becomes disabled.
+   */
+  goToPage(page: number) {
+    this.page = Math.min(Math.max(1, page), this.pages);
+    setTimeout(() => {
+      const first = this.host?.nativeElement.querySelector<HTMLElement>('article.point');
+      first?.scrollIntoView({ block: 'start' });
+      first?.focus({ preventScroll: true });
+    });
   }
   fail(e: any) {
     this.error = Array.isArray(e?.error?.message)

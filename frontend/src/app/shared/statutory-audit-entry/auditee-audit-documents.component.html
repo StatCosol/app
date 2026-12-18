@@ -45,7 +45,16 @@
   }
   @if (auditId && items.length) {
     <section class="context">
+      @if (selectedAudit; as a) {
+        <span
+          >Audit <strong>{{ a.auditCode || a.id }}</strong></span
+        ><span
+          >Period <strong>{{ a.periodCode }}</strong></span
+        >
+      }
       <span
+        >Mode <strong>{{ mode === 'PHYSICAL' ? 'On-site audit' : 'Online audit' }}</strong></span
+      ><span
         >Auditee <strong>{{ auditeeName }}</strong></span
       >
       @if (mode === 'ONLINE') {
@@ -119,7 +128,7 @@
       >
     </section>
     @for (p of visible; track p.id) {
-      <article class="point">
+      <article class="point" tabindex="-1">
         <header>
           <div>
             <p class="eyebrow">{{ p.category }} · POINT {{ p.serial }}</p>
@@ -185,10 +194,10 @@
       <p class="notice">No requirements match these filters.</p>
     }
     <nav class="pagination" aria-label="Requirement pages">
-      <button type="button" [disabled]="page <= 1 || busy" (click)="page = page - 1">
+      <button type="button" [disabled]="page <= 1 || busy" (click)="goToPage(page - 1)">
         Previous</button
       ><span>Page {{ page }} of {{ pages }} · {{ filtered.length }} requirements</span
-      ><button type="button" [disabled]="page >= pages || busy" (click)="page = page + 1">
+      ><button type="button" [disabled]="page >= pages || busy" (click)="goToPage(page + 1)">
         Next
       </button>
     </nav>

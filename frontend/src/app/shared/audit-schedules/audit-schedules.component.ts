@@ -59,7 +59,7 @@ export interface ScheduledAudit {
             <option value="">{{ crm ? 'Select audit type' : 'All audit types' }}</option>
             @for (t of types; track t) { <option [value]="t">{{ t }}</option> }
           </select></label>
-          @if (!crm) { <label>Open as <select [(ngModel)]="mode">
+          @if (!crm) { <label class="open-as">Open as <select [(ngModel)]="mode">
             <option value="ONLINE">Online — uploaded documents</option>
             <option value="OFFLINE">Offline — site evidence and remarks</option>
           </select></label> }
@@ -125,7 +125,8 @@ export interface ScheduledAudit {
     .schedules-page { max-width: 1280px; margin: 0 auto; }
     .schedules { padding: 1.25rem; margin-bottom: 1rem; background: #fff; border: 1px solid #d6e2dc; border-radius: 14px; }
     .toolbar { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 260px)); gap: 1rem; margin-bottom: 0.75rem; padding-bottom: 0.75rem; border-bottom: 1px solid #e6eee9; }
-    .steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 1rem; margin: 1rem 0; }
+    /* Flex, not equal grid tracks: "Open as" needs room for "Offline — site evidence and remarks". */
+    .steps { display: flex; flex-wrap: wrap; gap: 1rem; margin: 1rem 0; } .steps > label { flex: 1 1 180px; } .steps > label.open-as { flex-basis: 290px; max-width: 420px; }
     label { display: grid; gap: .35rem; margin: .25rem 0; font-size: 0.8125rem; font-weight: 600; color: #334155; }
     select, input { width: 100%; min-width: 0; padding: .55rem .65rem; border: 1px solid #cbd5e1; border-radius: .5rem; font-weight: 500; background: #fff; color: #0f172a; }
     .components { list-style: none; padding: 0; margin: 1rem 0 0; }

@@ -152,11 +152,28 @@ export class BranchReuploadInboxComponent implements OnInit {
   }
 
   title(row: any): string {
-    return this.pick(row, 'title', 'docName', 'doc_name', 'documentType', 'document_type', 'name') || 'Document';
+    const name = this.pick(row, 'title', 'docName', 'doc_name');
+    if (name) return name;
+    // Requests often carry only their type code, such as COMPLIANCE_EVIDENCE.
+    const type = this.pick(row, 'documentType', 'document_type');
+    return (type ? this.words(type) : this.pick(row, 'name')) || 'Document';
   }
 
   statusText(row: any): string {
     return this.pick(row, 'status') || '-';
+  }
+
+  /** The status in words for the card badge; statusText keeps the code for the logic. */
+  statusLabel(row: any): string {
+    return this.statusWords(this.statusText(row));
+  }
+
+  private statusWords(status: string): string {
+    return status === 'REVERIFIED' ? 'Re-verified' : this.words(status);
+  }
+
+  private words(code: string): string {
+    return String(code).toLowerCase().replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
   }
 
   remarksPreview(row: any): string {
@@ -253,7 +270,7 @@ export class BranchReuploadInboxComponent implements OnInit {
   }
 
   tabLabel(status: string): string {
-    return `${status} (${this.tabCounts[status] ?? 0})`;
+    return `${this.statusWords(status)} (${this.tabCounts[status] ?? 0})`;
   }
 
   /* ═══════ Status guardrails ═══════ */

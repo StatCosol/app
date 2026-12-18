@@ -75,6 +75,8 @@ export class ClientDashboardComponent implements OnInit, AfterViewInit, OnDestro
   @ViewChild('compliancePanel') compliancePanel?: ElementRef;
   @ViewChild('auditPanel') auditPanel?: ElementRef;
   @ViewChild('aiRiskPanel') aiRiskPanel?: ElementRef;
+  /** The Risk Queue that lists the critical and pending items the Critical and Pending tiles count. */
+  @ViewChild('riskPanel') riskPanel?: ElementRef;
 
   loading = false;
   errorMsg = '';
@@ -548,7 +550,7 @@ export class ClientDashboardComponent implements OnInit, AfterViewInit, OnDestro
       BRANCHES: this.branchPanel,
       COMPLIANCE: this.compliancePanel,
       AUDIT: this.auditPanel,
-      RISK: this.aiRiskPanel,
+      RISK: this.riskPanel ?? this.aiRiskPanel,
     };
     const el = refMap[detail];
     if (el?.nativeElement) {

@@ -64,7 +64,7 @@ interface ClientOpt {
         <label class="block text-xs font-semibold text-slate-600 uppercase mb-2">
           Client (from your assigned audits)
         </label>
-        <div class="field-action-group">
+        <div class="field-action-group wrap-when-narrow">
           <div class="action-field">
           <select
             [(ngModel)]="clientId"

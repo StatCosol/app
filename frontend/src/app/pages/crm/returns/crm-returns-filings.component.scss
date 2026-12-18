@@ -663,3 +663,14 @@ select.field {
   gap: 8px;
   flex-wrap: wrap;
 }
+
+/* Selection boxes: the whole 32px square picks the row, not only the small checkbox. */
+.row-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  margin: -0.5rem;
+  cursor: pointer;
+}
