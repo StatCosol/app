@@ -68,9 +68,23 @@ export class PendingPaymentFollowupsService {
    *   invoiceNumber,clientName,clientEmail,ccEmail,amount,invoiceDate,dueDate,notes
    */
   private parseCsv(buffer: Buffer): { rows: ParsedRow[]; errors: RowError[] } {
-    const text = buffer.toString('utf8').replace(/^\uFEFF/, '');
-    const lines = text.split(/\r?\n/).filter((l) => l.trim().length > 0);
-    if (lines.length < 2) {
+    // Match the HTTP limit even when invoked outside the controller. Bound the
+    // split too, so blank lines cannot allocate millions of array entries.
+    if (buffer.length > 5 * 1024 * 1024)
+      throw new BadRequestException('CSV exceeds 5 MB');
+    const maxRows = 10000;
+    const maxLine = 128 * 1024;
+    const text = buffer
+      .toString('utf8')
+      .replace(/^\uFEFF/, '')
+      .trimEnd();
+    const lines = text.split(/\r?\n/, maxRows + 2);
+    if (lines.length > maxRows + 1)
+      throw new BadRequestException(
+        'CSV exceeds 10,000 lines after the header',
+      );
+    const nonEmpty = lines.filter((line) => line.trim().length > 0);
+    if (nonEmpty.length < 2) {
       throw new BadRequestException(
         'CSV must contain a header row and at least one data row',
       );
@@ -80,7 +94,9 @@ export class PendingPaymentFollowupsService {
       const out: string[] = [];
       let cur = '';
       let inQuotes = false;
-      for (let i = 0; i < line.length; i++) {
+      if (line.length > maxLine)
+        throw new BadRequestException('CSV line exceeds 131,072 characters');
+      for (let i = 0; i < maxLine && i < line.length; i++) {
         const ch = line[i];
         if (inQuotes) {
           if (ch === '"' && line[i + 1] === '"') {
@@ -104,7 +120,7 @@ export class PendingPaymentFollowupsService {
       return out.map((c) => c.trim());
     };
 
-    const headers = splitLine(lines[0]).map((h) =>
+    const headers = splitLine(nonEmpty[0]).map((h) =>
       h.replace(/\s+/g, '').toLowerCase(),
     );
     const idx: Record<string, number> = {};
@@ -134,8 +150,8 @@ export class PendingPaymentFollowupsService {
     const rows: ParsedRow[] = [];
     const errors: RowError[] = [];
 
-    for (let i = 1; i < lines.length; i++) {
-      const cols = splitLine(lines[i]);
+    for (let i = 1; i <= maxRows && i < nonEmpty.length; i++) {
+      const cols = splitLine(nonEmpty[i]);
       const get = (k: string) =>
         idx[k] >= 0 ? (cols[idx[k]] ?? '').trim() : '';
       const invoiceNumber = get('invoicenumber');

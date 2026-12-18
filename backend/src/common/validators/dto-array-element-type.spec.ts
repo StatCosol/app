@@ -42,7 +42,7 @@ const PRIMITIVE_ELEMENT = [
   new RegExp(`^(${STRING_ALIASES.join('|')})\\[\\]$`),
   /^(string|number|boolean|Date)\[\]$/,
   /^Array<(string|number|boolean|Date)>$/,
-  /^\((?:\s*(?:'[^']*'|"[^"]*"|string|number)\s*\|?)+\)\[\]$/, // ('A' | 'B')[]
+  /^\( ?(?:'[^']*'|"[^"]*"|string|number)(?: ?\| ?(?:'[^']*'|"[^"]*"|string|number))* ?\)\[\]$/, // ('A' | 'B')[]
 ];
 
 function isPrimitiveArray(declared: string): boolean {

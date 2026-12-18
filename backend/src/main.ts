@@ -1,3 +1,4 @@
+import { ThrottlerStorage } from '@nestjs/throttler';
 import { uploadsAuthorization } from './files/uploads-authorization';
 import { ensureMonthlyReportSchema } from './monthly-reports/monthly-report.schema';
 import { JwtStrategy } from './auth/jwt.strategy';
@@ -202,7 +203,12 @@ async function bootstrap() {
 
   app.use(
     '/uploads',
-    uploadsAuthorization(jwtService, app.get(JwtStrategy), filesService),
+    uploadsAuthorization(
+      jwtService,
+      app.get(JwtStrategy),
+      filesService,
+      app.get<ThrottlerStorage>(ThrottlerStorage),
+    ),
   );
 
   app.useStaticAssets(join(process.cwd(), 'uploads'), {
