@@ -1,0 +1,120 @@
+import '@angular/compiler';
+import { NO_ERRORS_SCHEMA } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+import { of } from 'rxjs';
+import { page } from 'vitest/browser';
+import { CrmComplianceComponent } from './crm-compliance.component';
+import { CrmContractorDocumentsApi } from '../../../core/api/crm-contractor-documents.api';
+import { CrmClientsApi } from '../../../core/api/crm-clients.api';
+import { ComplianceApiService } from '../../../shared/services/compliance-api.service';
+import { ToastService } from '../../../shared/toast/toast.service';
+import { ConfirmDialogService } from '../../../shared/ui/confirm-dialog/confirm-dialog.service';
+import { ProtectedFileService } from '../../../shared/files/services/protected-file.service';
+import { ClientContextStripComponent } from '../../../shared/ui';
+
+const contractorDoc = (n: number) => ({
+  id: `cdoc-${n}`, title: `WAGE_REGISTER_${n}`, fileName: `wages-${n}.pdf`, filePath: `contractor-documents/wages-${n}.pdf`,
+  clientName: 'Alpha Test Manufacturing', branchName: 'Alpha Factory One', contractorName: 'Test Contractor Two',
+  expiryDate: '2046-03-31', status: 'PENDING_REVIEW',
+});
+const monthlyDoc = (n: number) => ({
+  id: `mdoc-${n}`, returnName: `Muster roll and wage register ${n}`, lawArea: 'Minimum Wages', periodYear: 2046, periodMonth: 3,
+  dueDate: '2046-04-15', status: 'SUBMITTED', uploadedFileUrl: `branch-compliance/muster-${n}.pdf`, uploadedFileName: `muster-roll-march-2046-${n}.pdf`,
+});
+const mcdRow = (n: number) => ({
+  branchId: `branch-${n}`, branchName: `Alpha Factory ${n}`, clientName: 'Alpha Test Manufacturing',
+  totalApplicable: 12, uploaded: 6, pending: 6, returned: 0, rejected: 0, reviewed: 3, pct: 50, finalized: false,
+});
+
+async function tracker(width: number, height: number, box: number, tab: 'DOCS' | 'MCD') {
+  await page.viewport(width, height);
+  vi.spyOn(CrmComplianceComponent.prototype, 'ngOnInit').mockImplementation(() => {});
+  await TestBed.configureTestingModule({
+    imports: [CrmComplianceComponent],
+    providers: [
+      provideRouter([]),
+      { provide: CrmContractorDocumentsApi, useValue: { list: () => of({ data: [] }), kpis: () => of({}) } },
+      { provide: CrmClientsApi, useValue: {} },
+      { provide: ComplianceApiService, useValue: {} },
+      { provide: ToastService, useValue: { error: vi.fn() } },
+      { provide: ConfirmDialogService, useValue: {} },
+      { provide: ProtectedFileService, useValue: {} },
+    ],
+  }).overrideComponent(CrmComplianceComponent, {
+    remove: { imports: [ClientContextStripComponent] }, add: { schemas: [NO_ERRORS_SCHEMA] },
+  }).compileComponents();
+  const fixture = TestBed.createComponent(CrmComplianceComponent);
+  Object.assign(fixture.componentInstance, {
+    activeTab: tab,
+    docs: [contractorDoc(1), contractorDoc(2)],
+    complianceDocs: [monthlyDoc(1), monthlyDoc(2)],
+    mcdRows: [mcdRow(1), mcdRow(2)],
+  });
+  const el: HTMLElement = fixture.nativeElement;
+  el.style.display = 'block';
+  el.style.width = `${box}px`;
+  fixture.detectChanges();
+  await fixture.whenStable();
+  fixture.detectChanges();
+  const table = (th: string) => [...el.querySelectorAll('table')].find((t) =>
+    [...t.querySelectorAll(':scope > thead th')].some((h) => h.textContent!.trim() === th))!;
+  return { el, table };
+}
+
+/** No sideways scroll in the list's box, and every row button on screen and tappable (the last ones named). */
+function phoneCards(table: HTMLTableElement, buttons: string[]) {
+  expect(getComputedStyle(table.querySelector('thead')!).display).toBe('none');
+  let box = table.parentElement!;
+  while (!/(auto|scroll)/.test(getComputedStyle(box).overflowX) && box.parentElement) box = box.parentElement;
+  expect(box.scrollWidth).toBeLessThanOrEqual(box.clientWidth + 1);
+  expect(table.scrollWidth).toBeLessThanOrEqual(table.clientWidth + 1);
+  const right = box.getBoundingClientRect().right;
+  for (const row of [...table.querySelectorAll<HTMLTableRowElement>(':scope > tbody > tr')]) {
+    const found = [...row.querySelectorAll<HTMLElement>('button')].filter((b) => b.getClientRects().length);
+    expect(found.map((b) => (b.getAttribute('aria-label') || b.textContent!).trim()).slice(-buttons.length)).toEqual(buttons);
+    for (const button of found) {
+      button.scrollIntoView({ block: 'center' });
+      const r = button.getBoundingClientRect();
+      expect(r.right).toBeLessThanOrEqual(right + 1);
+      expect(Math.min(r.width, r.height)).toBeGreaterThanOrEqual(32);
+      expect(button.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))).toBe(true);
+    }
+  }
+}
+
+function keepsTable(table: HTMLTableElement) {
+  expect(getComputedStyle(table.querySelector('thead')!).display).toBe('table-header-group');
+  const row = table.querySelector<HTMLTableRowElement>(':scope > tbody > tr')!;
+  expect(getComputedStyle(row).display).toBe('table-row');
+  expect(getComputedStyle(row.cells[1], '::before').content).toBe('none');
+}
+
+describe('CRM compliance tracker lists on a phone', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    TestBed.resetTestingModule();
+  });
+
+  it('shows contractor and monthly documents as cards with every button on screen', async () => {
+    const t = await tracker(375, 812, 343, 'DOCS');
+    phoneCards(t.table('Contractor'), ['View', 'Download', 'Approve', 'Reject']);
+    // The file name opens the file; it is checked with the buttons.
+    phoneCards(t.table('Law Area'), ['Download', 'Approve', 'Reupload']);
+  });
+
+  it('shows the monthly MCD tracker as cards with View Items and Finalize on screen', async () => {
+    const t = await tracker(375, 812, 343, 'MCD');
+    phoneCards(t.table('Reviewed'), ['View Items', 'Finalize']);
+  });
+
+  it.each([[768, 1024, 662], [1366, 900, 1004]])('keeps the three tables at %ipx', async (width, height, box) => {
+    const docs = await tracker(width, height, box, 'DOCS');
+    keepsTable(docs.table('Contractor'));
+    keepsTable(docs.table('Law Area'));
+    TestBed.resetTestingModule();
+    vi.restoreAllMocks();
+    const mcd = await tracker(width, height, box, 'MCD');
+    keepsTable(mcd.table('Reviewed'));
+  });
+});
