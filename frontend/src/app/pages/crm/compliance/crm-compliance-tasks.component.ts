@@ -64,12 +64,13 @@ export class CrmComplianceTasksComponent implements OnInit, OnDestroy {
 
   readonly taskColumns: TableColumn[] = [
     { key: 'select', header: '', width: '40px' },
-    { key: 'taskName', header: 'Task' },
+    { key: 'taskName', header: 'Task', card: 'title' },
     { key: 'clientId', header: 'Client' },
     { key: 'branch', header: 'Branch' },
     { key: 'dueDate', header: 'Due Date' },
-    { key: 'status', header: 'Status' },
-    { key: 'actions', header: 'Actions', align: 'right' },
+    { key: 'status', header: 'Status', card: 'status' },
+    // Wide enough for Approve and Reject side by side, unwrapped, with room for wider (Linux) fonts.
+    { key: 'actions', header: 'Actions', align: 'right', width: '16rem', card: 'actions' },
   ];
 
   // Bulk selection
