@@ -27,7 +27,7 @@ const mcdRow = (n: number) => ({
   totalApplicable: 12, uploaded: 6, pending: 6, returned: 0, rejected: 0, reviewed: 3, pct: 50, finalized: false,
 });
 
-async function tracker(width: number, height: number, box: number, tab: 'DOCS' | 'MCD') {
+async function tracker(width: number, height: number, box: number, tab: 'DOCS' | 'MCD', extra: Record<string, unknown> = {}) {
   await page.viewport(width, height);
   vi.spyOn(CrmComplianceComponent.prototype, 'ngOnInit').mockImplementation(() => {});
   await TestBed.configureTestingModule({
@@ -50,6 +50,7 @@ async function tracker(width: number, height: number, box: number, tab: 'DOCS' |
     docs: [contractorDoc(1), contractorDoc(2)],
     complianceDocs: [monthlyDoc(1), monthlyDoc(2)],
     mcdRows: [mcdRow(1), mcdRow(2), { ...mcdRow(3), pct: 20 }],
+    ...extra,
   });
   const el: HTMLElement = fixture.nativeElement;
   el.style.display = 'block';
@@ -120,6 +121,22 @@ describe('CRM compliance tracker lists on a phone', () => {
     expect(red).not.toBe('rgb(255, 255, 255)');
     expect(getComputedStyle(risky).display).toBe('flex');
     expect(getComputedStyle(risky).backgroundColor).toBe(red);
+  });
+
+  it('keeps status badges whole on the branch item cards inside an MCD card', async () => {
+    const items = ['SUBMITTED', 'PENDING', 'APPROVED'].map((status, n) => ({
+      id: `item-${n}`, complianceName: 'Register of wages (Form XVII)', itemLabel: 'Wage register for March', unitType: 'FACTORY', status,
+    }));
+    const t = await tracker(375, 812, 343, 'MCD', { expandedMcdBranchId: 'branch-1', mcdItems: items });
+    const nested = t.el.querySelector<HTMLTableElement>('td table.phone-cards')!;
+    expect(getComputedStyle(nested.querySelector('thead')!).display).toBe('none');
+    for (const cell of [...nested.querySelectorAll<HTMLElement>(':scope > tbody > tr > td[data-label="Status"]')]) {
+      const badge = cell.querySelector('span')!;
+      const r = badge.getBoundingClientRect();
+      // One line, and inside the card.
+      expect(r.height).toBeLessThanOrEqual(24);
+      expect(r.right).toBeLessThanOrEqual(cell.getBoundingClientRect().right + 1);
+    }
   });
 
   it.each([[768, 1024, 662], [1366, 900, 1004]])('keeps the three tables at %ipx', async (width, height, box) => {

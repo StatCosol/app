@@ -94,6 +94,15 @@
     letter-spacing: 0;
   }
 
+  /* Badges stay whole: they may wrap between words, never inside one ("SUBMITTE / D"). */
+  table.phone-cards.phone-cards > tbody > tr > td[data-label] :is(span[class*="rounded"], span[class*="badge"], span[class*="chip"], ui-status-badge) {
+    overflow-wrap: normal;
+    word-break: normal;
+  }
+  /* A card inside a card (an expanded row) has less room: a narrower name column. */
+  td table.phone-cards.phone-cards > tbody > tr > td[data-label] { padding-left: 5.5rem !important; }
+  td table.phone-cards.phone-cards > tbody > tr > td[data-label]::before { width: 5rem; }
+
   table.phone-cards.phone-cards > tbody > tr > td.phone-cards__title {
     order: -2;
     padding: 2px 0 6px !important;
