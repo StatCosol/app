@@ -43,7 +43,7 @@ async function queue(width: number, height: number, box: number, selected = fals
   return { table, wrap, rows: [...table.querySelectorAll<HTMLElement>(':scope > tbody > tr')] };
 }
 
-describe('CRM audit queue on a phone', () => {
+describe('CRM audit queue on a phone, tablet and desktop', () => {
   afterEach(() => {
     vi.restoreAllMocks();
     TestBed.resetTestingModule();
@@ -85,11 +85,31 @@ describe('CRM audit queue on a phone', () => {
     expect(getComputedStyle(picked).backgroundColor).toBe('rgb(239, 246, 255)');
   });
 
-  it.each([[768, 1024, 686], [1366, 900, 678]])('keeps the table at %ipx', async (width, height, box) => {
-    const q = await queue(width, height, box);
-    expect(getComputedStyle(q.table).display).toBe('table');
-    expect(getComputedStyle(q.table.querySelector('thead')!).display).toBe('table-header-group');
-    expect(getComputedStyle(q.rows[0]).display).toBe('table-row');
-    expect(getComputedStyle((q.rows[0] as HTMLTableRowElement).cells[5], '::before').content).toBe('none');
-  });
+  // The queue needs about 1073px as a table, but its box is at most about 780px (two thirds
+  // of the page, beside the detail panel), so above a phone it is cards too: the Actions
+  // column was off to the right of a sideways scroll at every width.
+  it.each([[768, 1024, 686], [820, 1180, 738], [1024, 768, 686], [1180, 900, 842], [1366, 900, 1037], [1536, 900, 1191]])(
+    'shows cards with every button on screen when the queue box is narrower than the table (%ipx x %ipx window, %ipx page)',
+    async (width, height, box) => {
+      const q = await queue(width, height, box);
+      expect(getComputedStyle(q.table.querySelector('thead')!).display).toBe('none');
+      expect(q.wrap.scrollWidth).toBeLessThanOrEqual(q.wrap.clientWidth + 1);
+      const right = q.wrap.getBoundingClientRect().right;
+      for (const row of q.rows) {
+        const buttons = [...row.querySelectorAll('button')];
+        expect(buttons.map((b) => b.textContent!.trim())).toEqual(['Request cancellation', 'Request deletion', 'Reassign']);
+        for (const button of buttons) {
+          button.scrollIntoView({ block: 'center' });
+          const r = button.getBoundingClientRect();
+          expect(r.right).toBeLessThanOrEqual(right + 1);
+          expect(Math.min(r.width, r.height)).toBeGreaterThanOrEqual(32);
+          expect(button.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))).toBe(true);
+        }
+      }
+      // Values sit side by side on a wide card: Client beside Status.
+      const first = q.rows[0];
+      expect(Math.abs(first.querySelector('.phone-cards__status')!.getBoundingClientRect().top
+        - first.querySelector('td[data-label="Client"]')!.getBoundingClientRect().top)).toBeLessThan(2);
+    },
+  );
 });

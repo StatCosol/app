@@ -29,7 +29,7 @@ const request = (n: number, status: string) => ({
   updatedAt: '2026-01-02T10:00:00Z',
 });
 
-async function backlog(width: number, height: number, box: number) {
+async function backlog(width: number, height: number, box: number, items = [request(1, 'OPEN'), request(2, 'REVERIFIED')]) {
   await page.viewport(width, height);
   vi.spyOn(CrmReuploadBacklogComponent.prototype, 'ngOnInit').mockImplementation(() => {});
   TestBed.configureTestingModule({
@@ -39,8 +39,8 @@ async function backlog(width: number, height: number, box: number) {
   const fixture = TestBed.createComponent(CrmReuploadBacklogComponent);
   Object.assign(fixture.componentInstance, {
     loading: false,
-    items: [request(1, 'OPEN'), request(2, 'REVERIFIED')],
-    total: 2,
+    items,
+    total: items.length,
     kpi: { open: 1, submitted: 0, rejected: 0 },
   });
   const el: HTMLElement = fixture.nativeElement;
@@ -98,11 +98,55 @@ describe('CRM re-upload backlog', () => {
     expect(tabs).toEqual(['All (1)', 'Open (1)', 'Submitted', 'Rejected', 'Re-verified']);
   });
 
-  it.each([[768, 1024, 734], [1366, 900, 1076]])('keeps the table at %ipx', async (width, height, box) => {
-    const b = await backlog(width, height, box);
+  // The backlog scrolled sideways at every width (1278px of table in at most 1230px), with
+  // View document off to the right. Below 1150px of box it is now cards.
+  it.each([[768, 1024, 734], [820, 1180, 786], [1024, 768, 734], [1180, 900, 890], [1366, 900, 1076]])(
+    'shows cards with View document on screen when the box is narrower than the table (%ipx x %ipx window, %ipx box)',
+    async (width, height, box) => {
+      const b = await backlog(width, height, box);
+      expect(getComputedStyle(b.table.querySelector('thead')!).display).toBe('none');
+      expect(b.wrap.scrollWidth).toBeLessThanOrEqual(b.wrap.clientWidth + 1);
+      const right = b.wrap.getBoundingClientRect().right;
+      for (const row of b.rows) {
+        const button = row.querySelector<HTMLButtonElement>('button[aria-label="View document"]')!;
+        button.scrollIntoView({ block: 'center' });
+        const r = button.getBoundingClientRect();
+        expect(r.right).toBeLessThanOrEqual(right + 1);
+        expect(Math.min(r.width, r.height)).toBeGreaterThanOrEqual(32);
+        expect(button.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))).toBe(true);
+        expect(getComputedStyle(button, '::after').content).toBe('"View document"');
+      }
+      // Values sit side by side on a wide card: Client beside Status.
+      const first = b.rows[0];
+      expect(Math.abs(first.querySelector('.phone-cards__status')!.getBoundingClientRect().top
+        - first.querySelector('td[data-label="Client"]')!.getBoundingClientRect().top)).toBeLessThan(2);
+    },
+  );
+
+  // From 1150px of box (1536 and wider, or 1366 with the sidebar collapsed) it stays a table,
+  // which now fits: client, branch and time may wrap instead of pushing Action off screen.
+  // Real-length names and an overdue submission: as one-line cells this needed about 1320px.
+  const realLength = (n: number, status: string) => ({
+    ...request(n, status),
+    clientName: 'Vedha Entech India Private Limited',
+    unitName: 'Vedha Entech Gummidipoondi Industrial Estate Unit 2',
+    deadlineDate: '2026-01-05',
+    updatedAt: '2026-12-31T18:29:00Z',
+  });
+  it.each([[1536, 900, 1230], [1920, 1080, 1230]])('keeps a table that fits, View document in view (%ipx x %ipx window, %ipx box)', async (width, height, box) => {
+    const b = await backlog(width, height, box, [realLength(1, 'SUBMITTED'), realLength(2, 'REVERIFIED')]);
+    expect(b.rows[0].cells[4].textContent!.replace(/\s+/g, ' ').trim()).toBe('Submitted Overdue');
     expect(getComputedStyle(b.table).display).toBe('table');
     expect(getComputedStyle(b.table.querySelector('thead')!).display).toBe('table-header-group');
     expect(getComputedStyle(b.rows[0]).display).toBe('table-row');
     expect(getComputedStyle(b.rows[0].cells[1], '::before').content).toBe('none');
+    expect(b.wrap.scrollWidth).toBeLessThanOrEqual(b.wrap.clientWidth + 1);
+    const right = b.wrap.getBoundingClientRect().right;
+    for (const row of b.rows) {
+      const button = row.querySelector<HTMLButtonElement>('button[aria-label="View document"]')!;
+      const r = button.getBoundingClientRect();
+      expect(r.right).toBeLessThanOrEqual(right + 1);
+      expect(button.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))).toBe(true);
+    }
   });
 });

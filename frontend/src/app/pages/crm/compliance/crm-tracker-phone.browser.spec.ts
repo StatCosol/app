@@ -95,7 +95,7 @@ function keepsTable(table: HTMLTableElement) {
   expect(getComputedStyle(row.cells[1], '::before').content).toBe('none');
 }
 
-describe('CRM compliance tracker lists on a phone', () => {
+describe('CRM compliance tracker lists on a phone, tablet and desktop', () => {
   afterEach(() => {
     vi.restoreAllMocks();
     TestBed.resetTestingModule();
@@ -162,13 +162,62 @@ describe('CRM compliance tracker lists on a phone', () => {
     }
   });
 
-  it.each([[768, 1024, 662], [1366, 900, 1004]])('keeps the three tables at %ipx', async (width, height, box) => {
-    const docs = await tracker(width, height, box, 'DOCS');
+  // The list boxes as the live page gives them: [window, height, page width, document box, MCD box].
+  // As tables the contractor and monthly documents need about 720px and the MCD tracker about 1030px.
+  const wrapOf = (table: HTMLTableElement) => {
+    let box = table.parentElement!;
+    while (!/(auto|scroll)/.test(getComputedStyle(box).overflowX) && box.parentElement) box = box.parentElement;
+    return box;
+  };
+
+  it.each([[768, 1024, 736, 662, 686], [820, 1180, 788, 714, 738], [1024, 768, 736, 662, 686], [1180, 900, 892, 818, 842]])(
+    'shows the MCD tracker as cards when its box is narrower than the table (%ipx x %ipx window, %ipx page)',
+    async (width, height, pageWidth, _docBox, mcdBox) => {
+      const t = await tracker(width, height, pageWidth, 'MCD');
+      const table = t.table('Reviewed');
+      expect(Math.abs(wrapOf(table).clientWidth - mcdBox)).toBeLessThan(4);
+      phoneCards(table, ['View Items', 'Finalize']);
+    },
+  );
+
+  it.each([[768, 1024, 736, 662], [820, 1180, 788, 714], [1024, 768, 736, 662]])(
+    'shows contractor and monthly documents as cards when their box is narrower than the table (%ipx x %ipx window, %ipx page)',
+    async (width, height, pageWidth, docBox) => {
+      const t = await tracker(width, height, pageWidth, 'DOCS');
+      for (const th of ['Contractor', 'Law Area']) expect(Math.abs(wrapOf(t.table(th)).clientWidth - docBox)).toBeLessThan(4);
+      phoneCards(t.table('Contractor'), ['View', 'Download', 'Approve', 'Reject']);
+      phoneCards(t.table('Law Area'), ['Download', 'Approve', 'Reupload']);
+    },
+  );
+
+  it.each([[1180, 900, 892], [1366, 900, 1078], [1536, 900, 1232]])('keeps the document tables where they fit (%ipx x %ipx window, %ipx page)', async (width, height, pageWidth) => {
+    const docs = await tracker(width, height, pageWidth, 'DOCS');
     keepsTable(docs.table('Contractor'));
     keepsTable(docs.table('Law Area'));
-    TestBed.resetTestingModule();
-    vi.restoreAllMocks();
-    const mcd = await tracker(width, height, box, 'MCD');
-    keepsTable(mcd.table('Reviewed'));
+  });
+
+  // Real-length names and three-digit counts. Between 1000px and 1060px of list (a 1366 screen)
+  // the coverage bar is shorter so the table fits; wider lists keep the full bar.
+  const realMcd = (n: number) => ({
+    ...mcdRow(n), branchName: `Vedha Entech Gummidipoondi Industrial Estate Unit ${n}`, clientName: 'Vedha Entech India Private Limited',
+    totalApplicable: 148, uploaded: 112, pending: 36, returned: 104, rejected: 108, reviewed: 100, pct: 45,
+  });
+  it.each([[1366, 900, 1078, 1028, 64], [1536, 900, 1232, 1182, 112]])('keeps the MCD table, Action column in view, where it fits (%ipx x %ipx window, %ipx page)', async (width, height, pageWidth, mcdBox, bar) => {
+    const mcd = await tracker(width, height, pageWidth, 'MCD', { mcdRows: [realMcd(1), realMcd(2), realMcd(3)] });
+    const table = mcd.table('Reviewed');
+    for (const b of [...table.querySelectorAll<HTMLElement>('td[data-label="Coverage"] div.h-2.bg-gray-200')]) {
+      expect(Math.round(b.getBoundingClientRect().width)).toBe(bar);
+    }
+    expect(Math.abs(wrapOf(table).clientWidth - mcdBox)).toBeLessThan(4);
+    keepsTable(table);
+    const wrap = wrapOf(table);
+    expect(wrap.scrollWidth).toBeLessThanOrEqual(wrap.clientWidth + 1);
+    const right = wrap.getBoundingClientRect().right;
+    for (const button of [...table.querySelectorAll<HTMLButtonElement>(':scope > tbody > tr > td button')]) {
+      button.scrollIntoView({ block: 'center' });
+      const r = button.getBoundingClientRect();
+      expect(r.right).toBeLessThanOrEqual(right + 1);
+      expect(button.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))).toBe(true);
+    }
   });
 });

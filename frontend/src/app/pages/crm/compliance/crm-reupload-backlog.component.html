@@ -149,7 +149,7 @@
 <!-- ══ Table ══ -->
 <div
   *ngIf="!loading && items.length"
-  class="overflow-x-auto rounded-lg border border-gray-200 shadow-sm"
+  class="overflow-x-auto rounded-lg border border-gray-200 shadow-sm phone-cards-fit-1150"
 >
   <table role="table" class="min-w-full divide-y divide-gray-200 text-sm phone-cards">
     <thead role="rowgroup" class="bg-gray-50">
@@ -173,12 +173,12 @@
         </td>
 
         <!-- Client -->
-        <td role="cell" class="px-4 py-3 whitespace-nowrap text-gray-700" data-label="Client">
+        <td role="cell" class="px-4 py-3 text-gray-700" data-label="Client">
           {{ row.clientName }}
         </td>
 
         <!-- Unit / Branch -->
-        <td role="cell" class="px-4 py-3 whitespace-nowrap text-gray-700" data-label="Unit / Branch">
+        <td role="cell" class="px-4 py-3 text-gray-700" data-label="Unit / Branch">
           {{ row.unitName }}
         </td>
 
@@ -221,7 +221,7 @@
         </td>
 
         <!-- Updated -->
-        <td role="cell" class="px-4 py-3 whitespace-nowrap text-gray-500 text-xs" data-label="Updated">
+        <td role="cell" class="px-4 py-3 text-gray-500 text-xs" data-label="Updated">
           {{ row.updatedAt | date: 'dd MMM yyyy HH:mm' }}
         </td>
 
