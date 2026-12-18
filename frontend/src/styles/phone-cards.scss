@@ -166,4 +166,30 @@
     font-size: 0.8125rem;
     font-weight: 600;
   }
+
+  /* The same names for icon buttons outside a table (a bulk bar): add class "phone-action-names" to their container. */
+  .phone-action-names.phone-action-names :is(button, a).compact-action {
+    width: auto !important;
+    max-width: none !important;
+    min-width: 44px !important;
+    flex: 0 1 auto !important;
+    padding: 0 12px !important;
+    gap: 6px !important;
+  }
+  .phone-action-names.phone-action-names :is(button, a).compact-action:not(:has(.compact-action-label))::after {
+    content: attr(data-action-label);
+    display: inline !important;
+    position: static;
+    visibility: visible;
+    opacity: 1;
+    transform: none;
+    padding: 0;
+    background: none;
+    color: inherit;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    width: auto;
+    max-width: none;
+  }
+  .phone-action-names.phone-action-names :is(button, a).compact-action .compact-action-label { display: inline; }
 }

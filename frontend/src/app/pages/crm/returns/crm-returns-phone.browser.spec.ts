@@ -79,6 +79,21 @@ describe('CRM returns and filings on a phone', () => {
     expect(r.component.selected?.id).toBe('filing-3');
   });
 
+  it.each([[375, 812, 325, true], [1366, 900, 591, false]])('names the bulk icon buttons on a phone only (%ipx)', async (width, height, box, named) => {
+    const r = await returnsList(width, height, box);
+    (r.rows[0].querySelector('label.row-check') as HTMLElement).click();
+    await r.fixture.whenStable();
+    r.fixture.detectChanges();
+    const buttons = [...r.fixture.nativeElement.querySelectorAll('.bulk-actions .compact-action')] as HTMLElement[];
+    expect(buttons.map((b) => b.dataset['actionLabel'])).toEqual(['Bulk Verify', 'Bulk Return To Branch', 'Send Reminder']);
+    for (const button of buttons) {
+      const after = getComputedStyle(button, '::after');
+      const shown = after.display !== 'none' && after.visibility === 'visible' && after.position === 'static';
+      expect(shown).toBe(named);
+      if (named) expect(button.getBoundingClientRect().width).toBeGreaterThan(60);
+    }
+  });
+
   it.each([[768, 1024, 702], [1366, 900, 591]])('keeps the table at %ipx', async (width, height, box) => {
     const r = await returnsList(width, height, box);
     expect(getComputedStyle(r.table).display).toBe('table');
