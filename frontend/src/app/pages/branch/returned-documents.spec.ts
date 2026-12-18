@@ -56,7 +56,7 @@ describe('Monthly documents returned by the CRM', () => {
     const text = f.nativeElement.querySelector('app-branch-reupload-inbox').textContent;
     expect(listBranchDocs).toHaveBeenCalledWith(expect.objectContaining({ branchId: 'a', status: 'REUPLOAD_REQUIRED', frequency: 'MONTHLY' }));
     for (const part of ['Returned by the CRM (1)', 'Muster roll', 'April 2048', 'Nashik', 'Page 2 is missing']) expect(text).toContain(part);
-    const tab = [...f.nativeElement.querySelectorAll('button')].find((b: any) => b.textContent.trim() === 'OPEN (1)') as HTMLElement;
+    const tab = [...f.nativeElement.querySelectorAll('button')].find((b: any) => b.textContent.trim() === 'Open (1)') as HTMLElement;
     expect(tab.querySelector('.compact-action-label')).toBeNull();
     expect(tab.classList).not.toContain('compact-action');
   });
@@ -107,6 +107,45 @@ describe('Monthly documents returned by the CRM', () => {
       expect(card.scrollHeight).toBeLessThanOrEqual(card.clientHeight + 1);
       expect(card.clientHeight).toBeGreaterThan(60);
     }
+  });
+
+  it('shows the whole name of a document flagged by an auditor on a phone', async () => {
+    await page.viewport(375, 700);
+    TestBed.overrideProvider(ComplianceApiService, { useValue: { branchListReuploadRequests: () => of({ data: [{ id: 'r', status: 'OPEN', title: LONG }] }) } });
+    const f = TestBed.createComponent(BranchReuploadInboxComponent);
+    f.detectChanges();
+    const title = [...f.nativeElement.querySelectorAll('h3')].find((h: any) => h.textContent.includes(LONG)) as HTMLElement;
+    expect(getComputedStyle(title).textOverflow).not.toBe('ellipsis');
+    expect(title.scrollWidth).toBeLessThanOrEqual(title.clientWidth + 1);
+    expect(title.getBoundingClientRect().right).toBeLessThanOrEqual(375);
+  });
+
+  it('names a flagged document and its status in words, not codes', () => {
+    const rows = [
+      { id: 'r1', status: 'REJECTED', documentType: 'COMPLIANCE_EVIDENCE', deadlineDate: '2000-01-01' },
+      { id: 'r2', status: 'REVERIFIED', documentType: 'COMPLIANCE_EVIDENCE' },
+      { id: 'r3', status: 'OPEN', documentType: 'COMPLIANCE_EVIDENCE', deadlineDate: '2000-01-01' },
+    ];
+    TestBed.overrideProvider(ComplianceApiService, { useValue: { branchListReuploadRequests: () => of({ data: rows }) } });
+    const f = TestBed.createComponent(BranchReuploadInboxComponent);
+    f.componentInstance.setTab('ALL');
+    f.detectChanges();
+    const cards = [...f.nativeElement.querySelectorAll('.space-y-4 > div')].map((c: any) => c.textContent.replace(/\s+/g, ' '));
+    expect(cards).toHaveLength(3);
+    for (const text of cards) {
+      expect(text).toContain('Compliance evidence');
+      expect(text).not.toMatch(/COMPLIANCE_EVIDENCE|REJECTED|REVERIFIED|OVERDUE|\bOPEN\b/);
+    }
+    expect(cards.join(' ')).toContain('Rejected');
+    expect(cards.join(' ')).toContain('Re-verified');
+    expect(cards.join(' ')).toContain('Overdue');
+    // The filter tabs above the cards use the same words; filtering still uses the codes.
+    const tabs = [...f.nativeElement.querySelectorAll('.flex-wrap > button')].map((b: any) => b.textContent.trim());
+    expect(tabs).toEqual(['Open (1)', 'Submitted (0)', 'Rejected (1)', 'Re-verified (1)', 'All (3)']);
+    (f.nativeElement.querySelectorAll('.flex-wrap > button')[2] as HTMLElement).click();
+    f.detectChanges();
+    expect(f.componentInstance.statusTab).toBe('REJECTED');
+    expect(f.nativeElement.querySelectorAll('.space-y-4 > div')).toHaveLength(1);
   });
 });
 

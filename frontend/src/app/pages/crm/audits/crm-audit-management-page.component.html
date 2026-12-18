@@ -525,7 +525,6 @@
     } @else if (isContractorSchedule && !isAssignMode) {
       <p class="assign-mode-note" id="contractor-schedule-help">Contractor Audit requires one branch and one contractor. For all branches or contractors, create a separate audit for each branch-contractor pair using Entire client coverage.</p>
     }
-    @if (scheduleError) { <p class="assign-mode-note" role="alert">{{ scheduleError }}</p> }
     @if (isAssignMode) {
 <div class="assign-mode-note">
       Assignment mode: only auditor, due date, and notes can be updated.
@@ -642,6 +641,8 @@
       </section>
     }
   </div>
+  <!-- Outside the scrolling body, beside the button, so a refusal is seen on a phone too. -->
+  @if (scheduleError) { <p class="assign-mode-note schedule-error" role="alert">{{ scheduleError }}</p> }
   <div class="modal-actions">
     <ui-button variant="ghost" (clicked)="closeScheduleModal()" [disabled]="scheduleSaving">Cancel</ui-button>
     <ui-button variant="primary" (clicked)="saveSchedule()" [loading]="scheduleSaving" [disabled]="contractorScheduleScopeIncomplete || !!(currentAssignmentPreview && (!currentAssignmentPreview.canAssign || !currentAssignmentPreview.createCount))">
