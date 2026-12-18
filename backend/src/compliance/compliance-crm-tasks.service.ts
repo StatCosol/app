@@ -386,6 +386,9 @@ export class ComplianceCrmTasksService {
         .leftJoinAndSelect('t.branch', 'branch')
         .leftJoinAndSelect('t.assignedTo', 'assignedTo')
         .leftJoinAndSelect('t.approvedBy', 'approvedBy')
+        // Only the name: the list shows which client a task belongs to.
+        .leftJoin('t.client', 'client')
+        .addSelect(['client.id', 'client.clientName'])
         .where('t.clientId IN (:...assignedClientIds)', { assignedClientIds });
 
       if (q.branchId)
@@ -418,10 +421,14 @@ export class ComplianceCrmTasksService {
       .take(limit)
       .getMany();
 
-    const mapped = data.map((t) => ({
-      ...t,
-      status: this.computeOverdueStatus(t),
-    }));
+    const mapped = data.map((t) => {
+      const { client, ...task } = t;
+      return {
+        ...task,
+        clientName: client?.clientName ?? null,
+        status: this.computeOverdueStatus(t),
+      };
+    });
     return { items: mapped, total };
   }
 
