@@ -1,8 +1,9 @@
 # Audit team testing checklist
 
-Last updated: 18 December 2026. Local synthetic data only; production was not accessed.
+Last updated: 19 December 2026. Local synthetic data only; production was not accessed.
 Round 2 (16–17 December): six test agents, then each fix checked by a separate agent before its PR (#1091–#1104).
 Round 3 (17–18 December): three agents ran every portal workflow by tapping at 375×812, 768×1024 and 1024×768; each fix was checked by a separate agent before its PR (#1106–#1110).
+Round 4 (18–19 December): the big CRM lists on phone, tablet and desktop, each fix checked live by a separate agent before its PR (#1112, #1115, #1116).
 
 **How the percentages are worked out:** Verified = 1, Partly = 0.5, Not tested = 0, divided by the workflows listed.
 "Verified" means the workflow was run against the built app with the roles involved and its result checked. Opening a page does not count.
@@ -11,7 +12,7 @@ The fixes named below count as tested on their own branch; they reach users only
 | Module | Verified | Partly | Not tested | Complete |
 |---|---|---|---|---|
 | AuditXpert (Auditor) | 11 | 6 | 0 | 82% |
-| CRM | 13 | 0 | 0 | 100% |
+| CRM | 14 | 0 | 0 | 100% |
 | BranchDesk | 9 | 3 | 0 | 88% |
 | LegitX | 8 | 1 | 1 | 85% |
 | ConTrack (audit documents and corrections only) | 6 | 0 | 0 | 100% |
@@ -66,6 +67,7 @@ The fixes named below count as tested on their own branch; they reach users only
 | Filing decisions | Verified | Live: one decision wins, lost reminders send nothing, lost uploads leave no file. #1100 |
 | Dashboard tiles open lists that match their numbers | Verified | Live. #1095 |
 | Registration requests | Verified | Live: approval only through the review; declining or asking for correction needs a reason the branch can read. #1102 |
+| Big lists on phone, tablet and desktop | Verified | Audit queue, re-upload backlog, returns and filings, monthly tracker tables: no sideways scroll from 320 to 1920px, sidebar open and closed, with long real-length names; every row action on screen and tapped. Database checked: audit reassigned, filings marked filed and returned to the branch, monthly and contractor documents approved, rejected and sent back. #1112, #1115, #1116 |
 
 ### CRM scheduling retest · 17 December 2026
 
@@ -135,7 +137,7 @@ The fixes named below count as tested on their own branch; they reach users only
 
 | Workflow | State | Evidence |
 |---|---|---|
-| Desktop | Partly | Pages touched by the fixes, compared with main at 1366px; 1920px only for portal headers |
+| Desktop | Partly | Pages touched by the fixes, compared with main at 1366px; 1920px only for portal headers. The big CRM lists measured at every width from 640 to 1920px with the sidebar open and closed (#1115, #1116) |
 | Phone | Verified | Every workflow of the six portals tapped at 375×812 with the database checked (Chromium with touch, not a real device). Faults found are fixed in #1106–#1110. Pop-up forms and menus open above the Ask StatCo button and every portal page ends clear of it: `ask-button-layering.browser.spec.ts` |
 | Tablet | Verified | The same workflows tapped at 768×1024 and 1024×768. At 1024 the sidebar leaves about 700px, so layouts that switched on window width were fixed to switch on their own space. #1108, #1109, #1110 |
 | Portal headers | Verified | Eight portals, 11 widths from 320px to 1920px: nothing covers the logo or leaves the header; pop-up messages open below it. `small-screens.browser.spec.ts`, `toast-placement.browser.spec.ts`. #1106 |
@@ -185,6 +187,10 @@ The fixes named below count as tested on their own branch; they reach users only
 | #1108 | BranchDesk and ConTrack on phone and tablet: chosen audit shown, keyboard uploads, dialogs, filters, sidebar button |
 | #1109 | CRM and LegitX on phone and tablet: dashboards, dialogs, report link, tap targets |
 | #1110 | AuditXpert and CCO on phone and tablet: tablet layouts, correction cards, readable dropdowns, dialog focus |
+| #1111 | Checklist for the phone and tablet round |
+| #1112 | Big CRM lists as cards on a phone; re-upload backlog in plain words |
+| #1115 | Big CRM lists fit on tablets: cards switch on by the list's own width |
+| #1116 | CRM returns and filings fits on tablets and desktops as a compact table |
 
 ## Decisions needed
 
@@ -203,6 +209,7 @@ The fixes named below count as tested on their own branch; they reach users only
 - Audits corrected by a CRM query before #1091 keep their old score; #1091 has a read-only query to list them.
 - Production holds daily duplicate "expired licence" tasks from before #1096; plan a one-off clean-up.
 - Some safety documents the CRM uploaded before #1097 will read MISSING; the branch re-files them against their requirement.
+- #1116 is merged but its deploy did not run on 18 December: the deploy gave up at 20:10 UTC while the security scans were being retried (they passed at 20:12). Re-run the deploy for main.
 - Before #1107 is deployed, check production `audits.period_code` for financial-year codes such as `2025-26`: #1107 refuses them on new audits (existing audits are not touched). None exist in code or test data.
 
 ## Known and not yet fixed
@@ -217,8 +224,9 @@ The fixes named below count as tested on their own branch; they reach users only
 - A re-upload overwrites the original evidence file, and corrected files are stored with full server paths that appear in download links.
 - A refused re-upload still leaves its file on the server.
 - A file saved from the viewer tab gets a random name.
-- Big CRM lists (audit queue, re-upload backlog, returns and filings, monthly tracker table) have no phone layout: they scroll sideways inside their card.
-- CRM re-upload backlog table shows raw codes and cuts the reason column; the Not Applicable pop-up shows its title twice.
+- CRM compliance tasks uses the shared table, which has no phone layout yet; the other big CRM lists were fixed in #1112, #1115 and #1116.
+- The Not Applicable pop-up shows its title twice.
+- CRM returns: at 768 a row click opens the detail panel below the fold, and from 640px rows open it by mouse only, not by keyboard.
 - On a phone, the auditee audit-documents picker still cuts the long audit label; the line above it names the chosen audit (#1108).
 - Search placeholders on auditor observations and client registers were not measured on a phone (their dropdowns are readable).
 - Admin, accounts, CEO and payroll sidebars keep a 26px collapse button; the admin notifications "Unread only" box is 20px.
