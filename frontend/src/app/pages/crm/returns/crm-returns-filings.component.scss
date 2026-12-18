@@ -686,6 +686,13 @@ select.field {
     font-size: 0.8rem;
     color: #334155;
   }
+  /* The words are inside the label, so tapping them ticks the box too. */
+  .table.phone-cards > thead > tr > th.phone-cards__keep > .row-check {
+    width: auto;
+    gap: 0.75rem;
+    margin: 0;
+    padding-right: 0.5rem;
+  }
   .table.phone-cards > tbody > tr { position: relative; }
   .table.phone-cards > tbody > tr > td.row-select-cell {
     position: absolute;

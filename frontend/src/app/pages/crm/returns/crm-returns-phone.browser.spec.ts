@@ -74,6 +74,16 @@ describe('CRM returns and filings on a phone', () => {
     expect(r.component.selectedTaskIds).toEqual(['filing-2']);
     (head.querySelector('input[type=checkbox]') as HTMLInputElement).click();
     expect(r.component.selectedTaskIds).toEqual(['filing-1', 'filing-2', 'filing-3']);
+    // Tapping the words Select all shown ticks the box too.
+    (head.querySelector('input[type=checkbox]') as HTMLInputElement).click();
+    expect(r.component.selectedTaskIds).toEqual([]);
+    const words = [...head.querySelectorAll<HTMLElement>('span')].find((e) => e.textContent!.trim() === 'Select all shown')!;
+    expect(words.closest('label')).not.toBeNull();
+    words.scrollIntoView({ block: 'center' });
+    const w = words.getBoundingClientRect();
+    expect(words.contains(document.elementFromPoint(w.x + w.width / 2, w.y + w.height / 2))).toBe(true);
+    words.click();
+    expect(r.component.selectedTaskIds).toEqual(['filing-1', 'filing-2', 'filing-3']);
     // View details opens that filing.
     (r.rows[2].querySelector('button.open-filing') as HTMLElement).click();
     expect(r.component.selected?.id).toBe('filing-3');
