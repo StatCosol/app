@@ -675,6 +675,34 @@ select.field {
   cursor: pointer;
 }
 
+/* Tablets and desktops. The queue sits in a 480-950px box (beside the filing
+   detail from 1100px), too narrow for eight columns, so below 1100px of list it
+   becomes a four-column table: period, reference and source go under the
+   return name, the workflow under the status. A queue keeps its rows short
+   enough to scan and tick; phones keep their cards (rules below). A long
+   return name wraps at any width instead of pushing the columns off. */
+.returns-queue-wrap { container: returns-queue / inline-size; }
+.table.phone-cards td.phone-cards__title { overflow-wrap: anywhere; }
+.compact-only { display: none; }
+
+@media (min-width: 640px) {
+  @container returns-queue (max-width: 1099.98px) {
+    .table.phone-cards .compact-hide { display: none; }
+    .table.phone-cards span.compact-only { display: inline; }
+    .table.phone-cards div.compact-only { display: flex; }
+    .compact-chips {
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.3rem;
+      margin-top: 0.3rem;
+    }
+    .table.phone-cards > tbody > tr > td { vertical-align: top; }
+    .due-date { white-space: nowrap; }
+    .table.phone-cards > thead > tr > th,
+    .table.phone-cards > tbody > tr > td { padding-left: 0.55rem; padding-right: 0.55rem; }
+  }
+}
+
 /* Phone cards (shared .phone-cards, styles/phone-cards.scss): the selection box
    sits at the card's top right, beside the return name. */
 @media (max-width: 639.98px) {

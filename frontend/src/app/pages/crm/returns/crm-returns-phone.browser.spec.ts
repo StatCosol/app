@@ -69,6 +69,11 @@ describe('CRM returns and filings on a phone', () => {
     const head = r.table.querySelector('thead')!;
     expect([...head.querySelectorAll('th')].filter((th) => getComputedStyle(th).display !== 'none')).toHaveLength(1);
     tappable(head.querySelector('label.row-check')!, right);
+    // The card is unchanged: every value once, under its own name; the tablet table's folded copies stay hidden.
+    expect([...r.table.querySelectorAll('.compact-only')].every((e) => !e.getClientRects().length)).toBe(true);
+    expect([...r.rows[0].cells].filter((c) => c.getClientRects().length && c.dataset['label']).map((c) => c.dataset['label']))
+      .toEqual(['Period', 'Due', 'Reference', 'Source', 'Workflow', 'Status']);
+    expect(r.rows[0].cells[1].innerText.replace(/\s+/g, ' ').trim()).toBe('LICENCE_AMENDMENT_TEST_1 FACTORY');
     for (const row of r.rows) {
       tappable(row.querySelector('label.row-check')!, right);
       tappable(row.querySelector('button.open-filing')!, right);
@@ -123,7 +128,10 @@ describe('CRM returns and filings on a phone', () => {
     const r = await returnsList(width, height, box);
     expect(getComputedStyle(r.table).display).toBe('table');
     expect(getComputedStyle(r.table.querySelector('thead')!).display).toBe('table-header-group');
-    expect([...r.table.querySelectorAll('thead th')].every((th) => getComputedStyle(th).display === 'table-cell')).toBe(true);
+    // A list under 1100px shows four columns (period, reference, source and workflow fold into them).
+    const shown = [...r.table.querySelectorAll('thead th')].filter((th) => getComputedStyle(th).display !== 'none');
+    expect(shown).toHaveLength(4);
+    expect(shown.every((th) => getComputedStyle(th).display === 'table-cell')).toBe(true);
     expect(getComputedStyle(r.rows[0]).display).toBe('table-row');
     expect(getComputedStyle(r.rows[0].cells[2], '::before').content).toBe('none');
     // The phone-only button and words are not on the table.

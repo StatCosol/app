@@ -366,7 +366,7 @@
       </div>
 }
 
-      <div class="table-wrap max-h-[600px] overflow-y-auto">
+      <div class="table-wrap returns-queue-wrap max-h-[600px] overflow-y-auto">
         <table role="table" class="table phone-cards">
           <thead role="rowgroup">
             <tr role="row">
@@ -381,13 +381,13 @@
                   <span class="phone-cards__only select-all-label" aria-hidden="true">Select all shown</span>
                 </label>
               </th>
-              <th role="columnheader">Return</th>
-              <th role="columnheader">Period</th>
+              <th role="columnheader">Return<span class="compact-only">, period, reference</span></th>
+              <th role="columnheader" class="compact-hide">Period</th>
               <th role="columnheader">Due</th>
-              <th role="columnheader">Reference</th>
-              <th role="columnheader">Source</th>
-              <th role="columnheader">Workflow</th>
-              <th role="columnheader">Status</th>
+              <th role="columnheader" class="compact-hide">Reference</th>
+              <th role="columnheader" class="compact-hide">Source</th>
+              <th role="columnheader" class="compact-hide">Workflow</th>
+              <th role="columnheader">Status<span class="compact-only"> and workflow</span></th>
             </tr>
           </thead>
           <tbody role="rowgroup">
@@ -408,19 +408,20 @@
               </td>
               <td role="cell" class="phone-cards__title">
                 <div class="primary">{{ row.returnType || '-' }}</div>
-                <div class="secondary">{{ row.lawType || '-' }}</div>
+                <div class="secondary">{{ row.lawType || '-' }}<span class="compact-only"> · {{ periodText(row) }}</span></div>
+                <div class="compact-only compact-chips"><span class="reference-chip"><span class="sr-only">Reference: </span>{{ referenceCode(row) }}</span> <span [class]="sourceBadgeClass(row.createdByRole)"><span class="sr-only">Added by: </span>{{ sourceLabel(row.createdByRole) }}</span></div>
               </td>
-              <td role="cell" data-label="Period">{{ periodText(row) }}</td>
+              <td role="cell" class="compact-hide" data-label="Period">{{ periodText(row) }}</td>
               <td role="cell" data-label="Due">
-                <div>{{ row.dueDate ? (row.dueDate | date:'dd MMM yyyy') : '-' }}</div>
+                <div class="due-date">{{ row.dueDate ? (row.dueDate | date:'dd MMM yyyy') : '-' }}</div>
                 @if (row.dueDate) {
 <div class="due-note" [class.due-note--bad]="isOverdue(row)">{{ dueHint(row) }}</div>
 }
               </td>
-              <td role="cell" data-label="Reference"><span class="reference-chip">{{ referenceCode(row) }}</span></td>
-              <td role="cell" data-label="Source"><span [class]="sourceBadgeClass(row.createdByRole)">{{ sourceLabel(row.createdByRole) }}</span></td>
-              <td role="cell" data-label="Workflow"><span [class]="workflowClass(row.status)">{{ mapWorkflow(row.status) }}</span></td>
-              <td role="cell" class="phone-cards__status" data-label="Status"><ui-status-badge [status]="row.status" size="sm"></ui-status-badge></td>
+              <td role="cell" class="compact-hide" data-label="Reference"><span class="reference-chip">{{ referenceCode(row) }}</span></td>
+              <td role="cell" class="compact-hide" data-label="Source"><span [class]="sourceBadgeClass(row.createdByRole)">{{ sourceLabel(row.createdByRole) }}</span></td>
+              <td role="cell" class="compact-hide" data-label="Workflow"><span [class]="workflowClass(row.status)">{{ mapWorkflow(row.status) }}</span></td>
+              <td role="cell" class="phone-cards__status" data-label="Status"><ui-status-badge [status]="row.status" size="sm"></ui-status-badge><div class="compact-only compact-chips"><span [class]="workflowClass(row.status)"><span class="sr-only">Workflow: </span>{{ mapWorkflow(row.status) }}</span></div></td>
               <td role="cell" class="phone-cards__actions phone-cards__only">
                 <div><button type="button" class="standard-action mini open-filing" (click)="openFilingDetail(row, $event)">View details</button></div>
               </td>
