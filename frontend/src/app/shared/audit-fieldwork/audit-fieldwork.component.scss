@@ -1,6 +1,9 @@
 :host {
   display: block;
   min-width: 0;
+  /* Layout follows the space this panel gets, not the window: a tablet in
+     landscape leaves it about 700px beside the sidebar. */
+  container: fieldwork / inline-size;
 }
 .fieldwork {
   color: #163237;
@@ -397,12 +400,14 @@ summary:focus-visible {
 }
 .review-footer {
   display: flex;
+  flex-wrap: wrap;
   gap: 18px;
   align-items: flex-end;
   justify-content: space-between;
 }
+/* Wide enough to read "Correction needed / non-complied"; the buttons wrap below when they do not fit beside it. */
 .review-footer label {
-  flex: 1;
+  flex: 1 1 270px;
 }
 .review-actions {
   display: flex;
@@ -515,7 +520,7 @@ details summary {
   white-space: pre-wrap;
   margin: 8px 0;
 }
-@media (max-width: 1000px) {
+@container fieldwork (max-width: 900px) {
   .fw-layout {
     grid-template-columns: 240px minmax(0, 1fr);
     gap: 14px;
@@ -541,11 +546,14 @@ details summary {
     flex-direction: column;
     align-items: stretch;
   }
+  .review-footer label {
+    flex-basis: auto;
+  }
   .fw-metrics > div {
     padding: 14px;
   }
 }
-@media (max-width: 720px) {
+@container fieldwork (max-width: 700px) {
   .fw-heading {
     flex-direction: column;
     gap: 12px;

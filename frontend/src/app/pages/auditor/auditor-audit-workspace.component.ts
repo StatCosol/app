@@ -1,5 +1,6 @@
 import { AiDocCheckPanelComponent } from '../../shared/ai-doc-check/ai-doc-check-panel.component';
 import { AuditFieldworkComponent } from '../../shared/audit-fieldwork/audit-fieldwork.component';
+import { DialogFocusDirective } from '../../shared/directives/dialog-focus.directive';
 import { AuditCopilotPanelComponent } from './copilot/audit-copilot-panel.component';
 import { AuditCopilotService, CopilotObservationDraft } from '../../core/audit-copilot.service';
 import { AuditFilePreviewComponent, AuditFilePreview } from '../../shared/files/components/audit-file-preview.component';
@@ -106,7 +107,7 @@ type EvidenceReturn = { id: string; status: string; targetRole: string; latestUp
 @Component({
   standalone: true,
   selector: 'app-auditor-audit-workspace',
-  imports: [AuditFieldworkComponent, AuditCopilotPanelComponent, AuditFilePreviewComponent, ActionIconPipe, IconComponent, CommonModule, FormsModule, AuditContextComponent, AiDocCheckPanelComponent],
+  imports: [AuditFieldworkComponent, AuditCopilotPanelComponent, AuditFilePreviewComponent, ActionIconPipe, IconComponent, CommonModule, FormsModule, AuditContextComponent, AiDocCheckPanelComponent, DialogFocusDirective],
   templateUrl: './auditor-audit-workspace.component.html',
   styleUrls: ['./auditor-audit-workspace.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
