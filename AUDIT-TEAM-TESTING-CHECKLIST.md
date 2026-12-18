@@ -1,7 +1,8 @@
 # Audit team testing checklist
 
-Last updated: 17 December 2026. Local synthetic data only; production was not accessed.
+Last updated: 18 December 2026. Local synthetic data only; production was not accessed.
 Round 2 (16–17 December): six test agents, then each fix checked by a separate agent before its PR (#1091–#1104).
+Round 3 (17–18 December): three agents ran every portal workflow by tapping at 375×812, 768×1024 and 1024×768; each fix was checked by a separate agent before its PR (#1106–#1110).
 
 **How the percentages are worked out:** Verified = 1, Partly = 0.5, Not tested = 0, divided by the workflows listed.
 "Verified" means the workflow was run against the built app with the roles involved and its result checked. Opening a page does not count.
@@ -13,10 +14,10 @@ The fixes named below count as tested on their own branch; they reach users only
 | CRM | 13 | 0 | 0 | 100% |
 | BranchDesk | 9 | 3 | 0 | 88% |
 | LegitX | 8 | 1 | 1 | 85% |
-| ConTrack (audit documents and corrections only) | 5 | 1 | 0 | 92% |
+| ConTrack (audit documents and corrections only) | 6 | 0 | 0 | 100% |
 | CCO (audit samples) | 8 | 1 | 0 | 94% |
-| Screens (all modules) | 1 | 3 | 0 | 63% |
-| **All** | | | | **88%** |
+| Screens (all modules) | 3 | 1 | 0 | 88% |
+| **All** | | | | **90%** |
 
 ## AuditXpert (Auditor)
 
@@ -114,7 +115,7 @@ The fixes named below count as tested on their own branch; they reach users only
 | Checklist of an online or on-site audit | Verified | Live: the same 66 points as the auditor; on-site is read-only; other contractors and clients refused |
 | Branch findings never go to a contractor | Verified | Live. #1054 |
 | Carried-forward documents labelled | Verified | Both copy forms recognised. #1101 |
-| Screens | Partly | Audit, checklist and correction pages opened at 1366px and 390px; uploads run through the server, not clicked |
+| Screens | Verified | Tapped at 375, 768 and 1024: audit list, online and on-site checklists, document upload by the file picker, upload again after a return, finding corrected with evidence, My Work. Database checked each time. #1108, #1110 |
 
 ## CCO (audit samples)
 
@@ -128,16 +129,16 @@ The fixes named below count as tested on their own branch; they reach users only
 | Full report opened by the CCO | Verified | Live, and on screen at 375px and 1366px |
 | Cancel and delete requests | Verified | Live: request, approve, reject; the CRM is told the decision |
 | Other roles and other CCOs refused | Verified | Live: six roles and a second CCO |
-| Screens | Partly | Dashboard and report review used live. Layout only for the other pages |
+| Screens | Partly | Tapped at 375, 768 and 1024: dashboard tile, sample queue, report, approve, request corrections, cancel and delete requests (#1110). Other menu pages used with filters and tabs, but several lists were empty, so row actions were not reached |
 
 ## Screens (all modules)
 
 | Workflow | State | Evidence |
 |---|---|---|
-| Desktop | Partly | Only pages touched by the fixes |
-| Phone | Partly | Layout of every menu page in the six portals measured at 375px. Workflows: monthly compliance, CRM renewals, LegitX renewal tasks. Pop-up forms and menus open above the Ask StatCo button: `ask-button-layering.browser.spec.ts` |
-| Tablet | Partly | Layout of every menu page in the six portals measured at 768px. No workflow run |
-| Portal headers | Tested | Six portals, 14 widths from 320px to 1920px. `small-screens.browser.spec.ts` |
+| Desktop | Partly | Pages touched by the fixes, compared with main at 1366px; 1920px only for portal headers |
+| Phone | Verified | Every workflow of the six portals tapped at 375×812 with the database checked (Chromium with touch, not a real device). Faults found are fixed in #1106–#1110. Pop-up forms and menus open above the Ask StatCo button and every portal page ends clear of it: `ask-button-layering.browser.spec.ts` |
+| Tablet | Verified | The same workflows tapped at 768×1024 and 1024×768. At 1024 the sidebar leaves about 700px, so layouts that switched on window width were fixed to switch on their own space. #1108, #1109, #1110 |
+| Portal headers | Verified | Eight portals, 11 widths from 320px to 1920px: nothing covers the logo or leaves the header; pop-up messages open below it. `small-screens.browser.spec.ts`, `toast-placement.browser.spec.ts`. #1106 |
 
 ## Pull requests
 
@@ -179,6 +180,11 @@ The fixes named below count as tested on their own branch; they reach users only
 | #1102 | Registration requests stay in the CRM review, with reasons |
 | #1103 | Observations hidden until the findings are published |
 | #1104 | Returned files go to the branch or client; working re-upload inboxes |
+| #1106 | Headers at 320px, pop-up messages below the header, plain re-upload labels, page ends clear of Ask StatCo |
+| #1107 | Impossible audit periods and due dates refused with a plain message |
+| #1108 | BranchDesk and ConTrack on phone and tablet: chosen audit shown, keyboard uploads, dialogs, filters, sidebar button |
+| #1109 | CRM and LegitX on phone and tablet: dashboards, dialogs, report link, tap targets |
+| #1110 | AuditXpert and CCO on phone and tablet: tablet layouts, correction cards, readable dropdowns, dialog focus |
 
 ## Decisions needed
 
@@ -197,14 +203,10 @@ The fixes named below count as tested on their own branch; they reach users only
 - Audits corrected by a CRM query before #1091 keep their old score; #1091 has a read-only query to list them.
 - Production holds daily duplicate "expired licence" tasks from before #1096; plan a one-off clean-up.
 - Some safety documents the CRM uploaded before #1097 will read MISSING; the branch re-files them against their requirement.
+- Before #1107 is deployed, check production `audits.period_code` for financial-year codes such as `2025-26`: #1107 refuses them on new audits (existing audits are not touched). None exist in code or test data.
 
 ## Known and not yet fixed
 
-- LegitX at 320px: the header search button touches the logo. 360px and wider is clear.
-- BranchDesk and ConTrack at 320px: the logo is only 40px wide.
-- BranchDesk monthly compliance and uploads on a phone: long document names are cut short in the list.
-- Message pop-ups cover the Logout button until they close.
-- A few filters stay narrow: CRM heatmap client, branch observations severity (tablet).
 - Deleting an audit whose workspace was opened is refused only when the CCO approves it, because its checklist already exists. Cancel it instead.
 - Reports approved through Ask StatCo also tell the CCO; unit tested with the other approval paths, not run live.
 - The CCO's report screens can show a later score for a report that was published without one.
@@ -215,5 +217,12 @@ The fixes named below count as tested on their own branch; they reach users only
 - A re-upload overwrites the original evidence file, and corrected files are stored with full server paths that appear in download links.
 - A refused re-upload still leaves its file on the server.
 - A file saved from the viewer tab gets a random name.
-- Re-upload cards show the raw type "COMPLIANCE_EVIDENCE"; at 375px the Ask StatCo button partly covers "Not Applicable".
+- Big CRM lists (audit queue, re-upload backlog, returns and filings, monthly tracker table) have no phone layout: they scroll sideways inside their card.
+- CRM re-upload backlog table shows raw codes and cuts the reason column; the Not Applicable pop-up shows its title twice.
+- On a phone, the auditee audit-documents picker still cuts the long audit label; the line above it names the chosen audit (#1108).
+- Search placeholders on auditor observations and client registers were not measured on a phone (their dropdowns are readable).
+- Admin, accounts, CEO and payroll sidebars keep a 26px collapse button; the admin notifications "Unread only" box is 20px.
+- Not checked: whether a header dropdown (search results, user menu) ever reaches over the sidebar, which sits above the header from 1024px (#1108).
+- Angular reports whole-list re-creation (NG0956) on CRM returns, CRM audits and LegitX audits; it is slow, not wrong.
+- Panels that scroll on their own (for example the BranchDesk monthly list) can still have their last control under Ask StatCo.
 - The 390px audit preview browser test times out when the whole suite runs; it passes alone.
