@@ -1,4 +1,5 @@
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
+import { DialogFocusDirective } from '../../../shared/directives/dialog-focus.directive';
 import { AuditSchedulesComponent } from '../../../shared/audit-schedules/audit-schedules.component';
 import { contractorScopeReadiness } from '../../../shared/audit-planning-readiness';
 import { CommonModule } from '@angular/common';
@@ -152,7 +153,7 @@ interface ClientAssignmentPreview {
 @Component({
   selector: 'app-crm-audit-management-page',
   standalone: true,
-  imports: [AuditSchedulesComponent, AuditFilePreviewComponent, IconComponent,
+  imports: [AuditSchedulesComponent, AuditFilePreviewComponent, IconComponent, DialogFocusDirective,
     CommonModule,
     RouterLink,
     FormsModule,
@@ -206,6 +207,7 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
   showProgrammes = false;
 
   showScheduleModal = false;
+  private scheduleOpener: HTMLElement | null = null;
   scheduleSaving = false;
   scheduleError = '';
   clientWideSchedule = false;
@@ -637,6 +639,7 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
 
   async openScheduleModal(base?: AuditRow): Promise<void> {
     if (base && ['CANCELLED', 'COMPLETED', 'CLOSED'].includes(base.status)) return;
+    this.scheduleOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     this.scheduleError = '';
     this.clientWideSchedule = false;
     this.assignmentPreview = null;
@@ -668,6 +671,7 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
 
   closeScheduleModal(): void {
     if (this.scheduleSaving) return;
+    this.scheduleOpener = null; // the dialog itself returns focus on cancel
     this.showScheduleModal = false;
     this.scheduleMode = 'CREATE';
     this.scheduleAuditId = null;
@@ -959,6 +963,17 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
       });
   }
 
+  /** After a successful schedule the opener is disabled while the list reloads; give focus back once it is usable. */
+  private returnFocusAfterSchedule(): void {
+    const opener = this.scheduleOpener;
+    if (!opener || this.showScheduleModal) return;
+    this.scheduleOpener = null;
+    setTimeout(() => {
+      this.cdr.detectChanges();
+      if (opener.isConnected) opener.focus();
+    });
+  }
+
   refreshWorkspace(preferredAuditId: string | null): void {
     this.workspaceReload$.next();
     this.resetAuditView();
@@ -973,6 +988,7 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
         finalize(() => {
           this.listBusy = false;
           this.cdr.markForCheck();
+          this.returnFocusAfterSchedule();
         }),
       )
       .subscribe({

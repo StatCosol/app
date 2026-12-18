@@ -86,7 +86,7 @@
         [value]="kpis.overdueCount"
         detail="Click to filter overdue queue"
         [color]="kpis.overdueCount > 0 ? 'red' : 'emerald'"
-        (tileClick)="setDueTab('OVERDUE')">
+        (tileClick)="showDueList('OVERDUE')">
         <ui-icon slot="icon" name="exclamation-triangle" [size]="22" class="text-red-600" />
       </ui-kpi-tile>
 
@@ -122,7 +122,7 @@
         [value]="kpis.expiring30Count"
         detail="Upcoming filing pressure"
         color="amber"
-        (tileClick)="setDueTab('DUE_SOON')">
+        (tileClick)="showDueList('DUE_SOON')">
         <ui-icon slot="icon" name="calendar" [size]="22" class="text-amber-700" />
       </ui-kpi-tile>
 
@@ -145,7 +145,7 @@
 
     <!-- Due Compliances & Filing Workflow Board -->
     <section class="grid-2 mb-4">
-      <article class="panel">
+      <article class="panel" #dueSection data-testid="crm-due-compliances">
         <div class="section-head">
           <h3>Due Compliances</h3>
           <span>Showing {{ filteredDueItems.length }} of {{ dueTotal }}</span>

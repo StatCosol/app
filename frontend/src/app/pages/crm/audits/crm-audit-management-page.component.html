@@ -506,7 +506,7 @@
 <div class="modal-backdrop" (click)="closeScheduleModal()"></div>
 }
 @if (showScheduleModal) {
-<section class="modal-panel">
+<section class="modal-panel" role="dialog" aria-modal="true" [attr.aria-label]="scheduleMode === 'ASSIGN' ? 'Assign Auditor / Reschedule' : 'Schedule Audit'" uiDialogFocus (uiDialogEscape)="closeScheduleModal()">
   <div class="modal-head">
     <h3>{{ scheduleMode === 'ASSIGN' ? 'Assign Auditor / Reschedule' : 'Schedule Audit' }}</h3>
     <button type="button" class="compact-action close-btn" (click)="closeScheduleModal()" title="Close" aria-label="Close" data-action-label="Close" data-action-icon="x-mark"><ui-icon name="x-mark" [size]="20" /></button>

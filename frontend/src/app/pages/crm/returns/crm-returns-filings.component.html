@@ -371,11 +371,14 @@
           <thead>
             <tr>
               <th>
-                <input
-                  type="checkbox"
-                  [checked]="filteredFilings.length > 0 && selectedTaskIds.length === filteredFilings.length"
-                  (change)="toggleAllCurrent($any($event.target).checked)"
-                />
+                <label class="row-check">
+                  <input
+                    type="checkbox"
+                    aria-label="Select all filings shown"
+                    [checked]="filteredFilings.length > 0 && selectedTaskIds.length === filteredFilings.length"
+                    (change)="toggleAllCurrent($any($event.target).checked)"
+                  />
+                </label>
               </th>
               <th>Return</th>
               <th>Period</th>
@@ -393,11 +396,14 @@
               [class.active]="selected?.id === row.id"
               (click)="selectFiling(row)">
               <td (click)="$event.stopPropagation()">
-                <input
-                  type="checkbox"
-                  [checked]="isSelected(row.id)"
-                  (change)="toggleTask(row.id, $any($event.target).checked)"
-                />
+                <label class="row-check">
+                  <input
+                    type="checkbox"
+                    [attr.aria-label]="'Select ' + (row.returnType || 'filing') + ', ' + periodText(row)"
+                    [checked]="isSelected(row.id)"
+                    (change)="toggleTask(row.id, $any($event.target).checked)"
+                  />
+                </label>
               </td>
               <td>
                 <div class="primary">{{ row.returnType || '-' }}</div>

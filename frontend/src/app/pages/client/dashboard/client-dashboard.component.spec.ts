@@ -1,6 +1,7 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { HttpClientTestingModule } from '@angular/common/http/testing';
 import { RouterTestingModule } from '@angular/router/testing';
+import { vi } from 'vitest';
 import { ClientDashboardComponent } from './client-dashboard.component';
 
 describe('ClientDashboardComponent', () => {
@@ -56,5 +57,13 @@ describe('ClientDashboardComponent', () => {
    component.widgetFailure(null);
    expect(component.errorMsg).toBe('');
    expect(component.partialWarning).toContain('optional dashboard widgets');
+  });
+  it('takes the Critical and Pending tiles to the Risk Queue, not the AI risk section', () => {
+   const component=Object.create(ClientDashboardComponent.prototype) as any;
+   const riskQueue={scrollIntoView:vi.fn()};const aiSection={scrollIntoView:vi.fn()};
+   component.riskPanel={nativeElement:riskQueue};component.aiRiskPanel={nativeElement:aiSection};
+   component.scrollToDetail('RISK');
+   expect(riskQueue.scrollIntoView).toHaveBeenCalledTimes(1);
+   expect(aiSection.scrollIntoView).not.toHaveBeenCalled();
   });
  });
