@@ -258,6 +258,20 @@
           </div>
 
           @if (run.status !== 'DRAFT') {
+            @if (zeroPayConflicts.length) {
+              <section class="zero-pay-review" aria-label="Zero pay review" role="status">
+                <strong>Zero pay with recorded days ({{ zeroPayConflicts.length }})</strong>
+                <p>Check attendance and salary inputs. An earlier pre-release check may show these rows as advisory.</p>
+                <details>
+                  <summary>Review employee codes and days</summary>
+                  <ul>
+                    @for (item of zeroPayConflicts; track $index) {
+                      <li>{{ item.code }} · Payable days {{ item.payable | number:'1.0-2' }} · Total days less LOP {{ item.afterLop | number:'1.0-2' }}</li>
+                    }
+                  </ul>
+                </details>
+              </section>
+            }
             <app-payroll-precheck-panel kind="EMPLOYEE_RUN" [runId]="run.id" />
           }
 
@@ -442,10 +456,9 @@
               <div>
                 <div class="lv-title">OT Validation</div>
                 <div class="lv-hint">
-                  Compare available OT hours from the attendance sheet, branch/client desk and ESS.
-                  Sources without records are unavailable, not zero. The daily attendance
-                  comparison counts time beyond 9 hours when it reaches 45 minutes.
-                  Payroll amounts follow the configured payroll rules.
+                  Approved OT shows hours recorded on approved attendance days for reference.
+                  Branch and ESS estimates count time beyond 9 hours when it reaches 45 minutes.
+                  Check the source before replacing payroll hours. The difference compares payroll and available estimates.
                 </div>
               </div>
               <ui-button
@@ -491,9 +504,9 @@
                 <span class="lv-bulk-spacer"></span>
                 <label class="lv-bulk-label">Bulk source:</label>
                 <select name="bulkOtSource" [(ngModel)]="bulkOtSource" class="lv-select" [disabled]="bulkResolvingOt || !canChangePayrollInputs()">
-                  <option value="BRANCH">Branch / Client</option>
-                  <option value="ESS">ESS</option>
-                  <option value="SHEET">Sheet</option>
+                  <option value="BRANCH">Branch estimate</option>
+                  <option value="ESS">ESS estimate</option>
+                  <option value="SHEET">Payroll OT</option>
                 </select>
                 <ui-button
                   variant="primary"
@@ -530,9 +543,10 @@
                     <tr>
                       <th>Code</th>
                       <th>Employee</th>
-                      <th class="num">Sheet OT</th>
-                      <th class="num">Branch/Client</th>
-                      <th class="num">ESS</th>
+                      <th class="num">Payroll OT</th>
+                      <th class="num">Approved OT</th>
+                      <th class="num">Branch estimate</th>
+                      <th class="num">ESS estimate</th>
                       <th class="num">Max Diff</th>
                       <th>Snap to</th>
                       <th>Action</th>
@@ -544,6 +558,7 @@
                         <td>{{ row.empCode }}</td>
                         <td>{{ row.employeeName }}</td>
                         <td class="num">{{ row.sheetAvailable === false ? 'Unavailable' : (row.attendanceSheetOt | number: '1.0-2') }}</td>
+                        <td class="num">{{ row.approvedAttendanceOt === null || row.approvedAttendanceOt === undefined ? 'Unavailable' : (row.approvedAttendanceOt | number: '1.0-2') }}</td>
                         <td class="num">{{ row.branchAvailable === false ? 'Unavailable' : (row.branchClientOt | number: '1.0-2') }}</td>
                         <td class="num">{{ row.essAvailable === false ? 'Unavailable' : (row.essOt | number: '1.0-2') }}</td>
                         <td class="num lv-diff-pos">{{ row.maxDiff | number: '1.0-2' }}</td>
@@ -554,11 +569,11 @@
                             [disabled]="!!row.resolving || !!row.resolved || !canChangePayrollInputs()"
                           >
                             <option value="BRANCH" [disabled]="row.branchAvailable === false">
-                              Branch/Client ({{ row.branchClientOt | number: '1.0-2' }})
+                              Branch estimate ({{ row.branchClientOt | number: '1.0-2' }})
                             </option>
-                            <option value="ESS" [disabled]="row.essAvailable === false">ESS ({{ row.essOt | number: '1.0-2' }})</option>
+                            <option value="ESS" [disabled]="row.essAvailable === false">ESS estimate ({{ row.essOt | number: '1.0-2' }})</option>
                             <option value="SHEET" [disabled]="row.sheetAvailable === false">
-                              Sheet ({{ row.attendanceSheetOt | number: '1.0-2' }})
+                              Payroll OT ({{ row.attendanceSheetOt | number: '1.0-2' }})
                             </option>
                           </select>
                         </td>

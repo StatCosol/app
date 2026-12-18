@@ -24,8 +24,7 @@ const body = chunks
   .filter(([a, b]) => a >= 0 && b > a)
   .map(([a, b]) => lines.slice(a, b).join('\n'))
   .join('\n\n')
-  .replace(/this\.assertPayrollAccessToClient/g, 'this.scope.assertPayrollAccessToClient')
-  .replace(/await this\.ensureClientPayrollAccess/g, 'await this.ensureClientPayrollAccess');
+  .replace(/this\.assertPayrollAccessToClient/g, 'this.scope.assertPayrollAccessToClient');
 
 const header = `import {
   BadRequestException,
