@@ -57,11 +57,28 @@ export class ClientReuploadInboxComponent implements OnInit {
   }
 
   title(row: any): string {
-    return this.pick(row, 'title', 'docName', 'doc_name', 'documentType', 'document_type', 'name') || 'Document';
+    const name = this.pick(row, 'title', 'docName', 'doc_name');
+    if (name) return name;
+    // Requests often carry only their type code, such as COMPLIANCE_EVIDENCE.
+    const type = this.pick(row, 'documentType', 'document_type');
+    return (type ? this.words(type) : this.pick(row, 'name')) || 'Document';
   }
 
   statusText(row: any): string {
     return this.pick(row, 'status') || '-';
+  }
+
+  /** The status in words for the card badge; statusText keeps the code for the logic. */
+  statusLabel(row: any): string {
+    return this.statusWords(this.statusText(row));
+  }
+
+  private statusWords(status: string): string {
+    return status === 'REVERIFIED' ? 'Re-verified' : this.words(status);
+  }
+
+  private words(code: string): string {
+    return String(code).toLowerCase().replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
   }
 
   remarksPreview(row: any): string {
@@ -163,7 +180,7 @@ export class ClientReuploadInboxComponent implements OnInit {
 
   tabLabel(status: 'OPEN' | 'SUBMITTED' | 'REJECTED' | 'REVERIFIED' | 'ALL'): string {
     const c = (this.tabCounts as any)[status] ?? 0;
-    return `${status} (${c})`;
+    return `${this.statusWords(status)} (${c})`;
   }
 
   /* ═══════ Status guardrails ═══════ */
