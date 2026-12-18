@@ -113,6 +113,7 @@ export class CrmReturnsFilingsComponent implements OnInit, OnDestroy {
   @ViewChild('ackInput') ackInput!: ElementRef<HTMLInputElement>;
   @ViewChild('challanInput') challanInput!: ElementRef<HTMLInputElement>;
   @ViewChild('proofInput') proofInput!: ElementRef<HTMLInputElement>;
+  @ViewChild('detailPanel') detailPanel?: ElementRef<HTMLElement>;
 
   private readonly destroy$ = new Subject<void>();
   private contextSub?: Subscription;
@@ -488,6 +489,24 @@ export class CrmReturnsFilingsComponent implements OnInit, OnDestroy {
 
     this.rebuildBranchPendingRows();
     this.hydrateSelection(this.selected?.id);
+  }
+
+  /** Phone cards: open the filing and bring its detail panel, which sits below the list, into view. */
+  openFilingDetail(row: ReturnFiling, event: Event): void {
+    event.stopPropagation();
+    this.selectFiling(row);
+    this.revealDetail();
+  }
+
+  /** A row tap. On a phone the card opens its filing like View details; wider screens keep the panel where it is. */
+  onFilingRowClick(row: ReturnFiling): void {
+    this.selectFiling(row);
+    if (window.matchMedia?.('(max-width: 639.98px)').matches) this.revealDetail();
+  }
+
+  private revealDetail(): void {
+    this.cdr.detectChanges();
+    this.detailPanel?.nativeElement.scrollIntoView({ block: 'start' });
   }
 
   selectFiling(row: ReturnFiling): void {
