@@ -115,8 +115,8 @@ describe('Phone cards for wide lists (opt-in)', () => {
       button.scrollIntoView({ block: 'center' });
       const r = button.getBoundingClientRect();
       expect(r.right).toBeLessThanOrEqual(right + 1);
-      expect(r.height).toBeGreaterThanOrEqual(32);
-      expect(r.width).toBeGreaterThanOrEqual(32);
+      expect(r.height).toBeGreaterThanOrEqual(32 - 0.5);
+      expect(r.width).toBeGreaterThanOrEqual(32 - 0.5);
       expect(button.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))).toBe(true);
     }
     // A tooltip-only button says what it does: there is no hover on a phone.

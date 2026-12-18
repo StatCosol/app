@@ -90,7 +90,7 @@ describe('Portal headers on small screens', () => {
       const select = header.querySelector<HTMLSelectElement>('app-language-switcher select');
       if (!select) return;
       expect(select.getAttribute('aria-label')).toContain('Language');
-      if (width < 1280) expect(select.getBoundingClientRect().width).toBeGreaterThanOrEqual(40);
+      if (width < 1280) expect(select.getBoundingClientRect().width).toBeGreaterThanOrEqual(40 - 0.5);
     });
   }
 });

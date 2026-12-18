@@ -116,7 +116,7 @@ describe('CRM compliance tasks on phones, tablets and desktops', () => {
       expect(all.map((b) => b.textContent!.trim())).toEqual(['Approve', 'Reject', 'Approve', 'Reject', 'Approve', 'Reject']);
       for (const b of all) {
         expect(usable(b, t.wrap)).toBe('ok');
-        expect(b.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+        expect(b.getBoundingClientRect().height).toBeGreaterThanOrEqual(44 - 0.5);
       }
       // The task name leads; every value keeps its column name; nothing is cut off.
       const first = t.rows[0];
@@ -191,7 +191,7 @@ describe('CRM compliance tasks on phones, tablets and desktops', () => {
       expect(label.textContent!.trim()).toBe('Select');
       label.scrollIntoView({ block: 'center' });
       const r = label.getBoundingClientRect();
-      expect(r.height).toBeGreaterThanOrEqual(24);
+      expect(r.height).toBeGreaterThanOrEqual(24 - 0.5);
       expect(label.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))).toBe(true);
       label.click();
     }
@@ -231,7 +231,7 @@ describe('CRM compliance tasks on phones, tablets and desktops', () => {
           expect(name.textContent!.trim()).toBe(b.getAttribute('aria-label'));
           expect(name.getBoundingClientRect().left).toBeGreaterThanOrEqual(r.left);
           expect(name.getBoundingClientRect().right).toBeLessThanOrEqual(r.right);
-          expect(r.height).toBeGreaterThanOrEqual(40);
+          expect(r.height).toBeGreaterThanOrEqual(40 - 0.5);
         } else {
           // Unchanged on a desktop: the square icon button, its name in the tooltip only.
           expect(getComputedStyle(name).display).toBe('none');

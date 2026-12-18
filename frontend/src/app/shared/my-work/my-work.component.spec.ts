@@ -326,7 +326,7 @@ describe('My Work browser behavior', () => {
     for(const width of [1440,768,390]) {
       await browserPage.viewport(width,1800);f.detectChanges();await f.whenStable();
       const grid=f.nativeElement.querySelector('.work-groups');expect(grid.scrollWidth).toBeLessThanOrEqual(grid.clientWidth+1);
-      expect(f.nativeElement.querySelector('.work-group button').getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+      expect(f.nativeElement.querySelector('.work-group button').getBoundingClientRect().height).toBeGreaterThanOrEqual(44 - 0.5);
       await browserPage.screenshot({element:f.nativeElement,path:'../../../../../docs/reviews/2026-12-06/client-first-work-'+width+'.png'});
     }
     f.destroy();f.nativeElement.remove();

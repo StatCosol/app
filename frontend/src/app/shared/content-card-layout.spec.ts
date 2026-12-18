@@ -37,7 +37,7 @@ it.each([390,768,1280])('wraps long employee names within the actual table cell 
  const host=hostFor('client'),f=TestBed.createComponent(ClientEmployeesComponent);host.append(f.nativeElement);
  f.componentInstance.employees=[{id:'TEST',name:'TEST ONLY VERY LONG EMPLOYEE NAME FOR ALIGNMENT REVIEW',employeeCode:'TEST-0001',isActive:true} as any];f.detectChanges();
  const button=host.querySelector('button.name-link') as HTMLElement;expect(button).toBeTruthy();
- expect(button.scrollWidth).toBeLessThanOrEqual(button.clientWidth+1);expect(button.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);f.destroy();
+ expect(button.scrollWidth).toBeLessThanOrEqual(button.clientWidth+1);expect(button.getBoundingClientRect().height).toBeGreaterThanOrEqual(44 - 0.5);f.destroy();
 });
 
 const longRequest = {

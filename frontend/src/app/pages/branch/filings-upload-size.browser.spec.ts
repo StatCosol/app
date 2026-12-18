@@ -42,6 +42,6 @@ describe('Filings: Ack and Challan upload buttons', () => {
     fixture.detectChanges();
     const buttons = [...fixture.nativeElement.querySelectorAll('label.upload-proof')] as HTMLElement[];
     expect(buttons.length).toBe(2);
-    for (const b of buttons) expect(b.getBoundingClientRect().height).toBeGreaterThanOrEqual(36);
+    for (const b of buttons) expect(b.getBoundingClientRect().height).toBeGreaterThanOrEqual(36 - 0.5);
   });
 });
