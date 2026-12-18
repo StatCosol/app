@@ -106,7 +106,8 @@ export class CrmReuploadBacklogComponent implements OnInit, OnDestroy {
       REVERIFIED: null,
     };
     const c = counts[tab];
-    return c != null && c > 0 ? `${tab} (${c})` : tab;
+    const name = this.statusWords(tab);
+    return c != null && c > 0 ? `${name} (${c})` : name;
   }
 
   selectTab(tab: StatusTab): void {
@@ -219,6 +220,17 @@ export class CrmReuploadBacklogComponent implements OnInit, OnDestroy {
   }
 
   /* ── Helpers ── */
+  /** A code in words, as on the BranchDesk and LegitX re-upload cards: COMPLIANCE_EVIDENCE -> "Compliance evidence". */
+  codeWords(code: string | null | undefined): string {
+    if (!code) return '-';
+    return String(code).toLowerCase().replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
+  }
+
+  /** The status in words; the filters and badge colours still use the code. */
+  statusWords(status: string | null | undefined): string {
+    return status === 'REVERIFIED' ? 'Re-verified' : this.codeWords(status);
+  }
+
   statusBadgeClass(status: string): string {
     switch (status) {
       case 'OPEN':

@@ -674,3 +674,31 @@ select.field {
   margin: -0.5rem;
   cursor: pointer;
 }
+
+/* Phone cards (shared .phone-cards, styles/phone-cards.scss): the selection box
+   sits at the card's top right, beside the return name. */
+@media (max-width: 639.98px) {
+  .table.phone-cards > thead > tr > th.phone-cards__keep {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0 0.5rem;
+    font-size: 0.8rem;
+    color: #334155;
+  }
+  /* The words are inside the label, so tapping them ticks the box too. */
+  .table.phone-cards > thead > tr > th.phone-cards__keep > .row-check {
+    width: auto;
+    gap: 0.75rem;
+    margin: 0;
+    padding-right: 0.5rem;
+  }
+  .table.phone-cards > tbody > tr { position: relative; }
+  .table.phone-cards > tbody > tr > td.row-select-cell {
+    position: absolute;
+    top: 0.6rem;
+    right: 0.75rem;
+    padding: 0 !important;
+  }
+  .table.phone-cards > tbody > tr > td.phone-cards__title { padding-right: 2.75rem !important; }
+}
