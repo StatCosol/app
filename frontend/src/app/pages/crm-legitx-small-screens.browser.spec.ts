@@ -187,8 +187,10 @@ describe('LegitX audits published report link', () => {
       root.style.cssText = `display: block; width: ${content}px`;
       await settle();
     }
-    const button = root.querySelector('button[aria-label="View published report"]') as HTMLElement;
+    const button = root.querySelector('button[aria-label="View report (published)"]') as HTMLElement;
     expect(button).toBeTruthy();
+    // Voice control users say what they see, so the spoken name must start with the visible words.
+    expect(button.getAttribute('aria-label')!.startsWith(button.textContent!.trim())).toBe(true);
     button.scrollIntoView({ block: 'center', inline: 'nearest' });
     const cell = button.closest('td')!.getBoundingClientRect();
     const box = button.getBoundingClientRect();
