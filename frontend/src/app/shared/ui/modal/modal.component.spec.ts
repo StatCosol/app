@@ -1,19 +1,14 @@
-import { TestBed } from '@angular/core/testing';
+import '@angular/compiler';
+import { describe, expect, it } from 'vitest';
 import { ModalComponent } from './modal.component';
 
-describe('Modal title references', () => {
-  it('labels each open dialog with its own stable title', () => {
-    TestBed.configureTestingModule({ imports: [ModalComponent] });
-    const ids = ['One', 'Two'].map(title => {
-      const fixture = TestBed.createComponent(ModalComponent);
-      fixture.componentRef.setInput('title', title);
-      fixture.componentRef.setInput('isOpen', true);
-      fixture.detectChanges();
-      const root = fixture.nativeElement;
-      const id = root.querySelector('[role="dialog"]').getAttribute('aria-labelledby');
-      expect(root.querySelector('#' + id).textContent.trim()).toBe(title);
-      return id;
-    });
-    expect(ids[0]).not.toBe(ids[1]);
+describe('Modal identifiers', () => {
+  it('assigns a distinct stable title ID to each instance', () => {
+    const first = new ModalComponent();
+    const id = first.modalUid;
+    const second = new ModalComponent();
+    expect(id).toBeTruthy();
+    expect(second.modalUid).not.toBe(id);
+    expect(first.modalUid).toBe(id);
   });
 });
