@@ -134,9 +134,13 @@ describe('CRM returns queue on tablets and desktops', () => {
     const panel = q.wrap.closest<HTMLElement>('.list-panel')!.getBoundingClientRect();
     for (const i of [0, 2]) {
       const box = q.rows[i].querySelector<HTMLElement>('label.row-check')!;
+      // Linux CI fonts wrap the long names onto more lines, which can push the third row
+      // below the test frame; bring it into view first, as a user scrolling the list would.
+      box.scrollIntoView({ block: 'center' });
       const r = box.getBoundingClientRect();
       expect(r.right).toBeLessThanOrEqual(panel.right);
-      expect(box.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))).toBe(true);
+      const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+      expect(box.contains(hit), `row ${i + 1} tick box at ${Math.round(r.y)}px is covered by ${hit?.tagName}.${hit?.className}`).toBe(true);
       box.click();
     }
     expect(q.component.selectedTaskIds).toEqual([filing(1).id, filing(3).id]);
