@@ -77,7 +77,17 @@ async function mount(width: number, height: number, box: number, set: Partial<Ho
 }
 
 /** Markup without Angular's generated scoping attributes and comment anchors. */
-const markup = (el: Element) => el.outerHTML.replace(/ _ng(content|host)-[\w-]+=""/g, '').replace(/<!--[^]*?-->/g, '');
+function markup(el: Element): string {
+  const copy = el.cloneNode(true) as Element;
+  const walker = document.createTreeWalker(copy, NodeFilter.SHOW_COMMENT);
+  const comments: Node[] = [];
+  while (walker.nextNode()) comments.push(walker.currentNode);
+  comments.forEach((c) => c.parentNode!.removeChild(c));
+  for (const node of [copy, ...copy.querySelectorAll('*')]) {
+    for (const name of node.getAttributeNames()) if (/^_ng(content|host)-/.test(name)) node.removeAttribute(name);
+  }
+  return copy.outerHTML;
+}
 
 /** A button is on screen, inside the list, and is what a tap at its centre reaches. */
 function tappable(button: HTMLElement, wrap: HTMLElement) {
