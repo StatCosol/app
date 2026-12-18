@@ -66,6 +66,64 @@ describe('OT validation source presence', () => {
       ).toEqual([]);
     },
   );
+  it('distinguishes approved stored OT from the independent comparison without clearing the mismatch', async () => {
+    const svc = setup([
+      {
+        ...record(false, 10),
+        approvalStatus: 'APPROVED',
+        overtimeHours: '1.50',
+      },
+      {
+        ...record(false, 9.5),
+        approvalStatus: 'APPROVED',
+        overtimeHours: '0.50',
+      },
+      { ...record(false, 9), approvalStatus: 'PENDING', overtimeHours: '4' },
+      { ...record(false, 9), approvalStatus: 'REJECTED', overtimeHours: '5' },
+    ]);
+    svc.runRepo.findOne.mockResolvedValue({
+      id: 'run',
+      clientId: 'tenant',
+      branchId: 'site',
+      periodYear: 2026,
+      periodMonth: 11,
+    });
+    const { rows } = await svc.otValidation('run');
+    const qb = svc.attendanceRepo.createQueryBuilder.mock.results[0].value;
+    expect(qb.andWhere).toHaveBeenCalledWith('a.client_id = :clientId', {
+      clientId: 'tenant',
+    });
+    expect(qb.andWhere).toHaveBeenCalledWith(
+      expect.stringContaining('a.branch_id = :branchId'),
+      { branchId: 'site' },
+    );
+    expect(rows[0]).toMatchObject({
+      approvedAttendanceOt: 2,
+      attendanceSheetOt: 2,
+      branchClientOt: 1,
+      maxDiff: 1,
+      status: 'MISMATCH',
+    });
+    expect(svc.runEmpRepo.save).not.toHaveBeenCalled();
+  });
+  it('distinguishes a recorded approved zero from unavailable hours', async () => {
+    const approved = {
+      ...record(true, 9),
+      approvalStatus: 'APPROVED',
+      overtimeHours: '0',
+    };
+    expect(
+      (await setup([approved]).otValidation('run')).rows[0]
+        .approvedAttendanceOt,
+    ).toBe(0);
+    expect(
+      (
+        await setup([{ ...approved, approvalStatus: 'PENDING' }]).otValidation(
+          'run',
+        )
+      ).rows[0].approvedAttendanceOt,
+    ).toBeNull();
+  });
   it('keeps an actual zero-hour source in the comparison', async () => {
     expect(
       (await setup([record(false, 9), record(true, 11)]).otValidation('run'))

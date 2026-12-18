@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 const { createRequire } = require('node:module');
 const fromEstree = createRequire(require.resolve('@typescript-eslint/typescript-estree'));
-assert.equal(fromEstree('minimatch/package.json').version, '11.0.9');
+assert.equal(fromEstree('minimatch/package.json').version, '11.0.18');
 const { minimatch } = fromEstree('minimatch');
 // typescript-estree uses this API with dot:true for allowDefaultProject paths.
 const cases = [

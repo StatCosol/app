@@ -4,6 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import { isUUID } from 'class-validator';
 import { Repository } from 'typeorm';
 import { MonthlyComplianceUploadEntity } from './entities/monthly-compliance-upload.entity';
 import { BranchAccessService } from '../auth/branch-access.service';
@@ -71,9 +72,10 @@ export class MonthlyDocumentsService {
     file: UploadedFile,
   ): Promise<MonthlyComplianceUploadEntity> {
     // Month is also a directory segment; reject traversal before any file write.
-    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
+    if (typeof month !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
       throw new BadRequestException('month must be YYYY-MM');
     }
+    if (!isUUID(branchId)) throw new BadRequestException('Invalid branch ID');
     if (!file?.buffer) throw new BadRequestException('File is required');
     if (!this.allowedMimeTypes.has(file.mimetype)) {
       throw new BadRequestException(
@@ -85,18 +87,20 @@ export class MonthlyDocumentsService {
     await this.branchAccess.assertBranchAccess(user.id, branchId);
 
     // Save file to disk
-    const dir = path.join(
-      process.cwd(),
-      'uploads',
-      'monthly-compliance',
-      branchId,
-      month,
-    );
-    fs.mkdirSync(dir, { recursive: true });
-
+    const root = path.resolve(process.cwd(), 'uploads', 'monthly-compliance');
+    const dir = path.resolve(root, branchId, month);
+    if (!dir.startsWith(root + path.sep))
+      throw new BadRequestException('Invalid upload directory');
     const diskName = uniqueUploadDiskName(file.originalname, code);
-    const filePath = path.join(dir, diskName);
-    fs.writeFileSync(filePath, file.buffer);
+    const filePath = path.resolve(dir, diskName);
+    if (
+      !filePath.startsWith(dir + path.sep) ||
+      path.dirname(filePath) !== dir
+    ) {
+      throw new BadRequestException('Invalid upload name');
+    }
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(filePath, file.buffer, { flag: 'wx' });
 
     const relativePath = path.relative(
       path.join(process.cwd(), 'uploads'),

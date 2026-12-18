@@ -15,6 +15,7 @@ require('reflect-metadata');
 const {DataSource, EntitySchema} = require('typeorm');
 const {Client} = require('pg');
 const {Test} = require('@nestjs/testing');
+const {ThrottlerModule, ThrottlerStorage} = require('@nestjs/throttler');
 const {ValidationPipe, VersioningType, Logger} = require('@nestjs/common');
 const {Reflector} = require('@nestjs/core');
 const {JwtService} = require('@nestjs/jwt');
@@ -94,12 +95,15 @@ async function main(){
   const tokens=Object.fromEntries(Object.entries(identities).map(([key,u])=>[key,jwt.sign({sub:u.id,type:'access',roleCode:u.roleCode,clientId:u.clientId},{expiresIn:'1h'})]));
   const controllers=[['branches/branch-documents.controller','ClientBranchDocumentsController'],['branches/branch-documents.controller','CrmBranchRegistrationsController'],['branch-compliance/controllers/branch-compliance-docs.controller','BranchComplianceDocsController'],['branch-compliance/controllers/crm-compliance-docs.controller','CrmComplianceDocsController'],['branch-compliance/controllers/client-compliance-docs.controller','ClientComplianceDocsController'],['crm-documents/controllers/branch-unit-documents.controller','BranchUnitDocumentsController'],['crm-documents/controllers/crm-unit-documents.controller','CrmUnitDocumentsController'],['crm-documents/controllers/client-unit-documents.controller','ClientUnitDocumentsController']].map(([p,n])=>src(p,n));
   Logger.overrideLogger(['error']);
-  const module=await Test.createTestingModule({controllers,providers:[{provide:RegService,useValue:registrations},{provide:BranchDocsService,useValue:{}},{provide:AssignmentsService,useValue:assignmentService},{provide:CompService,useValue:comp},{provide:UnitService,useValue:unit},{provide:BranchAccess,useValue:branchAccess},{provide:Scope,useValue:scope}]}).compile();
+  const limits=src('common/guards/request-limits','requestLimits')();
+  const module=await Test.createTestingModule({
+   imports:[ThrottlerModule.forRoot([limits])],
+   controllers,providers:[{provide:RegService,useValue:registrations},{provide:BranchDocsService,useValue:{}},{provide:AssignmentsService,useValue:assignmentService},{provide:CompService,useValue:comp},{provide:UnitService,useValue:unit},{provide:BranchAccess,useValue:branchAccess},{provide:Scope,useValue:scope}]}).compile();
   app=module.createNestApplication({logger:['error']});
   app.setGlobalPrefix('api'); app.enableVersioning({type:VersioningType.URI});
   app.useGlobalPipes(new ValidationPipe({transform:true,whitelist:true,forbidNonWhitelisted:true}));
   app.useGlobalGuards(new JwtGuard(new Reflector()),new RolesGuard(new Reflector()));
-  app.use('/uploads',uploadsAuthorization(jwt,strategy,files),express.static(path.join(work,'uploads')));
+  app.use('/uploads',uploadsAuthorization(jwt,strategy,files,app.get(ThrottlerStorage),limits),express.static(path.join(work,'uploads')));
   const branches=await db.getRepository(Branch).find();
   const http=app.getHttpAdapter().getInstance();
   // Only non-document navigation chrome uses fixtures; document paths fall through to Nest.
