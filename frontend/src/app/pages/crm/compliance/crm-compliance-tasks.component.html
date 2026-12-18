@@ -147,7 +147,8 @@
 
   <!-- ─── Table ─── -->
   @if (!loading) {
-<ui-data-table [enableSearch]="false"
+<!-- Cards wherever the list is narrower than the table needs (phones, tablets, a 1024px screen). -->
+<ui-data-table [enableSearch]="false" [phoneCards]="1000"
     [columns]="taskColumns" [data]="tasks" [loading]="loading"
     [showPagination]="true" [totalItems]="total" [currentPage]="page" [pageSize]="limit"
     (pageChange)="page = $event.page; load()"
@@ -168,11 +169,14 @@
     </div>
     <ng-template uiTableCell="select" let-row>
       @if (canReview(row.status)) {
-<input type="checkbox"
-
-        [checked]="selectedIds.has(row.id)"
-        (change)="toggleSelect(row.id)"
-        class="rounded border-gray-300 text-brand-600 focus:ring-brand-500" />
+<label class="inline-flex items-center gap-2 min-h-6 cursor-pointer">
+        <input type="checkbox"
+          [attr.aria-label]="'Select ' + (row.taskName || row.complianceName || row.compliance?.complianceName || 'task')"
+          [checked]="selectedIds.has(row.id)"
+          (change)="toggleSelect(row.id)"
+          class="rounded border-gray-300 text-brand-600 focus:ring-brand-500" />
+        <span class="phone-cards__only text-sm text-gray-700">Select</span>
+      </label>
 }
     </ng-template>
     <ng-template uiTableCell="taskName" let-row>
@@ -215,7 +219,8 @@
         </div>
       }
       @if (!canReview(row.status)) {
-        <span class="text-xs text-gray-400">—</span>
+        <!-- Not a span: on a card, an actions cell with no button or span is left out (phone-cards.scss). -->
+        <small class="text-xs text-gray-400">—</small>
       }
     </ng-template>
   </ui-data-table>
