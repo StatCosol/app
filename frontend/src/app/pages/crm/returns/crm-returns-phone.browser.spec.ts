@@ -61,6 +61,10 @@ describe('CRM returns and filings on a phone', () => {
     const r = await returnsList(375, 812, 325);
     expect(r.wrap.scrollWidth).toBeLessThanOrEqual(r.wrap.clientWidth + 1);
     const right = r.wrap.getBoundingClientRect().right;
+    // Roles stay when the cells stop being table cells (Safari and VoiceOver drop them otherwise).
+    expect(r.table.getAttribute('role')).toBe('table');
+    expect([...r.table.querySelectorAll<HTMLTableRowElement>(':scope > tbody > tr')].every((row) => row.getAttribute('role') === 'row' && [...row.cells].every((c) => c.getAttribute('role') === 'cell'))).toBe(true);
+    expect([...r.table.querySelectorAll(':scope > thead th')].every((th) => th.getAttribute('role') === 'columnheader')).toBe(true);
     // Select all stays, with its words; the column names go.
     const head = r.table.querySelector('thead')!;
     expect([...head.querySelectorAll('th')].filter((th) => getComputedStyle(th).display !== 'none')).toHaveLength(1);

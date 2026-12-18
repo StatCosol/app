@@ -161,45 +161,45 @@
           <div class="text-xs text-gray-500">{{ filteredAudits.length }} record{{ filteredAudits.length === 1 ? '' : 's' }}</div>
         </div>
         <div class="table-wrap max-h-[600px] overflow-y-auto">
-          <table class="min-w-full text-sm phone-cards">
-            <thead class="bg-gray-50 text-gray-500">
-              <tr>
-                <th class="th">Code</th>
-                <th class="th">Client</th>
-                <th class="th">Period</th>
-                <th class="th">Type</th>
-                <th class="th">Auditor</th>
-                <th class="th">Due</th>
-                <th class="th">Readiness</th>
-                <th class="th">Report</th>
-                <th class="th">Status</th>
-                <th class="th text-right">Actions</th>
+          <table role="table" class="min-w-full text-sm phone-cards">
+            <thead role="rowgroup" class="bg-gray-50 text-gray-500">
+              <tr role="row">
+                <th role="columnheader" class="th">Code</th>
+                <th role="columnheader" class="th">Client</th>
+                <th role="columnheader" class="th">Period</th>
+                <th role="columnheader" class="th">Type</th>
+                <th role="columnheader" class="th">Auditor</th>
+                <th role="columnheader" class="th">Due</th>
+                <th role="columnheader" class="th">Readiness</th>
+                <th role="columnheader" class="th">Report</th>
+                <th role="columnheader" class="th">Status</th>
+                <th role="columnheader" class="th text-right">Actions</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody role="rowgroup">
               @for (row of filteredAudits; track trackAudit($index, row)) {
-<tr
+<tr role="row"
                
                 (click)="selectAudit(row); showDetail()"
                 [class.row-selected]="selectedAudit?.id === row.id"
               >
-                <td class="td mono phone-cards__title">{{ row.auditCode }}</td>
-                <td class="td" data-label="Client"><div>{{ auditClientName(row) }}</div><div class="tiny-muted">{{ row.branch?.branchName || 'Company-wide' }}</div><div class="tiny-muted">{{ row.contractorUser?.name || 'No contractor' }}</div></td>
-                <td class="td" data-label="Period">
+                <td role="cell" class="td mono phone-cards__title">{{ row.auditCode }}</td>
+                <td role="cell" class="td" data-label="Client"><div>{{ auditClientName(row) }}</div><div class="tiny-muted">{{ row.branch?.branchName || 'Company-wide' }}</div><div class="tiny-muted">{{ row.contractorUser?.name || 'No contractor' }}</div></td>
+                <td role="cell" class="td" data-label="Period">
                   <div>{{ row.periodCode }}</div>
                   <div class="tiny-muted">{{ row.frequency }}</div>
                 </td>
-                <td class="td" data-label="Type">{{ typeLabel(row.auditType) }}</td>
-                <td class="td" data-label="Auditor">{{ auditAuditorName(row) }}</td>
-                <td class="td" data-label="Due">{{ formatDate(row.dueDate) }}</td>
-                <td class="td" data-label="Readiness">
+                <td role="cell" class="td" data-label="Type">{{ typeLabel(row.auditType) }}</td>
+                <td role="cell" class="td" data-label="Auditor">{{ auditAuditorName(row) }}</td>
+                <td role="cell" class="td" data-label="Due">{{ formatDate(row.dueDate) }}</td>
+                <td role="cell" class="td" data-label="Readiness">
                   <span [class]="auditReadinessClass(row)">{{ auditReadinessLabel(row) }}</span>
                 </td>
-                <td class="td" data-label="Report">
+                <td role="cell" class="td" data-label="Report">
                   <span [class]="auditReportClass(row)">{{ auditReportLabel(row) }}</span>
                 </td>
-                <td class="td phone-cards__status" data-label="Status"><ui-status-badge [status]="row.status"></ui-status-badge></td>
-                <td class="td td-actions text-right phone-cards__actions" data-label="Actions">
+                <td role="cell" class="td phone-cards__status" data-label="Status"><ui-status-badge [status]="row.status"></ui-status-badge></td>
+                <td role="cell" class="td td-actions text-right phone-cards__actions" data-label="Actions">
                   <div class="flex flex-wrap justify-end gap-2" (click)="$event.stopPropagation()">
                     @if (canCancel(row)) {
                       <button type="button" class="status-action-btn status-action-btn--danger" [disabled]="actionBusy" (click)="changeStatus(row, 'CANCELLED')"><ui-icon name="x-circle" [size]="18" /> Request cancellation</button>

@@ -52,6 +52,10 @@ describe('CRM audit queue on a phone', () => {
   it('shows each audit as a card: no sideways scroll, every button on screen and tappable', async () => {
     const q = await queue(375, 812, 351);
     expect(getComputedStyle(q.table.querySelector('thead')!).display).toBe('none');
+    // Roles stay when the cells stop being table cells (Safari and VoiceOver drop them otherwise).
+    expect(q.table.getAttribute('role')).toBe('table');
+    expect([...q.table.querySelectorAll<HTMLTableRowElement>(':scope > tbody > tr')].every((row) => row.getAttribute('role') === 'row' && [...row.cells].every((c) => c.getAttribute('role') === 'cell'))).toBe(true);
+    expect([...q.table.querySelectorAll(':scope > thead th')].every((th) => th.getAttribute('role') === 'columnheader')).toBe(true);
     expect(q.wrap.scrollWidth).toBeLessThanOrEqual(q.wrap.clientWidth + 1);
     const right = q.wrap.getBoundingClientRect().right;
     for (const row of q.rows) {

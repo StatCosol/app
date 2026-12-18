@@ -63,6 +63,10 @@ describe('CRM re-upload backlog', () => {
   it('shows each request as a card on a phone, View document on screen and tappable', async () => {
     const b = await backlog(375, 812, 349);
     expect(getComputedStyle(b.table.querySelector('thead')!).display).toBe('none');
+    // Roles stay when the cells stop being table cells (Safari and VoiceOver drop them otherwise).
+    expect(b.table.getAttribute('role')).toBe('table');
+    expect([...b.table.querySelectorAll<HTMLTableRowElement>(':scope > tbody > tr')].every((row) => row.getAttribute('role') === 'row' && [...row.cells].every((c) => c.getAttribute('role') === 'cell'))).toBe(true);
+    expect([...b.table.querySelectorAll(':scope > thead th')].every((th) => th.getAttribute('role') === 'columnheader')).toBe(true);
     expect(b.wrap.scrollWidth).toBeLessThanOrEqual(b.wrap.clientWidth + 1);
     const right = b.wrap.getBoundingClientRect().right;
     for (const row of b.rows) {

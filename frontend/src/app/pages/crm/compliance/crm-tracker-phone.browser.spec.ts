@@ -66,6 +66,10 @@ async function tracker(width: number, height: number, box: number, tab: 'DOCS' |
 /** No sideways scroll in the list's box, and every row button on screen and tappable (the last ones named). */
 function phoneCards(table: HTMLTableElement, buttons: string[]) {
   expect(getComputedStyle(table.querySelector('thead')!).display).toBe('none');
+  // Roles stay when the cells stop being table cells (Safari and VoiceOver drop them otherwise).
+  expect(table.getAttribute('role')).toBe('table');
+  expect([...table.querySelectorAll<HTMLTableRowElement>(':scope > tbody > tr')].every((row) => row.getAttribute('role') === 'row' && [...row.cells].every((c) => c.getAttribute('role') === 'cell'))).toBe(true);
+  expect([...table.querySelectorAll(':scope > thead th')].every((th) => th.getAttribute('role') === 'columnheader')).toBe(true);
   let box = table.parentElement!;
   while (!/(auto|scroll)/.test(getComputedStyle(box).overflowX) && box.parentElement) box = box.parentElement;
   expect(box.scrollWidth).toBeLessThanOrEqual(box.clientWidth + 1);
