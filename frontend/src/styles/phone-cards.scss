@@ -4,7 +4,7 @@
  * last column (usually the row buttons) is reached only by that hidden scroll.
  * Add class "phone-cards" to such a <table> and below 640px each row becomes a
  * card: the column name beside each value, and every button on screen.
- * Tablets and desktops keep the table exactly as it was. Tables without the
+ * Tablets and desktops keep the table (unless its wrapper opts in, below). Tables without the
  * class are never touched.
  *
  *   <table class="phone-cards">
@@ -18,6 +18,15 @@
  * The list keeps its own box (a long list still scrolls up and down inside
  * it, as on a desktop); only the sideways scroll goes.
  *
+ * Too narrow on a tablet or desktop too? Put the table's scrolling wrapper in
+ * a "phone-cards-fit-<width>" class (see $phone-card-fits below): the cards
+ * then switch on by the WIDTH OF THAT WRAPPER, not the window, so a sidebar,
+ * a side panel or a collapsed menu is allowed for. Pick the width just above
+ * the table's own natural width, so the table stays wherever it fits. In a
+ * wrapper 600px or wider the values of a card sit in two or three columns.
+ *
+ *   <div class="table-wrap phone-cards-fit-1150"><table class="phone-cards">
+ *
  * Layout properties carry !important: component styles are scoped with an
  * attribute on every part of the selector, so they outrank a global rule.
  * Selectors use child combinators so a table nested inside a card (an expanded
@@ -25,9 +34,10 @@
  */
 .phone-cards .phone-cards__only { display: none; }
 
-@media (max-width: 639.98px) {
+/* The card rules, for the tables matched by $t (a selector ending in the table). */
+@mixin cards($t) {
   /* Outranks the global ".table-wrap > table { display: table !important }". */
-  table.phone-cards.phone-cards {
+  #{$t} {
     display: block !important;
     width: 100% !important;
     min-width: 0 !important;
@@ -35,16 +45,16 @@
     border-collapse: separate;
     padding: 8px;
   }
-  table.phone-cards.phone-cards > thead { display: none; }
-  table.phone-cards.phone-cards > thead:has(.phone-cards__keep) { display: block; }
-  table.phone-cards.phone-cards > thead:has(.phone-cards__keep) > tr { display: flex; padding: 0 0 8px; border: 0; background: none; }
-  table.phone-cards.phone-cards > thead > tr > th:not(.phone-cards__keep) { display: none; }
-  table.phone-cards.phone-cards > thead > tr > th.phone-cards__keep { position: static; display: block; padding: 0; border: 0; background: none; text-transform: none; letter-spacing: 0; }
-  table.phone-cards.phone-cards :is(span, label).phone-cards__only { display: inline; }
-  table.phone-cards.phone-cards > tbody > tr > td.phone-cards__only { display: block !important; }
+  #{$t} > thead { display: none; }
+  #{$t} > thead:has(.phone-cards__keep) { display: block; }
+  #{$t} > thead:has(.phone-cards__keep) > tr { display: flex; padding: 0 0 8px; border: 0; background: none; }
+  #{$t} > thead > tr > th:not(.phone-cards__keep) { display: none; }
+  #{$t} > thead > tr > th.phone-cards__keep { position: static; display: block; padding: 0; border: 0; background: none; text-transform: none; letter-spacing: 0; }
+  #{$t} :is(span, label).phone-cards__only { display: inline; }
+  #{$t} > tbody > tr > td.phone-cards__only { display: block !important; }
 
-  table.phone-cards.phone-cards > tbody { display: block; border: 0; }
-  table.phone-cards.phone-cards > tbody > tr {
+  #{$t} > tbody { display: block; border: 0; }
+  #{$t} > tbody > tr {
     display: flex !important;
     flex-direction: column;
     gap: 2px;
@@ -55,9 +65,9 @@
     box-shadow: 0 1px 2px rgb(15 23 42 / 0.04);
   }
   /* White by default, at zero weight: a row class (selected, SLA risk) keeps its colour. */
-  :where(table.phone-cards) > tbody > tr { background: #fff; }
-  table.phone-cards.phone-cards > tbody > tr:last-child { margin-bottom: 0; }
-  table.phone-cards.phone-cards > tbody > tr > td {
+  :where(#{$t}) > tbody > tr { background: #fff; }
+  #{$t} > tbody > tr:last-child { margin-bottom: 0; }
+  #{$t} > tbody > tr > td {
     display: block !important;
     width: auto !important;
     max-width: none !important;
@@ -72,15 +82,15 @@
   }
 
   /* Label and value side by side; the value may hold several lines or badges. */
-  table.phone-cards.phone-cards > tbody > tr > td[data-label] {
+  #{$t} > tbody > tr > td[data-label] {
     position: relative;
     padding-left: 7.25rem !important;
     min-height: 1.75rem;
   }
   /* A button in a value (a file name, Download) stays inside its column and is big enough to tap. */
-  table.phone-cards.phone-cards > tbody > tr > td[data-label] :is(button, a, label) { max-width: 100% !important; }
-  table.phone-cards.phone-cards > tbody > tr > td[data-label]:not(.phone-cards__actions) button { min-height: 32px !important; }
-  table.phone-cards.phone-cards > tbody > tr > td[data-label]::before {
+  #{$t} > tbody > tr > td[data-label] :is(button, a, label) { max-width: 100% !important; }
+  #{$t} > tbody > tr > td[data-label]:not(.phone-cards__actions) button { min-height: 32px !important; }
+  #{$t} > tbody > tr > td[data-label]::before {
     content: attr(data-label);
     position: absolute;
     left: 0;
@@ -95,35 +105,35 @@
   }
 
   /* Badges stay whole: they may wrap between words, never inside one ("SUBMITTE / D"). */
-  table.phone-cards.phone-cards > tbody > tr > td[data-label] :is(span[class*="rounded"], span[class*="badge"], span[class*="chip"], ui-status-badge) {
+  #{$t} > tbody > tr > td[data-label] :is(span[class*="rounded"], span[class*="badge"], span[class*="chip"], ui-status-badge) {
     overflow-wrap: normal;
     word-break: normal;
   }
   /* A card inside a card (an expanded row) has less room: a narrower name column. */
-  td table.phone-cards.phone-cards > tbody > tr > td[data-label]:not(.phone-cards__actions) { padding-left: 5.5rem !important; }
-  td table.phone-cards.phone-cards > tbody > tr > td[data-label]:not(.phone-cards__actions)::before { width: 5rem; }
+  #{$t}:is(td *) > tbody > tr > td[data-label]:not(.phone-cards__actions) { padding-left: 5.5rem !important; }
+  #{$t}:is(td *) > tbody > tr > td[data-label]:not(.phone-cards__actions)::before { width: 5rem; }
 
-  table.phone-cards.phone-cards > tbody > tr > td.phone-cards__title {
+  #{$t} > tbody > tr > td.phone-cards__title {
     order: -2;
     padding: 2px 0 6px !important;
     font-size: 0.95rem;
     font-weight: 600;
     color: #111827;
   }
-  table.phone-cards.phone-cards > tbody > tr > td.phone-cards__status { order: -1; }
+  #{$t} > tbody > tr > td.phone-cards__status { order: -1; }
 
   /* Row buttons: last, full width, wrapped, 44px tall, each with its name. */
-  table.phone-cards.phone-cards > tbody > tr > td.phone-cards__actions {
+  #{$t} > tbody > tr > td.phone-cards__actions {
     order: 99;
     margin-top: 6px;
     padding: 8px 0 0 !important;
     border-top: 1px solid #eef1f5 !important;
   }
-  table.phone-cards.phone-cards > tbody > tr > td.phone-cards__actions::before { content: none; }
+  #{$t} > tbody > tr > td.phone-cards__actions::before { content: none; }
   /* A row with nothing to do shows no empty button strip. */
-  table.phone-cards.phone-cards > tbody > tr > td.phone-cards__actions:not(:has(button, a, input, label, span)) { display: none !important; }
+  #{$t} > tbody > tr > td.phone-cards__actions:not(:has(button, a, input, label, span)) { display: none !important; }
   /* Doubled class: outranks the global "keep compact actions on one line" rule. */
-  table.phone-cards.phone-cards > tbody > tr > td.phone-cards__actions.phone-cards__actions > :is(div, span) {
+  #{$t} > tbody > tr > td.phone-cards__actions.phone-cards__actions > :is(div, span) {
     display: flex !important;
     flex-wrap: wrap !important;
     justify-content: flex-start !important;
@@ -131,12 +141,12 @@
     width: 100% !important;
     min-width: 0 !important;
   }
-  table.phone-cards.phone-cards > tbody > tr > td.phone-cards__actions :is(button, a, label) {
+  #{$t} > tbody > tr > td.phone-cards__actions :is(button, a, label) {
     min-height: 44px !important;
     height: auto !important;
     max-height: none !important;
   }
-  table.phone-cards.phone-cards > tbody > tr > td.phone-cards__actions :is(button, a).compact-action {
+  #{$t} > tbody > tr > td.phone-cards__actions :is(button, a).compact-action {
     width: auto !important;
     max-width: none !important;
     min-width: 44px !important;
@@ -145,8 +155,8 @@
     gap: 6px !important;
   }
   /* A tooltip-only button says what it does on a phone, where there is no hover. */
-  .action-tooltips-ready table.phone-cards.phone-cards > tbody > tr > td.phone-cards__actions :is(button, a).compact-action:not(:has(.compact-action-label))::after,
-  table.phone-cards.phone-cards > tbody > tr > td.phone-cards__actions :is(button, a).compact-action:not(:has(.compact-action-label))::after {
+  .action-tooltips-ready #{$t} > tbody > tr > td.phone-cards__actions :is(button, a).compact-action:not(:has(.compact-action-label))::after,
+  #{$t} > tbody > tr > td.phone-cards__actions :is(button, a).compact-action:not(:has(.compact-action-label))::after {
     content: attr(data-action-label);
     display: inline !important;
     position: static;
@@ -161,11 +171,16 @@
     width: auto;
     max-width: none;
   }
-  table.phone-cards.phone-cards > tbody > tr > td.phone-cards__actions :is(button, a).compact-action .compact-action-label {
+  #{$t} > tbody > tr > td.phone-cards__actions :is(button, a).compact-action .compact-action-label {
     display: inline;
     font-size: 0.8125rem;
     font-weight: 600;
   }
+
+}
+
+@media (max-width: 639.98px) {
+  @include cards('table.phone-cards.phone-cards');
 
   /* The same names for icon buttons outside a table (a bulk bar): add class "phone-action-names" to their container. */
   .phone-action-names.phone-action-names :is(button, a).compact-action {
@@ -192,4 +207,32 @@
     max-width: none;
   }
   .phone-action-names.phone-action-names :is(button, a).compact-action .compact-action-label { display: inline; }
+}
+
+/* Cards by the list's own width (opt-in, see the top of this file). One class
+ * per width; add a width here when a list needs a new one. */
+$phone-card-fits: 760, 1000, 1150;
+
+@each $fit in $phone-card-fits {
+  .phone-cards-fit-#{$fit} { container: phone-cards-fit / inline-size; }
+
+  @container phone-cards-fit (max-width: #{$fit - 0.02}px) {
+    @include cards('.phone-cards-fit-#{$fit} table.phone-cards.phone-cards');
+  }
+
+  /* A wide card lays its values in columns: two at a tablet width, three on a
+   * desktop. The name, the status, the buttons and a row without names (an
+   * expanded detail row) keep the full width. */
+  @container phone-cards-fit (min-width: 600px) and (max-width: #{$fit - 0.02}px) {
+    .phone-cards-fit-#{$fit} table.phone-cards.phone-cards:not(:is(td *)) > tbody > tr {
+      display: grid !important;
+      grid-template-columns: repeat(auto-fill, minmax(17.5rem, 1fr));
+      column-gap: 24px;
+      row-gap: 2px;
+      align-items: start;
+    }
+    .phone-cards-fit-#{$fit} table.phone-cards.phone-cards:not(:is(td *)) > tbody > tr > td:is(.phone-cards__title, .phone-cards__actions, :not([data-label])) {
+      grid-column: 1 / -1;
+    }
+  }
 }
