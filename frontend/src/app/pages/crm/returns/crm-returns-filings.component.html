@@ -367,10 +367,10 @@
 }
 
       <div class="table-wrap max-h-[600px] overflow-y-auto">
-        <table class="table">
+        <table class="table phone-cards">
           <thead>
             <tr>
-              <th>
+              <th class="phone-cards__keep">
                 <label class="row-check">
                   <input
                     type="checkbox"
@@ -379,6 +379,7 @@
                     (change)="toggleAllCurrent($any($event.target).checked)"
                   />
                 </label>
+                <span class="phone-cards__only select-all-label">Select all shown</span>
               </th>
               <th>Return</th>
               <th>Period</th>
@@ -395,7 +396,7 @@
              
               [class.active]="selected?.id === row.id"
               (click)="selectFiling(row)">
-              <td (click)="$event.stopPropagation()">
+              <td class="row-select-cell" (click)="$event.stopPropagation()">
                 <label class="row-check">
                   <input
                     type="checkbox"
@@ -405,21 +406,24 @@
                   />
                 </label>
               </td>
-              <td>
+              <td class="phone-cards__title">
                 <div class="primary">{{ row.returnType || '-' }}</div>
                 <div class="secondary">{{ row.lawType || '-' }}</div>
               </td>
-              <td>{{ periodText(row) }}</td>
-              <td>
+              <td data-label="Period">{{ periodText(row) }}</td>
+              <td data-label="Due">
                 <div>{{ row.dueDate ? (row.dueDate | date:'dd MMM yyyy') : '-' }}</div>
                 @if (row.dueDate) {
 <div class="due-note" [class.due-note--bad]="isOverdue(row)">{{ dueHint(row) }}</div>
 }
               </td>
-              <td><span class="reference-chip">{{ referenceCode(row) }}</span></td>
-              <td><span [class]="sourceBadgeClass(row.createdByRole)">{{ sourceLabel(row.createdByRole) }}</span></td>
-              <td><span [class]="workflowClass(row.status)">{{ mapWorkflow(row.status) }}</span></td>
-              <td><ui-status-badge [status]="row.status" size="sm"></ui-status-badge></td>
+              <td data-label="Reference"><span class="reference-chip">{{ referenceCode(row) }}</span></td>
+              <td data-label="Source"><span [class]="sourceBadgeClass(row.createdByRole)">{{ sourceLabel(row.createdByRole) }}</span></td>
+              <td data-label="Workflow"><span [class]="workflowClass(row.status)">{{ mapWorkflow(row.status) }}</span></td>
+              <td class="phone-cards__status" data-label="Status"><ui-status-badge [status]="row.status" size="sm"></ui-status-badge></td>
+              <td class="phone-cards__actions phone-cards__only">
+                <div><button type="button" class="standard-action mini open-filing" (click)="openFilingDetail(row, $event)">View details</button></div>
+              </td>
             </tr>
 }
           </tbody>
@@ -428,7 +432,7 @@
     </article>
 
     @if (selected; as row) {
-<aside class="detail-panel">
+<aside class="detail-panel" #detailPanel>
       <header class="panel-head">
         <h3>Filing Detail</h3>
         <span>{{ row.returnType || '-' }}</span>
