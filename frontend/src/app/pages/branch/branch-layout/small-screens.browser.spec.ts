@@ -15,6 +15,16 @@ import { BranchLayoutComponent } from './branch-layout.component';
 import { BranchSidebarComponent } from './branch-sidebar.component';
 import { ContractorLayoutComponent } from '../../contractor/contractor-layout/contractor-layout.component';
 import { ContractorSidebarComponent } from '../../contractor/contractor-layout/contractor-sidebar.component';
+import { ClientLayoutComponent } from '../../client/client-layout/client-layout.component';
+import { ClientSidebarComponent } from '../../client/client-layout/client-sidebar.component';
+import { CrmLayoutComponent } from '../../crm/crm-layout/crm-layout.component';
+import { CrmSidebarComponent } from '../../crm/crm-layout/crm-sidebar.component';
+import { AuditorLayoutComponent } from '../../auditor/auditor-layout/auditor-layout.component';
+import { AuditorSidebarComponent } from '../../auditor/auditor-layout/auditor-sidebar.component';
+import { CcoLayoutComponent } from '../../cco/cco-layout/cco-layout.component';
+import { CcoSidebarComponent } from '../../cco/cco-layout/cco-sidebar.component';
+import { PortalPagePurposeComponent } from '../../../shared/navigation/portal-page-purpose.component';
+import { ComplianceContextBootstrapService } from '../../../core/services/compliance-context-bootstrap.service';
 
 const SIDEBAR = 248;
 // A wide client logo is the tightest case: 120px at the header's 32px height.
@@ -24,28 +34,35 @@ const auth = { getUser: () => ({ name: 'Test Branch Single', clientLogoUrl: CLIE
 describe('Portal headers on small screens', () => {
   afterEach(() => {
     TestBed.resetTestingModule();
-    document.querySelectorAll('app-branch-layout, app-contractor-layout').forEach((e) => e.remove());
+    document.querySelectorAll('.small-screen-portal').forEach((e) => e.remove());
   });
 
   const layouts: [string, Type<any>, Type<any>, string][] = [
     ['BranchDesk', BranchLayoutComponent, BranchSidebarComponent, 'app-branch-layout'],
     ['ConTrack', ContractorLayoutComponent, ContractorSidebarComponent, 'app-contractor-layout'],
+    ['LegitX', ClientLayoutComponent, ClientSidebarComponent, 'app-client-layout'],
+    ['CRM', CrmLayoutComponent, CrmSidebarComponent, 'app-crm-layout'],
+    ['AuditXpert', AuditorLayoutComponent, AuditorSidebarComponent, 'app-auditor-layout'],
+    ['CCO', CcoLayoutComponent, CcoSidebarComponent, 'app-cco-layout'],
   ];
   for (const [name, layout, sidebar, tag] of layouts) {
-    it.each([360, 375, 640, 768, 834, 1023, 1024, 1280, 1366])(`${name}: nothing covers the logo or leaves the header at %s`, async (width) => {
+    it.each([320, 340, 360, 375, 640, 768, 834, 1023, 1024, 1280, 1366])(`${name}: nothing covers the logo or leaves the header at %s`, async (width) => {
       await page.viewport(width, 800);
       TestBed.configureTestingModule({
         imports: [layout],
-        providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(), { provide: AuthService, useValue: auth }],
+        providers: [
+          provideRouter([]), provideHttpClient(), provideHttpClientTesting(), { provide: AuthService, useValue: auth },
+          { provide: ComplianceContextBootstrapService, useValue: { hydrate: () => undefined } },
+        ],
       });
       TestBed.overrideComponent(layout, {
-        remove: { imports: [sidebar, NewsTickerComponent, WorkspaceToolsComponent, WorkspaceNavigationComponent] },
+        remove: { imports: [sidebar, NewsTickerComponent, WorkspaceToolsComponent, WorkspaceNavigationComponent, PortalPagePurposeComponent] },
         add: { schemas: [CUSTOM_ELEMENTS_SCHEMA] },
       });
       const f = TestBed.createComponent(layout);
       // The phone styles are keyed to the portal's own element, which TestBed does not create.
       const portal = document.createElement(tag);
-      portal.className = 'workspace-ui';
+      portal.className = 'workspace-ui small-screen-portal';
       portal.style.display = 'block';
       f.nativeElement.before(portal);
       portal.append(f.nativeElement);
@@ -53,12 +70,14 @@ describe('Portal headers on small screens', () => {
       const room = width >= 1024 ? width - SIDEBAR : width;
       f.nativeElement.style.width = `${room}px`;
       f.detectChanges();
-      const client = f.nativeElement.querySelector('img[alt="Client logo"]') as HTMLImageElement;
-      expect(client).toBeTruthy();
-      await client.decode();
+      // Only some portals show the client's own logo in the header.
+      const client = f.nativeElement.querySelector('img[alt="Client logo"]') as HTMLImageElement | null;
+      if (client) await client.decode();
       const header: HTMLElement = f.nativeElement.querySelector('header');
-      const logo = header.querySelector('app-statco-wordmark img')!;
-      const boxes = [logo, client, ...header.querySelectorAll('button, app-language-switcher label')]
+      const logo = header.querySelector<HTMLImageElement>('app-statco-wordmark img')!;
+      // The first test can measure before the logo file has loaded.
+      await logo.decode();
+      const boxes = [logo, ...(client ? [client] : []), ...header.querySelectorAll('button, app-language-switcher label')]
         .map((e) => ({ name: e.getAttribute('aria-label') || e.getAttribute('title') || e.tagName, r: e.getBoundingClientRect() }))
         .filter((b) => b.r.width > 0)
         .sort((a, b) => a.r.left - b.r.left);
@@ -68,7 +87,8 @@ describe('Portal headers on small screens', () => {
       expect(boxes.at(-1)!.r.right - left).toBeLessThanOrEqual(room + 1);
       expect(logo.getBoundingClientRect().width).toBeGreaterThanOrEqual(70);
       // The picker keeps its name and covers its button when only the icon shows.
-      const select = header.querySelector<HTMLSelectElement>('app-language-switcher select')!;
+      const select = header.querySelector<HTMLSelectElement>('app-language-switcher select');
+      if (!select) return;
       expect(select.getAttribute('aria-label')).toContain('Language');
       if (width < 1280) expect(select.getBoundingClientRect().width).toBeGreaterThanOrEqual(40);
     });

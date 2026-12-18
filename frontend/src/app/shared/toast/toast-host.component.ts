@@ -32,7 +32,8 @@ import { ToastService } from './toast.service';
     `
       .toast-host {
         position: fixed;
-        top: 16px;
+        /* Below the portal header (up to 61px), so Logout and search stay usable while a message shows. */
+        top: 72px;
         right: 16px;
         z-index: 9999;
         display: flex;

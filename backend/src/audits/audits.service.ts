@@ -40,6 +40,7 @@ import { AuditDocumentReviewEntity } from './entities/audit-document-review.enti
 import { AuditNonComplianceEntity } from './entities/audit-non-compliance.entity';
 import { AuditResubmissionEntity } from './entities/audit-resubmission.entity';
 import { CreateAuditDto } from './dto/create-audit.dto';
+import { isCalendarDate } from './dto/audit-period.validation';
 import { ClientsService } from '../clients/clients.service';
 import { UsersService } from '../users/users.service';
 import { AssignmentsService } from '../assignments/assignments.service';
@@ -974,14 +975,19 @@ export class AuditsService implements OnModuleInit {
         'Reopen the audit before changing its upload lock',
       );
 
-    // Validate dates: must be YYYY-MM-DD or null
-    const dateRe = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
-    if (lockFrom && !dateRe.test(lockFrom))
-      throw new BadRequestException('lockFrom must be YYYY-MM-DD');
-    if (lockUntil && !dateRe.test(lockUntil))
-      throw new BadRequestException('lockUntil must be YYYY-MM-DD');
+    // Validate dates: must be a real YYYY-MM-DD day or null (2025-02-30 was a 500)
+    if (lockFrom && !isCalendarDate(lockFrom))
+      throw new BadRequestException(
+        'Lock start date must be a real date in the form YYYY-MM-DD, for example 2025-03-31',
+      );
+    if (lockUntil && !isCalendarDate(lockUntil))
+      throw new BadRequestException(
+        'Lock end date must be a real date in the form YYYY-MM-DD, for example 2025-03-31',
+      );
     if (lockFrom && lockUntil && lockFrom > lockUntil)
-      throw new BadRequestException('lockFrom must be on or before lockUntil');
+      throw new BadRequestException(
+        'Lock start date must be on or before the lock end date',
+      );
 
     audit.uploadLockFrom = lockFrom ?? null;
     audit.uploadLockUntil = lockUntil ?? null;
