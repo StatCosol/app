@@ -143,7 +143,7 @@ describe('ui-data-table phone cards (opt-in)', () => {
     for (const row of t.rows) {
       for (const button of row.querySelectorAll<HTMLElement>('td.phone-cards__actions button')) {
         expect(tappable(button, t.wrap), `${button.textContent} on row ${row.rowIndex}`).toBe(true);
-        expect(button.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+        expect(button.getBoundingClientRect().height).toBeGreaterThanOrEqual(44 - 0.5);
         button.click();
       }
     }

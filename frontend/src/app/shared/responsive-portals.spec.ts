@@ -54,7 +54,7 @@ describe.each(portals)('%s responsive navigation', (role, Component) => {
     fixture.componentRef.setInput('mobileOpen', true); fixture.detectChanges(); await fixture.whenStable();
     expect(panel.inert).toBe(false); expect(panel.getAttribute('role')).toBe('dialog');
     const close = panel.querySelector('[aria-label="Close navigation"]') as HTMLButtonElement;
-    expect(close.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+    expect(close.getBoundingClientRect().height).toBeGreaterThanOrEqual(44 - 0.5);
     await vi.waitFor(() => expect(document.activeElement).toBe(close));
     expect(getComputedStyle(panel.querySelector('.sidebar-toggle')!).display).toBe('none');
     expect(panel.getBoundingClientRect().width).toBeLessThanOrEqual(width - 48);
@@ -115,7 +115,7 @@ describe('Client header responsive spacing', () => {
     const logo=header.querySelector('app-statco-wordmark img') as HTMLImageElement;
     const box=logo.getBoundingClientRect();
     expect(Math.min(box.width,box.height*logo.naturalWidth/logo.naturalHeight)).toBeGreaterThanOrEqual(110);
-    expect(box.height).toBeGreaterThanOrEqual(40);
+    expect(box.height).toBeGreaterThanOrEqual(40 - 0.5);
     for(const button of header.querySelectorAll('button')){
       const r=button.getBoundingClientRect();if(!r.width)continue;
       if(r.left>=brand.left)expect(r.left,'button on the logo').toBeGreaterThanOrEqual(brand.right-1);

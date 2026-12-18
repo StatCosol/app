@@ -195,7 +195,8 @@ describe('LegitX audits published report link', () => {
     const cell = button.closest('td')!.getBoundingClientRect();
     const box = button.getBoundingClientRect();
     expect(box.right).toBeLessThanOrEqual(cell.right + 0.5);
-    expect(box.height).toBeGreaterThanOrEqual(32);
+    // Half a pixel for layout rounding: Linux CI measured a 32px button as 31.99994px.
+    expect(box.height).toBeGreaterThanOrEqual(32 - 0.5);
     const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
     expect(button.contains(hit)).toBe(true);
     // The link must not take room from the other columns: each one without a set width keeps the same share.
@@ -249,7 +250,7 @@ describe('Tap targets on CRM lists', () => {
     );
     const upload = [...root.querySelectorAll('label')].find((l) => l.textContent!.includes('Upload'))!;
     expect(upload).toBeTruthy();
-    expect(upload.getBoundingClientRect().height).toBeGreaterThanOrEqual(32);
+    expect(upload.getBoundingClientRect().height).toBeGreaterThanOrEqual(32 - 0.5);
   });
 
   it('gives the client context Back link a 32px named target', async () => {
