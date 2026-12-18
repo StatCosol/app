@@ -19,20 +19,6 @@ jobs:
 
   backend:
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: public.ecr.aws/docker/library/postgres:16
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: statcompy_ci
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
     defaults:
       run:
         working-directory: backend
@@ -43,6 +29,13 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: backend/package-lock.json
+      - name: Start CI PostgreSQL
+        working-directory: .
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: statcompy_ci
+        run: bash scripts/ci-registry.sh postgres
       - name: Install dependencies
         run: npm ci
       - name: Typecheck
@@ -54,7 +47,7 @@ jobs:
       - name: Deep module check
         run: npm run deep-module-check
       - name: Module checker regressions
-        run: node --test scripts/deep-module-check.test.js scripts/deployment-gate.test.js scripts/release-checks.test.cjs
+        run: node --test scripts/deep-module-check.test.js scripts/deployment-gate.test.js scripts/release-checks.test.cjs scripts/ci-registry.test.cjs
       - name: Isolated recovery workflow guards
         working-directory: .
         run: node --test scripts/dr-restore-guard.test.cjs
@@ -263,6 +256,13 @@ jobs:
           DB_PASS: postgres
           DB_NAME: statcompy_ci
         run: npx jest ci-boot-check --runInBand
+
+      - name: Stop CI PostgreSQL
+        if: always()
+        run: |
+          if docker container inspect statcompy-ci-postgres >/dev/null 2>&1; then
+            docker stop statcompy-ci-postgres
+          fi
 
   frontend:
     # The pinned Playwright release supports Ubuntu 24.04; ubuntu-latest
