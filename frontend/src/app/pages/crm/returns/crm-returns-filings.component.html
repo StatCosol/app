@@ -409,7 +409,7 @@
               <td role="cell" class="phone-cards__title">
                 <div class="primary">{{ row.returnType || '-' }}</div>
                 <div class="secondary">{{ row.lawType || '-' }}<span class="compact-only"> · {{ periodText(row) }}</span></div>
-                <div class="compact-only compact-chips"><span class="reference-chip">{{ referenceCode(row) }}</span> <span [class]="sourceBadgeClass(row.createdByRole)">{{ sourceLabel(row.createdByRole) }}</span></div>
+                <div class="compact-only compact-chips"><span class="reference-chip"><span class="sr-only">Reference: </span>{{ referenceCode(row) }}</span> <span [class]="sourceBadgeClass(row.createdByRole)"><span class="sr-only">Added by: </span>{{ sourceLabel(row.createdByRole) }}</span></div>
               </td>
               <td role="cell" class="compact-hide" data-label="Period">{{ periodText(row) }}</td>
               <td role="cell" data-label="Due">
@@ -421,7 +421,7 @@
               <td role="cell" class="compact-hide" data-label="Reference"><span class="reference-chip">{{ referenceCode(row) }}</span></td>
               <td role="cell" class="compact-hide" data-label="Source"><span [class]="sourceBadgeClass(row.createdByRole)">{{ sourceLabel(row.createdByRole) }}</span></td>
               <td role="cell" class="compact-hide" data-label="Workflow"><span [class]="workflowClass(row.status)">{{ mapWorkflow(row.status) }}</span></td>
-              <td role="cell" class="phone-cards__status" data-label="Status"><ui-status-badge [status]="row.status" size="sm"></ui-status-badge><div class="compact-only compact-chips"><span [class]="workflowClass(row.status)">{{ mapWorkflow(row.status) }}</span></div></td>
+              <td role="cell" class="phone-cards__status" data-label="Status"><ui-status-badge [status]="row.status" size="sm"></ui-status-badge><div class="compact-only compact-chips"><span [class]="workflowClass(row.status)"><span class="sr-only">Workflow: </span>{{ mapWorkflow(row.status) }}</span></div></td>
               <td role="cell" class="phone-cards__actions phone-cards__only">
                 <div><button type="button" class="standard-action mini open-filing" (click)="openFilingDetail(row, $event)">View details</button></div>
               </td>

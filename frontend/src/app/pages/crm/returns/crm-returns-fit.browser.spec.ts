@@ -95,7 +95,7 @@ describe('CRM returns queue on tablets and desktops', () => {
   // List widths measured live as crm1: 768 and 1024 (sidebar open), 1180, 1280, 1366, 1536 and 1920
   // (beside the detail panel), and 1024 and 1090 with the sidebar collapsed.
   it.each([[768, 1024, 702], [1024, 768, 702], [1024, 768, 874], [1180, 900, 483], [1280, 900, 541], [1366, 900, 591], [1536, 900, 680], [1090, 900, 940]])(
-    'fits a %ipx screen with real-length values (list %ipx high, %ipx wide): no sideways scroll, every value on screen',
+    'fits a %ipx screen with real-length values (screen %ipx high, list %ipx wide): no sideways scroll, every value on screen',
     async (width, height, list) => {
       const q = await queue(width, height, list);
       expect(q.wrap.scrollWidth).toBeLessThanOrEqual(q.wrap.clientWidth + 1);
@@ -120,6 +120,13 @@ describe('CRM returns queue on tablets and desktops', () => {
     const q = await queue(1180, 900, 483);
     const heads = [...q.table.querySelectorAll<HTMLElement>('thead th')].filter((th) => getComputedStyle(th).display !== 'none');
     expect(heads.map((th) => th.innerText.trim().toLowerCase())).toEqual(['', 'return, period, reference', 'due', 'status and workflow']);
+    // The folded chips carry hidden names, so a screen reader does not read a bare "CRM" or "FILED".
+    const cells = q.rows[0].querySelectorAll<HTMLElement>('td');
+    const spoken = [...cells].map((td) => td.textContent!.replace(/\s+/g, ' ')).join(' | ');
+    expect(spoken).toMatch(/Reference: \S/);
+    expect(spoken).toMatch(/Added by: \S/);
+    expect(spoken).toMatch(/Workflow: \S/);
+    for (const label of q.table.querySelectorAll<HTMLElement>('.compact-chips .sr-only')) expect(label.getBoundingClientRect().width).toBeLessThanOrEqual(1);
   });
 
   it('ticks rows, shows the bulk bar inside the list, and a row click opens and marks the filing', async () => {
