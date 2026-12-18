@@ -134,6 +134,7 @@ export class PayrollRunsComponent implements OnInit, OnDestroy {
   filteredRuns: PayrollRunItem[] = [];
   selectedRun: PayrollRunItem | null = null;
   runEmployees: RunEmployeeRow[] = [];
+  zeroPayConflicts: { code: string; payable: number; afterLop: number }[] = [];
   payheetComponents: PayheetComponent[] = [];
 
   clients: PayrollClient[] = [];
@@ -1560,6 +1561,7 @@ export class PayrollRunsComponent implements OnInit, OnDestroy {
   private approvalRequestVersions = new Map<string, number>();
 
   private loadRunEmployees(runId: string, toastOnError: boolean): void {
+    this.zeroPayConflicts = [];
     const requestVersion = ++this.employeeRequestVersion;
     const isCurrent = () => requestVersion === this.employeeRequestVersion && this.selectedRun?.id === runId;
     this.loadingRunDetail = true;
@@ -1610,6 +1612,16 @@ export class PayrollRunsComponent implements OnInit, OnDestroy {
             otherDeductionsNote: row?.otherDeductionsNote ?? row?.other_deductions_note ?? null,
             components: (row?.components || {}) as Record<string, number>,
           }));
+          // A stored precheck may predate the current net-pay rule. Show the
+          // discrepancy from this run without writing a new report or changing pay.
+          this.zeroPayConflicts = this.runEmployees.flatMap(row => {
+            const gross = Number(row.components['GROSS'] ?? row.grossEarnings);
+            const net = Number(row.components['NET_PAY'] ?? row.netPay);
+            const afterLop = row.totalDays > 0 ? row.totalDays - row.lopDays : 0;
+            const payable = Number(row.components['PAYABLE_DAYS'] ?? afterLop);
+            return gross === 0 && net === 0 && (payable > 0 || afterLop > 0)
+              ? [{ code: row.empCode, payable, afterLop }] : [];
+          });
           for (const run of [...this.runs, ...this.filteredRuns, this.selectedRun]) {
             if (run?.id === runId) run.employeeCount = this.runEmployees.length;
           }

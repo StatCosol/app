@@ -258,6 +258,20 @@
           </div>
 
           @if (run.status !== 'DRAFT') {
+            @if (zeroPayConflicts.length) {
+              <section class="zero-pay-review" aria-label="Zero pay review" role="status">
+                <strong>Zero pay with recorded days ({{ zeroPayConflicts.length }})</strong>
+                <p>Check attendance and salary inputs. An earlier pre-release check may show these rows as advisory.</p>
+                <details>
+                  <summary>Review employee codes and days</summary>
+                  <ul>
+                    @for (item of zeroPayConflicts; track $index) {
+                      <li>{{ item.code }} · Payable days {{ item.payable | number:'1.0-2' }} · Total days less LOP {{ item.afterLop | number:'1.0-2' }}</li>
+                    }
+                  </ul>
+                </details>
+              </section>
+            }
             <app-payroll-precheck-panel kind="EMPLOYEE_RUN" [runId]="run.id" />
           }
 
