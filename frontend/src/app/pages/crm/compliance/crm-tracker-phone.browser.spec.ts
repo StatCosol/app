@@ -196,15 +196,25 @@ describe('CRM compliance tracker lists on a phone, tablet and desktop', () => {
     keepsTable(docs.table('Law Area'));
   });
 
-  it.each([[1366, 900, 1078, 1028], [1536, 900, 1232, 1182]])('keeps the MCD table, Action column in view, where it fits (%ipx x %ipx window, %ipx page)', async (width, height, pageWidth, mcdBox) => {
-    const mcd = await tracker(width, height, pageWidth, 'MCD');
+  // Real-length names and three-digit counts. Between 1000px and 1060px of list (a 1366 screen)
+  // the coverage bar is shorter so the table fits; wider lists keep the full bar.
+  const realMcd = (n: number) => ({
+    ...mcdRow(n), branchName: `Vedha Entech Gummidipoondi Industrial Estate Unit ${n}`, clientName: 'Vedha Entech India Private Limited',
+    totalApplicable: 148, uploaded: 112, pending: 36, returned: 104, rejected: 108, reviewed: 100, pct: 45,
+  });
+  it.each([[1366, 900, 1078, 1028, 64], [1536, 900, 1232, 1182, 112]])('keeps the MCD table, Action column in view, where it fits (%ipx x %ipx window, %ipx page)', async (width, height, pageWidth, mcdBox, bar) => {
+    const mcd = await tracker(width, height, pageWidth, 'MCD', { mcdRows: [realMcd(1), realMcd(2), realMcd(3)] });
     const table = mcd.table('Reviewed');
+    for (const b of [...table.querySelectorAll<HTMLElement>('td[data-label="Coverage"] div.h-2.bg-gray-200')]) {
+      expect(Math.round(b.getBoundingClientRect().width)).toBe(bar);
+    }
     expect(Math.abs(wrapOf(table).clientWidth - mcdBox)).toBeLessThan(4);
     keepsTable(table);
     const wrap = wrapOf(table);
     expect(wrap.scrollWidth).toBeLessThanOrEqual(wrap.clientWidth + 1);
     const right = wrap.getBoundingClientRect().right;
     for (const button of [...table.querySelectorAll<HTMLButtonElement>(':scope > tbody > tr > td button')]) {
+      button.scrollIntoView({ block: 'center' });
       const r = button.getBoundingClientRect();
       expect(r.right).toBeLessThanOrEqual(right + 1);
       expect(button.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))).toBe(true);
