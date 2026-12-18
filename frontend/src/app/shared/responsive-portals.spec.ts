@@ -110,9 +110,15 @@ describe('Client header responsive spacing', () => {
     await Promise.all([...fixture.nativeElement.querySelectorAll('header img')].map((img:any)=>img.decode().catch(()=>{})));
     const header=fixture.nativeElement.querySelector('header') as HTMLElement;
     const brand=header.querySelector('app-statco-wordmark')!.getBoundingClientRect();
-    expect(brand.width).toBeGreaterThanOrEqual(125);
+    // The logo file is wider than its 42px-high box allows, so the drawn logo is about 111px wide
+    // whether the box is 132px or 111px. Measure what is drawn, and that no button lies on it.
+    const logo=header.querySelector('app-statco-wordmark img') as HTMLImageElement;
+    const box=logo.getBoundingClientRect();
+    expect(Math.min(box.width,box.height*logo.naturalWidth/logo.naturalHeight)).toBeGreaterThanOrEqual(110);
+    expect(box.height).toBeGreaterThanOrEqual(40);
     for(const button of header.querySelectorAll('button')){
       const r=button.getBoundingClientRect();if(!r.width)continue;
+      if(r.left>=brand.left)expect(r.left,'button on the logo').toBeGreaterThanOrEqual(brand.right-1);
       expect(r.right).toBeLessThanOrEqual(width+1);expect(r.left).toBeGreaterThanOrEqual(0);
       expect(r.height).toBeGreaterThanOrEqual(width<1024?44:30);
     }

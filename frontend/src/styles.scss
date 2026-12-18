@@ -222,6 +222,13 @@ canvas {
   right: calc(1.5rem + env(safe-area-inset-right));
 }
 
+/* The Ask StatCo button floats in the bottom right corner (up to 64px high with its margin).
+   Each portal page ends below it, so the last buttons can always be scrolled clear of it.
+   (The whole app sits in main#main-content, so only a main inside another portal main is skipped.) */
+.workspace-ui main:not(.workspace-ui main main) {
+  padding-bottom: calc(5rem + env(safe-area-inset-bottom));
+}
+
 /* =========================
    Modern Premium Design System
    ========================= */
