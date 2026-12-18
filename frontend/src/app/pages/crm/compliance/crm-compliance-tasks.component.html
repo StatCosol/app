@@ -169,13 +169,13 @@
     </div>
     <ng-template uiTableCell="select" let-row>
       @if (canReview(row.status)) {
-<label class="inline-flex items-center gap-2 min-h-6 cursor-pointer">
+<label class="inline-flex items-center gap-2 min-h-8 max-sm:min-h-11 cursor-pointer">
         <input type="checkbox"
           [attr.aria-label]="'Select ' + (row.taskName || row.complianceName || row.compliance?.complianceName || 'task')"
           [checked]="selectedIds.has(row.id)"
           (change)="toggleSelect(row.id)"
           class="rounded border-gray-300 text-brand-600 focus:ring-brand-500" />
-        <span class="phone-cards__only text-sm text-gray-700">Select</span>
+        <span class="phone-cards__only text-sm text-gray-700" aria-hidden="true">Select</span>
       </label>
 }
     </ng-template>
@@ -214,8 +214,8 @@
     <ng-template uiTableCell="actions" let-row>
       @if (canReview(row.status)) {
         <div class="flex items-center justify-end gap-2">
-          <ui-button variant="primary" size="sm" (clicked)="approve(row)" icon="check-circle">Approve</ui-button>
-          <ui-button variant="danger" size="sm" (clicked)="reject(row)" icon="x-circle">Reject</ui-button>
+          <ui-button variant="primary" size="sm" (clicked)="approve(row)" icon="check-circle"><span class="whitespace-nowrap">Approve</span></ui-button>
+          <ui-button variant="danger" size="sm" (clicked)="reject(row)" icon="x-circle"><span class="whitespace-nowrap">Reject</span></ui-button>
         </div>
       }
       @if (!canReview(row.status)) {

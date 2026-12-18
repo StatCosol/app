@@ -5,7 +5,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { Router, provideRouter } from '@angular/router';
 import { Subject } from 'rxjs';
-import { page } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { AuthService } from '../../../core/auth.service';
 import { AskStatcoComponent } from '../../../shared/components/ask-statco/ask-statco.component';
 import { CrmComplianceTasksComponent } from './crm-compliance-tasks.component';
@@ -143,6 +143,42 @@ describe('CRM compliance tasks on phones, tablets and desktops', () => {
       expect(getComputedStyle(t.rows[0].querySelector('.phone-cards__only')!).display).toBe('none');
     },
   );
+
+  // Linux CI fonts run about 10% wider than Windows ones: with wider letters the buttons still sit on one line, side by side.
+  it.each([[1366, 900, 1028], [1536, 900, 1182]])('keeps Approve and Reject on one line with a wider font at %ipx (%ipx high, list %ipx)', async (width, height, list) => {
+    const t = await tasks(width, height, list);
+    const wide = document.createElement('style');
+    wide.textContent = 'ui-data-table td button { letter-spacing: 0.1em !important; }';
+    document.head.append(wide);
+    try {
+      for (const b of buttons(t.rows)) expect(usable(b, t.wrap)).toBe('ok');
+    } finally {
+      wide.remove();
+    }
+  });
+
+  it.each([[375, 812, 317, true], [1366, 900, 1028, false]])('tick boxes at %ipx (%ipx high, list %ipx): read once, easy to hit; cards = %s', async (width, height, list, cards) => {
+    const t = await tasks(width, height, list);
+    const label = t.rows[0].querySelector('input[type=checkbox]')!.closest('label')!;
+    // The visible word is for sighted users; the box's own name is read once.
+    expect(label.querySelector('.phone-cards__only')!.getAttribute('aria-hidden')).toBe('true');
+    // 44px tall on a phone, 32px in the table (the row stays its height).
+    expect(label.getBoundingClientRect().height).toBeGreaterThanOrEqual(cards ? 44 : 32);
+    // A task with nothing to review has no tick box: no empty space on its card, the column kept in the table.
+    const empty = t.rows[1].cells[0];
+    expect(getComputedStyle(empty).display).toBe(cards ? 'none' : 'table-cell');
+  });
+
+  it('does not stripe a card when it is tapped or hovered', async () => {
+    const t = await tasks(375, 812, 317);
+    t.rows[0].scrollIntoView({ block: 'center' });
+    await userEvent.hover(t.rows[0].cells[3]);
+    for (const cell of [...t.rows[0].cells].filter((c) => getComputedStyle(c).display !== 'none')) {
+      expect(getComputedStyle(cell).backgroundColor).toBe('rgba(0, 0, 0, 0)');
+      expect(getComputedStyle(cell).boxShadow).toMatch(/^(none|rgba\(0, 0, 0, 0\) .*)$/);
+    }
+    await userEvent.unhover(t.rows[0].cells[3]);
+  });
 
   it('ticks tasks from the cards for bulk review, and the row buttons open their dialogs', async () => {
     const t = await tasks(375, 812, 317);

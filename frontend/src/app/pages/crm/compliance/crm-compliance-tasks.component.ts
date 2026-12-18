@@ -69,8 +69,8 @@ export class CrmComplianceTasksComponent implements OnInit, OnDestroy {
     { key: 'branch', header: 'Branch' },
     { key: 'dueDate', header: 'Due Date' },
     { key: 'status', header: 'Status', card: 'status' },
-    // Wide enough for Approve and Reject side by side, unwrapped.
-    { key: 'actions', header: 'Actions', align: 'right', width: '15rem', card: 'actions' },
+    // Wide enough for Approve and Reject side by side, unwrapped, with room for wider (Linux) fonts.
+    { key: 'actions', header: 'Actions', align: 'right', width: '16rem', card: 'actions' },
   ];
 
   // Bulk selection

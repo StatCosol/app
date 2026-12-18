@@ -52,6 +52,15 @@
   #{$t} > thead > tr > th.phone-cards__keep { position: static; display: block; padding: 0; border: 0; background: none; text-transform: none; letter-spacing: 0; }
   #{$t} :is(span, label).phone-cards__only { display: inline; }
   #{$t} > tbody > tr > td.phone-cards__only { display: block !important; }
+  /* An unlabelled cell with nothing in it (a tick box only some rows have) takes no room on a card. */
+  #{$t} > tbody > tr > td:not([data-label]):empty { display: none !important; }
+  /* Bootstrap paints every cell (white, a tint on hover); on a card that striped it. The card paints itself. */
+  #{$t} > tbody > tr > td {
+    --bs-table-bg: transparent;
+    --bs-table-bg-type: transparent;
+    --bs-table-bg-state: transparent;
+    --bs-table-accent-bg: transparent;
+  }
 
   #{$t} > tbody { display: block; border: 0; }
   #{$t} > tbody > tr {
