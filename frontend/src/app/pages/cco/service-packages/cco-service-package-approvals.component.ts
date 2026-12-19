@@ -102,9 +102,12 @@ import { ActionButtonComponent, LoadingSpinnerComponent, PageHeaderComponent } f
               [class.bg-red-700]="reviewAction === 'REJECTED'"
               type="button"
               [disabled]="actionId === reviewRow.id"
-              (click)="submitReview(reviewRow, reviewAction)" title="Reject request" aria-label="Reject request" data-action-label="Reject request" data-action-icon="x-circle"><ui-icon name="x-circle" [size]="20" /><span class="compact-action-label">
-              {{ reviewAction === 'REJECTED' ? 'Reject request' : 'Send change request' }}
-            </span></button>
+              (click)="submitReview(reviewRow, reviewAction)"
+              [title]="reviewLabel" [attr.aria-label]="reviewLabel" [attr.data-action-label]="reviewLabel"
+              [attr.data-action-icon]="reviewAction === 'REJECTED' ? 'x-circle' : 'send'">
+              <ui-icon [name]="reviewAction === 'REJECTED' ? 'x-circle' : 'send'" [size]="20" />
+              <span class="compact-action-label">{{ reviewLabel }}</span>
+            </button>
           </div>
         </div>
       }
@@ -424,6 +427,10 @@ export class CcoServicePackageApprovalsComponent implements OnInit {
         this.loading = false;
       },
     });
+  }
+
+  get reviewLabel(): string {
+    return this.reviewAction === 'REJECTED' ? 'Reject request' : 'Send change request';
   }
 
   openReviewPanel(

@@ -67,10 +67,8 @@ export class ProtectedFileService {
         } else if (viewer && !viewer.closed) {
           viewer.location.href = file.objectUrl;
         } else {
-          const opened = window.open(file.objectUrl, '_blank', 'noopener,noreferrer');
-          if (!opened) {
-            this.triggerDownload(file.objectUrl, file.fileName);
-          }
+          // A blocked or closed tab should produce one named download.
+          this.triggerDownload(file.objectUrl, this.downloadName(file.fileName, url, mime));
         }
         window.setTimeout(() => file.revoke(), 5 * 60 * 1000);
       }),
@@ -85,7 +83,10 @@ export class ProtectedFileService {
   download(url: string, preferredFileName?: string | null): Observable<void> {
     return this.fetch(url, preferredFileName).pipe(
       map((file) => {
-        this.triggerDownload(file.objectUrl, file.fileName);
+        this.triggerDownload(
+          file.objectUrl,
+          this.downloadName(file.fileName, url, file.mimeType.toLowerCase()),
+        );
         window.setTimeout(() => file.revoke(), 1500);
       }),
     );
@@ -103,10 +104,16 @@ export class ProtectedFileService {
   /** A name with an extension, so the file opens in the right program. */
   private downloadName(name: string | null, url: string, mime: string): string {
     const stored = url.split(/[\\/=&?#]|%2F/i).pop() || '';
-    const known = /\.(xlsx?|xlsm|csv|docx?|pptx?|zip|pdf|txt|html?|svg|png|jpe?g|eml|msg)$/i;
-    const base = name?.trim() || stored || 'document';
+    const known = /\.(xlsx?|xlsm|csv|docx?|pptx?|zip|7z|rar|pdf|txt|html?|svg|png|jpe?g|eml|msg|webp|gif|json|mp3|mp4|webm|wav|od[stp])$/i;
+    const base = name?.trim() || (known.test(stored) ? stored : 'document');
     if (known.test(base)) return base;
     const byType = Object.entries({
+      'application/pdf': '.pdf',
+      'image/png': '.png',
+      'image/jpeg': '.jpg',
+      'text/plain': '.txt',
+      'presentationml.presentation': '.pptx',
+      'ms-powerpoint': '.ppt',
       'spreadsheetml.sheet': '.xlsx',
       'ms-excel': '.xls',
       'wordprocessingml.document': '.docx',

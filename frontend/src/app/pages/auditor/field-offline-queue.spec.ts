@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { CaptureStore, FieldCaptureQueue, QueuedCapture, neverReachedServer } from './field-offline-queue';
+import { CaptureStore, FieldCaptureQueue, QueuedCapture, fieldCaptureQueue, neverReachedServer } from './field-offline-queue';
 
 function memory(): CaptureStore & { rows: Map<string, QueuedCapture> } {
   const rows = new Map<string, QueuedCapture>();
@@ -17,6 +17,28 @@ const capture = (itemId: string, auditId = 'audit-1', kind: 'evidence' | 'voice'
 const offline = { status: 0 };
 
 describe('Field capture queue', () => {
+  it('recovers the saved artifact from browser storage once, only for its auditor', async () => {
+    const uid = 'synthetic-' + crypto.randomUUID();
+    const first = fieldCaptureQueue(uid);
+    const original = await first.add(capture('point', 'fixture'));
+    try {
+      expect((await first.flush(async () => { throw offline; })).waiting).toBe(1);
+      expect(await fieldCaptureQueue(uid + '-other').list('fixture')).toEqual([]);
+      const reopened = fieldCaptureQueue(uid);
+      const send = vi.fn(async (_entry: QueuedCapture) => undefined);
+      await reopened.flush(send);
+      await reopened.flush(send);
+      expect(send).toHaveBeenCalledTimes(1);
+      const entry = send.mock.calls[0][0];
+      expect(entry.fields).toEqual(original.fields);
+      expect(entry.filename).toBe(original.filename);
+      expect(await entry.file!.text()).toBe('x');
+      expect(await first.list('fixture')).toEqual([]);
+    } finally {
+      await first.discard(original.key);
+    }
+  });
+
   it.each([401, 408, 429, 502, 503, 504])('keeps everything waiting when the server cannot take it now (%s)', async (status) => {
     const store = memory();
     const queue = new FieldCaptureQueue(store, 'u1');

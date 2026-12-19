@@ -31,6 +31,28 @@ describe('Opening a protected file', () => {
       get: () => of(new HttpResponse({ body: new Blob(['x'], { type }), headers: new HttpHeaders() })),
     } as any).open(url, name).subscribe();
 
+  it('saves one named PDF when the preview tab was blocked', () => {
+    vi.mocked(window.open).mockReturnValue(null);
+    open('application/pdf', '/api/v1/files/download?token=opaque');
+    expect(window.open).toHaveBeenCalledTimes(1);
+    expect(saved).toEqual(['document.pdf']);
+  });
+
+  it.each([
+    [XLSX, 'Register', 'Register.xlsx'],
+    ['application/pdf', 'Licence', 'Licence.pdf'],
+    ['image/jpeg', 'Inspection.jpeg', 'Inspection.jpeg'],
+    ['application/vnd.openxmlformats-officedocument.presentationml.presentation', 'Training', 'Training.pptx'],
+    ['application/octet-stream', 'Evidence.7z', 'Evidence.7z'],
+  ])('keeps an openable name on direct download of %s', (type, label, expected) => {
+    const service = new ProtectedFileService({
+      get: () => of(new HttpResponse({ body: new Blob(['x'], { type }), headers: new HttpHeaders() })),
+    } as any);
+    service.download('/api/v1/files/download/01', label).subscribe();
+    expect(saved).toEqual([expected]);
+    expect(window.open).not.toHaveBeenCalled();
+  });
+
   it.each(['application/pdf', 'image/png', 'image/jpeg', 'text/plain'])('shows %s in the tab as before', (type) => {
     open(type, '/uploads/a/1.bin', 'own name.pdf');
     expect(tab.location.href).toMatch(/^blob:/);
