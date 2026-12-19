@@ -197,6 +197,7 @@ The fixes named below count as tested on their own branch; they reach users only
 | #1117 | Checklist for the CRM list round |
 | #1118 | CRM compliance tasks as cards on phones and tablets; the shared data table gets an opt-in card mode |
 | #1119 | CRM compliance tasks show the client name |
+| #1125 | BranchDesk Not Applicable pop-up names the document once; dialog focus and Escape |
 
 ## Decisions needed
 
