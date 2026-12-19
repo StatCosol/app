@@ -1,4 +1,6 @@
-import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Subscription } from 'rxjs';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
 import { ActivatedRoute } from '@angular/router';
@@ -46,7 +48,7 @@ interface Report extends ReportListRow {
         <ul class="divide-y max-h-[70vh] overflow-auto">
           @for (r of rows(); track r.id) {
             <li>
-              <button type="button" class="w-full text-left py-2 px-1 hover:bg-gray-50" [class.bg-teal-50]="r.id === current()?.id" (click)="open(r.id)">
+              <button type="button" class="w-full text-left py-2 px-1 hover:bg-gray-50" [disabled]="busy()" [class.bg-teal-50]="r.id === selectedId()" (click)="open(r.id)">
                 <div class="flex justify-between gap-2 text-sm font-medium">
                   <span>{{ r.kind === 'CEO' ? 'CEO report' : (r.clientName || 'Client') }}</span>
                   <span class="text-xs rounded px-2 py-0.5" [class]="badge(r.status)">{{ r.status }}</span>
@@ -157,6 +159,8 @@ interface Report extends ReportListRow {
             <div><h3 class="text-sm font-semibold mb-1">{{ s.title }}</h3>
               <ul class="text-sm">@for (r of s.rows; track r.label) { <li>{{ r.label }}: <b>{{ r.value }}</b></li> }</ul></div>
           }
+        } @else if (selectedId()) {
+          <p role="status" class="text-sm text-gray-500">Loading selected report...</p>
         } @else { <p class="text-sm text-gray-500">Select a report to read it.</p> }
       </section>
     </div>
@@ -166,6 +170,10 @@ export class MonthlyReportsPageComponent implements OnInit {
   private http = inject(HttpClient);
   private auth = inject(AuthService);
   private route = inject(ActivatedRoute);
+  private readonly destroyRef = inject(DestroyRef);
+  private detailRequest?: Subscription;
+  private pdfRequest?: Subscription;
+  readonly selectedId = signal<string | null>(null);
 
   kind: 'CLIENT' | 'CEO' = 'CLIENT';
   rows = signal<ReportListRow[]>([]);
@@ -198,7 +206,7 @@ export class MonthlyReportsPageComponent implements OnInit {
   load(openId?: string) {
     this.loading.set(true);
     const url = this.role() === 'CLIENT' ? this.base : `${this.base}?kind=${this.kind}`;
-    this.http.get<ReportListRow[]>(url).subscribe({
+    this.http.get<ReportListRow[]>(url).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (rows) => {
         this.rows.set(rows); this.loading.set(false);
         const id = openId || rows[0]?.id;
@@ -209,10 +217,22 @@ export class MonthlyReportsPageComponent implements OnInit {
   }
 
   open(id: string) {
-    this.http.get<Report>(`${this.base}/${id}`).subscribe({
-      next: (rep) => this.show(rep),
-      error: () => this.message.set('This report could not be opened.'),
-    });
+    if (this.busy() || this.selectedId() === id) return;
+    this.detailRequest?.unsubscribe();
+    this.pdfRequest?.unsubscribe();
+    this.selectedId.set(id);
+    this.current.set(null);
+    this.message.set('');
+    const unavailable = () => {
+      this.selectedId.set(null);
+      this.message.set('This report could not be opened.');
+    };
+    this.detailRequest = this.http.get<Report>(`${this.base}/${id}`)
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: rep => rep.id === id ? this.show(rep) : unavailable(),
+        error: unavailable,
+      });
   }
 
   private show(rep: Report) {
@@ -221,6 +241,7 @@ export class MonthlyReportsPageComponent implements OnInit {
   }
 
   saveText(rep: Report) {
+    if (this.busy() || this.current()?.id !== rep.id) return;
     this.busy.set(true); this.message.set('');
     this.http.patch<Report>(`${this.base}/${rep.id}/text`, { ...this.draft }).subscribe({
       next: (r) => { this.busy.set(false); this.show(r); this.message.set('Text saved.'); this.refreshRow(r); },
@@ -229,6 +250,7 @@ export class MonthlyReportsPageComponent implements OnInit {
   }
 
   act(rep: Report, action: 'approve' | 'send' | 'regenerate') {
+    if (this.busy() || this.current()?.id !== rep.id) return;
     const confirmText = action === 'send' ? 'Email this approved report now?' : action === 'regenerate' ? 'Recalculate the facts and rewrite the text? Your edits will be replaced.' : '';
     if (confirmText && !confirm(confirmText)) return;
     this.busy.set(true); this.message.set('');
@@ -244,7 +266,10 @@ export class MonthlyReportsPageComponent implements OnInit {
   }
 
   downloadPdf(rep: Report) {
-    this.http.get(`${this.base}/${rep.id}/pdf`, { responseType: 'blob' }).subscribe({
+    if (this.busy() || this.current()?.id !== rep.id) return;
+    this.pdfRequest?.unsubscribe();
+    this.pdfRequest = this.http.get(`${this.base}/${rep.id}/pdf`, { responseType: 'blob' })
+      .pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (blob) => {
         const a = document.createElement('a');
         a.href = URL.createObjectURL(blob);
