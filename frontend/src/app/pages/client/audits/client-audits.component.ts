@@ -112,7 +112,7 @@ export class ClientAuditsComponent implements OnDestroy {
     // Read on every change: a search from this page opens another audit on it.
     this.route.queryParamMap.pipe(takeUntil(this.destroy$)).subscribe(params => {
       const auditId = params.get('auditId');
-      if (auditId) this.selectedAudit = { id: auditId };
+      this.openAuditDetail(auditId ? { id: auditId } : null);
       this.cdr.markForCheck();
     });
   }
@@ -211,6 +211,9 @@ export class ClientAuditsComponent implements OnDestroy {
   }
 
   openAuditDetail(audit: any) {
+    this.reportRequest?.unsubscribe();
+    this.preview = null;
+    this.openingReport = '';
     this.selectedAudit = audit;
   }
 

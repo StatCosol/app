@@ -24,7 +24,7 @@ async function setup(registrations: any[] = [], tickets: any[] = []) {
       { provide: ClientBranchesService, useValue: branches },
       { provide: HelpdeskService, useValue: helpdesk },
       { provide: ToastService, useValue: { success: vi.fn(), error: vi.fn() } },
-      { provide: ProtectedFileService, useValue: {} },
+      { provide: ProtectedFileService, useValue: { open: vi.fn(() => of(undefined)) } },
     ],
   }).compileComponents();
   const fixture = TestBed.createComponent(BranchRegistrationsComponent);
@@ -39,8 +39,28 @@ async function setup(registrations: any[] = [], tickets: any[] = []) {
 }
 afterEach(() => { vi.restoreAllMocks(); TestBed.resetTestingModule(); });
 
-describe.each([390, 768, 1440])('Branch request lifecycle at %ipx (isolated data)', width => {
+describe.each([390, 768, 1440, 1920])('Branch request lifecycle at %ipx (isolated data)', width => {
   beforeEach(async () => page.viewport(width, 900));
+  it('opens the selected registration with its own renewal date, limit and two documents', async () => {
+    const {root, render} = await setup([
+      {id:'one', type:'First permit', registrationNumber:'T-001', licensedWorkerLimit:15},
+      {id:'two', type:'Second permit', registrationNumber:'T-002', expiryDate:'2099-05-31',
+       renewalDueDate:'2099-05-01', licensedWorkerLimit:125,
+       documentUrl:'uploads/permit-two.pdf', renewalDocumentUrl:'uploads/renew-two.pdf'},
+    ]);
+    const row = [...root.querySelectorAll<HTMLElement>('tbody tr')].find(r=>r.textContent?.includes('T-002'))!;
+    expect(row.textContent).toContain('Renew by 01 May 2099');
+    row.click();
+    await render();
+    expect(root.textContent).toContain('Licensed Maximum Workers');
+    expect(root.textContent).toContain('125');
+    root.querySelector<HTMLButtonElement>('[aria-label="Open Primary Document"]')!.click();
+    root.querySelector<HTMLButtonElement>('[aria-label="Open Renewal Document"]')!.click();
+    const files = TestBed.inject(ProtectedFileService);
+    expect(files.open).toHaveBeenNthCalledWith(1,expect.stringContaining('permit-two.pdf'));
+    expect(files.open).toHaveBeenNthCalledWith(2,expect.stringContaining('renew-two.pdf'));
+    expect(root.scrollWidth).toBeLessThanOrEqual(width+1);
+  });
   it('retains a new application in visible history before a registration exists, through review and resolution', async () => {
     const { c, root, helpdesk, render } = await setup();
     c.openRequestModal('APPLY');

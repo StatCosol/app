@@ -213,6 +213,24 @@ describe('Auditor action dashboard', () => {
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('.audit-card')).not.toBeNull();
   });
+  it('replaces failed AI alerts on refresh and keeps the schedule link on the new action', () => {
+    const row = (kind: string, text: string) => ({
+      ...audit, actions: [{ kind, text, tab: 'checklist', button: 'Review' }],
+    });
+    load([row('AI_FAILED', 'Earlier version failed')]);
+    const card = () => fixture.nativeElement.querySelector('.audit-card') as HTMLElement;
+    expect(card().textContent).toContain('AI review failed');
+    fixture.componentInstance.refresh();
+    load([row('AI_READY', 'Replacement is ready')]);
+    expect(card().textContent).toContain('AI review completed');
+    expect(card().textContent).not.toContain('Earlier version failed');
+    const link = card().querySelector('a')!.getAttribute('href')!;
+    expect(link).toContain('scheduleId=s1');
+    expect(link).toContain('/audit-a/workspace');
+    fixture.componentInstance.refresh();
+    load([]);
+    expect(card()).toBeNull();
+  });
   it('cancels a superseded refresh', () => {
     fixture.detectChanges();
     const first = http.expectOne((r) => r.url.endsWith('/auditor/action-dashboard'));

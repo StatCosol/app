@@ -3,6 +3,18 @@ import { AuditReportService } from './audit-report.service';
 describe('Audit report closure and holds', () => {
   const auditor = { userId: 'auditor', roleCode: 'AUDITOR' } as any;
   const crm = { userId: 'crm', roleCode: 'CRM' } as any;
+  it.each(['approveReportForCrm', 'publishReportForCrm'] as const)(
+    'refuses LegitX %s before accessing a report',
+    async (method) => {
+      const t = setup();
+      if (method === 'publishReportForCrm') t.report.status = 'APPROVED';
+      await expect(
+        t.service[method]({ ...crm, roleCode: 'CLIENT' }, 'audit', 'Test only'),
+      ).rejects.toThrow('CRM access only');
+      expect(t.query).not.toHaveBeenCalled();
+    },
+  );
+
   function setup() {
     const audit = {
       id: 'audit',

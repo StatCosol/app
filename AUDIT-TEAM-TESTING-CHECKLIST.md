@@ -5,20 +5,22 @@ Round 2 (16–17 December): six test agents, then each fix checked by a separate
 Round 3 (17–18 December): three agents ran every portal workflow by tapping at 375×812, 768×1024 and 1024×768; each fix was checked by a separate agent before its PR (#1106–#1110).
 Round 4 (18–19 December): the big CRM lists on phone, tablet and desktop, each fix checked live by a separate agent before its PR (#1112, #1115, #1116, #1118, #1119).
 
+Round 5 (19 December 2026) revisited all 13 outstanding rows. Seven were verified locally and six retain explicit limits. This round used synthetic data in Chromium with simulated service responses, backend tests and disposable PostgreSQL databases. Earlier live references describe previous rounds. Client payroll inputs are tracked separately.
+
 **How the percentages are worked out:** Verified = 1, Partly = 0.5, Not tested = 0, divided by the workflows listed.
 "Verified" means the workflow was run against the built app with the roles involved and its result checked. Opening a page does not count.
 The fixes named below count as tested on their own branch; they reach users only after their PR is merged and deployed.
 
 | Module | Verified | Partly | Not tested | Complete |
 |---|---|---|---|---|
-| AuditXpert (Auditor) | 11 | 6 | 0 | 82% |
+| AuditXpert (Auditor) | 14 | 3 | 0 | 91% |
 | CRM | 14 | 0 | 0 | 100% |
-| BranchDesk | 9 | 3 | 0 | 88% |
-| LegitX | 8 | 1 | 1 | 85% |
+| BranchDesk | 11 | 1 | 0 | 96% |
+| LegitX | 10 | 0 | 0 | 100% |
 | ConTrack (audit documents and corrections only) | 6 | 0 | 0 | 100% |
 | CCO (audit samples) | 8 | 1 | 0 | 94% |
 | Screens (all modules) | 3 | 1 | 0 | 88% |
-| **All** | | | | **90%** |
+| **All** | **66** | **6** | **0** | **96%** |
 
 ## AuditXpert (Auditor)
 
@@ -27,18 +29,18 @@ The fixes named below count as tested on their own branch; they reach users only
 | Schedule an audit; duplicates refused; reassignment | Verified | Live, 3 simultaneous requests and overlapping reassignments. #1060 |
 | Several branches and contractors on one schedule | Verified | Live: client-wide and one by one, requests at the same moment, a contractor added later, audit numbers past 999, and who can open each audit |
 | Factory Part A/B, fire and safety, FSSAI and other categories | Verified | Local PostgreSQL with all 21 factory categories in physical and online modes. See the factory checks below. |
-| Checklist preparation, mapping, versioning | Partly | Scope changes and stale catalogue and answer edits tested locally. Migration of saved answers to a newer catalogue remains untested. |
-| Online contractor document mapping | Partly | Rejection and correction routing run live |
-| Evidence upload and site inspection | Partly | Upload and review checked live. #1088 local Chromium checks passed for offline answers and evidence. After a save conflict and a temporary verification failure, the answer waits for retry while other points sync. Matching answers clear on retry and different answers remain flagged. Physical device verification pending. |
+| Checklist preparation, mapping, versioning | Partly | Both factory modes retained 1,473 saved answers when scope expanded from 18 to 21 categories (1,537 points). An unknown catalogue version blocked submission without data loss. Migration to a different released catalogue needs a second supported version. |
+| Online contractor document mapping | Verified | Two branches with the same contractor kept separate evidence. Another vendor was denied. The correction and revision 2 approval stayed on the right point and preserved the original. Browser checks covered upload and download. |
+| Evidence upload and site inspection | Partly | Local site and online evidence checks passed, including retained answers, report appendix and offline retries in Chromium (#1088). Browser storage, auditor isolation and retry after reopening are covered by #1123. Physical device testing is pending. |
 | AI verification and remarks | Verified | Run live against a stand-in AI service: good, refused, failed, unusable and missing replies; point drafts, cross-register check, workspace suggestions, observation and summary. The quality of a real model's remarks was not tested |
 | Scores | Verified | Independently recomputed both weighted factory scores and checked persisted totals after simulated corrections. Prior checks covered revision. A CRM query that corrects a point now publishes the corrected score: live, including simultaneous replies. #1091 |
 | Finding, correction, resubmission, verification | Verified | Live for branch findings, documents and workspace points. #1054, #1064 |
 | Approval reversal with history | Verified | Live: reversal, correction, carry-forward of corrected copies, back-to-back scheduling, a 90 MB file. Independent check of all 8 items. #1094 |
 | Submit, reopen, submit again | Verified | Live, including audits that were stuck. #1056 |
-| CCO sample or re-check before publication | Partly | Database script and UI specs. #1059 |
+| CCO sample or re-check before publication | Verified | Separate HIGH and CRITICAL local runs blocked premature publication, required review again after correction, refused stale decisions and verified the issued PDF. CCO approval and correction controls passed in Chromium. |
 | Published PDF unchanged by a revision | Verified | Live |
-| Dashboard next step, uploads, overdue | Partly | Live for new uploads and next step. #1058. Local database checks cover AI alerts after online replacements, changes to site notes and files, scope changes, interrupted reviews and submission. Live verification of these alerts is pending. |
-| Alerts open the exact audit | Partly | My Work links followed; search results open general lists |
+| Dashboard next step, uploads, overdue | Partly | Earlier live upload and next-step checks (#1058) plus local dashboard and database tests for replacement files, site changes, interrupted reviews, scope and submission. The dashboard replaced a failed AI alert with the ready state on refresh and cleared it when work finished in Chromium. Live delivery remains unverified. |
+| Alerts open the exact audit | Verified | Checked search destinations for five roles and audit selection in the portal tests. Contractor links now select the assigned task. Unavailable links never silently open a different checklist, including after a delayed response. |
 | Auditor isolation | Verified | Other auditor refused, live |
 | Workspace shows the real state of points, NCs, scores and carried documents | Verified | Live at 375 and 1366 px; carried-forward rule checked on 15 database cases and its query plan. #1101 |
 
@@ -86,10 +88,10 @@ The fixes named below count as tested on their own branch; they reach users only
 | Audit evidence for returned points | Verified | Live and followed in the browser. #1064 |
 | Returns and filings: upload proof | Verified | Live and followed in the browser. #1067, #1069 |
 | Checklist of an online or on-site audit | Verified | Live: Factory 1537, Shops 87, Warehouse 119, Contractor 66 points, the same as the auditor; other branches refused |
-| Registrations, renew-by date, worker limit | Partly | Server live; screen by spec. #1062 |
-| Smart upload when the branch changes | Partly | Specs only. #1061 |
+| Registrations, renew-by date, worker limit | Verified | Checked two registrations with distinct limits, dates and file actions at 390, 768, 1440 and 1920 px. Isolated database runs covered renewal history, role boundaries and concurrent review. |
+| Smart upload when the branch changes | Verified | Branch changes clear staged rows. A late result after switching away and back is discarded. A submission already in progress stays attributed to its original branch without updating the new branch. |
 | Safety documents | Verified | Live: branch picker; each document counts only for its own requirement and current period; CRM files against a chosen requirement. #1097 |
-| Preview and download of every document type | Partly | Notice attachments, repository files and evidence open with the sign-in; Excel and Word keep their names. #1098, #1104. Not every page checked |
+| Preview and download of every document type | Partly | Tested protected previews and downloads including PDF, images, text and Office filenames. Covered repository, notices and evidence. Direct downloads and blocked previews keep a usable filename (#1123). Other page and file combinations and native device opening remain unverified. |
 | Documents returned for re-upload | Verified | Live: CRM returns listed with remarks (#1099); auditor returns reach the branch, which resubmits; the auditor accepts or sends back (#1104) |
 | Observations only after publication | Verified | Live, including revisions and same-day republication. #1103 |
 
@@ -100,10 +102,10 @@ The fixes named below count as tested on their own branch; they reach users only
 | Renewal tasks | Verified | Live. #1062 |
 | Calendar, reminders, compliance summary | Verified | Live and CI database script. #1062 |
 | Client isolation on those pages | Verified | Live. #1062 |
-| Filings | Partly | Company-user refusal live; proof link by spec. #1063 |
+| Filings | Verified | Checked company-user restrictions, guidance and proof access in Chromium plus isolated filing data. Company users can create filings. Upload and submission stay with the responsible roles. |
 | Checklist of an online or on-site audit | Verified | Live: the same points as the auditor for all four audit types; other clients refused |
 | Audit list and published report | Verified | Live: only issued reports and scores reach client and contractor logins. #1093 |
-| Audit approvals | Not tested |  |
+| Audit approvals | Verified | LegitX can view published reports. CLIENT was refused approval and publication before database access. CRM and sampled CCO review were tested separately with local reports. |
 | Dashboard counts | Verified | Live: counts match the pages behind them. #1081, #1092 |
 | Observations only after publication | Verified | Live. #1103 |
 | Re-upload inbox and evidence links | Verified | Live: client-level returns, sign-in file links. #1104 |
@@ -123,7 +125,7 @@ The fixes named below count as tested on their own branch; they reach users only
 
 | Workflow | State | Evidence |
 |---|---|---|
-| Sample selection | Verified | Live: several non-compliances, an auditor's first reports, correction. Random share checked on 200 reports in a rolled-back transaction. High or critical findings not run live |
+| Sample selection | Verified | Live: several non-compliances, an auditor's first reports, correction. Random share checked on 200 reports in a rolled-back transaction. HIGH and CRITICAL tested separately on disposable local data |
 | Review before publication | Verified | Live: publishing is blocked, one review per revision, invalid scores and stale revisions refused, held reports refused |
 | Corrections requested, then checked again | Verified | Live. #1059 |
 | Recall after publication | Verified | Live: the client keeps the issued PDF until the correction is published; both issues are kept |
@@ -131,13 +133,13 @@ The fixes named below count as tested on their own branch; they reach users only
 | Full report opened by the CCO | Verified | Live, and on screen at 375px and 1366px |
 | Cancel and delete requests | Verified | Live: request, approve, reject; the CRM is told the decision |
 | Other roles and other CCOs refused | Verified | Live: six roles and a second CCO |
-| Screens | Partly | Tapped at 375, 768 and 1024: dashboard tile, sample queue, report, approve, request corrections, cancel and delete requests (#1110). Other menu pages used with filters and tabs, but several lists were empty, so row actions were not reached |
+| Screens | Partly | Populated CCO report and approval screens tested, including rapid report switching, corrections and cancellation or deletion requests. Service package changes and rejections now have distinct labels and notes, tested with two rows at four widths. Also checked CRM selection, scoped exports, unknown CRM links, missing versus zero rates and approved register downloads at each width. Other menu lists from #1110 still need populated row actions. |
 
 ## Screens (all modules)
 
 | Workflow | State | Evidence |
 |---|---|---|
-| Desktop | Partly | Pages touched by the fixes, compared with main at 1366px; 1920px only for portal headers. The big CRM lists measured at every width from 640 to 1920px with the sidebar open and closed (#1115, #1116) |
+| Desktop | Partly | Expanded 1920 px coverage to selected workflows in all six portals, including assignments, reports, filings and CCO decisions. Added service packages, CRM performance and approved register downloads at 1366 and 1920 px. Full desktop coverage of every page remains outstanding. Earlier CRM list checks covered 640 to 1920 px (#1115, #1116). |
 | Phone | Verified | Every workflow of the six portals tapped at 375×812 with the database checked (Chromium with touch, not a real device). Faults found are fixed in #1106–#1110. Pop-up forms and menus open above the Ask StatCo button and every portal page ends clear of it: `ask-button-layering.browser.spec.ts` |
 | Tablet | Verified | The same workflows tapped at 768×1024 and 1024×768. At 1024 the sidebar leaves about 700px, so layouts that switched on window width were fixed to switch on their own space. #1108, #1109, #1110 |
 | Portal headers | Verified | Eight portals, 11 widths from 320px to 1920px: nothing covers the logo or leaves the header; pop-up messages open below it. `small-screens.browser.spec.ts`, `toast-placement.browser.spec.ts`. #1106 |
@@ -146,6 +148,7 @@ The fixes named below count as tested on their own branch; they reach users only
 
 | PR | Fixes |
 |---|---|
+| #1123 | Audit selection, branch uploads, report previews, filings guidance, CCO decision labels, selected CRM performance, scoped exports and file downloads |
 | #1054 | Corrections reach the branch that has to make them |
 | #1056 | Reopened audits can be submitted again |
 | #1058 | Auditor dashboard opens the right next step |
@@ -220,7 +223,7 @@ The fixes named below count as tested on their own branch; they reach users only
 - Reports approved through Ask StatCo also tell the CCO; unit tested with the other approval paths, not run live.
 - The CCO's report screens can show a later score for a report that was published without one.
 - Contractors hear about a correction only through My Work, not through a notification.
-- Search results in CRM and LegitX open general lists, not the record.
+- Search outside audit records still needs separate review. Audit links were checked in round 5.
 - While a report revision is open, the auditor's edits to a visible observation show to the client at once; the issued PDF keeps the old text. Needs stored copies.
 - Safety score counts per calendar year, while each periodic row counts only the current period.
 - A re-upload overwrites the original evidence file, and corrected files are stored with full server paths that appear in download links.

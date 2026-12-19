@@ -54,7 +54,7 @@ describe('Contractor assigned audit documents', () => {
       { markForCheck: vi.fn() } as any,
       { success: vi.fn(), error: vi.fn() } as any,
     );
-    return { c, api, audits, profile };
+    return { c, api, audits, profile, route };
   }
   it('routes Audit Documents to the contractor workboard, not the factory master', async () => {
     const route = CONTRACTOR_ROUTES[0].children!.find((r) => r.path === 'audit-documents')!;
@@ -64,6 +64,24 @@ describe('Contractor assigned audit documents', () => {
     wrapper.tasks = { auditDocUploading: true } as any;
     expect(wrapper.canLeave()).toBe(false);
   });
+  it('opens only the contractor audit named by search, including same-page changes', () => {
+    const t = setup('tasks/:id');
+    const query = convertToParamMap({ type: 'AUDIT' });
+    t.route.snapshot.queryParamMap = query;
+    t.route.queryParamMap.next(query);
+    t.route.paramMap.next(convertToParamMap({ id: 'second' }));
+    t.audits.contractorListAudits.mockReturnValue(of([audit('first'), audit('second')]));
+    t.c.ngOnInit();
+    expect(t.c.selectedRow?.id).toBe('second');
+    expect(t.profile.getContractorDocuments.mock.calls).toEqual([[{ auditId: 'second' }]]);
+    t.route.paramMap.next(convertToParamMap({ id: 'first' }));
+    expect(t.c.selectedRow?.id).toBe('first');
+    t.route.paramMap.next(convertToParamMap({ id: 'unavailable' }));
+    expect(t.c.selectedRow).toBeNull();
+    expect(t.c.detailError).toContain('unavailable');
+    t.c.ngOnDestroy();
+  });
+
   it('opens the assigned audit filter with Actual scope by default', () => {
     const t = setup();
     t.c.ngOnInit();

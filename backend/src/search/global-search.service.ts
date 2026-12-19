@@ -249,7 +249,7 @@ export class GlobalSearchService {
           ownContractor: true,
           routes: {
             employee: () => '/contractor/employees',
-            audit: () => '/contractor/audit-documents',
+            audit: (r) => `/contractor/tasks/${enc(r.id)}?type=AUDIT`,
           },
         };
       case 'EMPLOYEE':

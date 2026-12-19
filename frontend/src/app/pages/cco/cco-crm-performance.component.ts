@@ -2,7 +2,7 @@ import { IconComponent } from '../../shared/ui/icon/icon.component';
 import { Component, OnInit, OnDestroy, ChangeDetectorRef, ChangeDetectionStrategy } from '@angular/core';
 
 import { FormsModule } from '@angular/forms';
-import { Router } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { Subject } from 'rxjs';
 import { finalize, timeout, takeUntil } from 'rxjs/operators';
 import {
@@ -46,15 +46,22 @@ import { ReportsService } from '../../core/reports.service';
 
       @if (!loading) {
 
+        @if (crmId !== null) {
+          <div class="mb-4 flex flex-wrap items-center gap-3">
+            <span>{{ selectedName || 'CRM unavailable for this account' }}</span>
+            <button type="button" class="standard-action rounded-md border px-3 py-2"
+              (click)="showTeam()">Show all CRMs</button>
+          </div>
+        }
         <!-- KPI Strip -->
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-6">
           <div class="bg-white border border-gray-200 rounded-xl p-4">
             <div class="text-xs text-gray-500 font-medium uppercase">Total CRMs</div>
-            <div class="text-2xl font-bold text-gray-900 mt-1">{{ allCrms.length }}</div>
+            <div class="text-2xl font-bold text-gray-900 mt-1">{{ filteredCrms.length }}</div>
           </div>
           <div class="bg-brand-50 border border-brand-200 rounded-xl p-4">
             <div class="text-xs text-brand-600 font-medium uppercase">Avg Compliance</div>
-            <div class="text-2xl font-bold text-brand-700 mt-1">{{ avgCompliance }}%</div>
+            <div class="text-2xl font-bold text-brand-700 mt-1">{{ avgCompliance === null ? 'Unavailable' : avgCompliance + '%' }}</div>
           </div>
           <div class="bg-red-50 border border-red-200 rounded-xl p-4">
             <div class="text-xs text-red-600 font-medium uppercase">Total Overdue</div>
@@ -89,13 +96,17 @@ import { ReportsService } from '../../core/reports.service';
               <span class="font-medium text-gray-900">{{ row.name }}</span>
             </ng-template>
             <ng-template uiTableCell="complianceRate" let-row>
+              @if (hasRate(row)) {
               <div class="flex items-center gap-2">
                 <div class="flex-1 bg-gray-200 rounded-full h-2 max-w-[80px]">
                   <div class="h-2 rounded-full" [class]="getBarClass(row.complianceRate ?? 0)"
                     [style.width.%]="row.complianceRate ?? 0"></div>
                 </div>
-                <span class="text-sm">{{ row.complianceRate ?? 0 }}%</span>
+                <span class="text-sm">{{ row.complianceRate }}%</span>
               </div>
+              } @else {
+                <span>Unavailable</span>
+              }
             </ng-template>
             <ng-template uiTableCell="overdueCount" let-row>
               <span [class.text-red-600]="row.overdueCount > 0" [class.font-semibold]="row.overdueCount > 0">
@@ -106,7 +117,9 @@ import { ReportsService } from '../../core/reports.service';
               <ui-status-badge [status]="row.status"></ui-status-badge>
             </ng-template>
             <ng-template uiTableCell="actions" let-row>
-              <ui-button variant="secondary" size="sm" (clicked)="viewCrm(row)" icon="eye" [iconOnly]="true" label="View">View</ui-button>
+              @if (crmId === null) {
+                <ui-button variant="secondary" size="sm" (clicked)="viewCrm(row)" icon="eye" [iconOnly]="true" label="View">View</ui-button>
+              }
             </ng-template>
           </ui-data-table>
         </div>
@@ -149,10 +162,32 @@ export class CcoCrmPerformanceComponent implements OnInit, OnDestroy {
     { value: 'INACTIVE', label: 'Inactive' },
   ];
 
-  constructor(private ccoCrmsService: CcoCrmsService, private cdr: ChangeDetectorRef, private router: Router) {}
+  crmId: string | null = null;
+
+  constructor(
+    private ccoCrmsService: CcoCrmsService,
+    private cdr: ChangeDetectorRef,
+    private router: Router,
+    private route: ActivatedRoute,
+  ) {}
+
+  get selectedName(): string | undefined {
+    return this.allCrms.find(row => row.id === this.crmId)?.name;
+  }
+
+  showTeam(): void {
+    this.router.navigate(['/cco/crm-performance']);
+  }
 
   ngOnInit(): void {
     this.loading = true;
+    this.route.queryParamMap.pipe(takeUntil(this.destroy$)).subscribe(params => {
+      this.crmId = params.get('crmId');
+      this.searchTerm = '';
+      this.statusFilter = '';
+      this.applyFilter();
+      this.cdr.markForCheck();
+    });
     this.ccoCrmsService.list().pipe(
       takeUntil(this.destroy$),
       timeout(10000),
@@ -169,7 +204,9 @@ export class CcoCrmPerformanceComponent implements OnInit, OnDestroy {
   }
 
   applyFilter(): void {
-    let result = [...this.allCrms];
+    let result = this.crmId === null
+      ? [...this.allCrms]
+      : this.allCrms.filter(row => row.id === this.crmId);
     if (this.statusFilter) {
       result = result.filter(c => c.status === this.statusFilter);
     }
@@ -180,18 +217,22 @@ export class CcoCrmPerformanceComponent implements OnInit, OnDestroy {
     this.filteredCrms = result;
   }
 
-  get avgCompliance(): number {
-    if (this.allCrms.length === 0) return 0;
-    const total = this.allCrms.reduce((sum, c) => sum + (c.complianceRate ?? 0), 0);
-    return Math.round(total / this.allCrms.length);
+  hasRate(row: { complianceRate?: number }): boolean {
+    return Number.isFinite(row.complianceRate);
+  }
+
+  get avgCompliance(): number | null {
+    const rated = this.filteredCrms.filter(row => this.hasRate(row));
+    if (!rated.length) return null;
+    return Math.round(rated.reduce((sum, row) => sum + row.complianceRate, 0) / rated.length);
   }
 
   get totalOverdue(): number {
-    return this.allCrms.reduce((sum, c) => sum + (c.overdueCount ?? 0), 0);
+    return this.filteredCrms.reduce((sum, c) => sum + (c.overdueCount ?? 0), 0);
   }
 
   get activeCrms(): number {
-    return this.allCrms.filter(c => c.status === 'ACTIVE').length;
+    return this.filteredCrms.filter(c => c.status === 'ACTIVE').length;
   }
 
   getBarClass(rate: number): string {

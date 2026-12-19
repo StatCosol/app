@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { of, Subject, throwError } from 'rxjs';
 import { describe, it, expect, vi } from 'vitest';
-import { page } from '@vitest/browser/context';
+import { page } from 'vitest/browser';
 import { CcoAuditActionApprovalsComponent } from './cco-audit-action-approvals.component';
 import { AuditsService } from '../../core/audits.service';
 import { ConfirmDialogService } from '../../shared/ui/confirm-dialog/confirm-dialog.service';
@@ -18,7 +18,7 @@ describe('CCO audit action approvals',()=>{
   it('rejects without claiming the audit was cancelled',async()=>{const t=setup();await t.component.review(request,'REJECT');expect(t.api.ccoReviewAuditAction).toHaveBeenCalledWith('test-request','REJECT','TEST ONLY CCO review');expect(t.component.message).toContain('audit unchanged');});
   it('does not act on dismiss, blank notes, completed requests or duplicate clicks',async()=>{const t=setup();t.dialog.prompt.mockResolvedValueOnce({confirmed:false,value:''});await t.component.review(request,'APPROVE');t.dialog.prompt.mockResolvedValueOnce({confirmed:true,value:' '});await t.component.review(request,'APPROVE');await t.component.review({...request,status:'APPROVED'},'APPROVE');expect(t.api.ccoReviewAuditAction).not.toHaveBeenCalled();const pending=new Subject<any>();t.api.ccoReviewAuditAction.mockReturnValue(pending);await t.component.review(request,'APPROVE');await t.component.review(request,'APPROVE');expect(t.api.ccoReviewAuditAction).toHaveBeenCalledTimes(1);pending.complete();});
   it('keeps server refusal visible and leaves request pending',async()=>{const t=setup();t.api.ccoReviewAuditAction.mockReturnValue(throwError(()=>({error:{message:'Audit has a submitted report'}})));await t.component.review(request,'APPROVE');expect(t.component.error).toContain('submitted report');expect(t.component.message).toBe('');expect(t.component.busy).toBe(false);});
-  it.each([390,1024])('shows scope, distinct actions and wrapped reasons at %s pixels',async width=>{
+  it.each([390,768,1024,1366,1920])('shows scope, distinct actions and wrapped reasons at %s pixels',async width=>{
     await page.viewport(width,1000);const t=setup();
     await TestBed.configureTestingModule({imports:[CcoAuditActionApprovalsComponent],providers:[{provide:AuditsService,useValue:t.api},{provide:ConfirmDialogService,useValue:t.dialog}]}).compileComponents();
     const fixture=TestBed.createComponent(CcoAuditActionApprovalsComponent);fixture.detectChanges();await fixture.whenStable();fixture.detectChanges();

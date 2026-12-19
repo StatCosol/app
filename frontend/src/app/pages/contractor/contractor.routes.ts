@@ -57,7 +57,7 @@ export const CONTRACTOR_ROUTES: Routes = [
       { path: 'compliance/tasks', pathMatch: 'full', redirectTo: 'tasks' },
       { path: 'compliance/tasks/:id', pathMatch: 'full', redirectTo: 'tasks/:id' },
       { path: 'tasks', loadComponent: ContractorUnifiedTaskCenterPageComponent },
-      { path: 'tasks/:id', loadComponent: ContractorUnifiedTaskCenterPageComponent },
+      { path: 'tasks/:id', loadComponent: ContractorUnifiedTaskCenterPageComponent, canDeactivate: [(component) => component.canLeave()] },
       { path: 'profile', loadComponent: ContractorProfileIdentityPageComponent },
       { path: 'news', loadComponent: NewsDetailComponent },
       { path: 'news/:newsId', loadComponent: NewsDetailComponent },

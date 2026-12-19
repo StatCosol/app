@@ -95,6 +95,12 @@ describe('GlobalSearchService scope isolation', () => {
     const svc = new GlobalSearchService({} as any);
     const open = (over: any) =>
       svc.planFor(user(over))!.routes.audit!({ id: 'audit-1' } as any);
+    expect(open({ roleCode: 'CONTRACTOR' })).toBe(
+      '/contractor/tasks/audit-1?type=AUDIT',
+    );
+    expect(open({ roleCode: 'AUDITOR' })).toBe(
+      '/auditor/audits/audit-1/workspace',
+    );
     expect(open({})).toBe('/client/audits?auditId=audit-1');
     expect(open({ userType: 'BRANCH' })).toBe('/branch/audits?auditId=audit-1');
     expect(open({ roleCode: 'CRM' })).toBe('/crm/audits?auditId=audit-1');

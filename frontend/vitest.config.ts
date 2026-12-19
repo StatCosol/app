@@ -5,6 +5,7 @@ export default defineConfig({
     environment: 'node',
     // Browser layout and Angular component specs run in the full ng test suite.
     exclude: [
+      'src/app/shared/statutory-audit-entry/auditee-links.browser.spec.ts',
       'src/app/shared/contractor-payroll/invoice-verification.component.browser.spec.ts',
       'src/app/shared/payroll-precheck/payroll-precheck-panel.component.browser.spec.ts',
       'src/app/shared/audit-schedules/audit-schedules.component.spec.ts',

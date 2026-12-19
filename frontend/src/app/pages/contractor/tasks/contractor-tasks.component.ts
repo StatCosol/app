@@ -717,7 +717,7 @@ export class ContractorTasksComponent implements OnInit, OnDestroy {
     this.route.paramMap.pipe(takeUntil(this.destroy$)).subscribe((params) => {
       this.detailError = '';
       this.pendingTaskIdFromRoute = params.get('id');
-      if (this.pendingTaskIdFromRoute && this.filteredRows.length) {
+      if (this.pendingTaskIdFromRoute && this.allRows.length) {
         this.selectFromRouteId(this.pendingTaskIdFromRoute);
       }
     });
@@ -891,7 +891,7 @@ export class ContractorTasksComponent implements OnInit, OnDestroy {
       this.relatedReuploads = [];
     }
 
-    if (!this.selectedRow && this.filteredRows.length) {
+    if (!this.pendingTaskIdFromRoute && !this.selectedRow && this.filteredRows.length) {
       this.selectRow(this.filteredRows[0]);
     }
     this.cdr.markForCheck();
