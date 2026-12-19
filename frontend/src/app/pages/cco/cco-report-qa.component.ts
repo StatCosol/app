@@ -60,6 +60,7 @@ export class CcoReportQaComponent implements OnInit, OnDestroy {
   readonly ratings = [1, 2, 3, 4, 5];
   readonly verdicts = Object.entries(VERDICTS) as [Verdict, string][];
   private readonly destroy$ = new Subject<void>();
+  private readonly selectionChanged$ = new Subject<void>();
 
   constructor(private api: AuditsService, private cdr: ChangeDetectorRef) {}
 
@@ -89,13 +90,16 @@ export class CcoReportQaComponent implements OnInit, OnDestroy {
   }
 
   toggle(row: any) {
+    // Neither a delayed error nor a previous revision's PDF belongs to the next sample.
+    this.selectionChanged$.next();
+    this.preview = null;
     if (this.openId === row.reportId) { this.openId = ''; return; }
     this.openId = row.reportId;
     this.detail = null;
     this.detailError = '';
     this.card = this.blank();
     this.detailLoading = true;
-    this.api.ccoReportQaDetail(row.reportId).pipe(takeUntil(this.destroy$), finalize(() => { this.detailLoading = false; this.cdr.markForCheck(); })).subscribe({
+    this.api.ccoReportQaDetail(row.reportId).pipe(takeUntil(this.selectionChanged$), takeUntil(this.destroy$), finalize(() => { this.detailLoading = false; this.cdr.markForCheck(); })).subscribe({
       next: (detail) => { if (this.openId !== row.reportId) return;
         if (row.status && (row.status !== detail.status || row.versionNo !== detail.versionNo)) {
           this.detailError = 'Report changed. Reload the queue before reviewing.';
@@ -110,7 +114,7 @@ export class CcoReportQaComponent implements OnInit, OnDestroy {
     if (this.previewBusy) return;
     this.previewBusy = true;
     this.detailError = '';
-    this.api.ccoReportQaPreview(row.reportId).pipe(takeUntil(this.destroy$), finalize(() => { this.previewBusy = false; this.cdr.markForCheck(); })).subscribe({
+    this.api.ccoReportQaPreview(row.reportId).pipe(takeUntil(this.selectionChanged$), takeUntil(this.destroy$), finalize(() => { this.previewBusy = false; this.cdr.markForCheck(); })).subscribe({
       next: (blob) => { if (this.openId === row.reportId) this.preview = { blob, name: `${row.auditCode || 'Audit'} - report.pdf` }; },
       error: () => { if (this.openId === row.reportId) this.detailError = 'Unable to open the full report. Refresh the list and try again.'; },
     });

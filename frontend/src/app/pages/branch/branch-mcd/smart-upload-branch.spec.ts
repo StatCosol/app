@@ -40,6 +40,37 @@ describe('Smart upload when the branch changes', () => {
     expect(api.discard).toHaveBeenCalledWith('batch-a');
   });
 
+  it('discards a late first-branch batch even after returning to the first branch', () => {
+    const { f, api, finish } = setup();
+    for (const id of ['b', 'a']) {
+      f.componentRef.setInput('branchId', id);
+      f.detectChanges();
+    }
+    finish();
+    f.componentInstance.fileAll();
+    expect(api.discard).toHaveBeenCalledWith('batch-a');
+    expect(api.commit).not.toHaveBeenCalled();
+    expect(f.componentInstance.batch).toBeNull();
+  });
+
+  it('never announces a previous branch commit as a new branch filing', () => {
+    const { f, api, finish } = setup();
+    const delayed = new Subject<any>();
+    api.commit.mockReturnValue(delayed);
+    const filed = vi.fn();
+    f.componentInstance.filed.subscribe(filed);
+    finish();
+    f.componentInstance.fileAll();
+    expect(api.commit).toHaveBeenCalledWith('batch-a', [expect.objectContaining({ branchId: 'a' })]);
+    f.componentRef.setInput('branchId', 'b');
+    f.detectChanges();
+    delayed.next({ filed: 1, failed: 0, results: [] });
+    delayed.complete();
+    expect(filed).not.toHaveBeenCalled();
+    expect(f.componentInstance.batch).toBeNull();
+    expect(f.componentInstance.busy).toBe(false);
+  });
+
   it('ignores files still being read when the branch changed', () => {
     const { f, api, finish } = setup();
     f.componentRef.setInput('branchId', 'b');

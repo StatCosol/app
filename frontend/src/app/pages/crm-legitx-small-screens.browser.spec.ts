@@ -177,6 +177,7 @@ describe('LegitX audits published report link', () => {
     [768, 0],
     [1024, 686],
     [1366, 0],
+    [1920, 1582],
   ])('stays inside its table cell at %s', async (width, content) => {
     await page.viewport(width, 800);
     const { root } = await mountPage(ClientAuditsComponent, (c: any) => {

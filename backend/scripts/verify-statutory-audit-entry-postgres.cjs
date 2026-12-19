@@ -67,8 +67,14 @@ async function verifyFactoryCoverage({ db, em, service, auditor, auditee }) {
       }),
       /outside this audit scope/,
     );
+    // The additive catalogue revision kept the original IDs and version.
+    // Start with the supplied categories, save real decisions, then opt into
+    // the three new categories. Never transfer a decision by display order.
+    const supplied = factory.filter((c) => c.provenance === 'SUPPLIED');
+    const originalCount = supplied.reduce((count, c) => count + c.items.length, 0);
+    assert.equal(supplied.length, 18);
     await service.changeScope(auditor, id, {
-      categories: [...names].reverse(),
+      categories: supplied.map((c) => c.name).reverse(),
       scopeAcknowledged: true,
     });
     // A changed catalogue must block writes on the old session.
@@ -97,14 +103,33 @@ async function verifyFactoryCoverage({ db, em, service, auditor, auditee }) {
     const start = await service.read(auditor, id);
     assert.equal(start.answers.length, 0);
     const client = await service.auditeeRead(auditee, id);
-    assert.deepEqual(start.session.categories, names);
-    assert.deepEqual(byPoint(start.items), byPoint(points));
-    assert.deepEqual(byPoint(client.items), byPoint(points));
+    assert.deepEqual(start.session.categories, supplied.map((c) => c.name));
+    assert.deepEqual(byPoint(start.items), byPoint(points.slice(0, originalCount)));
+    assert.deepEqual(byPoint(client.items), byPoint(start.items));
     assert.equal(client.readonly, mode === 'PHYSICAL');
     let maximum = 0,
       obtained = 0;
     const statuses = [];
+    const snapshot = () => em.query(
+      'SELECT * FROM audit_entry_answers WHERE audit_id=$1 ORDER BY item_id',
+      [id],
+    );
     for (const [idx, point] of points.entries()) {
+      if (idx === originalCount) {
+        const before = await snapshot();
+        assert.equal(before.length, originalCount);
+        await service.changeScope(auditor, id, {
+          categories: [...names].reverse(),
+          scopeAcknowledged: true,
+        });
+        assert.deepEqual(await snapshot(), before);
+        const expanded = await service.read(auditor, id);
+        assert.deepEqual(expanded.session.categories, names);
+        assert.deepEqual(byPoint(expanded.items), byPoint(points));
+        assert.deepEqual(byPoint((await service.auditeeRead(auditee, id)).items), byPoint(points));
+        assert.equal(expanded.answers.length, originalCount);
+        console.log(mode, originalCount, 'answers preserved after adding three factory categories');
+      }
       if (idx === points.length - 1)
         await assert.rejects(service.submit(auditor, id), /Save every point/);
       // Physical inspection covers the site. Online, sample one approved
@@ -157,6 +182,26 @@ async function verifyFactoryCoverage({ db, em, service, auditor, auditee }) {
     const saved = await service.read(auditor, id);
     assert.equal(saved.answers.length, points.length);
     assert.deepEqual(saved.score, { maximum, obtained, percentage: expected });
+    // A version mismatch with real saved answers must not silently reinterpret
+    // them. Simulate an incompatible deployment and restoration in this fixture.
+    const original = await snapshot();
+    assert.equal(original.length, points.length);
+    await db.query(
+      "UPDATE audit_entry_sessions SET catalogue_version='synthetic-previous' WHERE audit_id=$1",
+      [id],
+    );
+    await assert.rejects(service.read(auditor, id), /Checklist version changed/);
+    await assert.rejects(service.submit(auditor, id), /Checklist version changed/);
+    assert.deepEqual(await snapshot(), original);
+    await db.query('UPDATE audit_entry_sessions SET catalogue_version=$2 WHERE audit_id=$1', [
+      id,
+      session.catalogue_version,
+    ]);
+    const restored = await service.read(auditor, id);
+    assert.deepEqual(byPoint(restored.items), byPoint(points));
+    assert.deepEqual(restored.score, saved.score);
+    assert.deepEqual(await snapshot(), original);
+    console.log(mode, 'saved answers preserved across catalogue rejection and restoration');
     const result = await service.submit(auditor, id);
     assert.equal(result.completed, points.length);
     assert.equal(result.total, points.length);
@@ -215,6 +260,51 @@ async function verifyFactoryCoverage({ db, em, service, auditor, auditee }) {
       'and report appendix passed',
     );
   }
+}
+
+async function verifyContractorMapping({ db, service, auditor, clientId }) {
+  const vendor = { userId: randomUUID(), roleCode: 'CONTRACTOR', clientId };
+  const other = { ...vendor, userId: randomUUID() };
+  const role = randomUUID();
+  await db.query("INSERT INTO roles(id,code) VALUES($1,'CONTRACTOR')", [role]);
+  await db.query('INSERT INTO users(id,role_id,client_id) VALUES($1,$2,$3),($4,$2,$3)',
+    [vendor.userId, role, clientId, other.userId]);
+  const category = ENTRY_CATEGORIES.find(c => c.unitTypes.includes('CONTRACTOR') && c.items.length >= 2);
+  assert(category);
+  const [point, adjacent] = category.items;
+  const [audit, sibling] = [randomUUID(), randomUUID()];
+  for (const id of [audit, sibling]) {
+    await db.query(
+      "INSERT INTO audits(id,client_id,assigned_auditor_id,branch_id,contractor_user_id,audit_type) VALUES($1,$2,$3,$4,$5,'CONTRACTOR')",
+      [id,clientId,auditor.userId,randomUUID(),vendor.userId],
+    );
+    await service.configure(auditor, id, {
+      unitType:'CONTRACTOR', auditMode:'ONLINE', auditeeName:'Synthetic vendor',
+      categories:[category.name], scopeAcknowledged:true,
+    });
+  }
+  const evidence = { originalname:'training.pdf', mimetype:'application/pdf', buffer:Buffer.from('%PDF-1.7 synthetic') };
+  await assert.rejects(service.auditeeUpload(other,audit,point.id,evidence), /Not your audit/);
+  const doc = await service.auditeeUpload(vendor,audit,point.id,evidence);
+  await assert.rejects(service.documentFile(other,audit,doc.id), /Not your audit/);
+  await assert.rejects(service.documentFile(vendor,sibling,doc.id), /Document not found/);
+  await service.reviewDocument(auditor,audit,doc.id,{status:'REJECTED',remarks:'Attach signed register',version:0});
+  const feedback = await service.auditeeRead(vendor,audit);
+  assert.equal(feedback.documents.length,1);
+  assert.equal(feedback.documents[0].item_id,point.id);
+  assert.equal(feedback.documents[0].review_remarks,'Attach signed register');
+  assert.equal((await service.auditeeRead(vendor,sibling)).documents.length,0);
+  const signed = await service.auditeeUpload(vendor,audit,point.id,{...evidence,buffer:Buffer.from('%PDF-1.7 signed')});
+  assert.equal(signed.revision,2);
+  await service.reviewDocument(auditor,audit,signed.id,{status:'APPROVED',remarks:'Verified',version:0});
+  await assert.rejects(service.save(auditor,audit,adjacent.id,{
+    answer:adjacent.answerOptions?.[0] || 'Checked',status:'COMPLIED',remarks:'',version:0,
+  }), /approved auditee document/);
+  await service.save(auditor,audit,point.id,{
+    answer:point.answerOptions?.[0] || 'Checked',status:'COMPLIED',remarks:'Verified',version:0,
+  });
+  assert.deepEqual((await service.documentFile(vendor,audit,doc.id)).content,evidence.buffer);
+  console.log('CONTRACTOR separate branches, vendor isolation, feedback, revision and point-specific approval passed');
 }
 
 async function main() {
@@ -629,6 +719,7 @@ async function main() {
         `${mode}: scope, saves, submission and immutable results passed`,
       );
     }
+    await verifyContractorMapping({ db, service, auditor, clientId: auditee.clientId });
     await verifyFactoryCoverage({ db, em, service, auditor, auditee });
     console.log(
       'PostgreSQL migration and document revision/review lifecycle passed',

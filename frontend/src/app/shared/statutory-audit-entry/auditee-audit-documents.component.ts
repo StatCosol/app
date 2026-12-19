@@ -1,9 +1,10 @@
-import { Component, ElementRef, HostListener, OnInit, inject, ChangeDetectionStrategy } from '@angular/core';
+import { Component, DestroyRef, ElementRef, HostListener, OnInit, inject, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { firstValueFrom } from 'rxjs';
+import { distinctUntilChanged, firstValueFrom, map } from 'rxjs';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { environment } from '../../../environments/environment';
 import { ProtectedFileService } from '../files/services/protected-file.service';
 import { ToastService } from '../toast/toast.service';
@@ -19,6 +20,8 @@ import { ToastService } from '../toast/toast.service';
   styles: ['article.point { scroll-margin-top: 72px; }'],
 })
 export class AuditeeAuditDocumentsComponent implements OnInit {
+  private destroyRef = inject(DestroyRef);
+  private queuedLink: string | null | undefined;
   private http = inject(HttpClient);
   private route = inject(ActivatedRoute);
   private files = inject(ProtectedFileService);
@@ -117,20 +120,40 @@ export class AuditeeAuditDocumentsComponent implements OnInit {
   async ngOnInit() {
     try {
       this.audits = await firstValueFrom(this.http.get<any[]>(this.base));
-      const requested = this.route.snapshot.queryParamMap.get('auditId');
-      const selected =
-        this.audits.find((a) => a.id === requested) ||
-        (this.audits.length === 1 ? this.audits[0] : null);
-      if (selected) await this.selectAudit(selected.id);
+      if (this.destroyRef.destroyed) return;
+      // Angular reuses this page between checklist links. An explicit link must
+      // never fall back to another audit, even if only one is available.
+      this.route.queryParamMap.pipe(
+        map(params => params.get('auditId')),
+        distinctUntilChanged(),
+        takeUntilDestroyed(this.destroyRef),
+      ).subscribe(id => {
+        this.queuedLink = id;
+        this.followLink();
+      });
     } catch (e) {
       this.fail(e);
     } finally {
       this.loading = false;
     }
   }
+  private followLink() {
+    if (this.busy || this.queuedLink === undefined || this.destroyRef.destroyed) return;
+    const requested = this.queuedLink;
+    this.queuedLink = undefined;
+    const selected = requested === null
+      ? (this.audits.length === 1 ? this.audits[0] : null)
+      : this.audits.find(a => a.id === requested);
+    void this.selectAudit(selected?.id || '');
+    if (requested !== null && !selected) {
+      this.error = 'This audit checklist is unavailable. Check the assignment or choose another audit.';
+    }
+  }
   async selectAudit(id: string) {
     if (this.busy) return;
     this.auditId = id;
+    this.auditeeName = '';
+    this.readonly = this.submitted = this.locked = false;
     this.items = [];
     this.documents = {};
     this.corrections = new Set();
@@ -163,6 +186,7 @@ export class AuditeeAuditDocumentsComponent implements OnInit {
       this.fail(e);
     } finally {
       this.busy = false;
+      this.followLink();
     }
   }
   async upload(point: any, event: Event) {
@@ -210,6 +234,7 @@ export class AuditeeAuditDocumentsComponent implements OnInit {
     } finally {
       this.busy = false;
       input.value = '';
+      this.followLink();
     }
   }
   async download(document: any) {

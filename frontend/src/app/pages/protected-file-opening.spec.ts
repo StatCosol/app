@@ -39,6 +39,8 @@ describe('Opening a protected file', () => {
   });
 
   it.each([
+    ['application/vnd.ms-excel', '/uploads/a/book.xls', 'Register', 'Register.xls'],
+    ['application/vnd.openxmlformats-officedocument.wordprocessingml.document', '/uploads/a/form.docx', 'Notice', 'Notice.docx'],
     [XLSX, '/uploads/a/1f.xlsx', 'Wage sheet.xlsx', 'Wage sheet.xlsx'],
     ['application/msword', '/uploads/a/1f.doc', 'Letter.doc', 'Letter.doc'],
     [XLSX, '/uploads/a/1f.xlsx', 'PF return Apr.2081', 'PF return Apr.2081.xlsx'],

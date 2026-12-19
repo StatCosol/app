@@ -1,3 +1,4 @@
+import { page } from 'vitest/browser';
 import { TestBed } from '@angular/core/testing';
 import { of, Subject, throwError } from 'rxjs';
 import { describe, it, expect, vi } from 'vitest';
@@ -23,6 +24,39 @@ function setup() {
 }
 
 describe('CCO report quality review', () => {
+  it.each([375, 768, 1366, 1920])('opens the selected pending sample at %ipx', async width => {
+    await page.viewport(width, 960);
+    const t = setup();
+    t.c.rows = [pending, { ...pending, reportId: 'r3', auditCode: 'TEST-SECOND', status: 'APPROVED', versionNo: 1 }];
+    t.api.ccoReportQaDetail.mockReturnValueOnce(of({ ...detail, reportId: 'r3', status: 'APPROVED' }));
+    t.fixture.detectChanges();
+    const row = t.el.querySelector<HTMLElement>('[data-testid="qa-row-r3"]')!;
+    row.querySelector<HTMLButtonElement>('ui-button button')!.click();
+    t.fixture.detectChanges();
+    expect(t.api.ccoReportQaDetail).toHaveBeenCalledWith('r3');
+    expect(row.textContent).toContain('TEST finding');
+    expect(t.el.querySelector('[data-testid="qa-row-r1"]')?.textContent).not.toContain('TEST finding');
+    expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth + 1);
+    expect(t.api.ccoReviewReport).not.toHaveBeenCalled();
+  });
+
+  it('cancels old details and PDF responses when changing the selected sample', () => {
+    const t = setup();
+    const old = new Subject<any>();
+    const pdf = new Subject<Blob>();
+    t.api.ccoReportQaDetail.mockReturnValueOnce(old);
+    t.api.ccoReportQaPreview.mockReturnValueOnce(pdf);
+    t.c.toggle(pending);
+    t.c.openReport(pending);
+    t.c.toggle(done);
+    expect(old.observed).toBe(false);
+    expect(pdf.observed).toBe(false);
+    old.error(new Error('old response'));
+    expect(t.c.detailError).toBe('');
+    expect(t.c.previewBusy).toBe(false);
+    expect(t.c.openId).toBe('r2');
+  });
+
   it('lists reports still to review first, says why each was sampled and states the rule', () => {
     const t = setup();
     expect(t.c.visibleRows.map((r) => r.reportId)).toEqual(['r1']);

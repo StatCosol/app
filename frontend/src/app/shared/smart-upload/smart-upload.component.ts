@@ -271,12 +271,19 @@ export class SmartUploadComponent implements OnChanges {
    * Rows keep the branch they were read for. Once the page shows another
    * branch, filing them would put the documents under the previous one.
    */
+  private branchRevision = 0;
+
   ngOnChanges(changes: SimpleChanges): void {
     const branch = changes['branchId'];
-    if (!branch || branch.firstChange || !this.batch) return;
+    if (!branch || branch.firstChange) return;
+    // A delayed batch for A stays stale even if the user switches A → B → A.
+    this.branchRevision++;
+    if (!this.batch) return;
     const waiting = this.rows.some((r) => this.isOpen(r));
     this.discard();
-    if (waiting) this.toast.info('Branch changed', 'Choose the files again for this branch. Nothing more was filed.');
+    if (waiting) this.toast.info('Branch changed', this.busy
+      ? 'The earlier submission is still processing for its original branch.'
+      : 'Choose the files again for this branch. Nothing more was filed.');
   }
 
   get itemNounTitle(): string {
@@ -332,12 +339,13 @@ export class SmartUploadComponent implements OnChanges {
     this.busy = true;
     this.pendingCount = ok.length;
     const branchId = this.branchId;
+    const revision = this.branchRevision;
     this.api
       .stage(ok, { companyId: this.companyId || undefined, branchId: branchId || undefined })
       .pipe(finalize(() => { this.busy = false; this.cdr.markForCheck(); }))
       .subscribe({
         next: (batch) => {
-          if (this.branchId === branchId) return this.load(batch);
+          if (this.branchRevision === revision && this.branchId === branchId) return this.load(batch);
           this.api.discard(batch.batchId).subscribe({ error: () => undefined });
         },
         error: (err) => this.toast.error('Could not read the files', describeApiError(err)),
@@ -469,11 +477,16 @@ export class SmartUploadComponent implements OnChanges {
     if (!decisions.length) return;
 
     this.busy = true;
+    const submitted = this.batch;
     this.api
-      .commit(this.batch.batchId, decisions)
+      .commit(submitted.batchId, decisions)
       .pipe(finalize(() => { this.busy = false; this.cdr.markForCheck(); }))
       .subscribe({
         next: (res) => {
+          if (this.batch !== submitted) {
+            this.toast.info('Previous branch', `${res.filed} filed, ${res.failed} need attention. Check the original branch.`);
+            return;
+          }
           for (const result of res.results) {
             const row = this.rows.find((r) => r.file.id === result.fileId);
             if (!row) continue;

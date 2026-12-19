@@ -50,7 +50,7 @@ async function main() {
   const client = randomUUID(), audit = randomUUID(), report = randomUUID(), observation = randomUUID();
   await db.query('INSERT INTO clients(id,client_name) VALUES ($1,$2)',[client,'TEST ONLY — isolated client']);
   await db.query("INSERT INTO audits(id,client_id,audit_code,audit_type,period_code,status,score) VALUES($1,$2,'TEST-ISSUED-PDF','FACTORY','2026-11','IN_PROGRESS',NULL)",[audit,client]);
-  await db.query("INSERT INTO audit_observations(id,audit_id,sequence_number,observation,risk,status,evidence_file_paths) VALUES($1,$2,1,'Original finding for issued report','CRITICAL','OPEN','[\"test-only.pdf\"]')",[observation,audit]);
+  await db.query("INSERT INTO audit_observations(id,audit_id,sequence_number,observation,risk,status,evidence_file_paths) VALUES($1,$2,1,'Original finding for issued report',$3,'OPEN','[\"test-only.pdf\"]')",[observation,audit,process.argv.includes('--high-risk') ? 'HIGH' : 'CRITICAL']);
   await db.query("INSERT INTO audit_reports(id,audit_id,status,report_type,version_no,executive_summary,scope,methodology,findings,recommendations) VALUES($1,$2,'DRAFT','CLIENT',1,'Synthetic assessment summary','Scope of the isolated fixture','Document and site review','A detailed synthetic finding','Corrective action recommendations')",[report,audit]);
   // Submission locks its assessment, even if a stale worker attempts a new score.
   await db.query("UPDATE audits SET status='SUBMITTED',score=62,score_calculated_at=now(),submitted_at=now() WHERE id=$1",[audit]);

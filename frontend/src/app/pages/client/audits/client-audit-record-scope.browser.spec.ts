@@ -48,6 +48,19 @@ describe('Client audit record scope', () => {
     exportSpy.mockRestore(); c.ngOnDestroy();
   });
 
+  it('closes old and in-flight report previews when opening another audit', () => {
+    const { component: c, api } = setup();
+    const report = new Subject<Blob>();
+    api.publishedReport.mockReturnValueOnce(report);
+    c.openReport({ ...actual, publishedReportAvailable: true });
+    c.openAuditDetail({ id: 'next' });
+    report.next(new Blob(['TEST ONLY']));
+    expect(c.preview).toBeNull();
+    expect(c.openingReport).toBe('');
+    expect(c.selectedAudit.id).toBe('next');
+    c.ngOnDestroy();
+  });
+
   it('searches the report label independently of audit status and keeps row actions scoped', async () => {
     const { api } = setup();
     const rows = [
