@@ -1,5 +1,5 @@
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
-import { Component, ChangeDetectorRef, OnInit, OnDestroy } from '@angular/core';
+import { Component, ChangeDetectorRef, OnInit, OnDestroy, ChangeDetectionStrategy } from '@angular/core';
 
 import { FormsModule } from '@angular/forms';
 import { Subject, forkJoin } from 'rxjs';
@@ -150,6 +150,7 @@ interface BranchItem {
 }
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [`.page{max-width:900px;margin:0 auto;padding:1rem;}`],
 })
 export class ClientAccessSettingsComponent implements OnInit, OnDestroy {

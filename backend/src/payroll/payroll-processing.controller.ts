@@ -1,4 +1,8 @@
 import {
+  isTestPayrollRecord,
+  isTestOnlyEmployee,
+} from './payroll-operational-records';
+import {
   Controller,
   Post,
   Get,
@@ -12,7 +16,9 @@ import {
   BadRequestException,
   ForbiddenException,
   Logger,
+  Optional,
 } from '@nestjs/common';
+import { PayrollPrecheckService } from './precheck/payroll-precheck.service';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { diskStorage } from 'multer';
 import * as fs from 'fs';
@@ -91,6 +97,7 @@ export class PayrollProcessingController {
     private readonly register: RegisterGenerator,
     private readonly ds: DataSource,
     private readonly access: AccessScopeService,
+    @Optional() private readonly precheck?: PayrollPrecheckService,
   ) {}
 
   /**
@@ -286,7 +293,9 @@ export class PayrollProcessingController {
     @CurrentUser() user: ReqUser,
   ) {
     await this.loadEditableRun(runId, user);
-    return this.engineSvc.processWithEngine(runId);
+    const result = await this.engineSvc.processWithEngine(runId);
+    await this.precheck?.checkQuietly('EMPLOYEE_RUN', runId, user);
+    return result;
   }
 
   // Reprocess specific employees (e.g. after attendance correction)
@@ -304,6 +313,7 @@ export class PayrollProcessingController {
     }
     await this.loadEditableRun(runId, user);
     const result = await this.engineSvc.processSpecificEmployees(runId, codes);
+    await this.precheck?.checkQuietly('EMPLOYEE_RUN', runId, user);
     return { runId, ...result };
   }
 
@@ -343,6 +353,7 @@ export class PayrollProcessingController {
       if (
         !master ||
         !master.isActive ||
+        (!isTestPayrollRecord(run.title) && isTestOnlyEmployee(master.name)) ||
         payrollCategory(master.payrollCategory) !==
           payrollCategory(run.payrollCategory) ||
         (run.branchId && master.branchId !== run.branchId)
@@ -408,7 +419,10 @@ export class PayrollProcessingController {
 
     // Locate the run-employee row
     const empRow = await this.ds.query(
-      `SELECT id, total_days, days_present, lop_days FROM payroll_run_employees
+      `SELECT e.id, e.total_days, e.days_present,
+              (SELECT v.amount FROM payroll_run_component_values v
+                WHERE v.run_employee_id=e.id AND v.run_id=e.run_id AND v.component_code='PAYABLE_DAYS') AS saved_payable
+         FROM payroll_run_employees e
        WHERE run_id = $1 AND employee_code = $2 LIMIT 1`,
       [runId, empCode],
     );
@@ -419,38 +433,29 @@ export class PayrollProcessingController {
     }
     const runEmpId = empRow[0].id;
 
-    const totalDays =
-      body.totalDays !== undefined && body.totalDays !== null
-        ? Number(body.totalDays)
-        : Number(empRow[0].total_days || 0);
-    const payableDays =
-      body.payableDays !== undefined && body.payableDays !== null
-        ? Number(body.payableDays)
-        : Number(empRow[0].days_present || 0);
-    const workedDays =
-      body.workedDays !== undefined && body.workedDays !== null
-        ? Number(body.workedDays)
-        : payableDays;
+    // Omitted attendance inputs must stay linked to their existing sources.
+    const totalDays = Number(body.totalDays ?? empRow[0].total_days ?? 0);
+    const payableDays = Number(
+      body.payableDays ??
+        empRow[0].saved_payable ??
+        empRow[0].days_present ??
+        0,
+    );
     const lopDays = Math.max(0, totalDays - payableDays);
-
-    // 1. Update payroll_run_employees row
-    const otHours =
-      body.otHours !== undefined && body.otHours !== null
-        ? Number(body.otHours)
-        : null;
-    if (otHours !== null) {
+    const otHours = body.otHours == null ? null : Number(body.otHours);
+    const updateTotals = body.totalDays != null || body.payableDays != null;
+    if (updateTotals) {
       await this.ds.query(
         `UPDATE payroll_run_employees
-         SET total_days = $1, days_present = $2, lop_days = $3, ncp_days = $3, ot_hours = $6
+         SET total_days = $1, days_present = $2, lop_days = $3, ncp_days = $3, ot_hours = COALESCE($6, ot_hours)
          WHERE run_id = $4 AND employee_code = $5`,
         [totalDays, payableDays, lopDays, runId, empCode, otHours],
       );
-    } else {
+    } else if (otHours !== null) {
       await this.ds.query(
-        `UPDATE payroll_run_employees
-         SET total_days = $1, days_present = $2, lop_days = $3, ncp_days = $3
-         WHERE run_id = $4 AND employee_code = $5`,
-        [totalDays, payableDays, lopDays, runId, empCode],
+        `UPDATE payroll_run_employees SET ot_hours = $1
+         WHERE run_id = $2 AND employee_code = $3`,
+        [otHours, runId, empCode],
       );
     }
 
@@ -463,10 +468,12 @@ export class PayrollProcessingController {
         [runId, runEmpId, code, String(amount)],
       );
     };
-    await upsertComponent('TOTAL_DAYS', totalDays);
-    await upsertComponent('WORKED_DAYS', workedDays);
-    await upsertComponent('PAYABLE_DAYS', payableDays);
-    await upsertComponent('LOP_DAYS', lopDays);
+    if (body.totalDays != null) await upsertComponent('TOTAL_DAYS', totalDays);
+    if (body.workedDays != null)
+      await upsertComponent('WORKED_DAYS', Number(body.workedDays));
+    if (body.payableDays != null)
+      await upsertComponent('PAYABLE_DAYS', payableDays);
+    if (updateTotals) await upsertComponent('LOP_DAYS', lopDays);
     if (otHours !== null) {
       await upsertComponent('OT_HOURS', otHours);
     }

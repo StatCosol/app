@@ -2,7 +2,7 @@ import { IconComponent } from '../ui/icon/icon.component';
 import { downloadBlob } from '../utils/download-blob';
 import { CommonModule } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
-import { Component, Input, OnChanges, OnDestroy, signal } from '@angular/core';
+import { Component, Input, OnChanges, OnDestroy, signal, ChangeDetectionStrategy } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Subscription } from 'rxjs';
 import { AuthService } from '../../core/auth.service';
@@ -38,7 +38,7 @@ import { AuthService } from '../../core/auth.service';
           <div class="field-action-group">
           <label class="action-field"
             >Deployment branch
-            <select [(ngModel)]="branchId">
+            <select [(ngModel)]="branchId" [disabled]="!!deploymentFilter">
               <option value="">Select branch</option>
               @for (branch of branches(); track branch.id) {
                 <option [value]="branch.id">
@@ -50,6 +50,31 @@ import { AuthService } from '../../core/auth.service';
           <div class="attached-actions">
             <button type="button" (click)="submitSystem()" [disabled]="busy() || !branchId" class="compact-action" title="Submit device attendance for {{ periodMonth }}" aria-label="Submit device attendance for {{ periodMonth }}" attr.data-action-label="Submit device attendance for {{ periodMonth }}" data-action-icon="send"><ui-icon name="send" [size]="20" /><span class="compact-action-label">
             Submit device attendance for {{ periodMonth }}
+          </span></button>
+          </div>
+          </div>
+        }
+
+        @if (!isContractor && sources().length) {
+          <p>
+            A vendor has not submitted yet? Pull the vendor's device attendance here. It joins the
+            list below as pending, and nothing is calculated until you approve it.
+          </p>
+          <div class="field-action-group">
+          <label class="action-field"
+            >Vendor and branch
+            <select [(ngModel)]="sourceKey">
+              <option value="">Select vendor</option>
+              @for (source of sources(); track source.contractorUserId + source.branchId) {
+                <option [value]="source.contractorUserId + '|' + source.branchId">
+                  {{ source.contractorName }} · {{ source.branchName }}
+                </option>
+              }
+            </select>
+          </label>
+          <div class="attached-actions">
+            <button type="button" (click)="pullForVendor()" [disabled]="busy() || !sourceKey || !periodMonth" class="compact-action" title="Pull device attendance for {{ periodMonth }}" aria-label="Pull device attendance for {{ periodMonth }}" attr.data-action-label="Pull device attendance for {{ periodMonth }}" data-action-icon="download"><ui-icon name="download" [size]="20" /><span class="compact-action-label">
+            Pull device attendance for {{ periodMonth }}
           </span></button>
           </div>
           </div>
@@ -191,6 +216,7 @@ import { AuthService } from '../../core/auth.service';
       </section>
     }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [
     `
       .attendance-heading, .attendance-heading-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -240,10 +266,16 @@ export class ContractorAttendanceApprovalComponent implements OnChanges, OnDestr
   private branchRequest?: Subscription;
   readonly batches = signal<any[]>([]);
   readonly branches = signal<any[]>([]);
+  /** Vendors a branch reviewer may pull device attendance for. */
+  readonly sources = signal<
+    Array<{ branchId: string; branchName: string; contractorUserId: string; contractorName: string }>
+  >([]);
+  sourceKey = '';
   readonly hasMore = signal(false);
   readonly busy = signal(false);
   readonly error = signal('');
   notes: Record<string, string> = {};
+  @Input() deploymentFilter = '';
   branchId = '';
   readonly isContractor: boolean;
   readonly visible: boolean;
@@ -259,12 +291,21 @@ export class ContractorAttendanceApprovalComponent implements OnChanges, OnDestr
       (user?.roleCode === 'CLIENT' && user?.userType === 'BRANCH');
     if (this.isContractor)
       this.branchRequest = this.http.get<any>('/api/v1/contractor/branches').subscribe({
-        next: (data) => this.branches.set(Array.isArray(data) ? data : data.data || []),
+        next: (data) => this.branches.set(Array.isArray(data) ? data : data.branches || data.data || []),
         error: () =>
           this.error.set('Could not load deployment branches. Refresh this page to retry.'),
       });
+    else if (this.visible)
+      this.branchRequest = this.http
+        .get<any>('/api/v1/contractor-attendance/device-sources')
+        .subscribe({
+          next: (data) => this.sources.set(data?.data || []),
+          // The pull option is an extra; reviewing submitted attendance still works without it.
+          error: () => this.sources.set([]),
+        });
   }
   ngOnChanges() {
+    if (this.isContractor) this.branchId = this.deploymentFilter;
     this.load();
   }
   ngOnDestroy() {
@@ -286,6 +327,7 @@ export class ContractorAttendanceApprovalComponent implements OnChanges, OnDestr
         params: {
           clientId: this.clientId,
           periodMonth: this.periodMonth,
+          ...(this.deploymentFilter ? {branchId:this.deploymentFilter} : {}),
           offset: this.batches().length,
         },
       })
@@ -341,6 +383,32 @@ export class ContractorAttendanceApprovalComponent implements OnChanges, OnDestr
           );
         },
         error: () => this.error.set('Could not download attendance template'),
+      });
+  }
+  pullForVendor() {
+    const [contractorUserId, branchId] = this.sourceKey.split('|');
+    if (!contractorUserId || !branchId) return;
+    this.busy.set(true);
+    this.error.set('');
+    this.request = this.http
+      .post('/api/v1/contractor-attendance/device', {
+        contractorUserId,
+        branchId,
+        periodMonth: this.periodMonth,
+      })
+      .subscribe({
+        next: () => {
+          this.sourceKey = '';
+          this.load();
+        },
+        error: (err) => {
+          const message = err.error?.message;
+          this.error.set(
+            (Array.isArray(message) ? message.join('; ') : message) ||
+              'Could not pull device attendance',
+          );
+          this.busy.set(false);
+        },
       });
   }
   submitSystem() {

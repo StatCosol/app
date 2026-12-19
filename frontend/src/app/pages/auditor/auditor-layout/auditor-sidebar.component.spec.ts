@@ -2,8 +2,10 @@ import { Subject } from 'rxjs';
 import { NavigationEnd } from '@angular/router';
 import { AuditorSidebarComponent } from './auditor-sidebar.component';
 
+beforeEach(() => localStorage.clear());
+
 describe('Auditor menu during navigation completion', () => {
-  it('keeps the first menu choice across a late completion, then follows a different page', () => {
+  it('keeps an opened group across a late completion and remembers it on the next page', () => {
     const events = new Subject<any>();
     const router = { url: '/auditor/dashboard', events, getCurrentNavigation: () => null };
     const sidebar = new AuditorSidebarComponent(router as any, { bypassSecurityTrustHtml: (html: string) => html } as any);
@@ -11,11 +13,12 @@ describe('Auditor menu during navigation completion', () => {
     sidebar.toggleGroup(work);
     events.next(new NavigationEnd(1, '/auditor/dashboard', '/auditor/dashboard'));
     expect(work.expanded).toBe(true);
-    expect(sidebar.navGroups.filter(g => g.expanded)).toHaveLength(1);
+    // Opening Audit Work collapses Overview (accordion behavior).
+    expect(sidebar.navGroups.filter(g => g.expanded).map(g => g.label)).toEqual(['Audit Work']);
     router.url = '/auditor/analytics/repeat-ncs';
     events.next(new NavigationEnd(2, router.url, router.url));
-    expect(work.expanded).toBe(false);
-    expect(sidebar.navGroups.find(g => g.label === 'Insights & Reports')?.expanded).toBe(true);
+    expect(sidebar.navGroups.find(g => g.label === 'Insights')?.expanded).toBe(true);
+    expect(sidebar.navGroups.find(g => g.label === 'Overview')?.expanded).toBe(false);
     sidebar.ngOnDestroy();
   });
 

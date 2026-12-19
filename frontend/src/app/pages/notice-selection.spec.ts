@@ -15,8 +15,8 @@ function setup(role: 'client' | 'branch' | 'crm') {
     [`${role}Kpis`]: vi.fn(() => { const s = new Subject<any>(); kpis.push(s); return s; }),
   };
   const cdr = { detectChanges() {}, markForCheck() {} };
-  const c: any = role === 'client' ? new ClientNoticesComponent(api, { run: (fn: () => void) => fn() } as any, cdr as any)
-    : role === 'branch' ? new BranchNoticesComponent(api, cdr as any) : new CrmNoticesComponent(api, {} as any);
+  const c: any = role === 'client' ? new ClientNoticesComponent(api, { run: (fn: () => void) => fn() } as any, cdr as any, {} as any, {} as any)
+    : role === 'branch' ? new BranchNoticesComponent(api, cdr as any, {} as any, {} as any) : new CrmNoticesComponent(api, {} as any, {} as any, {} as any);
   const select = (id: string) => role === 'crm' ? c.selectNotice(notice(id)) : c.toggleNotice(notice(id));
   const load = () => role === 'crm' ? c.loadAll() : c.load();
   const detail = () => role === 'crm' ? c.selected : c.detail;

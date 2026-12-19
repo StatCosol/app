@@ -1,5 +1,5 @@
 import { IconComponent } from '../../shared/ui/icon/icon.component';
-import { Component, OnInit, OnDestroy, ChangeDetectorRef } from '@angular/core';
+import { Component, OnInit, OnDestroy, ChangeDetectorRef, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterModule } from '@angular/router';
@@ -14,6 +14,7 @@ import { ConfirmDialogService } from '../../shared/ui/confirm-dialog/confirm-dia
   selector: 'app-crm-client-branches',
   standalone: true,
   imports: [IconComponent, CommonModule, FormsModule, RouterModule, PageHeaderComponent, LoadingSpinnerComponent, ClientContextStripComponent],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <main class="max-w-7xl mx-auto px-4 sm:px-6 py-6">
       <ui-page-header title="Branches" description="Manage branch offices for this client" icon="office-building">

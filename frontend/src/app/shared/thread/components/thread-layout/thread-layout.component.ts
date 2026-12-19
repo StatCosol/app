@@ -3,7 +3,8 @@ import { IconComponent } from '../../../ui/icon/icon.component';
 import { Component, Input, Output, EventEmitter, ChangeDetectionStrategy, ChangeDetectorRef, ViewChild } from '@angular/core';
 
 import { ThreadApi } from '../../services/thread-api.interface';
-import { ThreadFilters, ThreadListItem, ThreadDetail } from '../../models/thread.model';
+import { RouterLink } from '@angular/router';
+import { ThreadContextLink, ThreadFilters, ThreadListItem, ThreadDetail } from '../../models/thread.model';
 import { PageRes } from '../../../models/paging.model';
 import { ThreadFiltersComponent } from '../thread-filters/thread-filters.component';
 import { ComposerComponent } from '../composer/composer.component';
@@ -19,6 +20,7 @@ import { PriorityChipComponent } from '../../../components/status/priority-chip.
   selector: 'app-thread-layout',
   standalone: true,
   imports: [IconComponent,
+    RouterLink,
     ThreadFiltersComponent,
     ThreadInboxListComponent,
     ThreadMessagePanelComponent,
@@ -38,6 +40,12 @@ export class ThreadLayoutComponent {
   @Input() canClose = true;
   @Input() canResolve = false;
   @Input() canReopen = true;
+  /** Portals that can open the related work supply this; others show no link. */
+  @Input() contextLink: ((thread: ThreadDetail, item?: ThreadListItem) => ThreadContextLink | null) | null = null;
+
+  get selectedContextLink(): ThreadContextLink | null {
+    return this.selected && this.contextLink ? this.contextLink(this.selected, this.selectedListItem ?? undefined) : null;
+  }
 
   /** Emitted when a compose action is sent and completed */
   @Output() replySent = new EventEmitter<void>();

@@ -1,5 +1,5 @@
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
-import { Component, OnInit, OnDestroy, ChangeDetectorRef } from '@angular/core';
+import { Component, OnInit, OnDestroy, ChangeDetectorRef, ChangeDetectionStrategy } from '@angular/core';
 
 import { FormsModule } from '@angular/forms';
 import { Subject } from 'rxjs';
@@ -121,6 +121,7 @@ type MasterTab = 'departments' | 'grades' | 'designations';
 }
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [`
     .page { max-width: 1280px; margin: 0 auto; padding: 1.5rem 1rem; }
     .tab-bar { display: flex; gap: 0; border-bottom: 2px solid #e5e7eb; margin-bottom: 1.25rem; }

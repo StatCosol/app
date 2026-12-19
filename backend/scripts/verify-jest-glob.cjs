@@ -27,19 +27,36 @@ try {
     const glob = fromConsumer('glob');
     const fromGlob = createRequire(fromConsumer.resolve('glob'));
     const matcherVersion = fromGlob('minimatch/package.json').version.split('.').map(Number);
-    assert(matcherVersion[0] > 11 || (matcherVersion[0] === 11 && (matcherVersion[1] > 0 || matcherVersion[2] >= 1)), `${consumer} still resolves a vulnerable minimatch`);
+    assert(matcherVersion[0] > 11 || (matcherVersion[0] === 11 && (matcherVersion[1] > 0 || matcherVersion[2] >= 10)), `${consumer} still resolves a vulnerable minimatch`);
     for (const [pattern, expected] of cases) {
       const actual = glob.glob.sync(path.join(fixture, pattern), { windowsPathsNoEscape: true })
         .map(file => path.relative(fixture, file).split(path.sep).join('/')).sort();
       assert.deepEqual(actual, expected, `${consumer}: ${pattern}`);
     }
   }
-  // Legacy coverage/cleanup consumers require glob's callback API.
-  for (const consumer of ['test-exclude', 'rimraf']) {
-    const fromLegacyConsumer = createRequire(require.resolve(consumer));
-    assert.equal(fromLegacyConsumer('glob/package.json').version, '7.2.3', consumer + ' must retain its compatible glob API');
+  // Exercise the actual coverage consumer. TestExclude 8 uses glob's modern API.
+  const fromIstanbul = createRequire(require.resolve('babel-plugin-istanbul'));
+  const fromTestExclude = createRequire(fromIstanbul.resolve('test-exclude'));
+  assert.equal(fromTestExclude('glob/package.json').version, '14.0.6');
+  assert.equal(fromTestExclude('minimatch/package.json').version, '11.0.18');
+  const TestExclude = fromIstanbul('test-exclude');
+  const filter = new TestExclude({
+    cwd: fixture, extension: ['.ts', '.js'], include: ['source/**'], exclude: ['**/widget.js'],
+  });
+  const covered = filter.globSync().map(file => file.split(path.sep).join('/')).sort();
+  assert.deepEqual(covered, ['source/nested/worker.ts', 'source/widget.ts']);
+  // Retain the legacy callback guard if the cleanup package is installed.
+  let rimrafPath = null;
+  try {
+    rimrafPath = require.resolve('rimraf');
+  } catch {
+    rimrafPath = null;
   }
-  console.log('PASS: all three Jest consumers resolve patched glob/minimatch; 15 discovery, module and coverage cases pass; legacy coverage/cleanup glob is preserved.');
+  if (rimrafPath) {
+    const fromRimraf = createRequire(rimrafPath);
+    assert.equal(fromRimraf('glob/package.json').version, '7.2.3', 'rimraf must retain its compatible glob API');
+  }
+  console.log('PASS: all three Jest consumers resolve patched glob/minimatch; 15 discovery, module and coverage cases pass; coverage file selection verified.');
 } finally {
   const resolved = path.resolve(fixture);
   const tempRoot = path.resolve(os.tmpdir()) + path.sep;

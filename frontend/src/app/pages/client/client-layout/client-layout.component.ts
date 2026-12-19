@@ -8,12 +8,13 @@ import { AuthService } from '../../../core/auth.service';
 import { NewsTickerComponent } from '../../../shared/news/news-ticker.component';
 import { StatcoWordmarkComponent } from '../../../shared/components/statco-wordmark/statco-wordmark.component';
 
+import { HeaderSearchComponent } from '../../../shared/components/header-search/header-search.component';
 @Component({
   selector: 'app-client-layout',
   standalone: true,
   host: { class: 'workspace-ui' },
-  changeDetection: ChangeDetectionStrategy.Default,
-  imports: [PortalPagePurposeComponent, WorkspaceToolsComponent, RouterOutlet, ClientSidebarComponent, NewsTickerComponent, StatcoWordmarkComponent],
+  changeDetection: ChangeDetectionStrategy.Eager,
+  imports: [HeaderSearchComponent, PortalPagePurposeComponent, WorkspaceToolsComponent, RouterOutlet, ClientSidebarComponent, NewsTickerComponent, StatcoWordmarkComponent],
   template: `
     <div class="client-shell">
       <!-- Mobile menu toggle FAB -->
@@ -46,7 +47,7 @@ import { StatcoWordmarkComponent } from '../../../shared/components/statco-wordm
       </button>
 <app-statco-wordmark></app-statco-wordmark>
                 <!-- Contact links (xl+) -->
-                <div class="hidden xl:flex flex-col items-start gap-0.5 ml-4 text-[11px] text-gray-400 border-l border-gray-100 pl-4">
+                <div class="hidden 2xl:flex flex-col items-start gap-0.5 ml-4 text-[11px] text-gray-400 border-l border-gray-100 pl-4">
                   <a href="mailto:compliance@statcosol.com" class="flex items-center gap-1 hover:text-brand-600 transition-colors">
                     <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/></svg>
                     compliance&#64;statcosol.com
@@ -58,17 +59,9 @@ import { StatcoWordmarkComponent } from '../../../shared/components/statco-wordm
                 </div>
               </div>
 
-              <!-- CENTER: Quick search (md+) -->
-              <div class="portal-module-search hidden md:flex flex-1 max-w-xs mx-4">
-                <div class="relative w-full">
-                  <svg class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-4.35-4.35M17 11A6 6 0 1 1 5 11a6 6 0 0 1 12 0z"/>
-                  </svg>
-                  <button type="button" (click)="workspaceTools.open()" aria-haspopup="dialog" aria-label="Find a module"
-                    class="w-full pl-9 pr-3 py-2 text-left text-sm text-gray-600 bg-gray-50 border border-gray-200 rounded-xl">
-                    <span class="module-search-label">Find a module</span>
-                  </button>
-                </div>
+              <!-- CENTER: search pages and records (Ctrl/Cmd K) -->
+              <div class="portal-module-search flex min-w-0 md:flex-1 max-w-xs md:mx-4">
+                <app-header-search class="w-full"></app-header-search>
               </div>
 
               <!-- RIGHT: actions + user -->
@@ -80,7 +73,7 @@ import { StatcoWordmarkComponent } from '../../../shared/components/statco-wordm
 
                   [src]="clientLogoUrl"
                   alt="Client logo"
-                  class="h-8 w-auto hidden sm:block mr-1"
+                  class="h-8 w-auto max-w-[88px] xl:max-w-[140px] object-contain hidden sm:block mr-1"
                   (error)="onLogoError()"
                 />
 }
@@ -111,11 +104,11 @@ import { StatcoWordmarkComponent } from '../../../shared/components/statco-wordm
                 <div class="hidden sm:block w-px h-7 bg-gray-200 mx-1"></div>
 
                 <!-- User avatar + name -->
-                <div class="hidden sm:flex items-center gap-2 px-2 py-1.5 rounded-xl hover:bg-gray-50 transition-colors cursor-default">
+                <div class="hidden lg:flex items-center gap-2 px-2 py-1.5 rounded-xl hover:bg-gray-50 transition-colors cursor-default">
                   <div class="w-8 h-8 rounded-full bg-brand-600 flex items-center justify-center flex-shrink-0 shadow-sm">
                     <span class="text-sm font-bold text-white">{{ userInitial }}</span>
                   </div>
-                  <div class="hidden lg:block leading-tight">
+                  <div class="hidden xl:block leading-tight">
                     <div class="text-sm font-semibold text-gray-900 leading-none">{{ userName }}</div>
                     <div class="text-[11px] text-gray-400 mt-0.5">Client User</div>
                   </div>

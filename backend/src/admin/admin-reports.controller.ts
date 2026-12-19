@@ -24,6 +24,8 @@ import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { ReqUser } from '../access/access-scope.service';
 import { transitionGovernedReport } from '../audits/report-governance';
+import { tellCcoReportWaiting } from '../audits/cco-audit-notices';
+import { NotificationsService } from '../notifications/notifications.service';
 
 @ApiTags('Admin')
 @ApiBearerAuth('JWT')
@@ -32,7 +34,10 @@ import { transitionGovernedReport } from '../audits/report-governance';
 @Roles('ADMIN')
 export class AdminReportsController {
   private readonly logger = new Logger(AdminReportsController.name);
-  constructor(private readonly dataSource: DataSource) {}
+  constructor(
+    private readonly dataSource: DataSource,
+    private readonly notifications: NotificationsService,
+  ) {}
 
   @ApiOperation({ summary: 'Get User Activity' })
   @Get('user-activity')
@@ -695,6 +700,10 @@ export class AdminReportsController {
       'approve',
       user?.userId || user?.id || null,
     );
+    await tellCcoReportWaiting(this.dataSource, this.notifications, id, {
+      userId: user?.userId || user?.id || null,
+      roleCode: 'ADMIN',
+    });
     return { ok: true, message: 'Report approved' };
   }
 

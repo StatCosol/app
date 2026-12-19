@@ -13,7 +13,9 @@ import { RolesGuard } from '../auth/roles.guard';
 import { Roles } from '../auth/roles.decorator';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { AccessScopeService, ReqUser } from '../access/access-scope.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { reviewAuditAction } from './audit-action-approval';
+import { tellRequesterActionDecided } from './cco-audit-notices';
 
 @Controller({ path: 'cco/audit-action-approvals', version: '1' })
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -22,6 +24,7 @@ export class AuditActionApprovalController {
   constructor(
     private readonly db: DataSource,
     private readonly scope: AccessScopeService,
+    private readonly notifications: NotificationsService,
   ) {}
   @Get()
   async list(@CurrentUser() user: ReqUser) {
@@ -32,12 +35,12 @@ export class AuditActionApprovalController {
     );
   }
   @Post(':id/review')
-  review(
+  async review(
     @CurrentUser() user: ReqUser,
     @Param('id', ParseUUIDPipe) id: string,
     @Body() body: { decision: 'APPROVE' | 'REJECT'; note: string },
   ) {
-    return reviewAuditAction(
+    const result = await reviewAuditAction(
       this.db,
       user,
       id,
@@ -45,5 +48,7 @@ export class AuditActionApprovalController {
       body?.note,
       (clientId) => this.scope.assertCcoClientAllowed(user, clientId),
     );
+    await tellRequesterActionDecided(this.db, this.notifications, id, user);
+    return result;
   }
 }

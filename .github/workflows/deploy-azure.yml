@@ -82,7 +82,7 @@ jobs:
             -t ${{ env.ACR_LOGIN_SERVER }}/${{ env.BACKEND_IMAGE }}:${{ github.sha }} \
             -t ${{ env.ACR_LOGIN_SERVER }}/${{ env.BACKEND_IMAGE }}:latest \
             ./backend
-          docker push ${{ env.ACR_LOGIN_SERVER }}/${{ env.BACKEND_IMAGE }} --all-tags
+          bash scripts/ci-registry.sh push "${{ env.ACR_LOGIN_SERVER }}/${{ env.BACKEND_IMAGE }}"
 
       # ── Build & Push Frontend Image ──
       - name: Build and push frontend
@@ -91,7 +91,7 @@ jobs:
             -t ${{ env.ACR_LOGIN_SERVER }}/${{ env.FRONTEND_IMAGE }}:${{ github.sha }} \
             -t ${{ env.ACR_LOGIN_SERVER }}/${{ env.FRONTEND_IMAGE }}:latest \
             ./frontend
-          docker push ${{ env.ACR_LOGIN_SERVER }}/${{ env.FRONTEND_IMAGE }} --all-tags
+          bash scripts/ci-registry.sh push "${{ env.ACR_LOGIN_SERVER }}/${{ env.FRONTEND_IMAGE }}"
 
   deploy-backend:
     runs-on: ubuntu-latest

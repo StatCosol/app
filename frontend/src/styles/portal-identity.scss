@@ -16,12 +16,17 @@
       .contractor-content, .payroll-content, .cco-content) {
     background: var(--portal-surface) !important;
   }
+  /* The page ends below the Ask StatCo button (styles.scss); that space matches the page. */
+  main:has(> :is(.client-content, .branch-content, .crm-content, .auditor-content,
+      .contractor-content, .payroll-content, .cco-content)) {
+    background: var(--portal-surface);
+  }
   :is(.dash-hero, .dashboard-hero) {
     background: #163f32 !important;
     color: #fff;
     box-shadow: none !important;
   }
-  :is(.dash-hero, .dashboard-hero) :is(h1,h2,h3) { color: #fff !important; }
+  :is(.dash-hero, .dashboard-hero, .hero-shell, .action-dashboard .heading) :is(h1,h2,h3) { color: #fff !important; }
   :is(.dash-hero__glow, .hero-glow) { display:none; }
   :is(.page-heading, .page-header, .page-head, ui-page-header) :is(h1,h2) {
     color: var(--portal-ink);
@@ -29,7 +34,6 @@
   :is(button,a).btn-primary:not(.compact-action):not(.ui-icon-action),
   :is(button,a).btn-primary-sm,
   :is(button,a).btn-accent,
-  button:not([class]),
   header button[aria-label="Logout"],
   :is(button,a)[class*="role-btn-"]:not(.compact-action):not(.ui-icon-action),
   :is(button,a)[class*="role-fab-"]:not(.compact-action):not(.ui-icon-action),

@@ -39,11 +39,16 @@ export class LegitxDashboardController {
     const scope = await this.scopeService.resolve(user, query);
     if (!scope.clientId)
       throw new ForbiddenException('A company or branch is required');
+    const payrollAccessAllowed = await this.scopeService.isBranchPayrollAllowed(
+      user,
+      scope.clientId,
+    );
     return this.dashboardService.getSummary(
       user.id,
       { ...query, branchId: scope.branchId || undefined },
       scope.clientId,
       scope.allowedBranchIds,
+      payrollAccessAllowed,
     );
   }
 

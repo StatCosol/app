@@ -1,0 +1,283 @@
+<section class="rules-page">
+  <header>
+    <div>
+      <p class="eyebrow">Automation</p>
+      <h1>Automation rules</h1>
+      <p class="lede">Build your own reminders and escalations: <strong>when</strong> something happens, <strong>if</strong> it matches your filters, <strong>then</strong> create tasks, notify people and escalate after a delay. Rules run once a day at the time you choose (India time).</p>
+    </div>
+    <div class="header-actions">
+      <button type="button" class="secondary" (click)="view.set('templates')">Templates</button>
+      <button type="button" (click)="startNew()" [disabled]="!options()">New rule</button>
+    </div>
+  </header>
+
+  @if (error()) { <div class="banner error" role="alert">{{ error() }}</div> }
+  @if (message()) { <div class="banner ok" role="status">{{ message() }}</div> }
+
+  @if (view() === 'list') {
+    @if (options(); as o) {
+      @if (o.role !== 'CLIENT') {
+        <label class="filter">Company
+          <select [ngModel]="companyFilter()" (ngModelChange)="companyFilter.set($event); load()">
+            <option value="">{{ o.role === 'ADMIN' ? 'All companies and global rules' : 'All my companies' }}</option>
+            @for (c of o.companies; track c.id) { <option [value]="c.id">{{ c.name }}</option> }
+          </select>
+        </label>
+      }
+    }
+    @if (!rules().length) {
+      <div class="empty">
+        <h2>No rules yet</h2>
+        <p>Start from a template or create a rule from scratch. New rules are switched off until you enable them, so you can preview them first.</p>
+        <button type="button" (click)="view.set('templates')">Browse templates</button>
+      </div>
+    } @else {
+      <div class="rule-list">
+        @for (r of rules(); track r.id) {
+          <article class="rule-card" [class.off]="!r.enabled">
+            <div class="rule-main">
+              <div class="rule-title">
+                <h2>{{ r.name }}</h2>
+                <span class="pill" [class.on]="r.enabled">{{ r.enabled ? 'On' : 'Off' }}</span>
+                <span class="scope">{{ r.clientName || 'All companies (global)' }}</span>
+              </div>
+              <p class="sentence">{{ summary(r) }}</p>
+              <p class="meta">Runs daily at {{ r.runAt }} · up to {{ r.maxActionsPerRun }} actions per run
+                @if (r.lastRun) { · last run {{ r.lastRun.started_at | date: 'd MMM, HH:mm' }} — {{ r.lastRun.status | lowercase }} }
+              </p>
+            </div>
+            <div class="rule-actions">
+              <label class="switch" [attr.aria-label]="(r.enabled ? 'Turn off ' : 'Turn on ') + r.name">
+                <input type="checkbox" [checked]="r.enabled" (change)="setEnabled(r, !r.enabled)" />
+                <span></span>
+              </label>
+              <button type="button" class="secondary" (click)="edit(r)">Edit</button>
+              <button type="button" class="secondary" (click)="dryRun(r)" [disabled]="busy()">Preview</button>
+              <button type="button" class="secondary" (click)="runNow(r)" [disabled]="busy() || !r.enabled" [title]="r.enabled ? '' : 'Enable the rule first'">Run now</button>
+              <button type="button" class="secondary" (click)="openHistory(r)">History</button>
+              <button type="button" class="link danger" (click)="remove(r)">Delete</button>
+            </div>
+          </article>
+        }
+      </div>
+    }
+  }
+
+  @if (view() === 'templates') {
+    <div class="section-heading">
+      <h2>Template gallery</h2>
+      <button type="button" class="secondary" (click)="view.set('list')">Back to rules</button>
+    </div>
+    <div class="template-grid">
+      @for (t of options()?.templates || []; track t.key) {
+        <article class="template">
+          <h3>{{ t.name }}</h3>
+          <p>{{ t.description }}</p>
+          <p class="sentence small">{{ templateSummary(t) }}</p>
+          @if (t.overlapNote) { <p class="overlap"><strong>Overlaps a built-in job.</strong> {{ t.overlapNote }}</p> }
+          <button type="button" (click)="fromTemplate(t)">Use template</button>
+        </article>
+      }
+    </div>
+  }
+
+  @if (view() === 'edit') {
+    @if (draft(); as d) {
+      <form class="builder" (ngSubmit)="save()">
+        <div class="section-heading">
+          <h2>{{ d.id ? 'Edit rule' : 'New rule' }}</h2>
+          <button type="button" class="secondary" (click)="view.set('list')">Cancel</button>
+        </div>
+
+        <div class="row">
+          <label class="grow">Rule name
+            <input name="name" [(ngModel)]="d.name" required maxlength="160" placeholder="e.g. Chase missing monthly uploads" />
+          </label>
+          @if (options()?.role !== 'CLIENT') {
+            <label>Company
+              <select name="clientId" [ngModel]="d.clientId" (ngModelChange)="companyChanged($event)" [disabled]="!!d.id">
+                @if (options()?.role === 'ADMIN') { <option [ngValue]="null">All companies (global rule)</option> }
+                @for (c of options()?.companies || []; track c.id) { <option [ngValue]="c.id">{{ c.name }}</option> }
+              </select>
+            </label>
+          }
+        </div>
+
+        <fieldset class="clause">
+          <legend>When</legend>
+          <select name="triggerType" [ngModel]="d.trigger.type" (ngModelChange)="triggerChanged($event)" aria-label="Trigger">
+            @for (t of triggerTypes; track t) { <option [value]="t">{{ triggerMeta(t)?.label }}</option> }
+          </select>
+          <p class="sentence-input">
+            {{ sentenceParts()[0] }}
+            <input class="num" type="number" name="triggerValue" min="0" [max]="triggerMeta(d.trigger.type)?.param === 'dayOfMonth' ? 28 : 365"
+              [ngModel]="triggerValue()" (ngModelChange)="setTriggerValue($event)" aria-label="Number of days" />
+            {{ sentenceParts()[1] }}
+          </p>
+          <p class="hint">{{ triggerMeta(d.trigger.type)?.help }}</p>
+        </fieldset>
+
+        <fieldset class="clause">
+          <legend>If <span class="optional">(optional — leave blank to match everything)</span></legend>
+          @if (d.clientId) {
+            <div class="chips" role="group" aria-label="Branches">
+              <span class="chip-label">Branches</span>
+              @for (b of branchOptions(); track b.id) {
+                <label class="chip"><input type="checkbox" [checked]="d.conditions.branchIds?.includes(b.id)" (change)="toggleBranch(b.id)" />{{ b.name }}</label>
+              }
+              @if (!branchOptions().length) { <span class="hint">No active branches</span> }
+            </div>
+          } @else {
+            <p class="hint">Choose a company to filter by branch.</p>
+          }
+          <div class="row">
+            <label>States <input name="states" [(ngModel)]="draftText.states" placeholder="e.g. KA, TN" /></label>
+            <label>Categories <input name="categories" [(ngModel)]="draftText.categories" placeholder="e.g. Registration, Monthly" /></label>
+            <label>Document types <input name="documentTypes" [(ngModel)]="draftText.documentTypes" placeholder="e.g. Trade Licence" /></label>
+          </div>
+          <div class="chips" role="group" aria-label="Priority">
+            <span class="chip-label">Priority (tasks)</span>
+            @for (p of priorities; track p) {
+              <label class="chip"><input type="checkbox" [checked]="d.conditions.priorities?.includes(p)" (change)="togglePriority(p)" />{{ p | titlecase }}</label>
+            }
+          </div>
+        </fieldset>
+
+        <fieldset class="clause">
+          <legend>Then</legend>
+          @for (s of d.steps; track $index; let i = $index) {
+            <div class="step">
+              <div class="step-head">
+                @if (i === 0) {
+                  <label class="inline">Start <input class="num" type="number" min="0" max="365" [name]="'after' + i" [(ngModel)]="s.afterDays" /> days after the rule first matches</label>
+                } @else {
+                  <label class="inline">After <input class="num" type="number" min="1" max="365" [name]="'after' + i" [(ngModel)]="s.afterDays" /> days, if still unresolved</label>
+                  <button type="button" class="link danger" (click)="removeStep(i)">Remove step</button>
+                }
+              </div>
+              @for (a of s.actions; track $index; let j = $index) {
+                <div class="action">
+                  <select [name]="'type' + i + '-' + j" [(ngModel)]="a.type" (ngModelChange)="actionTypeChanged(a)" aria-label="Action">
+                    <option value="NOTIFY">Notify</option>
+                    <option value="CREATE_TASK">Create a task for</option>
+                    <option value="ESCALATE">Escalate to</option>
+                  </select>
+                  <select [name]="'role' + i + '-' + j" [(ngModel)]="a.recipientRole" (ngModelChange)="recipientChanged(a)" aria-label="Recipient">
+                    @for (r of options()?.recipientRoles || []; track r) { <option [value]="r">{{ recipientLabels[r] }}</option> }
+                  </select>
+                  @if (a.recipientRole === 'USER') {
+                    <select [name]="'user' + i + '-' + j" [(ngModel)]="a.recipientUserId" aria-label="User">
+                      <option [ngValue]="undefined">Choose…</option>
+                      @for (u of userOptions(); track u.id) { <option [value]="u.id">{{ u.name }} ({{ u.role }})</option> }
+                    </select>
+                  }
+                  @if (a.type === 'CREATE_TASK') {
+                    <label class="inline">due in <input class="num" type="number" min="0" max="365" [name]="'due' + i + '-' + j" [(ngModel)]="a.dueInDays" /> days</label>
+                    <select [name]="'prio' + i + '-' + j" [(ngModel)]="a.priority" aria-label="Task priority">
+                      @for (p of priorities; track p) { <option [value]="p">{{ p | titlecase }} priority</option> }
+                    </select>
+                  } @else {
+                    <label class="chip"><input type="checkbox" [checked]="a.channels?.includes('IN_APP')" (change)="toggleChannel(a, 'IN_APP')" />In-app</label>
+                    <label class="chip"><input type="checkbox" [checked]="a.channels?.includes('EMAIL')" (change)="toggleChannel(a, 'EMAIL')" />Email</label>
+                  }
+                  <input class="grow" [name]="'msg' + i + '-' + j" [(ngModel)]="a.message" maxlength="500" placeholder="Extra note (optional)" />
+                  @if (s.actions.length > 1) { <button type="button" class="link danger" (click)="removeAction(s, j)" aria-label="Remove action">✕</button> }
+                </div>
+              }
+              @if (s.actions.length < 5) { <button type="button" class="link" (click)="addAction(s)">+ add another action</button> }
+            </div>
+          }
+          @if (d.steps.length < 6) { <button type="button" class="secondary" (click)="addStep()">+ Add a later step (remind / escalate)</button> }
+          <p class="hint">Each step happens once per record. Later steps only run while the record still matches — once it is fixed, the chain stops. WhatsApp is added automatically when that channel is switched on.</p>
+        </fieldset>
+
+        <div class="row">
+          <label>Run daily at (India time) <input type="time" name="runAt" [(ngModel)]="d.runAt" required /></label>
+          <label>Maximum actions per run <input class="num" type="number" name="max" min="1" max="500" [(ngModel)]="d.maxActionsPerRun" /></label>
+        </div>
+
+        <div class="footer">
+          <button type="button" class="secondary" (click)="runPreview()" [disabled]="busy()">Preview matching records</button>
+          <button type="submit" [disabled]="busy() || !d.name.trim()">{{ d.id ? 'Save changes' : 'Create rule (off)' }}</button>
+        </div>
+      </form>
+    }
+    @if (preview(); as p) { <ng-container *ngTemplateOutlet="previewTpl; context: { $implicit: p }" /> }
+  }
+
+  @if (view() === 'history') {
+    <div class="section-heading">
+      <h2>{{ history()?.rule?.name || preview()?.ruleName }}</h2>
+      <button type="button" class="secondary" (click)="view.set('list'); preview.set(null)">Back to rules</button>
+    </div>
+    @if (preview(); as p) { <ng-container *ngTemplateOutlet="previewTpl; context: { $implicit: p }" /> }
+    @if (history(); as h) {
+      <h3>Runs</h3>
+      @if (!h.runs.length) { <p class="hint">No runs yet. Every run also appears in the Control Centre execution history.</p> }
+      @else {
+        <div class="table-wrap"><table>
+          <thead><tr><th>Started</th><th>How</th><th>Status</th><th>Matched</th><th>Steps fired</th><th>Tasks</th><th>Notified</th><th>Waiting</th><th>Problems</th></tr></thead>
+          <tbody>
+            @for (r of h.runs; track r.id) {
+              <tr>
+                <td>{{ r.started_at | date: 'd MMM y, HH:mm' }}</td>
+                <td>{{ r.trigger_type === 'SCHEDULED' ? 'Scheduled' : 'Run now' }}{{ r.actor_name ? ' by ' + r.actor_name : '' }}</td>
+                <td><span class="pill status-{{ r.status | lowercase }}">{{ r.status | lowercase }}</span></td>
+                <td>{{ r.result?.matched ?? '—' }}</td>
+                <td>{{ r.result?.stepsFired ?? '—' }}</td>
+                <td>{{ r.result?.tasksCreated ?? '—' }}</td>
+                <td>{{ r.result?.notified ?? '—' }}</td>
+                <td>{{ r.result?.waitingForDelay ?? '—' }}</td>
+                <td>{{ r.error_message || (r.result?.failures ? r.result.failures + ' failed' : '') || (r.result?.limitedByMaxActions ? 'Action limit reached; rest next run' : '') }}</td>
+              </tr>
+            }
+          </tbody>
+        </table></div>
+      }
+      <h3>What fired</h3>
+      @if (!h.firings.length) { <p class="hint">Nothing has fired yet.</p> }
+      @else {
+        <ul class="firings">
+          @for (f of h.firings; track f.id) {
+            <li><span class="when">{{ f.fired_at | date: 'd MMM, HH:mm' }}</span> Step {{ f.step_index + 1 }} on <code>{{ f.subject_key }}</code>{{ f.branch_name ? ' · ' + f.branch_name : '' }}
+              <ul>@for (a of f.outcome || []; track $index) { <li>{{ actionText(a) }}</li> }</ul>
+            </li>
+          }
+        </ul>
+      }
+    }
+  }
+</section>
+
+<ng-template #previewTpl let-p>
+  <section class="preview" aria-live="polite">
+    <h3>Preview for {{ p.asOf | date: 'd MMM y' }} — nothing has been created or sent</h3>
+    <p><strong>{{ p.matched }}</strong> record{{ p.matched === 1 ? '' : 's' }} match{{ p.matched === 1 ? 'es' : '' }} today@if (p.matchedCapped) { (showing the first {{ p.matched }})}.
+      A run now would perform <strong>{{ p.actionCount }}</strong> action{{ p.actionCount === 1 ? '' : 's' }}@if (p.limitedByMaxActions) {; the action limit holds the rest for the next run}.</p>
+    @if (p.records.length) {
+      <div class="table-wrap"><table>
+        <thead><tr><th>Record</th><th>Company / branch</th><th>Date</th><th>First matched</th></tr></thead>
+        <tbody>
+          @for (r of p.records; track r.key) {
+            <tr><td>{{ r.title }} <span class="type">{{ r.type | lowercase }}</span></td><td>{{ r.clientName }}{{ r.branchName ? ' / ' + r.branchName : '' }}</td><td>{{ r.dueDate || '—' }}</td><td>{{ r.firstMatchedOn || 'today' }}</td></tr>
+          }
+        </tbody>
+      </table></div>
+    }
+    @if (p.wouldFire.length) {
+      <h4>Would happen now</h4>
+      <ul class="firings">
+        @for (f of p.wouldFire; track f.subjectKey + f.stepIndex) {
+          <li>{{ stepLabel(f.stepIndex, f.afterDays) }} · {{ f.subjectTitle }}
+            <ul>@for (a of f.actions; track $index) { <li [class.skipped]="a.skipped">{{ actionText(a) }}</li> }</ul>
+          </li>
+        }
+      </ul>
+    }
+    @if (p.upcoming.length) {
+      <h4>Coming later (if still unresolved)</h4>
+      <ul class="firings">@for (u of p.upcoming; track $index) { <li>Step {{ u.stepIndex + 1 }} on {{ u.on | date: 'd MMM' }} · {{ u.subjectTitle }}</li> }</ul>
+    }
+    <p class="hint">{{ p.note }}</p>
+  </section>
+</ng-template>

@@ -21,9 +21,10 @@
 .workspace-ui ui-data-table { display: block; min-width: 0; }
 .workspace-ui ui-data-table .table-tools { display: flex; justify-content: flex-end; align-items: start; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
 .workspace-ui ui-data-table details { border: 1px solid #cbd5e1; border-radius: 9px; padding: 8px 12px; font-size: 13px; background: white; }
-.workspace-ui ui-data-table summary { cursor: pointer; font-weight: 600; }
-.workspace-ui ui-data-table .column-options { display: grid; gap: 8px; margin-top: 12px; max-height: 240px; overflow: auto; }
-.workspace-ui ui-data-table .column-options label { display: flex; gap: 8px; align-items: center; }
+/* Column picker: the toggle and each column choice are 44px finger targets. */
+.workspace-ui ui-data-table summary { cursor: pointer; font-weight: 600; padding: 12px 0; margin: -8px 0; }
+.workspace-ui ui-data-table .column-options { display: grid; gap: 0; margin-top: 12px; max-height: 240px; overflow: auto; }
+.workspace-ui ui-data-table .column-options label { display: flex; gap: 8px; align-items: center; min-height: 44px; cursor: pointer; }
 .workspace-ui ui-data-table .table-pagination { flex-wrap: wrap; gap: 12px; }
 .workspace-ui ui-page-header ol { flex-wrap: wrap; row-gap: 6px; }
 @media (max-width: 640px) {
@@ -54,9 +55,12 @@
 .workspace-ui :is(.sidebar-panel, .sidebar-dark) { background: #f5f7f0 !important; color: #2d483d; border-right: 1px solid #d6dfd1; box-shadow: 4px 0 24px #193c3006; }
 .workspace-ui :is(.sidebar-panel, .sidebar-dark) :is(span, p, a, button, svg) { color: inherit; }
 .workspace-ui :is(.sidebar-panel, .sidebar-dark) :is(.sidebar-item, .sidebar-section, .sidebar-icon) { color: #456052; }
-.workspace-ui :is(.sidebar-panel, .sidebar-dark) :is(.sidebar-item, .sidebar-section):hover { background: #e5ede1; color: #173f2d; }
+.workspace-ui :is(.sidebar-panel, .sidebar-dark) :is(.sidebar-item, .sidebar-section):hover { background: #e5ede1 !important; color: #173f2d !important; }
+.workspace-ui :is(.sidebar-panel, .sidebar-dark) :is(.sidebar-item, .sidebar-section):hover :is(.sidebar-icon, svg) { color: #173f2d !important; }
 .workspace-ui :is(.sidebar-panel, .sidebar-dark) :is(.sidebar-active, .collapsed-active) { background: #163f32 !important; color: #fff !important; box-shadow: none !important; border-radius: 8px; }
-.workspace-ui :is(.sidebar-panel, .sidebar-dark) :is(.sidebar-active, .collapsed-active) .sidebar-icon { color: #d3edb6; }
+.workspace-ui :is(.sidebar-panel, .sidebar-dark) :is(.sidebar-active, .collapsed-active):hover { background: #163f32 !important; color: #fff !important; }
+.workspace-ui :is(.sidebar-panel, .sidebar-dark) :is(.sidebar-active, .collapsed-active) .sidebar-icon,
+.workspace-ui :is(.sidebar-panel, .sidebar-dark) :is(.sidebar-active, .collapsed-active):hover :is(.sidebar-icon, svg) { color: #d3edb6 !important; }
 .workspace-ui :is(.sidebar-panel, .sidebar-dark) .sidebar-active::before { background: #bfdf8b !important; box-shadow: none !important; }
 .workspace-ui :is(.sidebar-panel, .sidebar-dark) input { color: #213f32; background: #fff; border-color: #ccd9ca; }
 .workspace-ui :is(.sidebar-panel, .sidebar-dark) input::placeholder { color: #587063; }
@@ -136,6 +140,10 @@
  flex: 1 1 auto; min-width: 0; margin-bottom: 0;
 }
 .workspace-ui main .field-action-group > .action-field :is(input, select) { min-width: 0; width: 100%; }
+/* Opt-in for a field beside a worded button (Refresh): below 12rem of field the
+   button moves under it instead of cutting the chosen value. */
+.workspace-ui main .field-action-group.wrap-when-narrow { flex-wrap: wrap; }
+.workspace-ui main .field-action-group.wrap-when-narrow > .action-field { flex-basis: 12rem; }
 .workspace-ui main .field-action-group > .attached-actions {
  display: flex; flex: 0 0 auto; flex-wrap: nowrap; align-items: center; gap: 8px; margin: 0;
 }
@@ -165,7 +173,7 @@ app-auditor-layout.workspace-ui main .standard-action {
 
 /* One page-title style: every workspace page title matches the shared page heading.
    Dark hero banners keep their white titles. */
-.workspace-ui main h1:not(:is([class*="hero"], .hero, .dash-hero, .dashboard-hero, .ctr-hero, .greet) h1):not([class*="hero"]):not(.greet-title):not(.text-white) {
+.workspace-ui main h1:not(:is([class*="hero"], .hero, .hero-shell, .dash-hero, .dashboard-hero, .ctr-hero, .greet, .action-dashboard .heading) h1):not([class*="hero"]):not(.greet-title):not(.text-white) {
   color: #183c32 !important;
   font-size: 2rem !important;
   line-height: 2.5rem !important;
@@ -173,7 +181,7 @@ app-auditor-layout.workspace-ui main .standard-action {
   letter-spacing: -.03em;
 }
 @media (max-width: 640px) {
-  .workspace-ui main h1:not(:is([class*="hero"], .hero, .dash-hero, .dashboard-hero, .ctr-hero, .greet) h1):not([class*="hero"]):not(.greet-title):not(.text-white) {
+  .workspace-ui main h1:not(:is([class*="hero"], .hero, .hero-shell, .dash-hero, .dashboard-hero, .ctr-hero, .greet, .action-dashboard .heading) h1):not([class*="hero"]):not(.greet-title):not(.text-white) {
     font-size: 1.375rem !important; line-height: 1.85rem !important;
   }
 }

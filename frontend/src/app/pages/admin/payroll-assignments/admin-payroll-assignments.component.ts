@@ -1,4 +1,4 @@
-import { Component, OnInit, OnDestroy, inject, ChangeDetectorRef } from '@angular/core';
+import { Component, OnInit, OnDestroy, inject, ChangeDetectorRef, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { forkJoin, of, Subject, Subscription } from 'rxjs';
@@ -18,6 +18,7 @@ type Option = { id: string; name: string };
   standalone: true,
   imports: [CommonModule, FormsModule, PageHeaderComponent, ActionButtonComponent, FormSelectComponent, DataTableComponent, TableCellDirective, StatusBadgeComponent, LoadingSpinnerComponent, EmptyStateComponent],
   templateUrl: './admin-payroll-assignments.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['./admin-payroll-assignments.component.scss'],
 })
 export class AdminPayrollAssignmentsComponent implements OnInit, OnDestroy {

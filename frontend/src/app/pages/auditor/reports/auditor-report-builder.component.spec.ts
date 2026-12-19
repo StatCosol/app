@@ -26,6 +26,20 @@ describe('Auditor report builder holds', () => {
     return { component, api, observations, toast };
   }
 
+  it('fills only the blank sections from the audit and its selected observations', () => {
+    const t = setup({ stage: 'DRAFT', status: 'DRAFT', scope: '', methodology: 'Typed by the auditor already.', findings: '', recommendations: '' });
+    t.observations.list.mockReturnValue(of([{ id: 'o1', observation: 'Fire NOC expired', risk: 'HIGH', recommendation: 'Renew the NOC' }] as any));
+    t.component.ngOnInit();
+    expect(t.component.canFillFromAudit).toBe(true);
+    t.component.fillEmptySectionsFromAudit();
+    const d = t.component.draft!;
+    expect(d.scope).toContain('QA Sample Manufacturing'); expect(d.scope).toContain('QA-2026-09');
+    expect(d.methodology).toBe('Typed by the auditor already.');
+    expect(d.findings).toBe('1. Fire NOC expired (Risk: HIGH)');
+    expect(d.recommendations).toBe('1. Renew the NOC');
+    expect(t.toast.success).toHaveBeenCalledWith(expect.stringContaining('Scope, Findings, Recommendations'));
+    expect(t.component.canFillFromAudit).toBe(false);
+  });
   it('saves the current text and version before finalizing, including a never-saved report', () => {
     for (const reportId of [null, 'report']) {
       const t = setup({ ...completeReport, reportId }); t.component.ngOnInit();

@@ -188,6 +188,26 @@ export class ComplianceMetricsService {
     let branchIds: string[] = [];
 
     if (params.branchId) {
+      const branchWhere: FindOptionsWhere<BranchEntity> = {
+        id: params.branchId,
+        isActive: true,
+        isDeleted: false,
+      };
+      if (clientId) {
+        branchWhere.clientId = clientId;
+      } else if (Array.isArray(user.assignedClientIds)) {
+        if (!user.assignedClientIds.length) {
+          throw new ForbiddenException('Branch not in scope');
+        }
+        branchWhere.clientId = In(user.assignedClientIds);
+      }
+      const ownedBranch = await this.branchRepo.findOne({
+        where: branchWhere,
+        select: ['id'],
+      });
+      if (!ownedBranch) {
+        throw new ForbiddenException('Branch not in scope');
+      }
       branchIds = [params.branchId];
     } else {
       const where: FindOptionsWhere<BranchEntity> = {
@@ -215,10 +235,15 @@ export class ComplianceMetricsService {
     // Branch user restriction
     const userBranchIds: string[] = user.branchIds ?? [];
     if (userBranchIds.length > 0) {
+      if (params.branchId && !userBranchIds.includes(params.branchId)) {
+        throw new ForbiddenException('Not allowed for this branch');
+      }
       branchIds = branchIds.filter((id) => userBranchIds.includes(id));
       if (branchIds.length === 0) {
         return { items: [] };
       }
+    } else if (user.roleCode === 'CLIENT' && user.userType === 'BRANCH') {
+      return { items: [] };
     }
 
     // Parse month into year + month number
@@ -376,7 +401,7 @@ export class ComplianceMetricsService {
     // Get completion rows (single or multi-branch)
     const comp = await this.getCompletion({
       clientId,
-      user: { ...user, branchIds: [] },
+      user,
       month,
       branchId: params.branchId || undefined,
     });

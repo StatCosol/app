@@ -11,6 +11,14 @@ const migrationsDir = join(__dirname, '..', 'migrations');
 loadEnv({ path: join(__dirname, '..', '.env') });
 
 const serviceMigrationFiles = new Set([
+  '20261206_audit_programmes.sql',
+  // Audit finding -> checklist point link (also a boot patch in main.ts).
+  '20261205_audit_observation_checklist_item.sql',
+  '20261202_assistant_action_proposals.sql',
+  '20261201_law_change_tracker.sql',
+  '20261201_ai_document_check_extraction.sql',
+  '20261130_minimum_wage_classification.sql',
+  '20261216b_minimum_wage_notified_categories.sql',
   '20261129_notification_message_parent_compatibility.sql',
   '20261129_minimum_wage_applications.sql',
   '20261128_audit_report_publications.sql',
@@ -133,8 +141,29 @@ const serviceMigrationFiles = new Set([
   '20261024_cancelled_audit_guard.sql',
   '20261024b_audit_action_approvals.sql',
   '20261104_statutory_audit_entry.sql',
+  // CRM queries on single points of a submitted statutory checklist (new table).
+  '20261211_statutory_entry_point_queries.sql',
+  // Auditor's brief of the onsite artifact. A separate file on purpose: the
+  // one above is already applied, and editing it fails the deploy on checksum drift.
+  '20261209_statutory_entry_artifact_brief.sql',
+  // Stored AI scrutiny drafts per statutory point (new table).
+  '20261210_statutory_entry_ai_drafts.sql',
+  // Cross-register AI check: one stored result per statutory audit (new table).
+  '20261212b_statutory_entry_cross_checks.sql',
+  // Submit/report guard: with a statutory checklist, an untouched older
+  // workspace point no longer blocks. Replaces the function, not the file.
+  '20261210b_fieldwork_guard_statutory_checklist.sql',
   // Indexes for the /uploads download check's stored-path lookups.
   '20261127_uploads_path_indexes.sql',
+  // CCO quality reviews of published audit reports (new table).
+  '20261210c_audit_report_qa_reviews.sql',
+  // Physical audits: capture time/position on artifacts, site check-ins, voice notes.
+  '20261212_statutory_entry_field_evidence.sql',
+  // Contractor audits use the statutory checklist: widens the unit-type check.
+  '20261211b_statutory_entry_contractor_unit_type.sql',
+  // A point corrected after a CRM query changes the submitted score. Replaces
+  // the function of 20261128_audit_report_publications.sql, not the file.
+  '20261217_audit_query_correction_score.sql',
 ]);
 
 const config = {

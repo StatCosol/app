@@ -1,15 +1,15 @@
 @if (loadError) {
-  <div role="alert" class="p-4">Leave data could not be loaded. <button type="button" (click)="loadAll()" class="compact-action" title="Retry" aria-label="Retry" data-action-label="Retry" data-action-icon="refresh"><ui-icon name="refresh" [size]="20" /></button></div>
+  <div role="alert" class="p-4">{{ 'Leave data could not be loaded.' | t }} <button type="button" (click)="loadAll()" class="compact-action" [title]="'Retry' | t" [attr.aria-label]="'Retry' | t" data-action-label="Retry" data-action-icon="refresh"><ui-icon name="refresh" [size]="20" /></button></div>
 }
 @if (!loadError) {
 <div class="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
   <div class="flex justify-between items-center">
     <ui-page-header
-      title="Leave Management"
-      description="Apply for leave and track your applications"
+      [title]="'Leave Management' | t"
+      [description]="'Apply for leave and track your applications' | t"
       icon="calendar">
     </ui-page-header>
-    <ui-button variant="primary" (clicked)="openApplyForm()" icon="search" [iconOnly]="true" label="Apply for Leave">+ Apply for Leave</ui-button>
+    <ui-button variant="primary" (clicked)="openApplyForm()" icon="search" [iconOnly]="true" [label]="'Apply for Leave' | t">{{ '+ Apply for Leave' | t }}</ui-button>
   </div>
 
   @if (loading) {
@@ -22,7 +22,7 @@
     @if (balances.length) {
 <div class="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
       <div class="px-6 py-4 border-b border-gray-100">
-        <h2 class="text-base font-semibold text-gray-900">Leave Balances</h2>
+        <h2 class="text-base font-semibold text-gray-900">{{ 'Leave Balances' | t }}</h2>
       </div>
       <div class="px-6 py-4">
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
@@ -37,17 +37,17 @@
                       'text-amber-700': +b.available > 0 && +b.available <= 3,
                       'text-red-700': +b.available === 0
                     }">{{ b.available }}</span>
-              <span class="text-xs text-gray-500">available</span>
+              <span class="text-xs text-gray-500">{{ 'available' | t }}</span>
             </div>
             <div class="text-xs text-gray-500 mt-2 space-y-0.5">
               <div class="flex justify-between">
-                <span>Opening</span><span class="font-medium text-gray-700">{{ b.opening }}</span>
+                <span>{{ 'Opening' | t }}</span><span class="font-medium text-gray-700">{{ b.opening }}</span>
               </div>
               <div class="flex justify-between">
-                <span>Accrued</span><span class="font-medium text-gray-700">{{ b.accrued }}</span>
+                <span>{{ 'Accrued' | t }}</span><span class="font-medium text-gray-700">{{ b.accrued }}</span>
               </div>
               <div class="flex justify-between">
-                <span>Used</span><span class="font-medium text-gray-700">{{ b.used }}</span>
+                <span>{{ 'Used' | t }}</span><span class="font-medium text-gray-700">{{ b.used }}</span>
               </div>
             </div>
           </div>
@@ -60,7 +60,7 @@
     <!-- Leave Applications -->
     <div class="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
       <div class="px-6 py-4 border-b border-gray-100">
-        <h2 class="text-base font-semibold text-gray-900">My Applications</h2>
+        <h2 class="text-base font-semibold text-gray-900">{{ 'My Applications' | t }}</h2>
       </div>
       <div class="px-6 py-4">
         @if (applications.length) {
@@ -99,7 +99,7 @@
 
               variant="danger" size="sm"
               (clicked)="cancelApplication(row)">
-              Cancel
+              {{ 'Cancel' | t }}
             </ui-button>
 }
           </ng-template>
@@ -109,8 +109,8 @@
         @if (!applications.length) {
 <ui-empty-state
 
-          title="No leave applications"
-          description="Click 'Apply for Leave' to submit your first application">
+          [title]="'No leave applications' | t"
+          [description]="'Click \'Apply for Leave\' to submit your first application' | t">
         </ui-empty-state>
 }
       </div>
@@ -122,7 +122,7 @@
 <!-- Apply Leave Modal -->
 <ui-modal
   [isOpen]="showApplyForm"
-  title="Apply for Leave"
+  [title]="'Apply for Leave' | t"
   size="md"
   (closed)="showApplyForm = false">
 
@@ -132,26 +132,26 @@
       <svg class="w-4 h-4 text-amber-500 flex-shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
       </svg>
-      <span class="text-sm text-amber-800">No leave types are configured for your organisation. Please contact your HR administrator to set up leave policies.</span>
+      <span class="text-sm text-amber-800">{{ 'No leave types are configured for your organisation. Please contact your HR administrator to set up leave policies.' | t }}</span>
     </div>
 }
     <ui-form-select
-      label="Leave Type"
+      [label]="'Leave Type' | t"
       [required]="true"
-      placeholder="Select leave type"
+      [placeholder]="'Select leave type' | t"
       [(ngModel)]="applyForm.leaveType"
       [options]="leaveTypeOptions">
     </ui-form-select>
 
     <div class="grid grid-cols-2 gap-4">
       <ui-form-input
-        label="From Date"
+        [label]="'From Date' | t"
         type="date"
         [required]="true"
         [(ngModel)]="applyForm.fromDate">
       </ui-form-input>
       <ui-form-input
-        label="To Date"
+        [label]="'To Date' | t"
         type="date"
         [required]="true"
         [(ngModel)]="applyForm.toDate">
@@ -159,12 +159,12 @@
     </div>
 
     <div>
-      <label class="block text-sm font-medium text-gray-700 mb-1.5" for="el-reason">Reason</label>
+      <label class="block text-sm font-medium text-gray-700 mb-1.5" for="el-reason">{{ 'Reason' | t }}</label>
       <textarea autocomplete="off" id="el-reason" name="reason"
         class="w-full rounded-lg border-gray-300 focus:border-brand-500 focus:ring-brand-500"
         rows="3"
         [(ngModel)]="applyForm.reason"
-        placeholder="Briefly describe your reason..."></textarea>
+        [placeholder]="'Briefly describe your reason...' | t"></textarea>
     </div>
 
     @if (applyError) {
@@ -178,8 +178,8 @@
   </div>
 
   <div slot="footer">
-    <ui-button variant="secondary" (clicked)="showApplyForm = false">Cancel</ui-button>
-    <ui-button variant="primary" [loading]="submitting" [disabled]="submitting" (clicked)="submitLeave()" icon="send" [iconOnly]="true" label="Submit Application">
+    <ui-button variant="secondary" (clicked)="showApplyForm = false">{{ 'Cancel' | t }}</ui-button>
+    <ui-button variant="primary" [loading]="submitting" [disabled]="submitting" (clicked)="submitLeave()" icon="send" [iconOnly]="true" [label]="'Submit Application' | t">
       {{ submitting ? 'Submitting...' : 'Submit Application' }}
     </ui-button>
   </div>

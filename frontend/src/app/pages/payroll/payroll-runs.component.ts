@@ -24,6 +24,7 @@ import { ToastService } from '../../shared/toast/toast.service';
 import { ConfirmDialogService } from '../../shared/ui/confirm-dialog/confirm-dialog.service';
 import { PayrollApiService, PayrollClient } from './payroll-api.service';
 import { AuthService } from '../../core/auth.service';
+import { PayrollPrecheckPanelComponent } from '../../shared/payroll-precheck/payroll-precheck-panel.component';
 
 interface PayrollRunItem {
   payrollCategory?: 'REGULAR' | 'INTERN';
@@ -120,6 +121,7 @@ interface GuardrailItem {
     EmptyStateComponent,
     ClientContextStripComponent,
     PayrollReconciliationComponent,
+    PayrollPrecheckPanelComponent,
   ],
   templateUrl: './payroll-runs.component.html',
   styleUrls: ['./payroll-runs.component.scss'],
@@ -132,6 +134,7 @@ export class PayrollRunsComponent implements OnInit, OnDestroy {
   filteredRuns: PayrollRunItem[] = [];
   selectedRun: PayrollRunItem | null = null;
   runEmployees: RunEmployeeRow[] = [];
+  zeroPayConflicts: { code: string; payable: number; afterLop: number }[] = [];
   payheetComponents: PayheetComponent[] = [];
 
   clients: PayrollClient[] = [];
@@ -195,6 +198,7 @@ export class PayrollRunsComponent implements OnInit, OnDestroy {
     employeeId: string | null;
     attendanceSheetOt: number;
     branchClientOt: number;
+    approvedAttendanceOt?: number | null;
     essOt: number;
     sheetAvailable?: boolean;
     branchAvailable?: boolean;
@@ -675,13 +679,13 @@ export class PayrollRunsComponent implements OnInit, OnDestroy {
   async deleteRun(run: PayrollRunItem): Promise<void> {
     if (this.isConsoleBusy()) return;
     if (!this.canDeleteRun(run)) {
-      this.toast.warning('Approved runs are locked and cannot be deleted.');
+      this.toast.warning('This run is locked and cannot be deleted.');
       return;
     }
     const period = `${this.monthLabel(run.periodMonth)} ${run.periodYear}`;
     const ok = await this.dialog.confirm(
       'Delete Payroll Run',
-      `Delete payroll run for ${run.clientName || 'client'} (${period})? This will remove all computed payslips and cannot be undone.`,
+      `Delete payroll run for ${run.clientName || 'client'} (${period})? This removes the computed payslips and reverses this run’s earned and sick leave entries. This cannot be undone.`,
       { confirmText: 'Delete', variant: 'danger' },
     );
     if (!ok) return;
@@ -773,11 +777,17 @@ export class PayrollRunsComponent implements OnInit, OnDestroy {
       'Arrears Attendance Bonus',
       'Other Deductions',
     ];
+    const escapeCsv = (v: unknown): string => {
+      if (typeof v === 'number' && Number.isFinite(v)) return String(v);
+      let s = v === null || v === undefined ? '' : String(v);
+      if (/^[\s]*[=+\-@\t\r]/.test(s)) s = `'${s}`;
+      return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
     // Pre-fill employee codes/names from the run's employee list
     const dataRows = this.runEmployees.map((emp) =>
-      [emp.empCode || '', emp.employeeName || '', '', '', '', '', '', '', '', '', ''].join(','),
+      [escapeCsv(emp.empCode || ''), escapeCsv(emp.employeeName || ''), '', '', '', '', '', '', '', '', ''].join(','),
     );
-    const csv = [headers.join(','), ...dataRows].join('\n');
+    const csv = '\uFEFF' + [headers.map(escapeCsv).join(','), ...dataRows].join('\n');
     const blob = new Blob([csv], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -1438,8 +1448,7 @@ export class PayrollRunsComponent implements OnInit, OnDestroy {
 
   canDeleteRun(run: PayrollRunItem | null): boolean {
     if (!run) return false;
-    // Approved runs are locked; everything else (Draft / Processed / Submitted / Rejected / In Progress) is deletable.
-    return this.statusKey(run) !== 'APPROVED';
+    return ['DRAFT', 'PROCESSED', 'REJECTED', 'IN_PROGRESS'].includes(this.statusKey(run));
   }
 
   actionGuardReason(run: PayrollRunItem | null, action: GuardrailItem['key']): string | null {
@@ -1553,6 +1562,7 @@ export class PayrollRunsComponent implements OnInit, OnDestroy {
   private approvalRequestVersions = new Map<string, number>();
 
   private loadRunEmployees(runId: string, toastOnError: boolean): void {
+    this.zeroPayConflicts = [];
     const requestVersion = ++this.employeeRequestVersion;
     const isCurrent = () => requestVersion === this.employeeRequestVersion && this.selectedRun?.id === runId;
     this.loadingRunDetail = true;
@@ -1603,6 +1613,16 @@ export class PayrollRunsComponent implements OnInit, OnDestroy {
             otherDeductionsNote: row?.otherDeductionsNote ?? row?.other_deductions_note ?? null,
             components: (row?.components || {}) as Record<string, number>,
           }));
+          // A stored precheck may predate the current net-pay rule. Show the
+          // discrepancy from this run without writing a new report or changing pay.
+          this.zeroPayConflicts = this.runEmployees.flatMap(row => {
+            const gross = Number(row.components['GROSS'] ?? row.grossEarnings);
+            const net = Number(row.components['NET_PAY'] ?? row.netPay);
+            const afterLop = row.totalDays > 0 ? row.totalDays - row.lopDays : 0;
+            const payable = Number(row.components['PAYABLE_DAYS'] ?? afterLop);
+            return gross === 0 && net === 0 && (payable > 0 || afterLop > 0)
+              ? [{ code: row.empCode, payable, afterLop }] : [];
+          });
           for (const run of [...this.runs, ...this.filteredRuns, this.selectedRun]) {
             if (run?.id === runId) run.employeeCount = this.runEmployees.length;
           }
@@ -1830,7 +1850,9 @@ export class PayrollRunsComponent implements OnInit, OnDestroy {
       ...er.map((c) => c.name),
     ];
     const escape = (v: any): string => {
-      const s = v === null || v === undefined ? '' : String(v);
+      if (typeof v === 'number' && Number.isFinite(v)) return String(v);
+      let s = v === null || v === undefined ? '' : String(v);
+      if (/^[\s]*[=+\-@\t\r]/.test(s)) s = `'${s}`;
       if (/[",\n\r]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
       return s;
     };
@@ -1851,7 +1873,7 @@ export class PayrollRunsComponent implements OnInit, OnDestroy {
         row.uan ?? '',
         row.esic ?? '',
         row.totalDays,
-        row.daysPresent,
+        this.payableDaysFor(row),
         row.lopDays,
         row.otHours,
         money(this.componentValue(row, 'OT_AMOUNT')),
@@ -2060,14 +2082,18 @@ export class PayrollRunsComponent implements OnInit, OnDestroy {
   }
 
   // ── Inline per-employee edit ────────────────────────────────────
+  payableDaysFor(row: RunEmployeeRow): number {
+    return Number(row.components?.['PAYABLE_DAYS'] ?? row.daysPresent ?? 0);
+  }
+
   startEditEmployee(row: RunEmployeeRow): void {
     if (!this.canChangePayrollInputs()) return;
     this.editingRunId = this.selectedRun!.id;
     this.editingEmpCode = row.empCode;
     this.editEmpForm = {
-      workingDays: Number(row.daysPresent || 0),
-      payableDays: Number(row.daysPresent || 0),
-      otHours: 0,
+      workingDays: Number(row.components?.['WORKED_DAYS'] ?? row.daysPresent ?? 0),
+      payableDays: this.payableDaysFor(row),
+      otHours: Number(row.components?.['OT_HOURS'] ?? row.otHours ?? 0),
       otherEarnings: Number(row.components?.['OTHER_EARNINGS'] || 0),
       arrearAttBonus: Number(row.components?.['ARREAR_ATT_BONUS'] || 0),
       otherDeductions: Number(row.components?.['OTHER_DEDUCTIONS'] || 0),
@@ -2223,8 +2249,11 @@ export class PayrollRunsComponent implements OnInit, OnDestroy {
     if (this.editingRunId !== this.selectedRun.id || this.editingEmpCode !== row.empCode) return;
     const runId = this.selectedRun.id;
     const f = this.editEmpForm;
-    if (f.payableDays > f.workingDays) {
-      this.toast.warning('Payable days cannot exceed working days.');
+    // Paid holidays, weekly offs and leave can raise payable days above worked days.
+    const monthDays = new Date(this.selectedRun.periodYear, this.selectedRun.periodMonth, 0).getDate();
+    const limit = row.totalDays > 0 ? Math.min(monthDays, row.totalDays) : monthDays;
+    if ([f.workingDays, f.payableDays].some(days => !Number.isFinite(days) || days < 0 || days > limit)) {
+      this.toast.warning(`Enter working and payable days between 0 and ${limit}.`);
       return;
     }
     this.editEmpBusy = true;
@@ -2232,14 +2261,14 @@ export class PayrollRunsComponent implements OnInit, OnDestroy {
       .post<any>(
         `/api/v1/payroll/runs/${runId}/employees/${encodeURIComponent(row.empCode)}/edit-inputs`,
         {
-          // workingDays from the form represents this employee's payable
-          // working days for the month; the engine derives LOP from
-          // (run-level total days - payableDays). We send the same value as
-          // workedDays (CSV "Working Days" column) since that's what the
-          // engine pro-rates against.
-          workedDays: f.workingDays,
-          payableDays: f.payableDays,
-          otHours: f.otHours || 0,
+          // Paid leave and weekly offs can make these totals differ.
+          ...(f.workingDays !== Number(row.components?.['WORKED_DAYS'] ?? row.daysPresent ?? 0) ||
+            f.payableDays !== this.payableDaysFor(row)
+            ? { workedDays: f.workingDays, payableDays: f.payableDays }
+            : {}),
+          ...((f.otHours || 0) !== Number(row.components?.['OT_HOURS'] ?? row.otHours ?? 0)
+            ? { otHours: f.otHours || 0 }
+            : {}),
           otherEarnings: f.otherEarnings || 0,
           arrearAttBonus: f.arrearAttBonus || 0,
           otherDeductions: f.otherDeductions || 0,

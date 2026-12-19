@@ -61,7 +61,12 @@ export class ScopeGuard implements CanActivate {
     };
 
     const clientId =
-      req.params?.clientId || req.query?.clientId || req.body?.clientId;
+      req.params?.clientId ||
+      req.query?.clientId ||
+      req.body?.clientId ||
+      req.params?.companyId ||
+      req.query?.companyId ||
+      req.body?.companyId;
 
     // Hard check: a tenant-scoped role may only name a client it is assigned
     // to. An empty assignment set denies rather than falls through — an empty
@@ -86,12 +91,10 @@ export class ScopeGuard implements CanActivate {
     }
 
     // Hard check: a role whose tenancy is its own `user.clientId` may only
-    // ever name that client. Previously unchecked, which meant a CLIENT user
-    // could pass another company's clientId to any endpoint that reads the
-    // parameter and be served their data — the assignment check above does
-    // not apply to these roles, so nothing was validating them at all.
-    if (TENANT_ROLES.includes(user.roleCode) && clientId && user.clientId) {
-      if (clientId !== user.clientId) {
+    // ever name that client. Fail closed when `user.clientId` is absent so an
+    // unlinked tenant user cannot access another company by supplying clientId.
+    if (TENANT_ROLES.includes(user.roleCode) && clientId) {
+      if (!user.clientId || clientId !== user.clientId) {
         Logger.warn(
           `ScopeGuard: ${user.roleCode} user ${user.id} blocked from client ${clientId}`,
           'ScopeGuard',

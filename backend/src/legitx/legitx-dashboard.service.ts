@@ -1,4 +1,9 @@
 import {
+  CLIENT_AUDIT_FINISHED,
+  CLIENT_AUDIT_SCORE,
+  ISSUED_REPORT_JOIN,
+} from '../audits/client-audit-progress';
+import {
   actualAuditSql,
   actualContractorDocumentSql,
 } from '../common/actual-records';
@@ -51,8 +56,13 @@ export class LegitxDashboardService {
     },
     clientId?: string | null,
     allowedBranchIds: string[] | 'ALL' = 'ALL',
+    payrollAccessAllowed = true,
   ): Promise<LegitxDashboardResponse> {
-    const scope = { ...this.parseScope(query, clientId), allowedBranchIds };
+    const scope = {
+      ...this.parseScope(query, clientId),
+      allowedBranchIds,
+      payrollAccessAllowed,
+    };
     const meta = await this.getMeta(scope);
 
     const [
@@ -95,9 +105,10 @@ export class LegitxDashboardService {
       branchComplianceRanking: branchRanking,
       auditCompletion: {
         completed: auditKpi.completed,
-        pending: auditKpi.pending,
+        // Overdue audits are a slice of their own in this chart.
+        pending: auditKpi.pending - auditKpi.overdue,
         overdue: auditKpi.overdue,
-        overallScore: auditKpi.overallAuditScore,
+        overallScore: auditKpi.completionPercent,
       },
       payrollExceptions: {
         pendingQueries: payroll.pendingQueries,
@@ -116,7 +127,12 @@ export class LegitxDashboardService {
       payroll,
       branches,
       compliance: complianceKpi,
-      audits: auditKpi,
+      audits: {
+        completed: auditKpi.completed,
+        pending: auditKpi.pending,
+        overdue: auditKpi.overdue,
+        overallAuditScore: auditKpi.overallAuditScore,
+      },
     };
 
     return { scope, kpis, charts, queues, meta };
@@ -389,20 +405,34 @@ export class LegitxDashboardService {
       fallback,
     );
 
-    // If no contractor_employees records exist yet, fall back to the declared
-    // contractorcount stored on the branch record (entered at branch creation).
-    if (row.total === 0 && scope.branchId) {
-      const branchRow = await this.safeOne<{ contractorcount: number }>(
-        `SELECT contractorcount FROM client_branches WHERE id = $1`,
-        [scope.branchId],
-        { contractorcount: 0 },
-      );
-      if (branchRow.contractorcount > 0) {
-        return { total: branchRow.contractorcount, male: 0, female: 0 };
-      }
+    // A branch with no contractor_employees records yet counts with the number
+    // declared on the branch record (entered at branch creation), so the total for
+    // all branches is the sum of what each branch shows.
+    if (scope.contractorId) return row;
+    const declaredParams: unknown[] = [];
+    const declaredWhere = ['b.isdeleted = false', 'b.isactive = true'];
+    if (scope.clientId) {
+      declaredParams.push(scope.clientId);
+      declaredWhere.push(`b.clientid = $${declaredParams.length}`);
     }
+    if (scope.branchId) {
+      declaredParams.push(scope.branchId);
+      declaredWhere.push(`b.id = $${declaredParams.length}`);
+    } else if (scope.allowedBranchIds && scope.allowedBranchIds !== 'ALL') {
+      declaredParams.push(scope.allowedBranchIds);
+      declaredWhere.push(`b.id = ANY($${declaredParams.length}::uuid[])`);
+    }
+    const declared = await this.safeOne(
+      `SELECT COALESCE(SUM(b.contractorcount), 0)::int AS total
+       FROM client_branches b
+       WHERE ${declaredWhere.join(' AND ')}
+         AND NOT EXISTS (SELECT 1 FROM contractor_employees ce
+           WHERE ce.branch_id = b.id AND ce.is_active = true)`,
+      declaredParams,
+      { total: 0 },
+    );
 
-    return row;
+    return { ...row, total: row.total + declared.total };
   }
 
   private async getContractorDocsBuckets(scope: LegitxDashboardScope) {
@@ -460,6 +490,9 @@ export class LegitxDashboardService {
       completedFF: 0,
       pendingFF: 0,
     };
+    if (scope.payrollAccessAllowed === false) {
+      return fallback;
+    }
 
     const params: unknown[] = [scope.year, scope.month];
     const whereRuns: string[] = [
@@ -542,43 +575,94 @@ export class LegitxDashboardService {
   }
 
   private async getComplianceKpis(scope: LegitxDashboardScope) {
-    const compParams: unknown[] = [];
-    const compConditions: string[] = [];
+    const compParams: unknown[] = [scope.year, scope.month];
+    const compConditions: string[] = [
+      'ct.period_year = $1',
+      'ct.period_month = $2',
+      "ct.status <> 'NOT_APPLICABLE'",
+    ];
 
     if (scope.clientId) {
       compParams.push(scope.clientId);
-      compConditions.push(`bc.client_id = $${compParams.length}`);
+      compConditions.push(`ct.client_id = $${compParams.length}`);
     }
     if (scope.branchId) {
       compParams.push(scope.branchId);
-      compConditions.push(`bc.branch_id = $${compParams.length}`);
+      compConditions.push(`ct.branch_id = $${compParams.length}`);
     } else if (scope.allowedBranchIds && scope.allowedBranchIds !== 'ALL') {
       compParams.push(scope.allowedBranchIds);
-      compConditions.push(`bc.branch_id = ANY($${compParams.length}::uuid[])`);
+      compConditions.push(`ct.branch_id = ANY($${compParams.length}::uuid[])`);
     }
 
-    const compWhere = compConditions.length
-      ? `WHERE ${compConditions.join(' AND ')}`
-      : '';
-
     const row = await this.safeOne(
-      `SELECT
-         COUNT(*)::int AS total,
-         COUNT(CASE WHEN status = 'COMPLIANT' THEN 1 END)::int AS compliant
-       FROM branch_compliances bc
-       ${compWhere}`,
+      `WITH per_branch AS (
+         SELECT
+           ct.branch_id,
+           COUNT(*)::int AS total,
+           COUNT(CASE WHEN ct.status IN ('APPROVED', 'COMPLETED', 'SUBMITTED') THEN 1 END)::int AS compliant
+         FROM compliance_tasks ct
+         WHERE ${compConditions.join(' AND ')}
+         GROUP BY ct.branch_id
+       )
+       SELECT
+         COALESCE(SUM(total), 0)::int AS total,
+         COALESCE(SUM(compliant), 0)::int AS compliant,
+         COALESCE(ROUND(AVG(CASE WHEN total > 0 THEN (compliant::numeric * 100.0) / total END)), 0)::int AS branch_avg
+       FROM per_branch`,
       compParams,
-      { total: 0, compliant: 0 },
+      { total: 0, compliant: 0, branch_avg: 0 },
     );
 
     const overallPercent = row.total
       ? Math.round((row.compliant / row.total) * 100)
       : 0;
+    const branchAvgPercent = row.total ? Number(row.branch_avg ?? 0) : 0;
+
+    // Contractor document approval/submission percentage for the selected month
+    const monthStart = new Date(Date.UTC(scope.year, scope.month - 1, 1));
+    const monthEnd = new Date(Date.UTC(scope.year, scope.month, 1));
+    const docParams: unknown[] = [
+      monthStart.toISOString(),
+      monthEnd.toISOString(),
+    ];
+    const docConditions: string[] = [
+      actualContractorDocumentSql('cd'),
+      'cd.created_at >= $1',
+      'cd.created_at < $2',
+    ];
+    if (scope.clientId) {
+      docParams.push(scope.clientId);
+      docConditions.push(`cd.client_id = $${docParams.length}`);
+    }
+    if (scope.branchId) {
+      docParams.push(scope.branchId);
+      docConditions.push(`cd.branch_id = $${docParams.length}`);
+    } else if (scope.allowedBranchIds && scope.allowedBranchIds !== 'ALL') {
+      docParams.push(scope.allowedBranchIds);
+      docConditions.push(`cd.branch_id = ANY($${docParams.length}::uuid[])`);
+    }
+    if (scope.contractorId) {
+      docParams.push(scope.contractorId);
+      docConditions.push(`cd.contractor_user_id = $${docParams.length}`);
+    }
+
+    const contractorRow = await this.safeOne(
+      `SELECT
+         COUNT(*)::int AS total,
+         COUNT(CASE WHEN cd.status IN ('APPROVED', 'SUBMITTED', 'UPLOADED', 'VERIFIED') THEN 1 END)::int AS compliant
+       FROM contractor_documents cd
+       WHERE ${docConditions.join(' AND ')}`,
+      docParams,
+      { total: 0, compliant: 0 },
+    );
+    const contractorAvgPercent = contractorRow.total
+      ? Math.round((contractorRow.compliant / contractorRow.total) * 100)
+      : 0;
 
     return {
       overallPercent,
-      branchAvgPercent: overallPercent,
-      contractorAvgPercent: overallPercent,
+      branchAvgPercent,
+      contractorAvgPercent,
     };
   }
 
@@ -594,20 +678,21 @@ export class LegitxDashboardService {
 
     const trendParams: unknown[] = [minKey, maxKey];
     const trendConditions = [
-      '(EXTRACT(YEAR FROM created_at)::int * 12 + EXTRACT(MONTH FROM created_at)::int) BETWEEN $1 AND $2',
+      '(ct.period_year * 12 + ct.period_month) BETWEEN $1 AND $2',
+      "ct.status <> 'NOT_APPLICABLE'",
     ];
 
     if (scope.clientId) {
       trendParams.push(scope.clientId);
-      trendConditions.push(`bc.client_id = $${trendParams.length}`);
+      trendConditions.push(`ct.client_id = $${trendParams.length}`);
     }
     if (scope.branchId) {
       trendParams.push(scope.branchId);
-      trendConditions.push(`bc.branch_id = $${trendParams.length}`);
+      trendConditions.push(`ct.branch_id = $${trendParams.length}`);
     } else if (scope.allowedBranchIds && scope.allowedBranchIds !== 'ALL') {
       trendParams.push(scope.allowedBranchIds);
       trendConditions.push(
-        `bc.branch_id = ANY($${trendParams.length}::uuid[])`,
+        `ct.branch_id = ANY($${trendParams.length}::uuid[])`,
       );
     }
 
@@ -616,17 +701,69 @@ export class LegitxDashboardService {
       year: number;
       total: number;
       compliant: number;
+      branch_avg: number;
     }>(
-      `SELECT
-         EXTRACT(MONTH FROM created_at)::int AS month,
-         EXTRACT(YEAR FROM created_at)::int AS year,
-         COUNT(*)::int AS total,
-         COUNT(CASE WHEN status = 'COMPLIANT' THEN 1 END)::int AS compliant
-       FROM branch_compliances bc
-       WHERE ${trendConditions.join(' AND ')}
+      `WITH per_branch AS (
+         SELECT
+           ct.period_month AS month,
+           ct.period_year AS year,
+           ct.branch_id,
+           COUNT(*)::int AS total,
+           COUNT(CASE WHEN ct.status IN ('APPROVED', 'COMPLETED', 'SUBMITTED') THEN 1 END)::int AS compliant
+         FROM compliance_tasks ct
+         WHERE ${trendConditions.join(' AND ')}
+         GROUP BY ct.period_year, ct.period_month, ct.branch_id
+       )
+       SELECT
+         month,
+         year,
+         COALESCE(SUM(total), 0)::int AS total,
+         COALESCE(SUM(compliant), 0)::int AS compliant,
+         COALESCE(ROUND(AVG(CASE WHEN total > 0 THEN (compliant::numeric * 100.0) / total END)), 0)::int AS branch_avg
+       FROM per_branch
        GROUP BY year, month
        ORDER BY year, month`,
       trendParams,
+      [],
+    );
+
+    const docParams: unknown[] = [minKey, maxKey];
+    const docConditions: string[] = [
+      actualContractorDocumentSql('cd'),
+      '(EXTRACT(YEAR FROM cd.created_at)::int * 12 + EXTRACT(MONTH FROM cd.created_at)::int) BETWEEN $1 AND $2',
+    ];
+    if (scope.clientId) {
+      docParams.push(scope.clientId);
+      docConditions.push(`cd.client_id = $${docParams.length}`);
+    }
+    if (scope.branchId) {
+      docParams.push(scope.branchId);
+      docConditions.push(`cd.branch_id = $${docParams.length}`);
+    } else if (scope.allowedBranchIds && scope.allowedBranchIds !== 'ALL') {
+      docParams.push(scope.allowedBranchIds);
+      docConditions.push(`cd.branch_id = ANY($${docParams.length}::uuid[])`);
+    }
+    if (scope.contractorId) {
+      docParams.push(scope.contractorId);
+      docConditions.push(`cd.contractor_user_id = $${docParams.length}`);
+    }
+
+    const contractorRows = await this.safeMany<{
+      month: number;
+      year: number;
+      total: number;
+      compliant: number;
+    }>(
+      `SELECT
+         EXTRACT(MONTH FROM cd.created_at)::int AS month,
+         EXTRACT(YEAR FROM cd.created_at)::int AS year,
+         COUNT(*)::int AS total,
+         COUNT(CASE WHEN cd.status IN ('APPROVED', 'SUBMITTED', 'UPLOADED', 'VERIFIED') THEN 1 END)::int AS compliant
+       FROM contractor_documents cd
+       WHERE ${docConditions.join(' AND ')}
+       GROUP BY year, month
+       ORDER BY year, month`,
+      docParams,
       [],
     );
 
@@ -635,12 +772,20 @@ export class LegitxDashboardService {
       .reverse()
       .forEach((m) => {
         const row = rows.find((r) => r.month === m.month && r.year === m.year);
+        const cRow = contractorRows.find(
+          (r) => r.month === m.month && r.year === m.year,
+        );
         const pct =
           row && row.total ? Math.round((row.compliant / row.total) * 100) : 0;
+        const bPct = row && row.total ? Number(row.branch_avg ?? 0) : 0;
+        const cPct =
+          cRow && cRow.total
+            ? Math.round((cRow.compliant / cRow.total) * 100)
+            : 0;
         labels.push(m.label);
         overall.push(pct);
-        branchAvg.push(pct);
-        contractorAvg.push(pct);
+        branchAvg.push(bPct);
+        contractorAvg.push(cPct);
       });
 
     return { labels, overall, branchAvg, contractorAvg };
@@ -686,7 +831,7 @@ export class LegitxDashboardService {
           COUNT(CASE WHEN cr.status IN ('SUBMITTED','APPROVED') THEN 1 END)::int AS returns_filed,
           COUNT(CASE WHEN cr.status IN ('PENDING','IN_PROGRESS') THEN 1 END)::int AS returns_pending,
           COUNT(CASE WHEN cr.status = 'REJECTED' THEN 1 END)::int AS amendments_open,
-          COUNT(CASE WHEN cr.due_date < NOW() AND cr.status NOT IN ('SUBMITTED','APPROVED') THEN 1 END)::int AS renewals_overdue
+          COUNT(CASE WHEN cr.due_date < NOW() AND cr.status NOT IN ('SUBMITTED','APPROVED','NOT_APPLICABLE') THEN 1 END)::int AS renewals_overdue
         FROM compliance_returns cr
         WHERE cr.period_month = $1 AND cr.period_year = $2 AND cr.is_deleted = false
           ${returnScopeFilter}
@@ -719,8 +864,12 @@ export class LegitxDashboardService {
     return { labels: [label], done: [0], pending: [0], overdue: [0] };
   }
 
+  /**
+   * Share of each branch's tasks of the month that are done, as the compliance tiles
+   * count them. A branch without tasks has no percentage and is left out.
+   */
   private async getBranchComplianceRanking(scope: LegitxDashboardScope) {
-    const params: unknown[] = [];
+    const params: unknown[] = [scope.year, scope.month];
     const conditions = ['b.isdeleted = false', 'b.isactive = true'];
     if (scope.clientId) {
       params.push(scope.clientId);
@@ -738,18 +887,15 @@ export class LegitxDashboardService {
       `SELECT
          b.id,
          COALESCE(b.branchname, 'Branch') AS name,
-         COALESCE(
-           ROUND(
-             (COUNT(CASE WHEN bc.status = 'COMPLIANT' THEN 1 END)::numeric / NULLIF(COUNT(bc.*), 0)) * 100,
-             2
-           ),
-           0
-         ) AS percent
+         ROUND(COUNT(*) FILTER (WHERE ct.status IN ('APPROVED', 'COMPLETED', 'SUBMITTED'))
+           * 100.0 / COUNT(*)) AS percent
        FROM client_branches b
-       LEFT JOIN branch_compliances bc ON bc.branch_id = b.id
+       JOIN compliance_tasks ct ON ct.branch_id = b.id
+         AND ct.period_year = $1 AND ct.period_month = $2
+         AND ct.status <> 'NOT_APPLICABLE'
        WHERE ${conditions.join(' AND ')}
        GROUP BY b.id, b.branchname
-       ORDER BY percent ASC NULLS LAST`,
+       ORDER BY percent ASC, name`,
       params,
       [],
     );
@@ -793,21 +939,30 @@ export class LegitxDashboardService {
     }
     const row = await this.safeOne(
       `SELECT
-         COUNT(*) FILTER (WHERE status = 'COMPLETED')::int AS completed,
-         COUNT(*) FILTER (WHERE status IN ('PLANNED', 'IN_PROGRESS'))::int AS pending,
-         COUNT(*) FILTER (WHERE status NOT IN ('COMPLETED', 'CANCELLED') AND due_date IS NOT NULL AND due_date < NOW())::int AS overdue
+         COUNT(*) FILTER (WHERE ${CLIENT_AUDIT_FINISHED})::int AS completed,
+         COUNT(*) FILTER (WHERE a.status <> 'CANCELLED' AND NOT ${CLIENT_AUDIT_FINISHED})::int AS pending,
+         COUNT(*) FILTER (WHERE a.status <> 'CANCELLED' AND NOT ${CLIENT_AUDIT_FINISHED}
+           AND a.due_date < (NOW() AT TIME ZONE 'Asia/Kolkata')::date)::int AS overdue,
+         ROUND(AVG(${CLIENT_AUDIT_SCORE}))::int AS score
        FROM audits a
+       ${ISSUED_REPORT_JOIN}
        WHERE ${actualAuditSql()} ${conditions.length ? `AND ${conditions.join(' AND ')}` : ''}`,
       params,
-      { completed: 0, pending: 0, overdue: 0 },
+      { completed: 0, pending: 0, overdue: 0, score: null as number | null },
     );
 
     const total = row.completed + row.pending;
-    const overallAuditScore = total
+    const completionPercent = total
       ? Math.round((row.completed / total) * 100)
       : 0;
 
-    return { ...row, overallAuditScore };
+    return {
+      completed: row.completed,
+      pending: row.pending,
+      overdue: row.overdue,
+      completionPercent,
+      overallAuditScore: row.score,
+    };
   }
 
   private async getQueues(

@@ -94,6 +94,8 @@
 
 .tab-strip {
   display: inline-flex;
+  flex-wrap: wrap;
+  max-width: 100%;
   gap: 0.3rem;
   background: #f1f5f9;
   border-radius: 0.6rem;
@@ -407,6 +409,18 @@
   flex-wrap: wrap;
   gap: 0.4rem;
   align-items: center;
+}
+
+.approval-note {
+  margin: 0.8rem 0 0;
+  font-size: 0.8rem;
+  color: #475569;
+
+  a {
+    margin-left: 0.35rem;
+    font-weight: 700;
+    text-decoration: underline;
+  }
 }
 
 .evidence-link {

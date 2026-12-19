@@ -352,8 +352,8 @@
                                         />
                                       </svg>
                                       <a
-                                        [href]="ev.filePath"
-                                        target="_blank"
+                                        href="#"
+                                        (click)="$event.preventDefault(); openEvidence(ev)"
                                         class="text-brand-600 hover:underline truncate flex-1"
                                         [title]="ev.fileName"
                                         >{{ ev.fileName }}</a

@@ -1,9 +1,10 @@
 <div class="max-w-7xl mx-auto px-4 sm:px-6 py-6">
   <ui-page-header
     [title]="typeFilter === 'AUDIT' ? 'Audit Documents' : 'My Workboard'"
-    [description]="typeFilter === 'AUDIT' ? 'Select an assigned audit, confirm its branch and period, then upload evidence or correct a rejected file. Monthly statutory uploads are under Tasks.' : 'Upload monthly statutory documents by branch and month. Use Audit Documents for evidence requested for an assigned audit.'"
+    [description]="typeFilter === 'AUDIT' ? 'Select an assigned audit, confirm its branch and period, then upload evidence or correct a rejected file. Use Monthly uploads for attendance, invoices and inspection records.' : 'Select a branch and month to check invoice requirements, audit documents and inspection records.'"
     icon="clipboard-list">
   </ui-page-header>
+  <app-checklist-audits-notice (loaded)="checklistAudits = $event" />
   @if (typeFilter === 'AUDIT') {
     <div class="task-center-card filter-panel">
       <label class="filter-field"><span>Audit records</span><select aria-label="Audit records" [ngModel]="auditRecordScope" (ngModelChange)="changeAuditScope($event)" [disabled]="loading || actionBusy || auditDocUploading">
@@ -45,16 +46,18 @@
 <div class="task-center-card monthly-checklist">
     <div class="panel-head">
       <div>
-        <h3>Monthly Compliance Documents</h3>
-        <p class="panel-head__sub">Upload statutory documents for the selected month &amp; branch</p>
+        <h3>Monthly documents &amp; inspection records</h3>
+        <p class="panel-head__sub">Every month, upload attendance and the invoice and complete the invoice check, even without an audit. Keep the required records here for inspection. Scheduled audits add their own document requirements.</p>
       </div>
       @if (monthlyChecklist) {
 <span class="checklist-progress-badge"
             [class.checklist-progress-badge--done]="monthlyChecklistUploadedCount === monthlyChecklist.items.length">
-        {{ monthlyChecklistUploadedCount }}/{{ monthlyChecklist.items.length }} uploaded
+        {{ monthlyChecklistUploadedCount }}/{{ monthlyChecklist.items.length }} required uploaded
       </span>
 }
     </div>
+
+    <app-smart-upload itemNoun="document type" (filed)="reloadChecklist()"></app-smart-upload>
 
     <!-- Branch / Month / Year selectors -->
     <div class="checklist-context-bar">
@@ -141,7 +144,7 @@
       <svg xmlns="http://www.w3.org/2000/svg" class="icon" fill="none" viewBox="0 0 24 24" stroke="currentColor">
         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v4m0 4h.01M12 3a9 9 0 100 18A9 9 0 0012 3z"/>
       </svg>
-      <strong>{{ rejectedChecklistItems.length }} document(s) rejected by CRM</strong> — scroll down to re-upload them.
+      <strong>{{ rejectedChecklistItems.length }} document(s) returned for correction</strong> — scroll down to re-upload them.
     </div>
 }
 
@@ -154,7 +157,25 @@
     }
     @if (!checklistLoading && !checklistError) {
 <div class="checklist-items">
-      @for (item of monthlyChecklist?.items; track item) {
+      <div class="flex flex-wrap gap-3 items-center py-3">
+        <label>Show documents
+          <select class="form-control" [(ngModel)]="documentGroup">
+            <option value="ALL">All documents</option>
+            <option value="MONTHLY">Monthly requirements</option>
+            <option value="AUDIT">Scheduled audit checklist</option>
+            <option value="REPOSITORY">Inspection repository</option>
+            <option value="REQUIRED">Required only</option>
+            <option value="MISSING">Missing required</option>
+            <option value="BILLING">Attendance, invoice and payment proof</option>
+          </select>
+        </label>
+        <label>Search documents<input type="search" class="form-control" [(ngModel)]="documentSearch" placeholder="Name, type or file" /></label>
+        <small>Upload progress excludes the separate invoice review.</small>
+        <a class="standard-action" routerLink="/contractor/invoice-verification" [queryParams]="{month:checklistMonthParam,branchId:checklistBranchId}">Invoice Verification</a>
+        <a class="standard-action" routerLink="/contractor/payroll-computation" [queryParams]="{month:checklistMonthParam,branchId:checklistBranchId}">Payroll computation</a>
+      </div>
+      @if (monthlyChecklist && !monthlyRows.length) { <p>No matching documents. Try All documents or clear the search.</p> }
+      @for (item of monthlyRows; track item.id) {
 <div
 
         class="checklist-row"
@@ -183,7 +204,18 @@
 }
         </div>
         <div class="checklist-row__info">
-          <span class="checklist-row__name">{{ monthlyDocLabel(item.docType) }}</span>
+          <span class="checklist-row__name">{{ item.label || monthlyDocLabel(item.docType) }}</span>
+          @if (item.monthly) { <small>Monthly requirement</small> }
+          @if (item.auditCodes?.length) { <small class="block">Required for audit · {{ item.auditCodes?.join(', ') }}</small> }
+          @if (!item.isRequired) { <small>Only if applicable</small> }
+          @for (doc of item.uploadedDocs; track doc.id) {
+            <div class="flex items-center flex-wrap gap-2">
+              @if(doc.filePath) {
+                <button type="button" class="underline" (click)="downloadEvidence(doc)" [attr.aria-label]="'Download ' + doc.fileName">Download {{ doc.fileName }}</button>
+              } @else { <span>{{ doc.fileName }}</span> }
+              <small>{{ doc.status | titlecase }} · {{ doc.uploadedAt | date:'dd MMM yyyy' }}</small>
+            </div>
+          }
           @if (item.branchId && !checklistBranchId) {
             <span>{{ branchName(item.branchId) }}</span>
           }
@@ -193,13 +225,11 @@
                 [class.checklist-badge--review]="item.uploadedDocs[0]?.status === 'PENDING'"
                 [class.checklist-badge--rejected]="item.uploadedDocs[0]?.status === 'REJECTED'"
                 [class.checklist-badge--missing]="!item.uploaded">
-            {{ item.uploaded ? (item.uploadedDocs[0]?.status | titlecase) : 'Pending upload' }}
+            {{ item.uploadedDocs.length ? (item.uploadedDocs[0].status | titlecase) : (item.isRequired ? 'Pending upload' : 'Optional') }}
           </span>
-          @if (item.uploaded && item.uploadedDocs[0]) {
-<span class="checklist-row__filename">
-            {{ item.uploadedDocs[0].fileName }}
-          </span>
-}
+          @if (canUseWorkbook(item)) {
+            <button type="button" class="standard-action" [disabled]="sendingSaved || checklistUploading" (click)="useWorkbook(item)">Use saved attendance for branch approval</button>
+          }
           <!-- Rejection reason from CRM -->
           @if (item.uploadedDocs[0]?.status === 'REJECTED') {
 <div class="checklist-row__rejection">
@@ -207,9 +237,9 @@
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M12 3a9 9 0 100 18A9 9 0 0012 3z"/>
             </svg>
             @if (item.uploadedDocs[0]?.reviewNotes) {
-              <span>Rejected by CRM: "{{ item.uploadedDocs[0]?.reviewNotes }}" — please re-upload a corrected file.</span>
+              <span>Returned for correction: "{{ item.uploadedDocs[0]?.reviewNotes }}" — please re-upload a corrected file.</span>
             } @else {
-              <span>Rejected by CRM — please re-upload a corrected file.</span>
+              <span>Returned for correction — please re-upload a corrected file.</span>
             }
           </div>
 }
@@ -262,13 +292,25 @@
         </label>
       </div>
       <p class="checklist-upload-form__note">
-        CRM reviews uploaded documents. Excel attendance uploads are sent to the branch for approval before payroll is calculated. After branch approval, review the draft in Generated Payroll and submit it to CRM; an auditor verifies and locks approved payroll. Use employee_code and days_worked columns. Wage rates, overtime amounts and deductions must not be entered in the attendance upload.
+        CRM reviews uploaded documents. Excel attendance uploads are sent to the branch for approval before payroll is calculated. After branch approval, review the draft in Invoice check &amp; payroll and submit it to CRM; an auditor verifies and locks approved payroll. Use employee_code and days_worked columns. Wage rates, overtime amounts and deductions must not be entered in the attendance upload.
       </p>
+      @if (aiChecking === 'CHECKLIST') {
+        <p class="ai-checking" role="status"><span class="spinner-xs"></span> AI is reading the document…</p>
+      }
+      @if (aiCheck?.context === 'CHECKLIST') {
+        <app-ai-doc-check-result [view]="aiCheck!.view" />
+        @if (aiCheck!.pending) {
+          <div class="checklist-upload-form__actions">
+            <button type="button" class="btn-primary" (click)="uploadAnyway()" [disabled]="checklistUploading">Upload anyway</button>
+            <button type="button" class="standard-action btn-secondary" (click)="chooseAnotherFile()">Choose another file</button>
+          </div>
+        }
+      }
       <div class="checklist-upload-form__actions">
         <button
           type="button"
           class="btn-primary"
-          [disabled]="checklistUploading || !checklistUploadFile || !checklistUploadBranchId.trim()"
+          [disabled]="checklistUploading || !!aiChecking || !!aiCheck?.pending || !checklistUploadFile || !checklistUploadBranchId.trim()"
           (click)="submitChecklistUpload()">
           @if (checklistUploading) {
 <span class="spinner-xs"></span>
@@ -628,18 +670,16 @@
       @if (!detailLoading && selectedRow.rowType === 'AUDIT') {
 <div class="detail-content">
         <div class="alert alert--info">
-          <strong>What to do:</strong> Confirm the assigned branch and period before uploading. Follow the review remarks when replacing a rejected document.
+          <strong>What to do:</strong> @if (isFinishedAudit(selectedRow)) { {{ nextStepHint(selectedRow) }}. } @else { Confirm the assigned branch and period before uploading. Follow the review remarks when replacing a rejected document. }
         </div>
 
         <!-- Upload lock banner -->
-        @if (isAuditUploadLocked) {
+        @if (isAuditUploadLocked && !isFinishedAudit(selectedRow)) {
 <div class="alert alert--warning flex items-center gap-2.5">
           <span class="text-base">&#128274;</span>
           <span>
             Document uploads are <strong>locked by the auditor</strong> until <strong>{{ auditUploadLockUntil }}</strong>.
-            You cannot upload or re-upload documents during this period. Uploads will re-open after the lock date.
-            <br />
-            <em>Exception:</em> documents already marked <strong>REJECTED</strong> can still be re-uploaded so you can address auditor-flagged corrections.
+            New documents can be uploaded after that date. A correction the auditor has sent you, listed below, can still be answered.
           </span>
         </div>
 }
@@ -664,7 +704,7 @@
 } @else {
 
           @if (selectedRow.status !== 'PLANNED') {
-<div class="alert alert--neutral">Score not yet calculated for this audit.</div>
+<div class="alert alert--neutral">{{ selectedRow.reportIssued ? 'The issued audit report has no score: no checklist point applied.' : 'The score is shown here once the audit report is issued.' }}</div>
 }
 
 }
@@ -685,28 +725,45 @@
 }
         </div>
 
-        @if (selectedRow.remarks) {
-<div class="alert alert--neutral">
-          <strong>Notes from CRM:</strong> {{ selectedRow.remarks }}
-        </div>
-}
-
         @if (selectedRow.finalRemark) {
 <div class="alert alert--info">
           <strong>Auditor final remark:</strong> {{ selectedRow.finalRemark }}
         </div>
 }
 
+        @let finished = isFinishedAudit(selectedRow);
+
         <!-- Upload audit compliance documents -->
         @if (auditUploadScopeError) {
           <div class="alert alert--warning" role="status">{{ auditUploadScopeError }}</div>
-        } @else {
-        <div class="action-card action-card--wizard">
+        } @else if (!finished && selectedChecklist) {
+          <div class="action-card" data-testid="audit-checklist-card">
+            <h5>Checklist for this audit</h5>
+            @if (selectedChecklist.mode === 'PHYSICAL') {
+              <p>The auditor checks {{ selectedChecklist.points }} points on site. Read them and keep the records ready.</p>
+            } @else {
+              <p>The auditor checks {{ selectedChecklist.points }} points. {{ selectedChecklist.uploaded }} have a document.</p>
+              @if (selectedChecklist.reuploadRequested) {
+                <p><strong>{{ selectedChecklist.reuploadRequested }} to upload again.</strong> The reason is shown on each point.</p>
+              }
+            }
+            <a class="standard-action" routerLink="/contractor/audit-checklist-documents" [queryParams]="{ auditId: selectedChecklist.id }">Open checklist</a>
+            @if (selectedRow.branchId && selectedRow.periodCode?.length === 7) {
+              <a class="standard-action" routerLink="/contractor/tasks" [queryParams]="{month:selectedRow.periodCode,branchId:selectedRow.branchId}">Open monthly documents</a>
+            }
+          </div>
+        } @else if (!finished || auditUploadedDocs.length) {
+        <div class="action-card" [class.action-card--wizard]="!finished">
+          @if (!finished) {
           <div class="wizard-header">
             <div>
               <h5>Upload Audit Documents</h5>
               <p class="wizard-header__sub">Pick a document type from the quick-list, fill in details, then upload.</p>
             </div>
+            @if (auditRecordScope === 'ACTUAL' && selectedRow?.branchId && selectedRow?.auditType === 'CONTRACTOR' && selectedRow?.periodCode?.length === 7) {
+              <p>Monthly uploads for this branch and period appear here automatically. Use the full list for other documents and invoice checks.</p>
+              <a class="standard-action" routerLink="/contractor/tasks" [queryParams]="{month:selectedRow?.periodCode,branchId:selectedRow?.branchId}">Open monthly documents</a>
+            }
             <!-- Progress summary -->
             @if (!auditUploadedDocsLoading) {
 <div class="wizard-progress">
@@ -725,7 +782,7 @@
 }
               @if (auditDocProgress.total - auditDocProgress.uploaded > 0) {
 <span class="wizard-progress__pending">
-                {{ auditDocProgress.total - auditDocProgress.uploaded }} pending
+                {{ auditDocProgress.total - auditDocProgress.uploaded }} not uploaded
               </span>
 }
               @if (auditDocProgress.uploaded > 0 && auditDocProgress.uploaded === auditDocProgress.total && auditDocProgress.rejected === 0) {
@@ -742,7 +799,7 @@
 <div class="wizard-rejection-alert">
             <div class="wizard-rejection-alert__icon">⚠</div>
             <div class="wizard-rejection-alert__body">
-              <strong>{{ auditRejectedDocs.length }} document{{ auditRejectedDocs.length > 1 ? 's' : '' }} rejected</strong> — please re-upload with corrections.
+              <strong>{{ auditRejectedDocs.length }} document{{ auditRejectedDocs.length > 1 ? 's' : '' }} rejected</strong>
               <ul class="wizard-rejection-alert__list">
                 @for (doc of auditRejectedDocs; track doc) {
 <li>
@@ -750,6 +807,8 @@
                   @if (doc.title) {
 <span class="wizard-rejection-alert__title"> — {{ doc.title }}</span>
 }
+                  @if (doc.reviewNotes) { <div>Reason: {{ doc.reviewNotes }}</div> }
+                  <div>{{ rejectedDocStep(doc.id) }}</div>
                 </li>
 }
               </ul>
@@ -757,6 +816,23 @@
           </div>
 }
 
+          }
+
+          @if (auditUploadedDocs.length) {
+            <details class="uploaded-audit-docs">
+              <summary>Uploaded files ({{ auditUploadedDocs.length }})</summary>
+              <ul>
+                @for (doc of auditUploadedDocs; track doc.id) {
+                  <li>
+                    <button type="button" class="standard-action" [disabled]="!doc.filePath" (click)="downloadAuditDoc(doc)">{{ doc.fileName || doc.title || doc.docType }}</button>
+                    <span>{{ doc.title || doc.docType }} · {{ statusLabel(doc.status) }}@if (doc.docMonth) { · {{ doc.docMonth + '-01' | date: 'MMM yyyy' }} }@if (doc.carriedForward) { · <strong>Carried forward</strong> }</span>
+                  </li>
+                }
+              </ul>
+            </details>
+          }
+
+          @if (!finished) {
           <!-- Quick-pick panel -->
           <div class="wizard-picker">
             <!-- Section tab bar -->
@@ -855,7 +931,7 @@
                 <button
                   type="button"
                   class="btn btn--primary wizard-upload-btn"
-                  [disabled]="auditDocUploading || !auditDocFile || !auditDocType.trim() || !auditDocTitle.trim() || (availableBranches.length > 1 && !auditDocBranchId)"
+                  [disabled]="isAuditUploadLocked || auditDocUploading || !!aiChecking || !!aiCheck?.pending || !auditDocFile || !auditDocType.trim() || !auditDocTitle.trim() || (availableBranches.length > 1 && !auditDocBranchId)"
                   (click)="uploadAuditDocument()">
                   @if (!auditDocUploading) {
 <span>↑ Upload</span>
@@ -866,41 +942,59 @@
                 </button>
               </div>
               <div class="wizard-file-help">PDF, PNG, JPG, JPEG, XLSX</div>
+              @if (aiChecking === 'AUDIT') {
+                <p class="ai-checking" role="status"><span class="spinner-xs"></span> AI is reading the document…</p>
+              }
+              @if (aiCheck?.context === 'AUDIT') {
+                <app-ai-doc-check-result [view]="aiCheck!.view" />
+                @if (aiCheck!.pending) {
+                  <div class="wizard-file-row">
+                    <button type="button" class="btn btn--primary" (click)="uploadAnyway()" [disabled]="auditDocUploading">Upload anyway</button>
+                    <button type="button" class="standard-action btn-secondary" (click)="chooseAnotherFile()">Choose another file</button>
+                  </div>
+                }
+              }
             </div>
           </div>
+          }
         </div>
+        }
 
         <!-- NC correction uploads -->
-        }
         @if (auditNonCompliances.length) {
 <div class="action-card">
-          <h5>Documents requiring correction ({{ auditNonCompliances.length }})</h5>
+          <h5>Documents requiring correction ({{ correctionsToSend.length }})</h5>
           <div class="linked-reupload-list">
             @for (nc of auditNonCompliances; track nc) {
 <div class="linked-reupload-item">
               <div class="entity-head">
-                <h5>{{ nc.documentName }}</h5>
+                <h5>{{ nc.point?.requirement || nc.documentName }}</h5>
                 <ui-status-badge [status]="nc.status"></ui-status-badge>
               </div>
-              <div class="linked-reupload-item__meta">Raised: {{ nc.raisedAt ? (nc.raisedAt | date: 'medium') : '—' }}</div>
+              @if (nc.point) { <div class="linked-reupload-item__meta">{{ nc.point.category }} · Point {{ nc.point.serial }}</div> }
+              <div class="linked-reupload-item__meta">Raised: {{ nc.raisedAt ? (nc.raisedAt | date: 'medium') : '—' }}@if (nc.deadline) { · Send by {{ nc.deadline | date: 'mediumDate' }} }</div>
               @if (nc.remark) {
 <div class="alert alert--warning">
                 <strong>Auditor remark:</strong> {{ nc.remark }}
               </div>
 }
+              @if (awaitsFile(nc)) {
               <div class="action-row">
-                <input type="file" (change)="onAuditNcFileSelected($event, nc.id)" />
+                <input type="file" accept=".pdf,.png,.jpg,.jpeg,.doc,.docx,.xls,.xlsx,.csv" [attr.aria-label]="'Corrected file for ' + nc.documentName" (change)="onAuditNcFileSelected($event, nc.id)" />
                 <button
                   type="button"
                   class="compact-action btn btn--primary"
                   [disabled]="actionBusy || !auditNcFiles[nc.id]"
                   (click)="uploadAuditNcFile(nc.id)" title="Upload corrected file" aria-label="Upload corrected file" data-action-label="Upload corrected file" data-action-icon="upload"><ui-icon name="upload" [size]="20" /></button>
               </div>
+              } @else {
+                <p role="status">Corrected file sent. Waiting for the auditor.</p>
+              }
             </div>
 }
           </div>
         </div>
-} @else {
+} @else if (!isFinishedAudit(selectedRow)) {
 
           <div class="alert alert--neutral">
             <strong>No corrections pending.</strong>

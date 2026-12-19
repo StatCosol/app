@@ -12,6 +12,12 @@ describe('Manual quotation entry', () => {
     expect(rows[1].basis).toBe('BASIC_DA'); expect(rows[1].prorate).toBe('no');
     c.quoteComponents[1].basis = 'UNKNOWN'; expect(() => c.manualQuoteFile()).toThrow(/earlier rows/);
   });
+  it('sends the entered quotation as an Excel file, the only type the server accepts', () => {
+    const c = new CrmContractorsComponent({} as any, {} as any, {} as any, {} as any, {} as any);
+    c.quoteDesignation = 'Security Guard'; c.quoteSkill = 'SKILLED';
+    c.quoteComponents = [{ ...c.newQuoteComponent(), code: 'BASIC_DA', value: 16000 }];
+    expect(c.manualQuoteFile().type).toBe('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  });
 });
 
 describe('Quotation editor defaults', () => {
@@ -36,6 +42,25 @@ describe('Quotation editor defaults', () => {
     const wb = XLSX.read(await c.manualQuoteFile().arrayBuffer());
     const rows = XLSX.utils.sheet_to_json<any>(wb.Sheets[wb.SheetNames[0]]);
     expect(rows.map(row => row.prorate)).toEqual(['yes', 'no', 'no']);
+  });
+  it('writes the overtime option on every row and defaults to single', async () => {
+    const c = make(); c.quoteDesignation = 'Guard'; c.quoteSkill = 'SKILLED';
+    c.quoteComponents = [
+      { ...c.newQuoteComponent(), code: 'BASIC_DA', value: 16000 },
+      { ...c.newQuoteComponent(), code: 'OT', method: 'HOURLY', value: 75 },
+    ];
+    const read = async () => { const wb = XLSX.read(await c.manualQuoteFile().arrayBuffer()); return XLSX.utils.sheet_to_json<any>(wb.Sheets[wb.SheetNames[0]]).map(r => r.overtime_rate); };
+    expect(await read()).toEqual(['SINGLE', 'SINGLE']);
+    c.quoteOvertimeRate = 'DOUBLE';
+    expect(await read()).toEqual(['DOUBLE', 'DOUBLE']);
+  });
+  it('refuses double overtime without an hourly-rate line and resets the option per contractor', () => {
+    const c = make(); c.quoteDesignation = 'Guard'; c.quoteSkill = 'SKILLED';
+    c.quoteComponents = [{ ...c.newQuoteComponent(), code: 'BASIC_DA', value: 16000 }];
+    c.quoteOvertimeRate = 'DOUBLE';
+    expect(() => c.manualQuoteFile()).toThrow(/Hourly rate/);
+    c.openQuoteUpload({ id: 'next' });
+    expect(c.quoteOvertimeRate).toBe('SINGLE');
   });
   it('resets rounding when opening a different contractor', () => {
     const c = make();
@@ -84,6 +109,7 @@ describe('Vendor breakup import', () => {
   it('writes the confirmed roles in the component template', async () => {
     const c = make();
     c.vendorDrafts = [draft(), draft({ key: 'C', include: false })];
+    expect(c.vendorQuoteFile().type).toBe('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     const wb = XLSX.read(await c.vendorQuoteFile().arrayBuffer());
     const rows = XLSX.utils.sheet_to_json<any>(wb.Sheets[wb.SheetNames[0]], { defval: '' });
     expect(rows.length).toBe(3);

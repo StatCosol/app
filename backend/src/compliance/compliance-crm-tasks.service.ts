@@ -12,6 +12,7 @@ import { ReqUser } from '../access/access-scope.service';
 import { AssignmentsService } from '../assignments/assignments.service';
 import { EmailService } from '../email/email.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { findClientNoticeRecipient } from '../notifications/client-notice-recipient';
 import { AiRiskCacheInvalidatorService } from '../ai/ai-risk-cache-invalidator.service';
 import { UsersService } from '../users/users.service';
 import { BranchEntity } from '../branches/entities/branch.entity';
@@ -385,6 +386,9 @@ export class ComplianceCrmTasksService {
         .leftJoinAndSelect('t.branch', 'branch')
         .leftJoinAndSelect('t.assignedTo', 'assignedTo')
         .leftJoinAndSelect('t.approvedBy', 'approvedBy')
+        // Only the name: the list shows which client a task belongs to.
+        .leftJoin('t.client', 'client')
+        .addSelect(['client.id', 'client.clientName'])
         .where('t.clientId IN (:...assignedClientIds)', { assignedClientIds });
 
       if (q.branchId)
@@ -417,10 +421,14 @@ export class ComplianceCrmTasksService {
       .take(limit)
       .getMany();
 
-    const mapped = data.map((t) => ({
-      ...t,
-      status: this.computeOverdueStatus(t),
-    }));
+    const mapped = data.map((t) => {
+      const { client, ...task } = t;
+      return {
+        ...task,
+        clientName: client?.clientName ?? null,
+        status: this.computeOverdueStatus(t),
+      };
+    });
     return { items: mapped, total };
   }
 
@@ -574,19 +582,27 @@ export class ComplianceCrmTasksService {
           this.logger.warn('riskCache invalidation failed', e?.message),
         );
 
-    const clientUser = await this.users.findOne({
-      where: { clientId: t.clientId },
-    });
+    // The approval is delivered to this account, so it must be a client
+    // user: client_id is also set on contractor and time-office accounts.
+    const clientUser = await findClientNoticeRecipient(
+      this.users,
+      t.clientId ? String(t.clientId) : null,
+      t.branchId ? String(t.branchId) : null,
+    );
 
     if (clientUser) {
       try {
-        await this.notifications.createTicket(user.userId, 'CRM', {
-          queryType: 'COMPLIANCE',
-          subject: `Task Approved #${taskIdNum}`,
-          message: `Compliance task #${taskIdNum} has been approved by CRM.`,
-          clientId: t.clientId ? String(t.clientId) : undefined,
-          branchId: t.branchId ? String(t.branchId) : undefined,
-        });
+        await this.notifications.notifyUser(
+          clientUser.id,
+          {
+            queryType: 'COMPLIANCE',
+            subject: `Task Approved #${taskIdNum}`,
+            message: `Compliance task #${taskIdNum} has been approved by CRM.`,
+            clientId: t.clientId ? String(t.clientId) : undefined,
+            branchId: t.branchId ? String(t.branchId) : undefined,
+          },
+          { fromUserId: user.userId, fromRole: 'CRM' },
+        );
       } catch (e) {
         this.logger.warn(
           `Notification (approval) failed for task #${taskIdNum}`,
@@ -632,13 +648,17 @@ export class ComplianceCrmTasksService {
 
     if (t.assignedToUserId) {
       try {
-        await this.notifications.createTicket(user.userId, 'CRM', {
-          queryType: 'COMPLIANCE',
-          subject: `Task Rejected #${taskIdNum}`,
-          message: `Compliance task #${taskIdNum} has been rejected. Reason: ${remarks}`,
-          clientId: t.clientId ? String(t.clientId) : undefined,
-          branchId: t.branchId ? String(t.branchId) : undefined,
-        });
+        await this.notifications.notifyUser(
+          t.assignedToUserId,
+          {
+            queryType: 'COMPLIANCE',
+            subject: `Task Rejected #${taskIdNum}`,
+            message: `Compliance task #${taskIdNum} has been rejected. Reason: ${remarks}`,
+            clientId: t.clientId ? String(t.clientId) : undefined,
+            branchId: t.branchId ? String(t.branchId) : undefined,
+          },
+          { fromUserId: user.userId, fromRole: 'CRM' },
+        );
       } catch (e) {
         this.logger.warn(
           `Notification (rejection) failed for task #${taskIdNum}`,

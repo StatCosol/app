@@ -1,5 +1,5 @@
 import { ActionIconPipe } from '../../shared/ui/action-icon.pipe';
-import { ChangeDetectorRef, Component, OnDestroy, OnInit } from '@angular/core';
+import { ChangeDetectorRef, Component, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/core';
 
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -47,6 +47,7 @@ type AuditorScheduleAudit = {
     EmptyStateComponent
 ],
   templateUrl: './auditor-audits.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [`.client-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr)); gap:1rem; } .client-card { min-width:0; overflow-wrap:anywhere; }`],
 })
 export class AuditorAuditsComponent implements OnInit, OnDestroy {
@@ -124,9 +125,13 @@ export class AuditorAuditsComponent implements OnInit, OnDestroy {
     })).sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  get branchOptions(): SelectOption[] {
-    return [{value: '', label: 'Choose an assigned branch'}, ...this.uniqueOptions(this.getClientScopedAudits().map(a => ({value: a.branchId || '__UNSPECIFIED__', label: a.branchName})))];
-  }
+  private readonly branchPlaceholder = { value: '', label: 'Choose an assigned branch' };
+  branchOptions: SelectOption[] = [];
+  private readonly contractorPlaceholder = { value: '', label: 'All assigned contractors' };
+  contractorOptions: SelectOption[] = [];
+  private readonly periodPlaceholder = { value: '', label: 'All assigned periods' };
+  periodOptions: SelectOption[] = [];
+  private optionScope?: { audits: AuditorScheduleAudit[]; clientId: string; branchId: string };
 
   get branchGroups() {
     const groups = new Map<string, AuditorScheduleAudit[]>();
@@ -144,15 +149,36 @@ export class AuditorAuditsComponent implements OnInit, OnDestroy {
     this.onBranchChange();
   }
 
-  get contractorOptions(): SelectOption[] {
-    const rows = this.getClientScopedAudits().filter(a => !this.filters.branchId || (a.branchId || '__UNSPECIFIED__') === this.filters.branchId);
-    return [{value: '', label: 'All assigned contractors'}, ...this.uniqueOptions(rows.filter(a => !!a.contractorUserId).map(a => ({value: a.contractorUserId!, label: a.contractorName})))];
-  }
+  // Searching and change detection should not replace the options under a
+  // focused selector. Assignments are replaced as one array on every load.
+  private refreshScopeOptions(rows: AuditorScheduleAudit[]): void {
+    const { clientId, branchId } = this.filters;
+    const previous = this.optionScope;
+    const sameClient = previous?.audits === this.audits && previous.clientId === clientId;
+    if (sameClient && previous.branchId === branchId) return;
 
-  get periodOptions(): SelectOption[] {
-    return [{value: '', label: 'All assigned periods'}, ...this.uniqueOptions(this.getClientScopedAudits().map(a => ({value: a.periodCode || '__UNSPECIFIED__', label: a.periodCode || 'Period not specified'}))).sort((a,b) => b.value.localeCompare(a.value))];
+    if (!sameClient) {
+      this.branchOptions = [
+        this.branchPlaceholder,
+        ...this.uniqueOptions(rows.map(a => ({
+          value: a.branchId || '__UNSPECIFIED__', label: a.branchName,
+        }))),
+      ];
+      this.periodOptions = [
+        this.periodPlaceholder,
+        ...this.uniqueOptions(rows.map(a => ({
+          value: a.periodCode || '__UNSPECIFIED__', label: a.periodCode || 'Period not specified',
+        }))).sort((a, b) => b.value.localeCompare(a.value)),
+      ];
+    }
+    const contractors = rows.filter(a => a.contractorUserId &&
+      (!branchId || (a.branchId || '__UNSPECIFIED__') === branchId));
+    this.contractorOptions = [
+      this.contractorPlaceholder,
+      ...this.uniqueOptions(contractors.map(a => ({ value: a.contractorUserId!, label: a.contractorName }))),
+    ];
+    this.optionScope = { audits: this.audits, clientId, branchId };
   }
-
 
   constructor(
     private readonly auditsService: AuditsService,
@@ -424,6 +450,7 @@ export class AuditorAuditsComponent implements OnInit, OnDestroy {
 
   private recomputeViewModel(): void {
     const clientScopedAudits = this.getClientScopedAudits();
+    this.refreshScopeOptions(clientScopedAudits);
     const clientAndTypeScopedAudits = this.getClientAndTypeScopedAudits(clientScopedAudits);
 
     this.clientOptions = [

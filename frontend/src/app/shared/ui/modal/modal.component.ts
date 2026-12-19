@@ -4,6 +4,8 @@ import { CommonModule } from '@angular/common';
 
 export type ModalSize = 'sm' | 'md' | 'lg' | 'xl' | 'full';
 
+let nextModalId = 0;
+
 @Component({
   selector: 'ui-modal',
   standalone: true,
@@ -72,7 +74,7 @@ export class ModalComponent {
   @Input() closeOnBackdrop = true;
   @Input() closeOnEscape = true;
 
-  readonly modalUid = Math.random().toString(36).substring(2, 9);
+  readonly modalUid = String(++nextModalId);
 
   @Output() closed = new EventEmitter<void>();
   onEscapeKey(): void {

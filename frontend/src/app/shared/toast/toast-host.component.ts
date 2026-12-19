@@ -1,6 +1,6 @@
 import { IconComponent } from '../ui/icon/icon.component';
 import { CommonModule } from '@angular/common';
-import { Component } from '@angular/core';
+import { Component, ChangeDetectionStrategy } from '@angular/core';
 import { ToastService } from './toast.service';
 
 @Component({
@@ -27,11 +27,13 @@ import { ToastService } from './toast.service';
 }
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [
     `
       .toast-host {
         position: fixed;
-        top: 16px;
+        /* Below the portal header (up to 61px), so Logout and search stay usable while a message shows. */
+        top: 72px;
         right: 16px;
         z-index: 9999;
         display: flex;

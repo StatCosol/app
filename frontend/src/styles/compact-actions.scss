@@ -1,8 +1,30 @@
 /* Shared action presentation for native controls across portal modules. */
+// The shared overlay escapes ancestor overflow and stacking contexts.
+.action-tooltips-ready :is(button, a).compact-action::after,
+.action-tooltips-ready ui-button .action-tooltip { display: none !important; }
+.statco-action-tooltip {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  border: 0;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: #172033;
+  color: #fff;
+  font: 500 12px/1.4 system-ui, sans-serif;
+  width: max-content;
+  max-width: min(240px, calc(100vw - 16px));
+  max-height: calc(100vh - 16px);
+  overflow-wrap: anywhere;
+  box-sizing: border-box;
+  pointer-events: none;
+  z-index: 2147483647;
+}
+.statco-action-tooltip[hidden] { display: none !important; }
 .compact-action-label { display: none; }
 /* Plain action controls in older pages inherit the same height. Rich cards,
    prompts and sidebar navigation retain their content-driven layout. */
-.workspace-ui main button:not(.standard-action):not(.btn):not(.audit-workflow-tab):not(.compact-action):not(.ui-icon-action):not(:has(div, p, strong, h1, h2, h3, img)):not([class*='card']):not([class*='tile']):not([class*='summary']):not([class*='metric']):not([class*='kpi']):not([class*='prompt']):not([class*='suggest']):not([class*='question']):not([class*='fab']):not(.sidebar-toggle) {
+.workspace-ui main button:not(.standard-action):not(.btn):not(.audit-workflow-tab):not(.document-scope):not(.fw-button):not(.text-button):not(.evidence-link):not(.chip):not(.compact-action):not(.ui-icon-action):not(:has(div, p, strong, h1, h2, h3, img)):not([class*='card']):not([class*='tile']):not([class*='summary']):not([class*='metric']):not([class*='kpi']):not([class*='prompt']):not([class*='suggest']):not([class*='question']):not([class*='fab']):not(.sidebar-toggle) {
   height: var(--filter-control-height, 40px) !important;
   min-height: var(--filter-control-height, 40px) !important;
   max-height: var(--filter-control-height, 40px) !important;
@@ -95,7 +117,7 @@
 :is(button, a).compact-action:hover::after,
 :is(button, a).compact-action:focus-visible::after { display: block; visibility: visible; opacity: 1; }
 @media (pointer: coarse) {
-  .workspace-ui main button:not(.standard-action):not(.btn):not(.audit-workflow-tab):not(.compact-action):not(.ui-icon-action):not(:has(div, p, strong, h1, h2, h3, img)):not([class*='card']):not([class*='tile']):not([class*='summary']):not([class*='metric']):not([class*='kpi']):not([class*='prompt']):not([class*='suggest']):not([class*='question']):not([class*='fab']):not(.sidebar-toggle) { height: 44px !important; min-height: 44px !important; max-height: 44px !important; min-width: 44px; }
+  .workspace-ui main button:not(.standard-action):not(.btn):not(.audit-workflow-tab):not(.document-scope):not(.fw-button):not(.text-button):not(.evidence-link):not(.chip):not(.compact-action):not(.ui-icon-action):not(:has(div, p, strong, h1, h2, h3, img)):not([class*='card']):not([class*='tile']):not([class*='summary']):not([class*='metric']):not([class*='kpi']):not([class*='prompt']):not([class*='suggest']):not([class*='question']):not([class*='fab']):not(.sidebar-toggle) { height: 44px !important; min-height: 44px !important; max-height: 44px !important; min-width: 44px; }
   .standard-action,
   .workspace-ui :is(button.btn, button.btn-primary, button.btn-secondary, button.btn-danger, button.btn-success, button.btn-warning, button.btn-outline, button.btn-ghost):not(.compact-action):not(.ui-icon-action) { height: auto !important; min-height: 44px !important; max-height: none !important; }
   :is(button, a).compact-action { width: 44px !important; min-width: 44px !important; max-width: 44px !important; height: 44px !important; min-height: 44px !important; max-height: 44px !important; flex-basis: 44px; }

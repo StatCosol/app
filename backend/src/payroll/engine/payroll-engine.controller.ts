@@ -15,7 +15,9 @@ import {
   Body,
   UseGuards,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
+import { PayrollPrecheckService } from '../precheck/payroll-precheck.service';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 import { JwtAuthGuard } from '../../auth/jwt-auth.guard';
@@ -70,6 +72,7 @@ export class PayrollEngineController {
     private readonly runRepo: Repository<PayrollRunEntity>,
     private readonly access: AccessScopeService,
     private readonly dataSource: DataSource,
+    @Optional() private readonly precheck?: PayrollPrecheckService,
   ) {}
 
   // ── Helpers ────────────────────────────────────
@@ -123,7 +126,9 @@ export class PayrollEngineController {
     const run = await this.runRepo.findOne({ where: { id: runId } });
     if (!run) throw new NotFoundException('Payroll run not found');
     await this.access.assertClientAllowed(user, run.clientId);
-    return this.engineSvc.processWithEngine(runId);
+    const result = await this.engineSvc.processWithEngine(runId);
+    await this.precheck?.checkQuietly('EMPLOYEE_RUN', runId, user);
+    return result;
   }
 
   @ApiOperation({ summary: 'Preview Employee' })

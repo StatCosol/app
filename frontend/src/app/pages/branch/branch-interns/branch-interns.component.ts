@@ -1,6 +1,7 @@
 import { ClientPayrollSettingsService } from '../../../core/client-payroll-settings.service';
+import { InternBulkRegistrationComponent } from './intern-bulk-registration.component';
 import { FaceDeskComponent } from '../../client/facedesk/facedesk.component';
-import { Input, Component, OnDestroy, OnInit } from '@angular/core';
+import { Input, Component, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
@@ -18,12 +19,14 @@ import { environment } from '../../../../environments/environment';
   selector: 'app-branch-interns',
   standalone: true,
   imports: [
+    InternBulkRegistrationComponent,
     CommonModule,
     FormsModule,
     RouterLink,
     BranchMarkAttendanceComponent,
     FaceDeskComponent,
   ],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <div class="p-6 space-y-5">
       <header class="flex flex-wrap items-center justify-between gap-3">
@@ -43,6 +46,10 @@ import { environment } from '../../../../environments/environment';
           >
         }
       </header>
+      <button type="button" class="px-4 py-2 border rounded" (click)="bulkOpen = true" [attr.aria-expanded]="bulkOpen">Bulk Registration</button>
+      @if (bulkOpen) {
+        <app-intern-bulk-registration [initialBranchId]="branchId" (registered)="load()" />
+      }
       @if (clientMode) {
         <label class="block"
           >Branch
@@ -362,6 +369,7 @@ import { environment } from '../../../../environments/environment';
   `,
 })
 export class BranchInternsComponent implements OnInit, OnDestroy {
+  bulkOpen = false;
   @Input() clientMode = false;
   @Input() branches: { id: string; name: string }[] = [];
   branchId = '';

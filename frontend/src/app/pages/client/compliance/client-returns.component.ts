@@ -1,5 +1,5 @@
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
-import { Component, ChangeDetectorRef, OnDestroy } from '@angular/core';
+import { Component, ChangeDetectorRef, OnDestroy, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -9,6 +9,7 @@ import { PageHeaderComponent, EmptyStateComponent, LoadingSpinnerComponent, Stat
 import { ReturnsService } from '../../../core/returns.service';
 import { ClientComplianceService } from '../../../core/client-compliance.service';
 import { AuthService } from '../../../core/auth.service';
+import { ProtectedFileService } from '../../../shared/files/services/protected-file.service';
 import { ToastService } from '../../../shared/toast/toast.service';
 import { ComplianceContextService } from '../../../core/services/compliance-context.service';
 
@@ -27,6 +28,8 @@ type Filing = {
   ackNumber?: string | null;
   ackFilePath?: string | null;
   challanFilePath?: string | null;
+  crmLastNote?: string | null;
+  uploadedByRole?: string | null;
 };
 
 @Component({
@@ -34,6 +37,7 @@ type Filing = {
   selector: 'app-client-returns',
   imports: [IconComponent, CommonModule, FormsModule, PageHeaderComponent, EmptyStateComponent, LoadingSpinnerComponent, StatusBadgeComponent],
   templateUrl: './client-returns.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['../shared/client-theme.scss', './client-returns.component.scss'],
 })
 export class ClientReturnsComponent implements OnDestroy {
@@ -74,6 +78,7 @@ export class ClientReturnsComponent implements OnDestroy {
     private readonly complianceSvc: ClientComplianceService,
     private readonly auth: AuthService,
     private readonly toast: ToastService,
+    private readonly files: ProtectedFileService,
     private readonly route: ActivatedRoute,
     private readonly router: Router,
     private readonly cdr: ChangeDetectorRef,
@@ -83,7 +88,7 @@ export class ClientReturnsComponent implements OnDestroy {
     const user = this.auth.getUser();
     if (user) {
       this.complianceContext.setContext({
-        role: 'CLIENT',
+        role: this.route.snapshot.data?.['portal'] === 'branch' ? 'BRANCH' : 'CLIENT',
         clientId: user.clientId || null,
         clientCode: user.clientName || null,
         branchId: null,
@@ -165,9 +170,6 @@ export class ClientReturnsComponent implements OnDestroy {
           this.filters.branchId = userBranchIds[0];
           this.newFiling.branchId = userBranchIds[0];
           this.singleBranch = true;
-        } else if (!this.isMasterUser && !this.filters.branchId && this.branches.length) {
-          this.filters.branchId = this.branches[0].id;
-          this.newFiling.branchId = this.branches[0].id;
         }
         if (!this.newFiling.branchId && this.filters.branchId) {
           this.newFiling.branchId = this.filters.branchId;
@@ -198,7 +200,10 @@ export class ClientReturnsComponent implements OnDestroy {
 
     this.loading = true;
     this.returnsSvc
-      .listFilings(this.filters)
+      // A task names one filing, which can belong to any year.
+      .listFilings(this.focusedFilingId
+        ? { filingId: this.focusedFilingId, branchId: this.filters.branchId }
+        : this.filters)
       .pipe(
         takeUntil(this.destroy$),
         finalize(() => {
@@ -272,10 +277,15 @@ export class ClientReturnsComponent implements OnDestroy {
     const input = event.target as HTMLInputElement;
     const file = input?.files?.[0];
     if (!file) return;
+    if (kind === 'ack' && !filing.ackNumber?.trim()) {
+      input.value = '';
+      this.toast.info('Enter the acknowledgement number first. Your CRM needs it to approve the filing.');
+      return;
+    }
     const entry = (this.uploading[filing.id] = this.uploading[filing.id] || {});
     entry[kind] = true;
     const obs = kind === 'ack'
-      ? this.returnsSvc.uploadAck(filing.id, file, filing.ackNumber || undefined)
+      ? this.returnsSvc.uploadAck(filing.id, file, filing.ackNumber?.trim())
       : this.returnsSvc.uploadChallan(filing.id, file);
 
     obs
@@ -325,8 +335,37 @@ export class ClientReturnsComponent implements OnDestroy {
     return `${name} ${f.periodYear}`;
   }
 
+  /** The server accepts proof and submission from branch users only. */
   canUpload(): boolean {
-    return true;
+    return !this.isMasterUser;
+  }
+
+  /** Proof stays as sent while the CRM reviews it, and once the filing is closed. */
+  canAddProof(f: Filing, path: string | null | undefined): boolean {
+    if (!this.canUpload() || ['APPROVED', 'NOT_APPLICABLE'].includes(f.status)) return false;
+    return f.status !== 'SUBMITTED' || !path;
+  }
+
+  /** The server accepts a submission only from In progress, which the first upload sets. */
+  submitHint(f: Filing): string {
+    if (f.status === 'PENDING') return 'No proof yet';
+    if (f.status === 'REJECTED') return 'Replace the proof to resubmit';
+    if (f.status === 'SUBMITTED') return f.ackFilePath ? 'With your CRM for review' : 'With your CRM. Acknowledgement still needed';
+    if (f.status === 'APPROVED') return 'Approved';
+    if (f.status === 'NOT_APPLICABLE') return 'Not applicable';
+    return '';
+  }
+
+  returnName(f: Filing): string {
+    return this.types.find((t) => t.code === f.returnType)?.label || f.returnType;
+  }
+
+  openFile(path: string | null | undefined): void {
+    if (!path) return;
+    this.files
+      .open(path)
+      .pipe(takeUntil(this.destroy$))
+      .subscribe({ error: (err) => this.toast.error(err?.error?.message || 'Unable to open file.') });
   }
 
   branchName(f: Filing): string {

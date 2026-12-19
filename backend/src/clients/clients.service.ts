@@ -1041,7 +1041,7 @@ export class ClientsService {
         `UPDATE users
             SET is_active = false, deleted_at = $1, updated_at = NOW()
           WHERE client_id = $2
-            AND role_id IN (SELECT id FROM roles WHERE code IN ('CLIENT','CONTRACTOR'))`,
+            AND role_id IN (SELECT id FROM roles WHERE code IN ('CLIENT','CONTRACTOR','EMPLOYEE','BRANCH_DESK'))`,
         [now, clientId],
       );
 
@@ -1051,14 +1051,19 @@ export class ClientsService {
       // closed/deactivated so it stops appearing on user task lists,
       // auditor dashboards, CRM queues, and Legitx KPIs.
       //
-      // Each statement is wrapped in a try/catch and logs a warning on
-      // failure (e.g. table absent on a particular environment) so a
-      // single missing migration doesn't roll back the whole soft-delete.
+      // Each statement runs inside a SAVEPOINT so a missing table on a
+      // particular environment rolls back only that statement rather than
+      // putting the outer PostgreSQL transaction into an aborted (25P02)
+      // state.
       // ─────────────────────────────────────────────────────────────────
       const safe = async (label: string, sql: string) => {
+        await m.query('SAVEPOINT sp_soft_delete_cascade');
         try {
           await m.query(sql, [clientId]);
+          await m.query('RELEASE SAVEPOINT sp_soft_delete_cascade');
         } catch (err: any) {
+          await m.query('ROLLBACK TO SAVEPOINT sp_soft_delete_cascade');
+          await m.query('RELEASE SAVEPOINT sp_soft_delete_cascade');
           this.logger.warn(
             `softDelete cascade [${label}] failed for client ${clientId}: ${err?.message || err}`,
           );

@@ -1,4 +1,4 @@
-import { ChangeDetectorRef, Component, Input, OnChanges, OnDestroy } from '@angular/core';
+import { ChangeDetectorRef, Component, Input, OnChanges, OnDestroy, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
@@ -69,6 +69,7 @@ import { AuditFilePreviewComponent, AuditFilePreview } from '../files/components
     </section>
     @if (documentPreview) { <app-audit-file-preview [request]="documentPreview" (closed)="documentPreview = null" /> }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [`.review-feedback { white-space: pre-wrap; overflow-wrap: anywhere; }`],
 })
 export class ComplianceDocumentRecordsComponent implements OnChanges, OnDestroy {

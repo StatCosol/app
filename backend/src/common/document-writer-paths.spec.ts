@@ -66,6 +66,17 @@ describe('Document writers keep untrusted values inside their folders', () => {
     },
   );
 
+  it('rejects malformed branch IDs before consulting storage or access', async () => {
+    const access = { assertBranchAccess: jest.fn() };
+    const service = new MonthlyDocumentsService({} as any, access as any);
+    await expect(
+      service.upload(user, 'invalid', '2026-11', 'PF', file),
+    ).rejects.toThrow('Invalid branch ID');
+    expect(access.assertBranchAccess).not.toHaveBeenCalled();
+    expect(fs.mkdirSync).not.toHaveBeenCalled();
+    expect(fs.writeFileSync).not.toHaveBeenCalled();
+  });
+
   it('preserves a valid monthly scope and sanitizes the document code and filename', async () => {
     const repo = { create: jest.fn((v) => v), save: jest.fn(async (v) => v) };
     const access = { assertBranchAccess: jest.fn(async () => undefined) };
@@ -86,6 +97,9 @@ describe('Document writers keep untrusted values inside their folders', () => {
         '2026-11',
       ),
     );
+    expect(fs.writeFileSync).toHaveBeenCalledWith(destination, file.buffer, {
+      flag: 'wx',
+    });
     expect(saved.month).toBe('2026-11');
     expect(access.assertBranchAccess).toHaveBeenCalledWith(user.id, branchId);
   });

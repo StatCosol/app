@@ -72,21 +72,21 @@
         <!-- Row 1: Doc info + status -->
         <div class="flex items-start justify-between gap-4">
           <div class="min-w-0 flex-1">
-            <h3 class="text-base font-semibold text-gray-900 truncate">{{ title(r) }}</h3>
+            <h3 class="text-base font-semibold text-gray-900 break-words">{{ title(r) }}</h3>
           </div>
           <div class="flex items-center gap-2">
             <span
               class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium whitespace-nowrap"
               [ngClass]="statusBadgeClass(r)"
             >
-              {{ statusText(r) }}
+              {{ statusLabel(r) }}
             </span>
             @if (isOverdue(r) && (statusText(r) === 'OPEN' || statusText(r) === 'SUBMITTED')) {
 <span
 
               class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-red-100 text-red-700"
             >
-              OVERDUE
+              Overdue
             </span>
 }
           </div>
@@ -119,11 +119,10 @@
         <!-- Download latest -->
         @if (latestFileUrl(r)) {
 <div class="mt-2">
-          <a
-            [href]="latestFileUrl(r)"
-            target="_blank"
+          <button type="button"
+            (click)="openLatest(r)"
             class="compact-action inline-flex items-center text-xs text-brand-600 hover:text-brand-800 font-medium"
-           title="Download latest" aria-label="Download latest" data-action-label="Download latest" data-action-icon="download"><ui-icon name="download" [size]="20" /></a>
+           title="Download latest" aria-label="Download latest" data-action-label="Download latest" data-action-icon="download"><ui-icon name="download" [size]="20" /></button>
         </div>
 }
 

@@ -1,4 +1,4 @@
-import { Component, EventEmitter, Input, Output } from '@angular/core';
+import { Component, EventEmitter, Input, Output, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ThreadInboxItem } from './thread.model';
 import { PriorityChipComponent } from '../status/priority-chip.component';
@@ -13,6 +13,7 @@ import { StatusChipComponent } from '../status/status-chip.component';
     .request-content { min-width: 0; overflow-wrap: anywhere; }
     .request-badges { flex: 0 0 auto; }
   `],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <div class="border border-gray-200 rounded-lg divide-y divide-gray-100 bg-white">
       @for (t of items; track t) {

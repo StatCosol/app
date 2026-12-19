@@ -1,4 +1,5 @@
 import { actualContractorDocumentSql } from '../common/actual-records';
+import { publishedObservationSql } from '../audits/client-audit-progress';
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, DataSource } from 'typeorm';
@@ -743,7 +744,8 @@ export class AiRiskEngineService {
         ra.created_at, c.client_name, c.client_code
       FROM ai_risk_assessments ra
       JOIN clients c ON c.id = ra.client_id
-      ${clientIds !== null ? 'WHERE ra.client_id = ANY($2::uuid[])' : ''}
+      WHERE c.is_active = TRUE AND (c.is_deleted = FALSE OR c.is_deleted IS NULL)
+      ${clientIds !== null ? 'AND ra.client_id = ANY($2::uuid[])' : ''}
       ORDER BY ra.client_id, ra.created_at DESC
       )
       SELECT * FROM latest
@@ -805,20 +807,22 @@ export class AiRiskEngineService {
     const summary = await this.dataSource.query(
       `
       WITH latest AS (
-        SELECT DISTINCT ON (client_id) *
-        FROM ai_risk_assessments
-        ${clientIds !== null ? 'WHERE client_id = ANY($1::uuid[])' : ''}
-        ORDER BY client_id, created_at DESC
+        SELECT DISTINCT ON (ra.client_id) ra.*
+        FROM ai_risk_assessments ra
+        JOIN clients c ON c.id = ra.client_id
+        WHERE c.is_active = TRUE AND (c.is_deleted = FALSE OR c.is_deleted IS NULL)
+        ${clientIds !== null ? 'AND ra.client_id = ANY($1::uuid[])' : ''}
+        ORDER BY ra.client_id, ra.created_at DESC
       )
       SELECT
-        COUNT(*) as total_assessed,
-        COUNT(*) FILTER (WHERE risk_level = 'CRITICAL') as critical,
-        COUNT(*) FILTER (WHERE risk_level = 'HIGH') as high,
-        COUNT(*) FILTER (WHERE risk_level = 'MEDIUM') as medium,
-        COUNT(*) FILTER (WHERE risk_level = 'LOW') as low,
-        ROUND(AVG(risk_score), 1) as avg_score,
-        ROUND(SUM(penalty_exposure_min), 0) as total_exposure_min,
-        ROUND(SUM(penalty_exposure_max), 0) as total_exposure_max
+        COUNT(*)::int as total_assessed,
+        COUNT(*) FILTER (WHERE risk_level = 'CRITICAL')::int as critical,
+        COUNT(*) FILTER (WHERE risk_level = 'HIGH')::int as high,
+        COUNT(*) FILTER (WHERE risk_level = 'MEDIUM')::int as medium,
+        COUNT(*) FILTER (WHERE risk_level = 'LOW')::int as low,
+        COALESCE(ROUND(AVG(risk_score), 1), 0)::float as avg_score,
+        COALESCE(ROUND(SUM(penalty_exposure_min), 0), 0)::float as total_exposure_min,
+        COALESCE(ROUND(SUM(penalty_exposure_max), 0), 0)::float as total_exposure_max
       FROM latest
     `,
       params,
@@ -853,6 +857,7 @@ export class AiRiskEngineService {
     branchId: string,
     year: number,
     month: number,
+    publishedOnly = false,
   ): Promise<BranchRiskData> {
     // Branch info — try client_branches first (primary table), then branches as fallback
     let branchInfo = await this.dataSource
@@ -969,7 +974,8 @@ export class AiRiskEngineService {
        WHERE a.branch_id = $1
          AND a.period_code = $2
          AND ao.risk IN ('HIGH', 'CRITICAL')
-         AND ao.status NOT IN ('CLOSED', 'RESOLVED')`,
+         AND ao.status NOT IN ('CLOSED', 'RESOLVED')
+         ${publishedOnly ? `AND ${publishedObservationSql('ao', 'a')}` : ''}`,
         [branchId, auditPeriodCode],
       )
       .catch(() => [{ nc_count: 0 }]);
@@ -1129,8 +1135,18 @@ export class AiRiskEngineService {
   }
 
   /** Lightweight GET-friendly branch risk snapshot (no AI, no persist) */
-  async getBranchRiskSnapshot(branchId: string, year: number, month: number) {
-    const data = await this.buildBranchRiskData(branchId, year, month);
+  async getBranchRiskSnapshot(
+    branchId: string,
+    year: number,
+    month: number,
+    publishedOnly = false,
+  ) {
+    const data = await this.buildBranchRiskData(
+      branchId,
+      year,
+      month,
+      publishedOnly,
+    );
     const { score, level, factors } = this.computeBranchRiskScore(data);
 
     // Get severity-specific audit NC counts for this branch + month
@@ -1145,7 +1161,8 @@ export class AiRiskEngineService {
        JOIN audits a ON a.id = ao.audit_id
        WHERE a.branch_id = $1
          AND a.period_code = $2
-         AND ao.status NOT IN ('CLOSED', 'RESOLVED')`,
+         AND ao.status NOT IN ('CLOSED', 'RESOLVED')
+         ${publishedOnly ? `AND ${publishedObservationSql('ao', 'a')}` : ''}`,
         [branchId, snapshotPeriodCode],
       )
       .catch(() => [{ critical_nc: 0, high_nc: 0, medium_nc: 0 }]);

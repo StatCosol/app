@@ -8,7 +8,7 @@ import {
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, DataSource } from 'typeorm';
+import { Repository, DataSource, IsNull } from 'typeorm';
 import * as bcrypt from 'bcryptjs';
 import { randomUUID } from 'crypto';
 import { UsersService } from '../users/users.service';
@@ -571,11 +571,23 @@ export class AuthService implements OnModuleInit {
       throw new UnauthorizedException('Refresh token has been revoked');
     }
 
-    // Revoke the current token (one-time use / rotation)
-    await this.refreshTokenRepo.update(
-      { id: stored.id },
+    // Atomically revoke the current token (one-time use / rotation). If a
+    // concurrent refresh already revoked it, treat it as token reuse and
+    // revoke the entire token family.
+    const rotateResult = await this.refreshTokenRepo.update(
+      { id: stored.id, revokedAt: IsNull() },
       { revokedAt: new Date() },
     );
+    if (rotateResult && rotateResult.affected === 0) {
+      this.logger.warn(
+        `Concurrent refresh token reuse detected for family=${stored.family}, revoking all`,
+      );
+      await this.refreshTokenRepo.update(
+        { family: stored.family },
+        { revokedAt: new Date() },
+      );
+      throw new UnauthorizedException('Refresh token has been revoked');
+    }
 
     const user = await this.usersRepo.findOne({
       where: { id: payload.sub },
@@ -739,16 +751,28 @@ export class AuthService implements OnModuleInit {
       throw new UnauthorizedException('Invalid reset token');
     }
 
-    if ((payload.sessionVersion ?? 0) !== (user.sessionVersion ?? 0)) {
+    const currentVersion = user.sessionVersion ?? 0;
+    if ((payload.sessionVersion ?? 0) !== currentVersion) {
       throw new UnauthorizedException('Reset token has already been used');
     }
     const hashed = await bcrypt.hash(dto.newPassword, 12);
     const updated = await this.usersRepo.update(
-      { id: user.id, sessionVersion: user.sessionVersion ?? 0 },
-      { passwordHash: hashed },
+      { id: user.id, sessionVersion: currentVersion },
+      { passwordHash: hashed, sessionVersion: currentVersion + 1 },
     );
     if (updated.affected === 0)
       throw new UnauthorizedException('Reset token has already been used');
+
+    // Belt-and-suspenders alongside the DB trigger: revoke active refresh
+    // tokens so pre-reset sessions cannot survive even without trigger support.
+    if (this.refreshTokenRepo) {
+      await this.refreshTokenRepo
+        .update(
+          { userId: user.id, revokedAt: IsNull() },
+          { revokedAt: new Date() },
+        )
+        .catch(() => {});
+    }
 
     // The user proved control of the mailbox, so lift any failed-login lockout;
     // otherwise they could be blocked from signing in with the new password.

@@ -1,0 +1,75 @@
+<section class="queries" aria-label="CRM queries">
+  <header>
+    <div>
+      <p class="eyebrow">AUDITXPERT</p>
+      <h1>CRM queries@if (audit?.code) { · {{ audit.code }} }</h1>
+      <p>The CRM has asked about single points of your submitted checklist. Reply to each, and correct the point if it was recorded wrongly. The rest of the checklist stays as submitted.</p>
+    </div>
+    <a routerLink="/auditor/entry" [queryParams]="{ auditId: auditId }">Back to the checklist</a>
+  </header>
+
+  @if (message) { <p role="status" class="ok">{{ message }}</p> }
+  @if (error) { <p role="alert" class="error">{{ error }}</p> }
+  @if (loading && !queries.length) { <p role="status">Loading queries…</p> }
+
+  @if (!loading && !error && !queries.length) {
+    <p data-testid="queries-empty">The CRM has not raised any query on this audit.</p>
+  }
+
+  @if (open.length) { <h2>To answer ({{ open.length }})</h2> }
+  @for (query of open; track query.id) {
+    <article [attr.data-testid]="'query-' + query.id">
+      <h3>{{ query.item?.serial }}. {{ query.item?.description }}</h3>
+      <p class="law">{{ query.item?.category }} · {{ query.item?.statute }}</p>
+      <p><strong>Recorded:</strong> {{ label(query.current?.status) }} · {{ query.current?.answer }}</p>
+      @if (query.current?.remarks) { <p class="text"><strong>Your remarks:</strong> {{ query.current?.remarks }}</p> }
+      <div class="ask">
+        <p><strong>CRM query</strong> · {{ query.raisedByName || 'CRM' }} · {{ query.raisedAt | date: 'medium' }}</p>
+        <p class="text">{{ query.question }}</p>
+      </div>
+      @if (drafts[query.id]; as draft) {
+        <form (ngSubmit)="send(query)">
+          <label>Your reply
+            <textarea [name]="'reply-' + query.id" rows="3" maxlength="2000" [(ngModel)]="draft.reply" placeholder="Explain what you checked"></textarea>
+          </label>
+          <label class="check"><input type="checkbox" [name]="'correct-' + query.id" [(ngModel)]="draft.correct"> Correct this point</label>
+          @if (draft.correct) {
+            <div class="grid" data-testid="correction">
+              <label>Status
+                <select [name]="'status-' + query.id" [(ngModel)]="draft.status">
+                  @for (s of statuses; track s[0]) { <option [value]="s[0]">{{ s[1] }}</option> }
+                </select>
+              </label>
+              <label>Answer
+                @if (query.item?.answerOptions?.length) {
+                  <select [name]="'answer-' + query.id" [(ngModel)]="draft.answer">
+                    @for (o of query.item?.answerOptions; track o) { <option [value]="o">{{ o }}</option> }
+                  </select>
+                } @else {
+                  <input [name]="'answer-' + query.id" [(ngModel)]="draft.answer" maxlength="2000">
+                }
+              </label>
+            </div>
+            <label>Remarks
+              <textarea [name]="'remarks-' + query.id" rows="2" maxlength="4000" [(ngModel)]="draft.remarks"></textarea>
+            </label>
+            <p class="hint">The client is told about a new or withdrawn non-compliance only after the CRM accepts this correction.@if (mode === 'ONLINE') { Complied needs an approved auditee document. }</p>
+          }
+          @if (missing(query)) { <p class="hint" data-testid="reply-missing">{{ missing(query) }}</p> }
+          <button type="submit" class="primary" [disabled]="busy || !!missing(query)">{{ draft.correct ? 'Send reply and correct the point' : 'Send reply' }}</button>
+        </form>
+      }
+    </article>
+  }
+
+  @if (answered.length) { <h2>Answered ({{ answered.length }})</h2> }
+  @for (query of answered; track query.id) {
+    <article class="done">
+      <h3>{{ query.item?.serial }}. {{ query.item?.description }}</h3>
+      <p class="text"><strong>CRM query:</strong> {{ query.question }}</p>
+      @if (query.reply) { <p class="text"><strong>Your reply:</strong> {{ query.reply }}</p> }
+      @if (query.changed) { <p>Point corrected: was {{ label(query.before.status) }}, now {{ label(query.after?.status || query.current?.status) }}.</p> }
+      <p class="law">{{ query.status === 'RESOLVED' ? 'Closed by the CRM' : 'Waiting for the CRM to review' }}@if (query.resolutionNote) { · {{ query.resolutionNote }} }</p>
+    </article>
+  }
+</section>

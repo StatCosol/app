@@ -7,9 +7,14 @@ export type MinimumWageSkill =
   | 'UNSKILLED'
   | 'SEMI_SKILLED'
   | 'SKILLED'
-  | 'HIGHLY_SKILLED';
+  | 'HIGHLY_SKILLED'
+  | 'NOTIFIED_CATEGORY';
 
-export interface MinimumWageRow {
+export type MinimumWageRateType = 'UNSPECIFIED' | 'BASIC_ONLY' | 'TOTAL';
+export interface WageClassification { zone?: string | null; occupation?: string | null; rateType?: MinimumWageRateType; }
+
+export interface MinimumWageRow extends WageClassification {
+  publicationRequired?: boolean;
   id: string;
   stateCode: string;
   skillCategory: MinimumWageSkill;
@@ -24,7 +29,7 @@ export interface MinimumWageRow {
   updatedAt?: string;
 }
 
-export interface UpsertWagePayload {
+export interface UpsertWagePayload extends WageClassification {
   stateCode: string;
   skillCategory: MinimumWageSkill;
   scheduledEmployment?: string | null;
@@ -66,6 +71,13 @@ export class CrmMinimumWagesService {
     return this.http.get<{ data: MinimumWageRow[]; total: number }>(this.base, {
       params,
     });
+  }
+
+  importNotified(rows: UpsertWagePayload[], dryRun: boolean) {
+    return this.http.post<{
+      inserted: number; skipped: number; errors: number;
+      results: Array<{ index: number; outcome: string; message?: string }>;
+    }>(this.base + '/bulk-import', { rows, dryRun });
   }
 
   create(payload: UpsertWagePayload): Observable<MinimumWageRow> {

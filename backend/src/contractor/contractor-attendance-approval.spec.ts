@@ -374,3 +374,174 @@ describe('branch attendance corrections', () => {
     ).toThrow('reconcile');
   });
 });
+
+describe('branch reviewer pulls device attendance for a vendor', () => {
+  const VENDOR = '11111111-1111-4111-8111-111111111111';
+  const BRANCH = '22222222-2222-4222-8222-222222222222';
+  const reviewer = { ...branch, branchIds: [BRANCH] };
+  const input = {
+    contractorUserId: VENDOR,
+    branchId: BRANCH,
+    periodMonth: '2026-09',
+  };
+  const withPunches = (overrides: Record<string, unknown> = {}) => {
+    const built = setup();
+    built.service.contractorDays = {
+      summarise: jest.fn().mockResolvedValue({
+        unpayable: [],
+        rows: [
+          {
+            employeeCode: 'G001',
+            daysWorked: 2,
+            otHours: 0,
+            attendanceDates: ['2026-09-01', '2026-09-02'],
+          },
+        ],
+        ...overrides,
+      }),
+    };
+    return built;
+  };
+
+  it('queues the vendor’s device days as pending, recording the reviewer as submitter', async () => {
+    const { service, query } = withPunches();
+    const result = await service.submitDeviceAttendanceForContractor(
+      reviewer,
+      input,
+    );
+    expect(result.status).toBe('PENDING');
+    expect(service.computeOne).not.toHaveBeenCalled();
+    expect(service.contractorDays.summarise).toHaveBeenCalledWith(
+      'client',
+      '2026-09-01',
+      '2026-09-30',
+      VENDOR,
+      BRANCH,
+    );
+    expect(service.scope.assertBranchAllowed).toHaveBeenCalledWith(
+      reviewer,
+      BRANCH,
+    );
+    expect(service.assertContractorLinked).toHaveBeenCalledWith(
+      'client',
+      VENDOR,
+      BRANCH,
+    );
+    const call = query.mock.calls.find(([sql]) =>
+      sql.startsWith('INSERT INTO contractor_attendance'),
+    ) as any;
+    // client, vendor, branch, month, rows, submitted_by, source
+    expect(call[1].slice(0, 4)).toEqual(['client', VENDOR, BRANCH, '2026-09']);
+    expect(call[1][5]).toBe('reviewer');
+    expect(call[1][6]).toBe('SYSTEM');
+    expect(JSON.parse(call[1][4])[0]).toMatchObject({
+      employee_code: 'G001',
+      days_worked: 2,
+    });
+  });
+
+  it('refuses anyone who is not a branch reviewer', async () => {
+    const { service, query } = withPunches();
+    for (const user of [
+      vendor,
+      { ...branch, roleCode: 'CLIENT', userType: 'MASTER' },
+      { ...branch, roleCode: 'CRM' },
+    ])
+      await expect(
+        service.submitDeviceAttendanceForContractor(user, input),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(query).not.toHaveBeenCalled();
+  });
+
+  it('refuses a branch the reviewer is not assigned to', async () => {
+    const { service, query } = withPunches();
+    service.scope.assertBranchAllowed.mockRejectedValue(
+      new ForbiddenException('Branch not allowed'),
+    );
+    await expect(
+      service.submitDeviceAttendanceForContractor(reviewer, input),
+    ).rejects.toThrow('Branch not allowed');
+    expect(service.contractorDays.summarise).not.toHaveBeenCalled();
+    expect(query).not.toHaveBeenCalled();
+  });
+
+  it('refuses a vendor not linked to that branch', async () => {
+    const { service, query } = withPunches();
+    service.assertContractorLinked.mockRejectedValue(
+      new Error('Contractor is not linked to this client/branch'),
+    );
+    await expect(
+      service.submitDeviceAttendanceForContractor(reviewer, input),
+    ).rejects.toThrow('not linked');
+    expect(query).not.toHaveBeenCalled();
+  });
+
+  it('rejects malformed ids and months before touching anything', async () => {
+    const { service } = withPunches();
+    for (const bad of [
+      { ...input, contractorUserId: 'vendor' },
+      { ...input, branchId: '' },
+      { ...input, periodMonth: '2026-13' },
+    ])
+      await expect(
+        service.submitDeviceAttendanceForContractor(reviewer, bad),
+      ).rejects.toThrow('Select a vendor');
+    expect(service.scope.assertBranchAllowed).not.toHaveBeenCalled();
+  });
+
+  it('does not replace attendance already waiting for review', async () => {
+    const { service, query } = withPunches();
+    (query as jest.Mock).mockImplementation(async (sql: string) =>
+      sql.includes("status='PENDING'") ? [{ id: 'vendor-sheet' }] : [],
+    );
+    await expect(
+      service.submitDeviceAttendanceForContractor(reviewer, input),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(
+      query.mock.calls.some(
+        ([sql]) => sql.startsWith('UPDATE') || sql.startsWith('INSERT'),
+      ),
+    ).toBe(false);
+  });
+
+  it('says so when the device has no accepted punches or a worker has no employee ID', async () => {
+    const none = withPunches({ rows: [] });
+    await expect(
+      none.service.submitDeviceAttendanceForContractor(reviewer, input),
+    ).rejects.toThrow('No accepted device punches');
+    const unpayable = withPunches({ unpayable: [{ employeeCode: null }] });
+    await expect(
+      unpayable.service.submitDeviceAttendanceForContractor(reviewer, input),
+    ).rejects.toThrow('Assign employee IDs');
+    expect(none.query).not.toHaveBeenCalled();
+    expect(unpayable.query).not.toHaveBeenCalled();
+  });
+
+  it('still refuses a reviewer uploading the vendor’s Excel sheet', async () => {
+    const { service } = withPunches();
+    await expect(
+      service.computeMcdRows(reviewer, {
+        ...input,
+        clientId: 'client',
+        rows: [{ employee_code: 'G001', days_worked: 30 }],
+      }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('lists only vendors at the reviewer’s own branches', async () => {
+    const { service, query } = setup();
+    await service.listDeviceAttendanceSources({
+      ...branch,
+      branchIds: [BRANCH],
+    });
+    expect((query.mock.calls[0] as any)[1]).toEqual(['client', [BRANCH]]);
+    query.mockClear();
+    expect(await service.listDeviceAttendanceSources(vendor)).toEqual({
+      data: [],
+    });
+    expect(
+      await service.listDeviceAttendanceSources({ ...branch, branchIds: [] }),
+    ).toEqual({ data: [] });
+    expect(query).not.toHaveBeenCalled();
+  });
+});

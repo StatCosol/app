@@ -19,6 +19,14 @@ async function main() {
       database: db.name, synchronize: true, entities: [RegistersRecordEntity],
     });
     await ds.initialize();
+    // Tables the CRM check reads and writes; no company here has a CRM, so Admin checks.
+    await ds.query(`CREATE TABLE IF NOT EXISTS users (id uuid PRIMARY KEY, is_active boolean, deleted_at timestamptz);
+      CREATE TABLE IF NOT EXISTS clients (id uuid PRIMARY KEY, client_name text);
+      CREATE TABLE IF NOT EXISTS client_branches (id uuid PRIMARY KEY, branchname text);
+      CREATE TABLE IF NOT EXISTS client_assignments_current (client_id uuid, assignment_type text, assigned_to_user_id uuid);
+      CREATE TABLE IF NOT EXISTS system_tasks (id bigserial PRIMARY KEY, task_type text, module text, title text, description text,
+        reference_id uuid, reference_type text, priority text, assigned_role text, client_id uuid, branch_id uuid, status text,
+        closed_at timestamptz, created_at timestamptz, updated_at timestamptz);`);
     await require('./verify-register-draft-db.cjs')(ds);
     // The new state bindings must be selectable for review, never enabled by the package.
     await ds.query(`CREATE TABLE unit_compliance_master (id uuid PRIMARY KEY DEFAULT gen_random_uuid(),code text UNIQUE,name text,category text,state_code text,frequency text,applies_to text,is_active boolean);
@@ -97,9 +105,9 @@ async function main() {
     }, {});
     const user = { id: randomUUID(), roleCode: 'CLIENT', clientId, userType: 'MASTER', branchIds: [branchId] };
     const query = { sourceType: 'GENERATED', category: 'REGISTER', periodYear: 2026, periodMonth: 3 };
-    const masterRows = await service.clientListRegistersRecords(user, query);
-    assert.ok(masterRows.some(row => row.id === historical.id && row.sourceType === 'GENERATED'));
-    assert.ok(masterRows.every(row => row.clientId === clientId));
+    // The company sees a register only after its check, except one it uploaded itself.
+    assert.deepEqual(await service.clientListRegistersRecords(user, query), []);
+    assert.ok((await service.clientListRegistersRecords({ ...user, id: base.preparedByUserId }, query)).some(row => row.id === historical.id));
     const branchUser = { ...user, userType: 'BRANCH' };
     assert.deepEqual(await service.clientListRegistersRecords(branchUser, query), []);
     assert.deepEqual(await service.clientRegistersAvailability(branchUser, query), { total: 2, approved: 0, pending: 2, rejected: 0 });
@@ -107,6 +115,9 @@ async function main() {
     assert.deepEqual(await service.clientRegistersAvailability({ ...branchUser, branchIds: [randomUUID()] }, query), { total: 0, approved: 0, pending: 0, rejected: 0 });
     // Approval changes only this disposable test database.
     await repo.update(historical.id, { approvalStatus: 'APPROVED' });
+    const masterRows = await service.clientListRegistersRecords(user, query);
+    assert.deepEqual(masterRows.map(row => row.id), [historical.id]);
+    assert.equal(masterRows[0].sourceType, 'GENERATED');
     const branchRows = await service.clientListRegistersRecords(branchUser, query);
     assert.deepEqual(branchRows.map(row => row.id), [historical.id]);
     assert.deepEqual(await service.clientListRegistersRecords(branchUser, { ...query, periodMonth: 4 }), []);

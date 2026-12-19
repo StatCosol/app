@@ -1,3 +1,5 @@
+<button type="button" class="btn btn-secondary" (click)="showProgrammes = !showProgrammes">{{ showProgrammes ? 'Hide programmes' : 'Client schedules and component audits' }}</button>
+@if (showProgrammes) { <app-audit-schedules [crm]="true" /> }
 @if (loadError) { <div role="alert" class="p-4 text-red-700">{{ loadError }} <button (click)="retryLoad()">Retry</button></div> }
 @if (!loadError) {
 <div class="max-w-7xl mx-auto px-4 sm:px-6 py-6">
@@ -16,9 +18,6 @@
       <ui-button variant="secondary" size="sm" (clicked)="refreshWorkspace(selectedAudit?.id || null)" [disabled]="loading || listBusy" icon="refresh" [iconOnly]="true" label="Refresh">
         Refresh
       </ui-button>
-      <ui-button variant="secondary" size="sm" (clicked)="autoGenerateSchedules()" [disabled]="autoGenerating || recordScope === 'TEST'">
-        {{ autoGenerating ? 'Generating…' : '⚡ Auto-Generate' }}
-      </ui-button>
       <ui-button variant="primary" size="sm" (clicked)="openScheduleModal()" [disabled]="loading || listBusy || scheduleSaving">
         + Schedule Audit
       </ui-button>
@@ -28,14 +27,14 @@
   <div class="card mb-5 flex flex-wrap items-end gap-3" aria-label="Audit record scope">
     <div>
       <label class="filter-label" for="camp-record-scope">Records</label>
-      <select id="camp-record-scope" class="filter-input" [(ngModel)]="recordScope" (ngModelChange)="changeRecordScope()" [disabled]="loading || actionBusy || governanceBusy || showScheduleModal || scheduleSaving || autoGenerating">
+      <select id="camp-record-scope" class="filter-input" [(ngModel)]="recordScope" (ngModelChange)="changeRecordScope()" [disabled]="loading || actionBusy || governanceBusy || showScheduleModal || scheduleSaving">
         <option value="ACTUAL">Actual audits</option>
         <option value="TEST">Test audits only</option>
       </select>
     </div>
     <p class="text-sm text-gray-600" role="status">
       @if (recordScope === 'TEST') {
-        Test audits only. New schedules are automatically marked TEST ONLY and kept separate from actual audit queues, totals and calendars. Auto-Generate is available only for actual audits.
+        Test audits only. New schedules are automatically marked TEST ONLY and kept separate from actual audit queues, totals and calendars.
       } @else {
         Actual audits only. Labelled and verified legacy test audits are excluded from the queue, totals and calendar.
       }
@@ -161,46 +160,46 @@
           <div>Audit Queue</div>
           <div class="text-xs text-gray-500">{{ filteredAudits.length }} record{{ filteredAudits.length === 1 ? '' : 's' }}</div>
         </div>
-        <div class="table-wrap max-h-[600px] overflow-y-auto">
-          <table class="min-w-full text-sm">
-            <thead class="bg-gray-50 text-gray-500">
-              <tr>
-                <th class="th">Code</th>
-                <th class="th">Client</th>
-                <th class="th">Period</th>
-                <th class="th">Type</th>
-                <th class="th">Auditor</th>
-                <th class="th">Due</th>
-                <th class="th">Readiness</th>
-                <th class="th">Report</th>
-                <th class="th">Status</th>
-                <th class="th text-right">Actions</th>
+        <div class="table-wrap max-h-[600px] overflow-y-auto phone-cards-fit-1150">
+          <table role="table" class="min-w-full text-sm phone-cards">
+            <thead role="rowgroup" class="bg-gray-50 text-gray-500">
+              <tr role="row">
+                <th role="columnheader" class="th">Code</th>
+                <th role="columnheader" class="th">Client</th>
+                <th role="columnheader" class="th">Period</th>
+                <th role="columnheader" class="th">Type</th>
+                <th role="columnheader" class="th">Auditor</th>
+                <th role="columnheader" class="th">Due</th>
+                <th role="columnheader" class="th">Readiness</th>
+                <th role="columnheader" class="th">Report</th>
+                <th role="columnheader" class="th">Status</th>
+                <th role="columnheader" class="th text-right">Actions</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody role="rowgroup">
               @for (row of filteredAudits; track trackAudit($index, row)) {
-<tr
+<tr role="row"
                
-                (click)="selectAudit(row)"
+                (click)="selectAudit(row); showDetail()"
                 [class.row-selected]="selectedAudit?.id === row.id"
               >
-                <td class="td mono">{{ row.auditCode }}</td>
-                <td class="td"><div>{{ auditClientName(row) }}</div><div class="tiny-muted">{{ row.branch?.branchName || 'Company-wide' }}</div><div class="tiny-muted">{{ row.contractorUser?.name || 'No contractor' }}</div></td>
-                <td class="td">
+                <td role="cell" class="td mono phone-cards__title">{{ row.auditCode }}</td>
+                <td role="cell" class="td" data-label="Client"><div>{{ auditClientName(row) }}</div><div class="tiny-muted">{{ row.branch?.branchName || 'Company-wide' }}</div><div class="tiny-muted">{{ row.contractorUser?.name || 'No contractor' }}</div></td>
+                <td role="cell" class="td" data-label="Period">
                   <div>{{ row.periodCode }}</div>
                   <div class="tiny-muted">{{ row.frequency }}</div>
                 </td>
-                <td class="td">{{ row.auditType }}</td>
-                <td class="td">{{ auditAuditorName(row) }}</td>
-                <td class="td">{{ formatDate(row.dueDate) }}</td>
-                <td class="td">
+                <td role="cell" class="td" data-label="Type">{{ typeLabel(row.auditType) }}</td>
+                <td role="cell" class="td" data-label="Auditor">{{ auditAuditorName(row) }}</td>
+                <td role="cell" class="td" data-label="Due">{{ formatDate(row.dueDate) }}</td>
+                <td role="cell" class="td" data-label="Readiness">
                   <span [class]="auditReadinessClass(row)">{{ auditReadinessLabel(row) }}</span>
                 </td>
-                <td class="td">
+                <td role="cell" class="td" data-label="Report">
                   <span [class]="auditReportClass(row)">{{ auditReportLabel(row) }}</span>
                 </td>
-                <td class="td"><ui-status-badge [status]="row.status"></ui-status-badge></td>
-                <td class="td td-actions text-right">
+                <td role="cell" class="td phone-cards__status" data-label="Status"><ui-status-badge [status]="row.status"></ui-status-badge></td>
+                <td role="cell" class="td td-actions text-right phone-cards__actions" data-label="Actions">
                   <div class="flex flex-wrap justify-end gap-2" (click)="$event.stopPropagation()">
                     @if (canCancel(row)) {
                       <button type="button" class="status-action-btn status-action-btn--danger" [disabled]="actionBusy" (click)="changeStatus(row, 'CANCELLED')"><ui-icon name="x-circle" [size]="18" /> Request cancellation</button>
@@ -262,7 +261,7 @@
 
     <div class="space-y-5">
       @if (currentAudit; as audit) {
-<div class="card">
+<div class="card scroll-mt-28" #auditDetail>
         <div class="flex items-center justify-between gap-2 mb-3">
           <h3 class="text-base font-semibold text-gray-900">Audit Detail</h3>
           <ui-status-badge [status]="audit.status"></ui-status-badge>
@@ -324,7 +323,7 @@
         </div>
         <p class="text-xs text-gray-500 mt-2">CCO approval is required. Requests leave the audit unchanged until approved. Cancellation retains evidence and history; deletion is restricted to unused planned audits.</p>
         @for (request of actionRequests; track request.id) {
-          <p class="note-box mt-2">{{ request.action === 'DELETE' ? 'Deletion' : 'Cancellation' }} request: {{ request.status }} · {{ request.reason }} @if (request.review_note) {<span> · CCO: {{ request.review_note }}</span>}</p>
+          <p class="note-box mt-2">{{ request.action === 'DELETE' ? 'Deletion' : 'Cancellation' }} request: {{ request.status | titlecase }} · {{ request.reason }} @if (request.review_note) {<span> · CCO: {{ request.review_note }}</span>}</p>
         }
       </div>
 }
@@ -377,7 +376,7 @@
 }
         @if (latestReportStatus?.status) {
 <div class="text-xs text-gray-500 mb-1">
-          Status: {{ latestReportStatus?.status }}
+          Status: {{ latestReportStatus?.status | titlecase }}
         </div>
 }
           @for (review of latestReportStatus?.reviewHistory || []; track $index) {
@@ -400,7 +399,7 @@
 }
         @if (latestReportStatus?.updatedAt) {
 <div class="text-xs text-gray-500 mb-2">
-          Updated: {{ latestReportStatus?.updatedAt | date:'dd MMM yyyy, HH:mm' }}
+          Updated: {{ $safeNavigationMigration(latestReportStatus?.updatedAt) | date:'dd MMM yyyy, HH:mm' }}
         </div>
 }
         <div class="text-xs text-gray-500">
@@ -409,7 +408,19 @@
         <div class="text-xs text-gray-500">
           Report tracking is synced from audit report status API.
         </div>
+        @if (hasStatutoryPoints(audit)) {
+          <p class="mt-2"><a class="underline" [routerLink]="['/crm/audits', audit.id, 'points']" data-testid="statutory-points-link">Check statutory points and query the auditor</a></p>
+        }
 
+        @if (internalReport) {
+          <p class="mt-2 text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded px-3 py-2" role="note" data-testid="internal-report-note">
+            @if (latestReportStatus?.status === 'PUBLISHED') {
+              Internal version. The client and branch have not received this report: only a Client version is released to them.
+            } @else {
+              Internal version. The client and branch will not receive this report, even after it is published. To issue their report, send it back and ask the auditor for the Client version.
+            }
+          </p>
+        }
         @if (latestReportStatus?.status) {
 <div class="flex flex-wrap gap-2 mt-3">
           @if (latestReportStatus?.status === 'SUBMITTED') {
@@ -420,10 +431,16 @@
             (click)="approveReport()" title="Approve" aria-label="Approve" data-action-label="Approve" data-action-icon="check-circle"><ui-icon name="check-circle" [size]="20" /></button>
 }
           @if (latestReportStatus?.status === 'APPROVED') {
+@if (latestReportStatus?.publicationQa; as qa) {
+  <div class="break-words" role="status">
+    <strong>{{ qa.blocked ? (qa.verdict ? 'CCO requested corrections. Send back to the auditor.' : 'Awaiting CCO sample review before publication.') : 'CCO review complete.' }}</strong>
+    @if (qa.note) { <p class="whitespace-pre-wrap">{{ qa.note }}</p> }
+  </div>
+}
 <button type="button"
             class="compact-action status-action-btn status-action-btn--primary"
            
-            [disabled]="governanceBusy || latestReportStatus?.held"
+            [disabled]="governanceBusy || latestReportStatus?.held || latestReportStatus?.publicationQa?.blocked"
             (click)="publishReport()" title="Publish" aria-label="Publish" data-action-label="Publish" data-action-icon="send"><ui-icon name="send" [size]="20" /></button>
 }
           @if (!['COMPLETED','CLOSED','CANCELLED'].includes(audit.status) && (latestReportStatus?.status === 'SUBMITTED' || latestReportStatus?.status === 'APPROVED')) {
@@ -489,7 +506,7 @@
 <div class="modal-backdrop" (click)="closeScheduleModal()"></div>
 }
 @if (showScheduleModal) {
-<section class="modal-panel">
+<section class="modal-panel" role="dialog" aria-modal="true" [attr.aria-label]="scheduleMode === 'ASSIGN' ? 'Assign Auditor / Reschedule' : 'Schedule Audit'" uiDialogFocus (uiDialogEscape)="closeScheduleModal()">
   <div class="modal-head">
     <h3>{{ scheduleMode === 'ASSIGN' ? 'Assign Auditor / Reschedule' : 'Schedule Audit' }}</h3>
     <button type="button" class="compact-action close-btn" (click)="closeScheduleModal()" title="Close" aria-label="Close" data-action-label="Close" data-action-icon="x-mark"><ui-icon name="x-mark" [size]="20" /></button>
@@ -508,7 +525,6 @@
     } @else if (isContractorSchedule && !isAssignMode) {
       <p class="assign-mode-note" id="contractor-schedule-help">Contractor Audit requires one branch and one contractor. For all branches or contractors, create a separate audit for each branch-contractor pair using Entire client coverage.</p>
     }
-    @if (scheduleError) { <p class="assign-mode-note" role="alert">{{ scheduleError }}</p> }
     @if (isAssignMode) {
 <div class="assign-mode-note">
       Assignment mode: only auditor, due date, and notes can be updated.
@@ -538,15 +554,25 @@
 <option [value]="branch.id">{{ branch.branchName }}</option>
 }
         </select>
+        @if (!isAssignMode && failedBranchLists.has(scheduleModel.clientId)) {
+          <p role="alert">Could not load branches. <button type="button" class="retry-branches" (click)="loadBranchesForClient(scheduleModel.clientId)">Retry</button></p>
+        }
       </div>
       <div>
         <label class="filter-label" for="camp-contractor-user-id">{{ isContractorSchedule ? 'Contractor *' : 'Contractor (Optional)' }}</label>
-        <select id="camp-contractor-user-id" name="contractorUserId" [(ngModel)]="scheduleModel.contractorUserId" (ngModelChange)="scheduleError = ''" class="filter-input" [disabled]="isAssignMode || scheduleSaving" [attr.aria-required]="isContractorSchedule" [attr.aria-describedby]="isContractorSchedule && !isAssignMode ? 'contractor-schedule-help' : null">
-          <option value="">{{ isContractorSchedule ? 'Select one contractor' : 'All contractors under client' }}</option>
+        <select id="camp-contractor-user-id" name="contractorUserId" [(ngModel)]="scheduleModel.contractorUserId" (ngModelChange)="scheduleError = ''" class="filter-input" [disabled]="isAssignMode || scheduleSaving || contractorLookupState !== 'ready'" [attr.aria-required]="isContractorSchedule" [attr.aria-describedby]="isContractorSchedule && !isAssignMode ? 'contractor-schedule-help' : null">
+          <option value="">{{ contractorLookupState === 'branch' ? 'Select a branch first' : isContractorSchedule ? 'Select one contractor' : 'All contractors' }}</option>
           @for (ct of modalContractors; track ct) {
 <option [value]="ct.id">{{ ct.name }}</option>
 }
         </select>
+        @if (contractorLookupState === 'loading') {
+          <p class="tiny-muted" role="status">Loading contractors…</p>
+        } @else if (contractorLookupState === 'failed') {
+          <p role="alert">Could not load contractors. <button type="button" class="retry-contractors" (click)="retryContractors()">Retry</button></p>
+        } @else if (!isAssignMode && scheduleModel.branchId && !modalContractors.length) {
+          <p class="tiny-muted" role="status">No active contractor is assigned to this branch.</p>
+        }
       </div>
       }
       <div>
@@ -615,6 +641,8 @@
       </section>
     }
   </div>
+  <!-- Outside the scrolling body, beside the button, so a refusal is seen on a phone too. -->
+  @if (scheduleError) { <p class="assign-mode-note schedule-error" role="alert">{{ scheduleError }}</p> }
   <div class="modal-actions">
     <ui-button variant="ghost" (clicked)="closeScheduleModal()" [disabled]="scheduleSaving">Cancel</ui-button>
     <ui-button variant="primary" (clicked)="saveSchedule()" [loading]="scheduleSaving" [disabled]="contractorScheduleScopeIncomplete || !!(currentAssignmentPreview && (!currentAssignmentPreview.canAssign || !currentAssignmentPreview.createCount))">

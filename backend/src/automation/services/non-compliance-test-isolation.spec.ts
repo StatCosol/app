@@ -32,7 +32,7 @@ describe('synthetic correction follow-ups', () => {
       ncRepo as any,
       auditRepo as any,
       tasks as any,
-      {} as any,
+      { sendNcCorrectionRequest: jest.fn() } as any,
       { query } as any,
     );
     return { service, tasks, query, ncRepo, auditRepo };

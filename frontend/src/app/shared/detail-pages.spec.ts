@@ -134,7 +134,7 @@ describe('Audit correction detail', () => {
     await page.viewport(width, 900);
     const api = { contractorListNcsForAudit: () => of({ publishedAt: '2026-10-20', items: [{
       id: 'test', documentName: 'TEST Long contractor compliance evidence ' + 'description '.repeat(12),
-      remark: 'TEST correction request', status: 'AWAITING_CORRECTION', vendorWindowUntil: '2026-10-30T12:00:00Z'
+      remark: 'TEST correction request', status: 'AWAITING_REUPLOAD', vendorWindowUntil: '2026-10-30T12:00:00Z'
     }] }) };
     await TestBed.configureTestingModule({
       imports: [VendorAuditNcsComponent],

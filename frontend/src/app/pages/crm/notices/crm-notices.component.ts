@@ -1,5 +1,5 @@
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
-import { Component, OnInit, OnDestroy } from '@angular/core';
+import { Component, OnInit, OnDestroy, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Subject, Subscription, of, finalize, catchError, takeUntil, timeout } from 'rxjs';
@@ -12,6 +12,9 @@ import {
   NoticeKpis,
 } from '../../../core/notices.service';
 import { CrmClientsApi } from '../../../core/api/crm-clients.api';
+import { ProtectedFileService } from '../../../shared/files/services/protected-file.service';
+import { downloadErrorMessage } from '../../../shared/files/utils/download-error';
+import { ToastService } from '../../../shared/toast/toast.service';
 
 @Component({
   standalone: true,
@@ -24,6 +27,7 @@ import { CrmClientsApi } from '../../../core/api/crm-clients.api';
     EmptyStateComponent,
   ],
   templateUrl: './crm-notices.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['./crm-notices.component.scss'],
 })
 export class CrmNoticesComponent implements OnInit, OnDestroy {
@@ -67,6 +71,8 @@ export class CrmNoticesComponent implements OnInit, OnDestroy {
   constructor(
     private noticesApi: NoticesService,
     private crmClientsApi: CrmClientsApi,
+    private files: ProtectedFileService,
+    private toast: ToastService,
   ) {}
 
   ngOnInit(): void {
@@ -77,6 +83,12 @@ export class CrmNoticesComponent implements OnInit, OnDestroy {
   ngOnDestroy(): void {
     this.destroy$.next();
     this.destroy$.complete();
+  }
+
+  openDocument(document: { fileUrl: string; fileName: string }) {
+    this.files.open(document.fileUrl, document.fileName).pipe(takeUntil(this.destroy$)).subscribe({
+      error: async (err) => this.toast.error(await downloadErrorMessage(err, 'Unable to open this document. Please try again.')),
+    });
   }
 
   loadClients() {

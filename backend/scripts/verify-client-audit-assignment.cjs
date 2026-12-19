@@ -2,6 +2,8 @@
 const assert = require('node:assert/strict');
 const {PGlite} = require(process.argv[2] || '@electric-sql/pglite');
 const {ClientAuditAssignmentService} = require('../dist/src/audits/client-audit-assignment.service');
+const {AUDIT_PROGRAMME_DDL} = require('../dist/src/audits/audit-programme.schema');
+const {nextAuditCode,assertSchedulable} = require('../dist/src/audits/audit-scheduling');
 const {actualAuditSql,actualContractorDocumentSql} = require('../dist/src/common/actual-records');
 const {carryForwardAuditDocuments} = require('../dist/src/audits/audit-document-carry-forward');
 const id = n => `00000000-0000-0000-0000-${String(n).padStart(12,'0')}`;
@@ -27,7 +29,12 @@ const id = n => `00000000-0000-0000-0000-${String(n).padStart(12,'0')}`;
         doc_type text,title text,audit_id uuid,observation_id uuid,file_name text,file_path text,file_type text,file_size int,
         uploaded_by_user_id uuid,status text,doc_month date,expiry_date date,reviewed_by_user_id uuid,reviewed_at timestamp,
         review_notes text,uploaded_by_role text,acting_on_behalf boolean,original_owner_role text);
+      CREATE TABLE audit_resubmissions(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),audit_id uuid,document_id uuid,source_table text,file_path text,
+        file_name text,mime_type text,file_size bigint,resubmitted_by uuid,resubmitted_at timestamptz,reviewed_at timestamptz,created_at timestamptz DEFAULT now());
+      CREATE TABLE audit_logs(entity_type text,entity_id uuid,action text,created_at timestamptz DEFAULT now());
     `);
+    for(const sql of AUDIT_PROGRAMME_DDL) await db.query(sql);
+    await db.query("INSERT INTO users(id,name,is_active) VALUES($1,'Synthetic CRM',true)",[id(1)]);
     await db.query("INSERT INTO clients VALUES($1,'ACTIVE',FALSE),($2,'ACTIVE',FALSE)",[id(10),id(20)]);
     await db.query("INSERT INTO client_assignments_current VALUES($1,'CRM',$2)",[id(10),id(1)]);
     await db.query("INSERT INTO roles VALUES($1,'AUDITOR'),($2,'CONTRACTOR')",[id(90),id(91)]);
@@ -48,7 +55,14 @@ const id = n => `00000000-0000-0000-0000-${String(n).padStart(12,'0')}`;
     assert.equal(result.created.length,3);
     const saved=(await db.query('SELECT * FROM audits')).rows;
     assert.ok(saved.every(a=>a.assigned_auditor_id===id(2)&&a.status==='PLANNED'&&a.notes.startsWith('TEST ONLY')));
-    assert.equal(new Set(saved.map(a=>`${a.branch_id}:${a.contractor_user_id}`)).size,3);
+    // One contractor works at both branches, the other only at the first.
+    // Count alone would miss a cross-branch substitution.
+    const expectedPairs=[[id(11),id(101)],[id(11),id(102)],[id(12),id(101)]];
+    assert.deepEqual(preview.items.map(i=>[i.branchId,i.contractorUserId]),expectedPairs);
+    assert.deepEqual(preview.uncoveredBranches.map(b=>b.id),[id(13)]);
+    assert.deepEqual(saved.map(a=>[a.branch_id,a.contractor_user_id]).sort(),expectedPairs);
+    const members=(await db.query('SELECT audit_id FROM audit_programme_members WHERE programme_id=$1',[result.scheduleId])).rows;
+    assert.deepEqual(members.map(m=>m.audit_id).sort(),saved.map(a=>a.id).sort());
     assert.equal((await db.query(`SELECT COUNT(*)::int n FROM audits a WHERE ${actualAuditSql('a')}`)).rows[0].n,0);
     const markerOnly={...input,periodCode:'2099-10',notes:'TEST ONLY'};
     const markerPreview=await service.preview(actor,markerOnly);
@@ -89,11 +103,15 @@ const id = n => `00000000-0000-0000-0000-${String(n).padStart(12,'0')}`;
     for(const [title,file] of [['Prior approved evidence','approved.pdf'],['TEST ONLY mixed evidence','TEST_evidence.pdf']]) await db.query(`INSERT INTO contractor_documents
       (audit_id,client_id,branch_id,contractor_user_id,doc_type,title,file_name,file_path,status)
       VALUES ($1,$2,$3,$4,'APPROVED',$5,$6,$6,'APPROVED')`,[actualSource,id(10),id(11),id(101),title,file]);
+    // The auditor accepted a corrected file for it; a later one is not reviewed yet.
+    for(const [file,at,reviewed] of [['rejected-again.pdf','2099-01-01','2099-01-02'],['corrected.pdf','2099-01-03','2099-01-04'],['unreviewed.pdf','2099-01-05',null]]) await db.query(`INSERT INTO audit_resubmissions
+      (audit_id,document_id,source_table,file_path,file_name,mime_type,file_size,resubmitted_by,resubmitted_at,reviewed_at)
+      SELECT audit_id,id,'contractor_documents',$2,$2,'application/pdf',12,$3,$4,$5 FROM contractor_documents WHERE audit_id=$1 AND file_name='approved.pdf'`,[actualSource,file,id(101),at,reviewed]);
     const nextActual={...actualCarry,periodCode:'2100-03'};
     const nextActualPreview=await service.preview(actor,nextActual);
     const nextActualSaved=await service.assign(actor,{...nextActual,previewToken:nextActualPreview.previewToken});
     const actualCopies=(await db.query('SELECT * FROM contractor_documents WHERE audit_id=ANY($1::uuid[])',[nextActualSaved.created.map(a=>a.id)])).rows;
-    assert.equal(actualCopies.length,1);assert.equal(actualCopies[0].status,'APPROVED');assert.equal(actualCopies[0].file_name,'approved.pdf');
+    assert.equal(actualCopies.length,1);assert.equal(actualCopies[0].status,'APPROVED');assert.equal(actualCopies[0].file_name,'corrected.pdf');assert.equal(actualCopies[0].file_path,'corrected.pdf');assert.equal(actualCopies[0].uploaded_by_user_id,id(101));
     const copyFailureInput={...actualCarry,periodCode:'2100-04'};
     const copyFailurePreview=await service.preview(actor,copyFailureInput);
     const copyFailure=new ClientAuditAssignmentService({transaction:(...args)=>db.transaction(tx=>args.at(-1)({query:async(sql,params)=>{
@@ -123,6 +141,27 @@ const id = n => `00000000-0000-0000-0000-${String(n).padStart(12,'0')}`;
         assert.equal((await db.query("SELECT COUNT(*)::int n FROM audits WHERE period_code='2099-11'")).rows[0].n,3);
       } finally { await connection.end(); }
     }
+    // A contractor added to a branch later joins the schedule that holds the others.
+    await db.query('INSERT INTO branch_contractor VALUES($1,$2,$3)',[id(10),id(13),id(101)]);
+    const later=await service.preview(actor,nextActual);assert.equal(later.createCount,1);assert.equal(later.existingCount,3);
+    const added=await service.assign(actor,{...nextActual,previewToken:later.previewToken});
+    assert.equal(added.scheduleId,nextActualSaved.scheduleId);
+    assert.equal((await db.query("SELECT COUNT(*)::int n FROM audit_programmes WHERE period_code='2100-03'")).rows[0].n,1);
+    assert.equal((await db.query('SELECT COUNT(*)::int n FROM audit_programme_members WHERE programme_id=$1',[added.scheduleId])).rows[0].n,4);
+    await db.query('DELETE FROM branch_contractor WHERE branch_id=$1 AND contractor_user_id=$2',[id(13),id(101)]);
+    // Audit numbers are compared as numbers: as text, 999 sorts after 1000.
+    const numbered=(n,code)=>db.query("INSERT INTO audits(id,audit_code,status) VALUES($1,$2,'CANCELLED')",[id(n),code]);
+    assert.equal(await nextAuditCode(adapter(db),2098),'AUD-2098-001');
+    await numbered(900,'AUD-2098-999');assert.equal(await nextAuditCode(adapter(db),2098),'AUD-2098-1000');
+    await numbered(901,'AUD-2098-1000');await numbered(902,'AUD-2098-OLD');
+    assert.equal(await nextAuditCode(adapter(db),2098),'AUD-2098-1001');
+    // Only an active auditor, and an active contractor who works at the branch.
+    const pair={clientId:id(10),branchId:id(12),contractorUserId:id(101),assignedAuditorId:id(2)};
+    await assertSchedulable(adapter(db),pair);
+    await assertSchedulable(adapter(db),{...pair,contractorUserId:null});
+    await assert.rejects(assertSchedulable(adapter(db),{...pair,contractorUserId:id(102)}),/not assigned to the selected branch/);
+    await assert.rejects(assertSchedulable(adapter(db),{...pair,branchId:id(13),contractorUserId:id(103)}),/active contractor/);
+    await assert.rejects(assertSchedulable(adapter(db),{...pair,assignedAuditorId:id(103)}),/active auditor/);
     // A disappearing assignment invalidates the preview before any inserts.
     await db.query('DELETE FROM branch_contractor WHERE branch_id=$1 AND contractor_user_id=$2',[id(11),id(102)]);
     await assert.rejects(service.assign(actor,{...input,previewToken:repeat.previewToken}),/changed/);

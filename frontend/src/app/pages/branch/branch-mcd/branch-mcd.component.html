@@ -6,6 +6,10 @@
     </ui-page-header>
   }
 
+  <app-branch-picker [branchId]="branchId" [disabled]="loading || uploading || markingNa || smart.busy" (branchIdChange)="changeBranch($event)"></app-branch-picker>
+
+  <app-smart-upload #smart [branchId]="branchId || null" (filed)="load()"></app-smart-upload>
+
   <div class="toolbar">
     <div class="toolbar-group">
       <label class="field-label" for="mcd-month">Month</label>
@@ -71,7 +75,7 @@
     </div>
 
 <div class="attached-actions">
-    <button type="button" class="compact-action btn-refresh" (click)="load(selectedItem?.returnCode)" title="Refresh" aria-label="Refresh" data-action-label="Refresh" data-action-icon="refresh"><ui-icon name="refresh" [size]="20" /></button>
+    <button type="button" class="compact-action btn-refresh" (click)="load($safeNavigationMigration(selectedItem?.returnCode))" title="Refresh" aria-label="Refresh" data-action-label="Refresh" data-action-icon="refresh"><ui-icon name="refresh" [size]="20" /></button>
     <button type="button" class="compact-action btn-refresh" (click)="exportMonthSheet()" title="Export Month Sheet" aria-label="Export Month Sheet" data-action-label="Export Month Sheet" data-action-icon="download"><ui-icon name="download" [size]="20" /></button>
     </div>
     </div>
@@ -212,11 +216,11 @@
           </div>
           <div class="detail-card">
             <span class="detail-label">Uploaded</span>
-            <span class="detail-value">{{ item.document?.uploadedAt ? (item.document?.uploadedAt | date:'dd MMM yyyy, HH:mm') : 'Not uploaded' }}</span>
+            <span class="detail-value">{{ item.document?.uploadedAt ? ($safeNavigationMigration(item.document?.uploadedAt) | date:'dd MMM yyyy, HH:mm') : 'Not uploaded' }}</span>
           </div>
           <div class="detail-card">
             <span class="detail-label">Review State</span>
-            <span class="detail-value">{{ item.document?.reviewedAt ? (item.document?.reviewedAt | date:'dd MMM yyyy, HH:mm') : 'Pending review' }}</span>
+            <span class="detail-value">{{ item.document?.reviewedAt ? ($safeNavigationMigration(item.document?.reviewedAt) | date:'dd MMM yyyy, HH:mm') : 'Pending review' }}</span>
           </div>
         </div>
 
@@ -318,9 +322,14 @@
 
       <div
         class="upload-zone"
+        role="button"
+        tabindex="0"
+        [attr.aria-label]="selectedFile ? 'Chosen file ' + selectedFile.name + '. Choose a different file' : 'Choose a file to upload'"
         (drop)="onFileDrop($event)"
         (dragover)="onDragOver($event)"
-        (click)="uploadInput.click()">
+        (click)="uploadInput.click()"
+        (keydown.enter)="$event.preventDefault(); uploadInput.click()"
+        (keydown.space)="$event.preventDefault(); uploadInput.click()">
         <input
           #uploadInput
           class="upload-hidden"

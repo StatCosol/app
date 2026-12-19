@@ -1,12 +1,13 @@
 import { Component, OnInit, OnDestroy, ChangeDetectorRef , ChangeDetectionStrategy} from '@angular/core';
 
 import { Router, RouterModule } from '@angular/router';
-import { forkJoin, Subject } from 'rxjs';
+import { forkJoin, Subject, Subscription } from 'rxjs';
 import { timeout, finalize, takeUntil } from 'rxjs/operators';
 import { PayrollApiService, PayrollSummary, PayrollClient } from './payroll-api.service';
 import { PayrollRunsService, PayrollRunSummary } from './payroll-runs.service';
 import {
-  PageHeaderComponent,
+  DashboardHeroComponent,
+  HeroMetric,
   EmptyStateComponent,
   DataTableComponent,
   TableCellDirective,
@@ -18,13 +19,22 @@ import {
   IconComponent,
 } from '../../shared/ui';
 
+interface PayrollKpiTile {
+  label: string;
+  value: number | string;
+  icon: string;
+  color: string;
+  route: string;
+  detail?: string;
+}
+
 @Component({
   selector: 'app-payroll-dashboard',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     RouterModule,
-    PageHeaderComponent,
+    DashboardHeroComponent,
     EmptyStateComponent,
     DataTableComponent,
     TableCellDirective,
@@ -43,6 +53,8 @@ export class PayrollDashboardComponent implements OnInit, OnDestroy {
   error = '';
   loading = false;
   private readonly destroy$ = new Subject<void>();
+  private loadSub?: Subscription;
+  private loadSeq = 0;
 
   runColumns: TableColumn[] = [
     { key: 'clientName', header: 'Client', sortable: true },
@@ -52,10 +64,24 @@ export class PayrollDashboardComponent implements OnInit, OnDestroy {
     { key: 'actions', header: '', sortable: false, width: '100px', align: 'center' },
   ];
 
-  // KPI tiles definition
-  get kpiTiles() {
+  // Cached KPI tiles & hero metrics — recomputed on load to avoid getter DOM thrashing
+  kpiTiles: PayrollKpiTile[] = [];
+  heroMetrics: HeroMetric[] = [];
+  statutoryReadinessPct: number | null = null;
+
+  get activeRunsCount(): number {
+    return this.recentRuns.filter(r => r.status === 'PROCESSING' || r.status === 'DRAFT').length;
+  }
+
+  // Chart data — precomputed when data loads so bindings keep stable references
+  readonly workforceLabels = ['Active', 'Exited', 'Joiners (month)', 'Leavers (month)'];
+  workforceDatasets: ChartCardDataset[] = [{ label: 'Employees', data: [0, 0, 0, 0] }];
+  runStatusLabels: string[] = [];
+  runStatusDatasets: ChartCardDataset[] = [{ data: [] }];
+
+  private recomputeViewModels(): void {
     const s = this.summary;
-    return [
+    this.kpiTiles = [
       { label: 'Assigned Clients', value: s?.assignedClients ?? this.clients.length, icon: 'clients', color: 'blue', route: '/payroll/clients' },
       { label: 'Total Employees', value: s?.totalEmployees ?? 0, icon: 'employees', color: 'indigo', route: '/payroll/employees' },
       { label: 'Active Employees', value: s?.activeEmployees ?? 0, icon: 'active', color: 'green', route: '/payroll/employees' },
@@ -69,21 +95,23 @@ export class PayrollDashboardComponent implements OnInit, OnDestroy {
       { label: 'ESI Pending', value: s?.esiPending ?? 0, icon: 'esi', color: 'pink', route: '/payroll/pf-esi' },
       { label: 'Registers', value: 'View', icon: 'registers', color: 'blue', route: '/payroll/registers' },
     ];
-  }
 
-  get activeRunsCount(): number {
-    return this.recentRuns.filter(r => r.status === 'PROCESSING' || r.status === 'DRAFT').length;
-  }
+    const activeEmp = s?.activeEmployees ?? 0;
+    const registeredStat = (s?.pfRegistered ?? 0) + (s?.esiRegistered ?? 0);
+    const pendingStat = (s?.pfPending ?? 0) + (s?.esiPending ?? 0);
+    const applicableStat = registeredStat + pendingStat;
+    this.statutoryReadinessPct =
+      applicableStat > 0
+        ? Math.max(0, Math.min(100, Math.round((registeredStat / applicableStat) * 100)))
+        : null;
 
-  // Chart data — precomputed when data loads so bindings keep stable references
-  // (a getter returning a fresh array would re-trigger chart rendering on every CD cycle)
-  readonly workforceLabels = ['Active', 'Exited', 'Joiners (month)', 'Leavers (month)'];
-  workforceDatasets: ChartCardDataset[] = [{ label: 'Employees', data: [0, 0, 0, 0] }];
-  runStatusLabels: string[] = [];
-  runStatusDatasets: ChartCardDataset[] = [{ data: [] }];
+    this.heroMetrics = [
+      { label: 'Assigned Clients', value: s?.assignedClients ?? this.clients.length },
+      { label: 'Active Workforce', value: activeEmp },
+      { label: 'Pending Runs', value: s?.pendingRuns ?? 0, tone: (s?.pendingRuns ?? 0) > 0 ? 'amber' : 'emerald' },
+      { label: 'Completed (Month)', value: s?.completedThisMonth ?? 0, tone: 'emerald' },
+    ];
 
-  private recomputeChartData(): void {
-    const s = this.summary;
     this.workforceDatasets = [{
       label: 'Employees',
       data: [s?.activeEmployees ?? 0, s?.exitedEmployees ?? 0, s?.joinersThisMonth ?? 0, s?.leaversThisMonth ?? 0],
@@ -104,39 +132,47 @@ export class PayrollDashboardComponent implements OnInit, OnDestroy {
     private runsService: PayrollRunsService,
     private router: Router,
     private cdr: ChangeDetectorRef,
-  ) {}
+  ) {
+    this.recomputeViewModels();
+  }
 
   ngOnInit(): void {
     this.reload();
   }
 
   reload(): void {
+    this.loadSub?.unsubscribe();
+    const seq = ++this.loadSeq;
     this.loading = true;
     this.error = '';
-    this.cdr.detectChanges();
+    this.cdr.markForCheck();
 
-    forkJoin({
+    this.loadSub = forkJoin({
       summary: this.payrollApi.getSummary().pipe(timeout(10000)),
       clients: this.payrollApi.getAssignedClients().pipe(timeout(10000)),
       runs: this.runsService.listRuns({}).pipe(timeout(10000)),
     }).pipe(
       takeUntil(this.destroy$),
-      finalize(() => { this.loading = false; this.cdr.detectChanges(); }),
+      finalize(() => {
+        if (seq !== this.loadSeq) return;
+        this.loading = false;
+        this.cdr.markForCheck();
+      }),
     ).subscribe({
       next: (res) => {
-        this.loading = false;
+        if (seq !== this.loadSeq) return;
         this.summary = res.summary;
         this.clients = res.clients;
         this.recentRuns = (res.runs || []).slice(0, 10);
-        this.recomputeChartData();
-        this.cdr.detectChanges();
+        this.recomputeViewModels();
+        this.cdr.markForCheck();
       },
       error: (e) => {
-        this.loading = false;
+        if (seq !== this.loadSeq) return;
         this.error = e?.status === 403
           ? 'Payroll APIs are not yet enabled for your role.'
           : `Unable to load payroll data. ${e?.error?.message || e?.message || ''}`;
-        this.cdr.detectChanges();
+        this.cdr.markForCheck();
       },
     });
   }
@@ -148,6 +184,14 @@ export class PayrollDashboardComponent implements OnInit, OnDestroy {
 
   openRun(row: PayrollRunSummary): void {
     this.router.navigate(['/payroll/clients', row.clientId, 'runs'], { queryParams: { runId: row.id } });
+  }
+
+  openClient(client: PayrollClient): void {
+    if (client?.id) {
+      this.router.navigate(['/payroll/clients', client.id, 'overview']);
+    } else {
+      this.router.navigateByUrl('/payroll/clients');
+    }
   }
 
   goTo(route: string): void {
@@ -173,6 +217,7 @@ export class PayrollDashboardComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.loadSub?.unsubscribe();
     this.destroy$.next();
     this.destroy$.complete();
   }

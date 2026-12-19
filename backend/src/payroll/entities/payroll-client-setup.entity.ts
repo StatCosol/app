@@ -208,8 +208,7 @@ export class PayrollClientSetupEntity {
   otMultiplier: string;
 
   // Hours that constitute one full working day for OT rate calculation.
-  // Engine: per-hour wage = GROSS / wageBasisDaysCount / otHoursPerDay.
-  // Default 8.0; VEIPL uses 8.5.
+  // OT hourly base = registered gross / otDaysInMonth / otHoursPerDay.
   @Column({
     name: 'ot_hours_per_day',
     type: 'numeric',

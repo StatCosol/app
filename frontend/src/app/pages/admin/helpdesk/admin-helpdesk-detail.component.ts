@@ -1,5 +1,5 @@
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
-import { ChangeDetectorRef, Component, OnDestroy, OnInit } from '@angular/core';
+import { ChangeDetectorRef, Component, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute, RouterModule } from '@angular/router';
 import { FormsModule } from '@angular/forms';
@@ -13,6 +13,7 @@ import { HelpdeskAttachmentsComponent } from '../../../shared/helpdesk/helpdesk-
   selector: 'app-admin-helpdesk-detail',
   standalone: true,
   imports: [IconComponent, CommonModule, RouterModule, FormsModule, PageHeaderComponent, HelpdeskAttachmentsComponent],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     @if (ticket) {
 <div class="space-y-6">
@@ -69,13 +70,27 @@ import { HelpdeskAttachmentsComponent } from '../../../shared/helpdesk/helpdesk-
           @for (s of statuses; track s) {
 <button
                   (click)="changeStatus(s)"
-                  [disabled]="ticket.status === s || updatingStatus || assigning"
+                  [disabled]="ticket.status === s || updatingStatus || assigning || (s === 'RESOLVED' && awaitsCrmApproval)"
                   class="px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                   [class]="ticket.status === s ? 'bg-brand-600 text-white border-brand-600' : 'border-gray-300 text-gray-700 hover:bg-gray-50'">
             {{ s.replace('_', ' ') }}
           </button>
 }
         </div>
+        @if (awaitsCrmApproval) {
+          <p class="text-xs text-gray-500 mt-3">This is a registration request. Only the assigned CRM can approve it, with remarks. You can ask the branch for a correction or close it, with a reason the branch will see.</p>
+        }
+        @if (closeReasonOpen) {
+          <div class="mt-3 flex flex-col gap-2">
+            <label for="ahd-close-reason" class="text-sm font-medium text-gray-700">{{ reasonStatus === 'AWAITING_CLIENT' ? 'What the branch must correct (shown to the branch)' : 'Reason for closing this request (shown to the branch)' }}</label>
+            <textarea id="ahd-close-reason" name="closeReason" [(ngModel)]="closeReason" maxlength="5000" rows="3" [disabled]="updatingStatus"
+                      class="text-sm border border-gray-300 rounded-lg px-3 py-2 max-w-full"></textarea>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" (click)="closeWithReason()" [disabled]="!closeReason.trim() || updatingStatus" class="px-3 py-1.5 text-xs font-medium rounded-lg border border-brand-600 bg-brand-600 text-white disabled:opacity-40">{{ reasonStatus === 'AWAITING_CLIENT' ? 'Ask for correction' : 'Close request' }}</button>
+              <button type="button" (click)="closeReasonOpen = false" [disabled]="updatingStatus" class="px-3 py-1.5 text-xs font-medium rounded-lg border border-gray-300 text-gray-700">Cancel</button>
+            </div>
+          </div>
+        }
       </div>
 
       <!-- Assignment -->
@@ -230,6 +245,9 @@ export class AdminHelpdeskDetailComponent implements OnInit, OnDestroy {
     this.contextRequests = new Subscription();
     this.messageRequest?.unsubscribe();
     this.ticket = null;
+    this.closeReasonOpen = false;
+    this.closeReason = '';
+    this.reasonStatus = 'CLOSED';
     this.messages = [];
     this.messagesError = '';
     this.messagesLoading = false;
@@ -313,14 +331,46 @@ export class AdminHelpdeskDetailComponent implements OnInit, OnDestroy {
     }));
   }
 
-  changeStatus(status: string): void {
+  closeReasonOpen = false;
+  closeReason = '';
+  /** The move the reason box is for: closing, or asking for a correction. */
+  reasonStatus: 'CLOSED' | 'AWAITING_CLIENT' = 'CLOSED';
+
+  /** Any registration request, whatever its status. */
+  get registrationRequest(): boolean {
+    const t = this.ticket;
+    return !!t && t.category === 'COMPLIANCE' && /^REGISTRATION_(APPLY|AMEND|RENEW|CLOSE)$/.test(t.subCategory || '');
+  }
+
+  /** A registration request is approved only through the CRM's review. */
+  get awaitsCrmApproval(): boolean {
+    const t = this.ticket;
+    return !!t && t.category === 'COMPLIANCE' && /^REGISTRATION_(APPLY|AMEND|RENEW|CLOSE)$/.test(t.subCategory || '')
+      && !['RESOLVED', 'CLOSED'].includes(t.status);
+  }
+
+  changeStatus(status: string, reason?: string): void {
     if (!this.ticket || this.updatingStatus || this.assigning) return;
+    if (this.awaitsCrmApproval && status === 'RESOLVED') return;
+    const needsReason = (this.awaitsCrmApproval && status === 'CLOSED') || (this.registrationRequest && status === 'AWAITING_CLIENT');
+    if (needsReason && !reason) {
+      this.reasonStatus = status as 'CLOSED' | 'AWAITING_CLIENT';
+      this.closeReason = '';
+      this.closeReasonOpen = true;
+      return;
+    }
     this.actionError = '';
     this.updatingStatus = true;
-    this.contextRequests.add(this.api.updateStatus(this.ticket.id, status).subscribe({
+    this.contextRequests.add((reason ? this.api.updateStatus(this.ticket.id, status, reason, this.ticket.status) : this.api.updateStatus(this.ticket.id, status)).subscribe({
       next: (updated) => {
         this.ticket!.status = updated.status ?? status;
         this.updatingStatus = false;
+        if (reason) {
+          this.closeReasonOpen = false;
+          this.closeReason = '';
+          this.loadMessages();
+        }
+        this.cdr.markForCheck();
       },
       error: (err) => {
         this.updatingStatus = false;
@@ -328,6 +378,11 @@ export class AdminHelpdeskDetailComponent implements OnInit, OnDestroy {
         this.cdr.markForCheck();
       },
     }));
+  }
+
+  closeWithReason(): void {
+    const reason = this.closeReason.trim();
+    if (reason) this.changeStatus(this.reasonStatus, reason);
   }
 
   assignTicket(): void {

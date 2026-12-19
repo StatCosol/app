@@ -1,4 +1,4 @@
-import { Component, OnInit, OnDestroy, ChangeDetectorRef } from '@angular/core';
+import { Component, OnInit, OnDestroy, ChangeDetectorRef, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Subject, finalize, takeUntil } from 'rxjs';
@@ -35,6 +35,7 @@ import { PageHeaderComponent, ActionButtonComponent, LoadingSpinnerComponent } f
     } @empty { @if(!loading && !error){<p>No audit action requests match these filters.</p>} }
     <p class="hint">Up to 500 requests, pending first. Reports continue through their existing review workflow.</p>
   </section>`,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles:[`.approvals{max-width:1100px;margin:auto;padding:24px;display:grid;gap:20px;color:var(--text-primary,#193e35)}.filters,.actions{display:flex;align-items:end;flex-wrap:wrap;gap:12px}label{display:grid;gap:6px;font-size:14px;max-width:100%}input,select{min-height:44px;padding:8px 12px;border:1px solid #cbd7d1;border-radius:8px;max-width:100%;background:white}article{border:1px solid #dce5df;border-radius:12px;padding:20px;background:white;min-width:0;overflow-wrap:anywhere}h2{font-size:18px;font-weight:600;margin-bottom:12px}p{margin:8px 0}.note{white-space:pre-wrap}.error{color:#b42318}.hint{font-size:12px;color:#526b60}@media(max-width:600px){.approvals{padding:12px}article{padding:14px}.filters label{width:100%}}`]
 })
 export class CcoAuditActionApprovalsComponent implements OnInit,OnDestroy {

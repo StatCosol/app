@@ -8,6 +8,7 @@ const point = (id = 'p', revision = 1) => ({
   kind: 'SITE_INSPECTION',
   status: 'UPLOADED',
   revision,
+  mappedEvidenceToken: 'shown-file-version',
   evidence: [],
   history: [],
   remarks: '',
@@ -91,6 +92,7 @@ describe('Audit fieldwork', () => {
       expect.stringContaining('/items/p/review'),
       expect.objectContaining({
         revision: 1,
+        mappedEvidenceToken: 'shown-file-version',
         remarks: 'Exit verified on site',
         decision: 'COMPLIED',
       }),
@@ -249,6 +251,150 @@ describe('Audit fieldwork', () => {
     expect(c.visible.map((i) => i.id)).toEqual(['doc']);
     c.filter = 'NOT_APPLICABLE';
     expect(c.visible.map((i) => i.id)).toEqual(['doc']);
+    c.ngOnDestroy();
+  });
+  it('saves and moves to the next point still waiting for a decision', () => {
+    const { c, http } = setup();
+    const rows = [point('a'), { ...point('b'), status: 'COMPLIED' }, point('c')];
+    http.get.mockReturnValue(of(response(rows as any)));
+    c.load();
+    expect(c.position).toEqual({ index: 0, total: 3 });
+    c.draft.remarks = 'Exit verified on site';
+    c.draft.decision = 'COMPLIED';
+    http.get.mockReturnValue(of(response([{ ...point('a'), status: 'COMPLIED' }, rows[1], rows[2]] as any)));
+    c.saveReview(true);
+    expect(http.post).toHaveBeenCalledWith(expect.stringContaining('/items/a/review'), expect.anything());
+    // 'b' already has a decision, so the auditor lands on 'c'.
+    expect(c.selectedId).toBe('c');
+    c.ngOnDestroy();
+  });
+  it('wraps round to an earlier open point, and stays put when nothing is left', () => {
+    const { c, http } = setup();
+    http.get.mockReturnValue(of(response([point('a'), { ...point('b'), status: 'COMPLIED' }, point('c')] as any)));
+    c.load();
+    expect(c.nextUnreviewedId('c')).toBe('a');
+    http.get.mockReturnValue(of(response([{ ...point('a'), status: 'COMPLIED' }, point('z')] as any)));
+    c.load();
+    c.select(c.items[1]);
+    c.draft.remarks = 'Last point checked';
+    c.draft.decision = 'COMPLIED';
+    c.saveReview(true);
+    expect(c.selectedId).toBe('z');
+    expect(c.message).toContain('No other points');
+    c.ngOnDestroy();
+  });
+  it('plain save keeps the auditor on the same point', () => {
+    const { c, http } = setup();
+    http.get.mockReturnValue(of(response([point('a'), point('b')] as any)));
+    c.load();
+    c.draft.remarks = 'Checked the register';
+    c.saveReview();
+    expect(c.selectedId).toBe('a');
+    c.ngOnDestroy();
+  });
+  it('warns when a point is being verified with nothing attached', () => {
+    const { c, http } = setup();
+    http.get.mockReturnValue(of(response([point('a')] as any)));
+    c.auditor = true;
+    c.load();
+    expect(c.noEvidenceWarning).toBe('');
+    c.draft.decision = 'COMPLIED';
+    expect(c.noEvidenceWarning).toContain('No document or photo');
+    c.draft.decision = 'NON_COMPLIED';
+    expect(c.noEvidenceWarning).toBe('');
+    c.draft.decision = 'COMPLIED';
+    c.items[0].evidence = [{ id: 'e1' } as any];
+    expect(c.noEvidenceWarning).toBe('');
+    c.ngOnDestroy();
+  });
+  it('says why the review cannot be saved yet', () => {
+    const { c } = setup();
+    expect(c.reviewBlocker).toContain('Add remarks');
+    c.draft.remarks = 'Checked';
+    expect(c.reviewBlocker).toBe('');
+    c.canEdit = false;
+    c.draft.remarks = '';
+    expect(c.reviewBlocker).toBe('');
+    c.ngOnDestroy();
+  });
+  it('steps to the previous and next point in the list shown', () => {
+    const { c, http } = setup();
+    http.get.mockReturnValue(of(response([point('a'), point('b'), point('c')] as any)));
+    c.load();
+    c.step(1);
+    expect(c.selectedId).toBe('b');
+    c.step(-1);
+    c.step(-1);
+    expect(c.selectedId).toBe('a');
+    c.ngOnDestroy();
+  });
+});
+
+
+describe('Mapped evidence review readiness', () => {
+  it('counts and filters pending mapped files as ready without changing saved decisions', () => {
+    const { c, http } = setup();
+    const rows = [
+      { ...point('mapped'), status: 'PENDING', kind: 'DOCUMENT', evidence: [{ id: 'contractor_documents:file', fileName: 'register.pdf' }] },
+      { ...point('empty'), status: 'PENDING', kind: 'DOCUMENT' },
+      { ...point('verified'), status: 'COMPLIED', evidence: [{ id: 'reviewed-file' }] },
+      point('uploaded'),
+    ];
+    http.get.mockReturnValue(of(response(rows as any))); c.load();
+    expect(c.pointLabel(c.items[0])).toBe('Ready for review');
+    expect(c.counts.waiting).toBe(2);
+    expect(c.counts.reviewed).toBe(1);
+    c.filter = 'UPLOADED';
+    expect(c.visible.map(i => i.id)).toEqual(['mapped', 'uploaded']);
+    expect(c.items[0].status).toBe('PENDING');
+    expect(http.post).not.toHaveBeenCalled(); c.ngOnDestroy();
+  });
+  it('distinguishes an empty document point from an unperformed site inspection', () => {
+    const { c, http } = setup();
+    http.get.mockReturnValue(of(response([
+      { ...point('doc'), status: 'PENDING', kind: 'DOCUMENT' },
+      { ...point('site'), status: 'PENDING' },
+    ] as any))); c.load();
+    expect(c.items.map(i => c.pointLabel(i))).toEqual(['Awaiting evidence', 'Inspection pending']);
+    expect(c.counts.waiting).toBe(0); c.ngOnDestroy();
+  });
+  it('preserves explicit decisions when evidence is attached', () => {
+    const { c } = setup();
+    for (const [status, label] of [['COMPLIED', 'Verified'], ['NON_COMPLIED', 'Correction needed'], ['NOT_APPLICABLE', 'Not applicable']]) {
+      const item = { ...point(), status, evidence: [{ id: 'file' }] } as any;
+      expect(c.pointLabel(item)).toBe(label);
+      expect(c.readyForReview(item)).toBe(false);
+    }
+    c.ngOnDestroy();
+  });
+  it('blocks finalized decisions with unverified suggestions while allowing PENDING draft remarks', () => {
+    const { c, http } = setup();
+    http.get.mockReturnValue(
+      of(response([{ ...point('p1'), automatedRemarks: 'Check register signature' } as any, point('p2')])),
+    );
+    c.load();
+    c.draft.remarks = 'Checked register on site';
+    c.draft.decision = 'PENDING';
+    expect(c.reviewBlocker).toBe('');
+    c.saveReview();
+    expect(http.post).toHaveBeenCalledTimes(1);
+
+    http.post.mockClear();
+    c.draft.remarks = 'Checked register on site';
+    c.draft.decision = 'COMPLIED';
+    expect(c.reviewBlocker).toContain('generated suggestions');
+    c.saveReview();
+    expect(http.post).not.toHaveBeenCalled();
+
+    c.draft.verified = true;
+    c.draft.decision = 'PENDING';
+    c.saveReview(true);
+    expect(http.post).not.toHaveBeenCalled();
+    expect(c.error).toContain('Select a decision');
+
+    c.draft.decision = 'COMPLIED';
+    c.saveReview(true);
+    expect(http.post).toHaveBeenCalledTimes(1);
     c.ngOnDestroy();
   });
 });

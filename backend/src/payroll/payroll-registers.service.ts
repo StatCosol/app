@@ -28,6 +28,14 @@ import { PayrollClientAssignmentEntity } from './entities/payroll-client-assignm
 import { PayrollClientSettings } from './entities/payroll-client-settings.entity';
 import { RegistersRecordEntity } from './entities/registers-record.entity';
 import { PayrollClientScopeService } from './payroll-client-scope.service';
+import {
+  clientsWithCrm,
+  isPublishedFor,
+  needsCrmCheck,
+  PUBLISHED_REGISTER_SQL,
+  registerDetails,
+  syncRegisterTask,
+} from './register-review';
 
 @Injectable()
 export class PayrollRegistersService {
@@ -187,6 +195,8 @@ export class PayrollRegistersService {
       .createQueryBuilder('r')
       .where('r.client_id = :cid', { cid: user.clientId })
       .orderBy('r.created_at', 'DESC');
+    if (approvedOnly)
+      qb.andWhere(PUBLISHED_REGISTER_SQL, { viewerId: user.id });
 
     if (user.userType === 'BRANCH') {
       const toggles = await this.getClientAccessToggles(user.clientId!);
@@ -342,7 +352,7 @@ export class PayrollRegistersService {
       fileType: file.mimetype,
       fileSize: String(file.size),
     });
-    return this.rrRepo.save(row);
+    return this.saveForReview(row);
   }
 
   async payrollUploadRegisterRecord(
@@ -358,6 +368,11 @@ export class PayrollRegistersService {
     if (!file) throw new BadRequestException('File is required');
     if (!dto?.clientId) throw new BadRequestException('clientId is required');
     if (!dto?.title) throw new BadRequestException('title is required');
+    await this.scope.assertPayrollAccessToClient(
+      user,
+      dto.clientId,
+      user.roleCode === 'CRM' ? { allowReadOnly: true } : undefined,
+    );
     const row = this.rrRepo.create({
       clientId: dto.clientId,
       branchId: dto.branchId ?? null,
@@ -373,7 +388,18 @@ export class PayrollRegistersService {
       fileSize: String(file.size),
       approvalStatus: 'PENDING',
     });
-    return this.rrRepo.save(row);
+    return this.saveForReview(row);
+  }
+
+  private async saveForReview(row: RegistersRecordEntity) {
+    if (!needsCrmCheck(row)) return this.rrRepo.save(row);
+    return this.rrRepo.manager.transaction(async (manager) => {
+      const saved = await manager
+        .getRepository(RegistersRecordEntity)
+        .save(row);
+      await syncRegisterTask(manager, saved, 'PENDING');
+      return saved;
+    });
   }
 
   async payrollListRegistersRecords(user: ReqUser, q: Record<string, any>) {
@@ -381,40 +407,37 @@ export class PayrollRegistersService {
     if (!['PAYROLL', 'ADMIN', 'CRM', 'CEO', 'CCO'].includes(user.roleCode)) {
       throw new ForbiddenException('Only payroll/admin/CRM/CEO/CCO allowed');
     }
-    let ids: string[] = [];
 
-    if (['ADMIN', 'CRM', 'CEO', 'CCO'].includes(user.roleCode)) {
+    if (['ADMIN', 'CEO', 'CCO'].includes(user.roleCode)) {
       if (q?.clientId) {
-        ids = [q.clientId];
-      } else {
-        const rows = await this.clientRepo
-          .createQueryBuilder('c')
-          .select('c.id', 'id')
-          .where('c.is_deleted = false')
-          .getRawMany<{ id: string }>();
-        ids = rows.map((r) => r.id);
+        return { ids: [q.clientId], q };
       }
-    } else {
-      const assignedClientIds = await this.assignRepo
-        .createQueryBuilder('a')
-        .select('a.client_id', 'clientId')
-        .where('a.payroll_user_id = :uid', { uid: user.id })
-        .andWhere('a.status = :s', { s: 'ACTIVE' })
-        .andWhere('a.end_date IS NULL')
-        .getRawMany<{ clientId: string }>();
-
-      ids = assignedClientIds.map((r) => r.clientId);
+      const ids =
+        typeof this.scope?.getAssignedClientIds === 'function'
+          ? await this.scope.getAssignedClientIds(user)
+          : (
+              await this.clientRepo
+                .createQueryBuilder('c')
+                .select('c.id', 'id')
+                .where('c.is_deleted = false')
+                .getRawMany<{ id: string }>()
+            ).map((r) => r.id);
       if (ids.length === 0) return [];
-
-      if (q?.clientId) {
-        if (!ids.includes(q.clientId)) {
-          throw new ForbiddenException('Not assigned to this client');
-        }
-        ids = [q.clientId];
-      }
+      return { ids, q };
     }
 
-    return { ids, q };
+    // PAYROLL and CRM are strictly assignment-scoped
+    const assignedIds = await this.scope.getAssignedClientIds(user);
+    if (assignedIds.length === 0) return [];
+
+    if (q?.clientId) {
+      if (!assignedIds.includes(q.clientId)) {
+        throw new ForbiddenException('Not assigned to this client');
+      }
+      return { ids: [q.clientId], q };
+    }
+
+    return { ids: assignedIds, q };
   }
 
   private buildPayrollRegistersQb(ids: string[], q: Record<string, any>) {
@@ -489,10 +512,29 @@ export class PayrollRegistersService {
     const { ids } = scope;
     const qb = this.buildPayrollRegistersQb(ids, q);
     const rows = await qb.getMany();
+    const db = this.rrRepo.manager;
+    const details = await registerDetails(
+      db,
+      rows.map((r) => r.id),
+    );
+    const withCrm =
+      user.roleCode === 'ADMIN'
+        ? await clientsWithCrm(
+            db,
+            rows.map((r) => r.clientId),
+          )
+        : new Set<string>();
     return rows.map((r) => ({
       id: r.id,
       clientId: r.clientId,
+      clientName: details.get(r.id)?.clientName ?? null,
       branchId: r.branchId ?? null,
+      branchName: details.get(r.id)?.branchName ?? null,
+      returnReason: details.get(r.id)?.returnReason ?? null,
+      canReview: needsCrmCheck(r)
+        ? user.roleCode === 'CRM' ||
+          (user.roleCode === 'ADMIN' && !withCrm.has(r.clientId))
+        : ['PAYROLL', 'ADMIN'].includes(user.roleCode),
       payrollInputId: r.payrollInputId ?? null,
       sourceType: this.registerSource(r),
       category: r.category,
@@ -588,7 +630,10 @@ export class PayrollRegistersService {
         );
       }
     }
-    // Master users can download any status
+    if (!isPublishedFor(row, user.id))
+      throw new ForbiddenException(
+        'This register is available after your CRM has checked it',
+      );
     const buffer = this.readRegisterFile(row.filePath);
     return { fileName: row.fileName, fileType: row.fileType, buffer };
   }
@@ -596,38 +641,74 @@ export class PayrollRegistersService {
   // ── Register Approval ──────────────────────────────────
 
   /**
-   * Approve a register. PAYROLL or ADMIN only.
+   * Statutory registers are checked by the company's CRM, or by Admin when it has
+   * none. Payroll and Admin still approve other saved files.
    */
+  private async assertCanReview(user: ReqUser, row: RegistersRecordEntity) {
+    if (!needsCrmCheck(row)) {
+      if (!['PAYROLL', 'ADMIN'].includes(user.roleCode))
+        throw new ForbiddenException(
+          'Only payroll or admin users can review this file',
+        );
+      await this.scope.assertPayrollAccessToClient(user, row.clientId);
+      return;
+    }
+    if (user.roleCode === 'CRM') {
+      await this.scope.assertPayrollAccessToClient(user, row.clientId, {
+        allowReadOnly: true,
+      });
+      return;
+    }
+    if (user.roleCode !== 'ADMIN')
+      throw new ForbiddenException(
+        'The assigned CRM checks registers before they are published',
+      );
+    if ((await clientsWithCrm(this.rrRepo.manager, [row.clientId])).size)
+      throw new ForbiddenException(
+        'This company has an assigned CRM, who must check its registers',
+      );
+  }
+
+  private async saveDecision(
+    user: ReqUser,
+    row: RegistersRecordEntity,
+    approvalStatus: 'APPROVED' | 'REJECTED',
+    reason?: string,
+  ): Promise<Date> {
+    const approvedAt = new Date();
+    // The task carries the return reason, so both are saved or neither is.
+    await this.rrRepo.manager.transaction(async (manager) => {
+      const result = await manager.getRepository(RegistersRecordEntity).update(
+        {
+          id: row.id,
+          filePath: row.filePath,
+          approvalStatus: row.approvalStatus,
+        },
+        { approvalStatus, approvedByUserId: user.id, approvedAt },
+      );
+      if (result.affected !== 1)
+        throw new ConflictException(
+          'Register changed during review. Refresh and review the current file.',
+        );
+      await syncRegisterTask(manager, row, approvalStatus, reason);
+    });
+    return approvedAt;
+  }
+
+  /** Approve a register, which publishes it to the company. */
   async approveRegister(
     user: ReqUser,
     registerId: string,
     reviewVersion?: string,
   ) {
     if (!user?.id) throw new BadRequestException('Invalid user');
-    if (user.roleCode !== 'PAYROLL' && user.roleCode !== 'ADMIN') {
-      throw new ForbiddenException(
-        'Only payroll or admin users can approve registers',
-      );
-    }
     const row = await this.rrRepo.findOne({ where: { id: registerId } });
     if (!row) throw new BadRequestException('Register not found');
-    await this.scope.assertPayrollAccessToClient(user, row.clientId);
+    await this.assertCanReview(user, row);
 
     this.assertReviewVersion(row, reviewVersion);
     this.assertRegisterFileAvailable(row.filePath);
-    const approvedAt = new Date();
-    const result = await this.rrRepo.update(
-      {
-        id: row.id,
-        filePath: row.filePath,
-        approvalStatus: row.approvalStatus,
-      },
-      { approvalStatus: 'APPROVED', approvedByUserId: user.id, approvedAt },
-    );
-    if (result.affected !== 1)
-      throw new ConflictException(
-        'Register changed during review. Refresh and review the current file.',
-      );
+    const approvedAt = await this.saveDecision(user, row, 'APPROVED');
     row.approvalStatus = 'APPROVED';
     row.approvedAt = approvedAt;
     return {
@@ -638,7 +719,7 @@ export class PayrollRegistersService {
   }
 
   /**
-   * Reject a register. PAYROLL or ADMIN only.
+   * Return a register to Payroll, with the reason.
    */
   async rejectRegister(
     user: ReqUser,
@@ -647,36 +728,24 @@ export class PayrollRegistersService {
     reviewVersion?: string,
   ) {
     if (!user?.id) throw new BadRequestException('Invalid user');
-    if (user.roleCode !== 'PAYROLL' && user.roleCode !== 'ADMIN') {
-      throw new ForbiddenException(
-        'Only payroll or admin users can reject registers',
-      );
-    }
     const row = await this.rrRepo.findOne({ where: { id: registerId } });
     if (!row) throw new BadRequestException('Register not found');
-    await this.scope.assertPayrollAccessToClient(user, row.clientId);
+    await this.assertCanReview(user, row);
 
     this.assertReviewVersion(row, reviewVersion);
-    const approvedAt = new Date();
-    const result = await this.rrRepo.update(
-      {
-        id: row.id,
-        filePath: row.filePath,
-        approvalStatus: row.approvalStatus,
-      },
-      { approvalStatus: 'REJECTED', approvedByUserId: user.id, approvedAt },
-    );
-    if (result.affected !== 1)
-      throw new ConflictException(
-        'Register changed during review. Refresh and review the current file.',
+    const note = (reason || '').trim().slice(0, 2000);
+    if (needsCrmCheck(row) && !note)
+      throw new BadRequestException(
+        'Enter what Payroll must correct before returning the register',
       );
+    const approvedAt = await this.saveDecision(user, row, 'REJECTED', note);
     row.approvalStatus = 'REJECTED';
     row.approvedAt = approvedAt;
     return {
       id: row.id,
       approvalStatus: row.approvalStatus,
       approvedAt: row.approvedAt,
-      reason: reason ?? null,
+      reason: note || null,
     };
   }
 

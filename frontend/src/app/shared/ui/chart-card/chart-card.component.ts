@@ -39,19 +39,19 @@ const PALETTE = [
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [],
   template: `
-    <div class="bg-white rounded-xl border border-gray-200 p-5 shadow-sm h-full flex flex-col">
-      <div class="flex items-center justify-between mb-3">
+    <div class="bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-6 shadow-sm hover:shadow-md transition-shadow duration-200 h-full flex flex-col">
+      <div class="flex items-start justify-between gap-3 pb-3 mb-3 border-b border-slate-100">
         <div>
-          <h3 class="text-base font-semibold text-gray-900">{{ title }}</h3>
+          <h3 class="text-base font-bold text-slate-900 tracking-tight">{{ title }}</h3>
           @if (subtitle) {
-            <p class="text-xs text-gray-500 mt-0.5">{{ subtitle }}</p>
+            <p class="text-xs text-slate-500 mt-0.5">{{ subtitle }}</p>
           }
         </div>
         <ng-content select="[slot=actions]"></ng-content>
       </div>
 
       @if (isEmpty) {
-        <div class="flex-1 flex items-center justify-center text-sm text-gray-400 py-8">
+        <div class="flex-1 flex items-center justify-center text-sm text-slate-400 py-8">
           {{ emptyMessage }}
         </div>
       } @else {

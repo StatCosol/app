@@ -72,7 +72,7 @@ export class EmployeeAppraisalsController {
   }
 
   @Post(':id/manager-review')
-  @Roles('BRANCH_DESK')
+  @Roles('BRANCH_DESK', 'CLIENT', 'ADMIN')
   @ApiOperation({ summary: 'Manager review of employee appraisal' })
   managerReview(
     @Param('id', ParseUUIDPipe) id: string,
@@ -83,7 +83,7 @@ export class EmployeeAppraisalsController {
   }
 
   @Post(':id/branch-review')
-  @Roles('BRANCH_DESK')
+  @Roles('BRANCH_DESK', 'CLIENT', 'ADMIN')
   @ApiOperation({ summary: 'Branch-level review of employee appraisal' })
   branchReview(
     @Param('id', ParseUUIDPipe) id: string,

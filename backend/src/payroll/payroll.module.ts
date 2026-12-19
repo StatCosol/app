@@ -138,10 +138,12 @@ import {
   BranchCtcController,
 } from './ctc-summary.controller';
 import { AccessModule } from '../access/access.module';
+import { PayrollPrecheckModule } from './precheck/payroll-precheck.module';
 
 @Module({
   imports: [
     AccessModule,
+    PayrollPrecheckModule,
     ServiceEntitlementsModule,
     StateSlabModule,
     TypeOrmModule.forFeature([
@@ -280,6 +282,7 @@ import { AccessModule } from '../access/access.module';
     CtcSummaryService,
   ],
   exports: [
+    PayrollApprovalService,
     ClientPayrollDocumentsService,
     PayrollService,
     PayrollSetupService,

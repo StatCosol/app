@@ -1,7 +1,8 @@
 import { TestBed } from '@angular/core/testing';
 import { HttpClientTestingModule, HttpTestingController } from '@angular/common/http/testing';
 import { RouterTestingModule } from '@angular/router/testing';
-import { of, Subject } from 'rxjs';
+import { convertToParamMap } from '@angular/router';
+import { BehaviorSubject, of, Subject } from 'rxjs';
 import { page } from 'vitest/browser';
 import { AuditsService } from '../../../core/audits.service';
 import { CrmClientsApi } from '../../../core/api/crm-clients.api';
@@ -26,7 +27,7 @@ describe('CRM separate audit queues', () => {
 
   const actual = { id: 'actual', auditCode: 'ACTUAL-2099', clientId: 'client', status: 'PLANNED', periodYear: 2099, periodCode: '2099-11', auditType: 'SAFETY' } as any;
   const test = { ...actual, id: 'test', auditCode: 'TEST ONLY synthetic audit', status: 'IN_PROGRESS' };
-  function setup() {
+  function setup(route?: any) {
     const api = {
       crmAllAudits: vi.fn((scope: string) => of({ data: scope === 'TEST' ? [test] : [actual] })),
       crmGetAudit: vi.fn((id: string) => of(id === 'test' ? test : actual)),
@@ -36,7 +37,7 @@ describe('CRM separate audit queues', () => {
     };
     const tracker = { getAuditClosures: vi.fn(() => of({ data: [] })) };
     const toast = { error: vi.fn() };
-    const component = new CrmAuditManagementPageComponent(api as any, { getAssignedClients: () => of([]) } as any, tracker as any, { get: () => of([]) } as any, toast as any, {} as any, {} as any, { markForCheck: vi.fn() } as any);
+    const component = new CrmAuditManagementPageComponent(api as any, { getAssignedClients: () => of([]) } as any, tracker as any, { get: () => of([]) } as any, toast as any, {} as any, {} as any, { markForCheck: vi.fn() } as any, route);
     return { component, api, tracker, toast };
   }
 
@@ -55,6 +56,25 @@ describe('CRM separate audit queues', () => {
     t.component.recordScope = 'ACTUAL'; t.component.changeRecordScope();
     expect(t.component.currentAudit?.id).toBe('actual');
     expect(t.component.audits).toEqual([actual]); t.component.ngOnDestroy();
+  });
+
+  it('selects the audit a search opened, also when a filter hides it', () => {
+    const params = new BehaviorSubject(convertToParamMap({ auditId: 'second' }));
+    const t = setup({ queryParamMap: params });
+    const second = { ...actual, id: 'second', auditCode: 'SECOND' };
+    t.api.crmAllAudits.mockImplementation(() => of({ data: [actual, second] }));
+    t.api.crmGetAudit.mockImplementation((id: string) => of(id === 'second' ? second : actual));
+    t.component.ngOnInit();
+    expect(t.component.currentAudit?.id).toBe('second');
+    t.component.search = 'SECOND'; t.component.applyFilters();
+    params.next(convertToParamMap({ auditId: 'actual' }));
+    expect(t.component.currentAudit?.id).toBe('actual');
+    expect(t.component.filteredAudits.length).toBe(2);
+    expect(t.toast.error).not.toHaveBeenCalled();
+    params.next(convertToParamMap({ auditId: 'elsewhere' }));
+    expect(t.toast.error).toHaveBeenCalledTimes(1);
+    expect(t.component.currentAudit?.id).toBe('actual');
+    t.component.ngOnDestroy();
   });
 
   it('cancels old queue and detail loads and clears all state on scope failure', () => {
@@ -102,7 +122,7 @@ describe('CRM separate audit queues', () => {
     expect(scopePanel.scrollWidth).toBeLessThanOrEqual(scopePanel.clientWidth + 1);
     expect(scopePanel.getBoundingClientRect().width).toBeLessThanOrEqual(width);
     expect(Array.from(root.querySelectorAll('button')).find(b => b.textContent?.includes('Schedule Audit'))?.disabled).toBe(false);
-    expect(Array.from(root.querySelectorAll('button')).find(b => b.textContent?.includes('Auto-Generate'))?.disabled).toBe(true);
+    expect(Array.from(root.querySelectorAll('button')).find(b => b.textContent?.includes('Auto-Generate'))).toBeUndefined();
     expect(root.textContent).toContain('New schedules are automatically marked TEST ONLY');
     fixture.destroy(); TestBed.resetTestingModule();
   });

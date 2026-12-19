@@ -1,4 +1,4 @@
-import { operationalDate } from '../common/operational-date';
+import { addCalendarDays, operationalDate } from '../common/operational-date';
 import { Injectable } from '@nestjs/common';
 import { DataSource, SelectQueryBuilder } from 'typeorm';
 import { AccessScopeService, ReqUser } from '../access/access-scope.service';
@@ -17,6 +17,8 @@ type DueKpis = {
   dueSoon: number;
   thisMonth: number;
   completed: number;
+  /** Part of `completed`: submitted, but the CRM has not approved it yet. */
+  awaitingApproval: number;
 };
 
 @Injectable()
@@ -56,6 +58,23 @@ export class ReturnListService {
     user: ReqUser,
     q: ScopedListQueryDto,
   ): Promise<Page<Record<string, unknown>>> {
+    const page = await paginate(await this.listQuery(user, q), q.page, q.limit);
+    return {
+      ...page,
+      items: page.items.map((row) => this.toDueItemRow(row)),
+    };
+  }
+
+  /** Every matching row: a download must not stop at one screen page. */
+  async exportRows(
+    user: ReqUser,
+    q: ScopedListQueryDto,
+  ): Promise<Record<string, unknown>[]> {
+    const rows = await (await this.listQuery(user, q)).getMany();
+    return rows.map((row) => this.toDueItemRow(row));
+  }
+
+  private async listQuery(user: ReqUser, q: ScopedListQueryDto) {
     const scopeResult = await this.scope.getScope(user);
     const qb = this.ds
       .getRepository(ComplianceReturnEntity)
@@ -85,37 +104,37 @@ export class ReturnListService {
 
     applySearch(qb, q.q, this.searchFields);
     applySort(qb, q.sort, q.order, this.sortConfig);
-    const page = await paginate(qb, q.page, q.limit);
-
-    return {
-      ...page,
-      items: page.items.map((row) => this.toDueItemRow(row)),
-    };
+    return qb;
   }
 
   async kpis(user: ReqUser, q: ScopedListQueryDto): Promise<DueKpis> {
     const scopeResult = await this.scope.getScope(user);
+    const today = operationalDate();
+    const soon = addCalendarDays(today, 7);
+    const monthStart = `${today.slice(0, 7)}-01`;
     const qb = this.ds
       .getRepository(ComplianceReturnEntity)
       .createQueryBuilder('r')
       .select([
         `COUNT(*) FILTER (
-          WHERE r.dueDate < CURRENT_DATE
-            AND r.status NOT IN ('APPROVED','SUBMITTED')
+          WHERE r.dueDate < :today
+            AND r.status NOT IN ('APPROVED','SUBMITTED','NOT_APPLICABLE')
         )::int AS overdue`,
         `COUNT(*) FILTER (
-          WHERE r.dueDate >= CURRENT_DATE
-            AND r.dueDate <= CURRENT_DATE + interval '7 days'
-            AND r.status NOT IN ('APPROVED','SUBMITTED')
+          WHERE r.dueDate >= :today
+            AND r.dueDate <= :soon
+            AND r.status NOT IN ('APPROVED','SUBMITTED','NOT_APPLICABLE')
         )::int AS "dueSoon"`,
         `COUNT(*) FILTER (
-          WHERE r.dueDate >= date_trunc('month', CURRENT_DATE)::date
-            AND r.dueDate < (date_trunc('month', CURRENT_DATE) + interval '1 month')::date
-            AND r.status NOT IN ('APPROVED','SUBMITTED')
+          WHERE r.dueDate >= :monthStart::date
+            AND r.dueDate < (:monthStart::date + interval '1 month')::date
+            AND r.status NOT IN ('APPROVED','SUBMITTED','NOT_APPLICABLE')
         )::int AS "thisMonth"`,
         `COUNT(*) FILTER (WHERE r.status IN ('APPROVED','SUBMITTED'))::int AS completed`,
+        `COUNT(*) FILTER (WHERE r.status = 'SUBMITTED')::int AS "awaitingApproval"`,
       ])
-      .where('r.isDeleted = :del', { del: false });
+      .where('r.isDeleted = :del', { del: false })
+      .setParameters({ today, soon, monthStart });
 
     this.scope.applyToQb(qb, scopeResult, {
       clientPath: 'r.clientId',
@@ -140,6 +159,7 @@ export class ReturnListService {
       dueSoon: Number(raw?.dueSoon || 0),
       thisMonth: Number(raw?.thisMonth || 0),
       completed: Number(raw?.completed || 0),
+      awaitingApproval: Number(raw?.awaitingApproval || 0),
     };
   }
 
@@ -192,7 +212,10 @@ export class ReturnListService {
       title: row.returnType,
       period,
       dueDate: row.dueDate,
+      filedDate: row.filedDate,
       status,
+      approvalBlockedReason: this.approvalBlockedReason(row),
+      canReject: ['IN_PROGRESS', 'SUBMITTED'].includes(row.status),
       assigneeRole: row.crmOwner ? 'CRM' : 'BRANCH',
       evidenceUrl: row.ackFilePath || row.challanFilePath || null,
       remarks: row.crmLastNote || null,
@@ -208,6 +231,17 @@ export class ReturnListService {
             ? String(row.crmLastReminderAt)
             : null,
     };
+  }
+
+  /** Same conditions ReturnsService checks when a CRM approves. */
+  private approvalBlockedReason(row: ComplianceReturnEntity): string | null {
+    if (row.status === 'APPROVED') return 'Already approved';
+    if (row.status !== 'SUBMITTED')
+      return 'Only a submitted filing can be approved';
+    if (!row.ackFilePath) return 'Upload the acknowledgement before approving';
+    if (!row.ackNumber)
+      return 'Enter the acknowledgement number before approving';
+    return null;
   }
 
   private inferCategory(
@@ -233,7 +267,8 @@ export class ReturnListService {
     if (
       status === 'APPROVED' ||
       status === 'SUBMITTED' ||
-      status === 'REJECTED'
+      status === 'REJECTED' ||
+      status === 'NOT_APPLICABLE'
     ) {
       return status;
     }
@@ -247,34 +282,36 @@ export class ReturnListService {
     tab: string,
   ) {
     const today = operationalDate();
+    const closedStatuses = ['APPROVED', 'SUBMITTED', 'NOT_APPLICABLE'];
     switch (tab.toUpperCase()) {
       case 'OVERDUE':
         qb.andWhere('r.dueDate < :today', { today });
         qb.andWhere('r.status NOT IN (:...done)', {
-          done: ['APPROVED', 'SUBMITTED'],
+          done: closedStatuses,
         });
         break;
       case 'DUE_SOON': {
-        const d = new Date();
-        d.setDate(d.getDate() + 7);
         qb.andWhere('r.dueDate >= :today', { today });
         qb.andWhere('r.dueDate <= :soon', {
-          soon: d.toISOString().slice(0, 10),
+          soon: addCalendarDays(today, 7),
         });
         qb.andWhere('r.status NOT IN (:...done)', {
-          done: ['APPROVED', 'SUBMITTED'],
+          done: closedStatuses,
         });
         break;
       }
-      case 'THIS_MONTH':
+      case 'THIS_MONTH': {
+        const monthStart = `${today.slice(0, 7)}-01`;
         qb.andWhere(
-          `r.dueDate >= date_trunc('month', CURRENT_DATE)::date
-           AND r.dueDate < (date_trunc('month', CURRENT_DATE) + interval '1 month')::date`,
+          `r.dueDate >= :monthStart::date
+           AND r.dueDate < (:monthStart::date + interval '1 month')::date`,
+          { monthStart },
         );
         qb.andWhere('r.status NOT IN (:...done)', {
-          done: ['APPROVED', 'SUBMITTED'],
+          done: closedStatuses,
         });
         break;
+      }
       case 'COMPLETED':
         qb.andWhere('r.status IN (:...done)', {
           done: ['APPROVED', 'SUBMITTED'],

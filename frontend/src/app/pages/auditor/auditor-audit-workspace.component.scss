@@ -1,3 +1,117 @@
+.submit-reminder {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  justify-content: space-between;
+  margin: 4px 0 14px;
+  padding: 10px 14px;
+  border: 1px solid #cfe0ea;
+  border-radius: 10px;
+  background: #f3f8fb;
+  color: #2c4a5a;
+  font-size: 13px;
+}
+.submit-reminder .link-button {
+  flex: none;
+  background: none;
+  border: 0;
+  padding: 0;
+  color: #0b5d4b;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.finding-link {
+  margin: 0 0 10px;
+  font-size: 13px;
+  color: #3d5c64;
+}
+
+.points-without-finding {
+  margin: 4px 0 14px;
+  padding: 12px 14px;
+  border: 1px solid #f0d9a8;
+  border-radius: 10px;
+  background: #fff8e8;
+  color: #5c4300;
+  font-size: 13px;
+}
+.points-without-finding ul {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+}
+.points-without-finding li {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  justify-content: space-between;
+}
+.points-without-finding .link-button {
+  flex: none;
+  background: none;
+  border: 0;
+  padding: 0;
+  color: #0b5d4b;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.points-without-finding .bulk-create {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  margin: 12px 0 0;
+}
+.observation-table .link-button,
+td > .link-button {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: #0b5d4b;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.submit-blockers {
+  margin: 4px 0 14px;
+  padding: 12px 14px;
+  border: 1px solid #f0d9a8;
+  border-radius: 10px;
+  background: #fff8e8;
+  color: #5c4300;
+  font-size: 13px;
+}
+.submit-blockers ul {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+}
+.submit-blockers li {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  justify-content: space-between;
+}
+.submit-blockers .link-button {
+  flex: none;
+  background: none;
+  border: 0;
+  padding: 0;
+  color: #0b5d4b;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 :host {
   display: block;
 }
@@ -644,6 +758,25 @@ textarea:focus {
   font-weight: 700;
 }
 
+.tab-btn__step {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin-right: 0.4rem;
+  border-radius: 50%;
+  background: #e2e8f0;
+  color: #1e293b;
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.tab-btn--active .tab-btn__step {
+  background: #1d4ed8;
+  color: #fff;
+}
+
 .tab-btn__meta {
   font-size: 0.7rem;
   color: #5b6472;
@@ -667,6 +800,17 @@ textarea:focus {
 .tab-bar { flex-wrap:wrap; overflow:visible; margin-bottom:0; }
 .tab-btn { flex:1 1 135px; min-width:0; }
 .document-list { display:grid; gap:1rem; }
+.document-scopes { margin:1rem 0 .25rem; }
+.document-scopes__title { margin:0 0 .5rem; font-size:.8rem; font-weight:700; color:#334155; }
+.document-scopes__list { display:flex; flex-wrap:wrap; gap:.6rem; }
+.document-scope { display:flex; flex-direction:column; align-items:flex-start; gap:.15rem; min-width:0; max-width:100%; padding:.6rem .85rem; border:1px solid #cbd5e1; border-left:4px solid #94a3b8; border-radius:8px; background:#fff; color:#172b44; text-align:left; cursor:pointer; }
+.document-scope--pending { border-left-color:#b45309; }
+.document-scope--active { border-color:#1d4ed8; border-left-color:#1d4ed8; background:#eff6ff; }
+.document-scope:hover, .document-scope:focus-visible { border-color:#1d4ed8; outline:none; box-shadow:0 0 0 2px #bfdbfe; }
+.document-scope__name { font-size:.9rem; font-weight:700; overflow-wrap:anywhere; }
+.document-scope__count { font-size:.78rem; color:#475569; }
+.document-contractor-heading { display:flex; flex-wrap:wrap; align-items:baseline; gap:.6rem; margin:.5rem 0 0; padding-bottom:.35rem; border-bottom:2px solid #cbd5e1; font-size:1rem; font-weight:800; color:#172b44; }
+.document-contractor-heading span { font-size:.8rem; font-weight:600; color:#475569; }
 .document-review { border:1px solid #d8e3dd; border-radius:10px; padding:1rem; min-width:0; background:#fff; }
 .document-review__heading { display:flex; justify-content:space-between; gap:1rem; align-items:start; }
 .document-review__heading .strong { font-size:1rem; }
@@ -687,4 +831,100 @@ textarea:focus {
  .document-review__heading { flex-wrap:wrap; }
  .report-actions { margin-left:0; width:100%; }
  .document-review { padding:.75rem; }
+}
+
+.copilot-draft {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0.75rem 0;
+  padding: 0.75rem;
+  border: 1px dashed var(--border-color, #cbd5e1);
+  border-radius: 0.5rem;
+
+  label {
+    display: grid;
+    gap: 0.25rem;
+  }
+
+  > button {
+    justify-self: start;
+  }
+}
+
+.evidence-access-note {
+  margin: 6px 0;
+  color: #4a5a66;
+  font-size: 13px;
+}
+
+/* Corrections: the Approve / Reject Again buttons stack in their cell when
+   the table is short of room, so a tablet does not need a sideways swipe. */
+.corrections-table .correction-actions > button {
+  margin: 2px 0 2px 4px;
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+
+/* On a phone each correction is a card: label above value, remark box and
+   buttons full width, nothing off the side of the screen. */
+@media (max-width: 640px) {
+  /* The page scrolls the cards, not a capped box (global .table-wrap is 70vh);
+     the space below the last card keeps its buttons clear of Ask StatCo. */
+  .corrections-wrap {
+    max-height: none;
+    overflow: visible;
+    padding-bottom: 72px;
+  }
+  .corrections-table,
+  .corrections-table tbody,
+  .corrections-table tr,
+  .corrections-table td {
+    display: block;
+    width: 100%;
+  }
+  .corrections-table thead {
+    display: none;
+  }
+  .corrections-table tr {
+    border: 1px solid #e5e7eb;
+    border-radius: 10px;
+    padding: 4px 12px;
+    margin-bottom: 12px;
+    background: #fff;
+  }
+  .corrections-table td {
+    padding: 8px 0;
+    text-align: left;
+  }
+  .corrections-table tr td:last-child {
+    border-bottom: 0;
+  }
+  .corrections-table td::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 2px;
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: #5b6472;
+  }
+  .corrections-table td input {
+    min-width: 0;
+    font-size: 16px;
+  }
+  .corrections-table .correction-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .corrections-table .correction-actions::before {
+    flex-basis: 100%;
+    margin-bottom: 0;
+  }
+  .corrections-table .correction-actions > button {
+    flex: 1 1 120px;
+    margin: 0;
+    justify-content: center;
+  }
 }

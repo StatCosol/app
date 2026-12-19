@@ -299,7 +299,7 @@
             </div>
             <div>
               <dt>Audit score</dt>
-              <dd>{{ overview.audit.overallAuditScore }}%</dd>
+              <dd>{{ overview.audit.overallAuditScore === null ? '—' : overview.audit.overallAuditScore + '%' }}</dd>
             </div>
           </dl>
         </div>
@@ -661,7 +661,7 @@
             <div class="text-xs text-green-600 mt-0.5">Completed</div>
           </div>
           <div class="text-center p-3 bg-brand-50 rounded-xl border border-brand-200">
-            <div class="text-xl font-bold text-brand-700">{{ auditData.overallAuditScore }}%</div>
+            <div class="text-xl font-bold text-brand-700">{{ auditData.overallAuditScore === null ? '—' : auditData.overallAuditScore + '%' }}</div>
             <div class="text-xs text-brand-600 mt-0.5">Audit Score</div>
           </div>
           <div class="text-center p-3 bg-amber-50 rounded-xl border border-amber-200">
@@ -721,7 +721,7 @@
       }
 
       @if (!auditData || auditData.observations?.length === 0) {
-        <ui-empty-state icon="shield-check" message="No open audit observations for this period">
+        <ui-empty-state icon="shield-check" message="No published open audit observations for this period. Observations appear here once the auditor publishes the findings.">
         </ui-empty-state>
       }
     </div>

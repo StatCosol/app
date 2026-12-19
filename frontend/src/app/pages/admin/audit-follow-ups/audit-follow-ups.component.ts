@@ -1,4 +1,4 @@
-import { Component, OnDestroy, OnInit, signal } from '@angular/core';
+import { Component, OnDestroy, OnInit, signal, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
@@ -26,6 +26,7 @@ export interface AuditFollowUp {
   standalone: true,
   imports: [CommonModule, FormsModule, RouterLink, IconComponent],
   templateUrl: './audit-follow-ups.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './audit-follow-ups.component.scss',
 })
 export class AuditFollowUpsComponent implements OnInit, OnDestroy {

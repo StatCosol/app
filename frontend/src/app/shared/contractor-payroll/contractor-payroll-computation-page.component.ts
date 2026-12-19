@@ -3,9 +3,9 @@ import { ContractorAttendanceApprovalComponent } from './contractor-attendance-a
 import { ContractorPayrollWorkflowComponent } from './contractor-payroll-workflow.component';
 import { CommonModule } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
-import { ChangeDetectorRef, Component, NgZone, OnDestroy, OnInit } from '@angular/core';
+import { ChangeDetectorRef, Component, NgZone, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { EMPTY, Observable, of, Subject } from 'rxjs';
 import { catchError, expand, finalize, map, reduce, retry, switchMap, takeUntil, timeout } from 'rxjs/operators';
 
@@ -25,7 +25,7 @@ interface LoadResult {
 @Component({
   standalone: true,
   selector: 'app-contractor-payroll-computation-page',
-  imports: [IconComponent, ContractorAttendanceApprovalComponent, ContractorPayrollWorkflowComponent, CommonModule, FormsModule],
+  imports: [RouterLink, IconComponent, ContractorAttendanceApprovalComponent, ContractorPayrollWorkflowComponent, CommonModule, FormsModule],
   template: `
     <div class="page">
       <header class="hero">
@@ -66,9 +66,15 @@ interface LoadResult {
         <button type="button" class="standard-action btn secondary" (click)="load()" [disabled]="loading" title="Refresh" aria-label="Refresh" data-action-label="Refresh" data-action-icon="refresh"><ui-icon name="refresh" [size]="20" /> Refresh</button>
       </section>
 
-      <app-contractor-attendance-approval [clientId]="clientId" [periodMonth]="periodMonth" />
+      @if (portal === 'contractor') {
+        <a class="standard-action" routerLink="/contractor/tasks" [queryParams]="{month:periodMonth,branchId:invoiceBranch}">Monthly documents</a>
+        <a class="standard-action" routerLink="/contractor/tasks" [queryParams]="{month:periodMonth,branchId:invoiceBranch,group:'billing'}">Invoice and payment proof</a>
+        @if(invoiceBranch){<button type="button" class="standard-action" (click)="invoiceBranch='';load()">Show payroll versions for all branches</button>}
+        <p>Every month requires a contractor attendance upload and invoice check, whether or not an audit is scheduled. Branch approval generates payroll. Submit the comparison to CRM below.</p>
+      }
+      <app-contractor-attendance-approval [deploymentFilter]="invoiceBranch" [clientId]="clientId" [periodMonth]="periodMonth" />
       @if (!needsClientFilter || (clientId && !clientOptionsLoading)) {
-        <app-contractor-payroll-workflow [clientId]="clientId" [periodMonth]="periodMonth" />
+        <app-contractor-payroll-workflow [branchId]="invoiceBranch" [clientId]="clientId" [periodMonth]="periodMonth" />
       }
 
       @if (needsClientFilter && clientOptionsError) {
@@ -142,7 +148,7 @@ interface LoadResult {
                   </td>
                   <td class="num">{{ money(row.netSalary) }}</td>
                   <td>
-                    <span class="pill" [class.ok]="row.matchStatus === 'MATCHED'">{{ row.matchStatus || '-' }}</span>
+                    <span class="pill" [class.ok]="row.matchStatus === 'MATCHED'">{{ matchLabel(row.matchStatus) }}</span>
                     @if (row.mismatchReason) {
                       <small class="reason">{{ row.mismatchReason }}</small>
                     }
@@ -159,6 +165,7 @@ interface LoadResult {
       }
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [`
     .page { padding: 24px; max-width: 1500px; margin: 0 auto; color: #0f172a; }
     .hero { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; margin-bottom: 18px; }
@@ -214,9 +221,15 @@ export class ContractorPayrollComputationPageComponent implements OnInit, OnDest
     private readonly cdr: ChangeDetectorRef,
   ) {}
 
+  invoiceBranch = '';
   ngOnInit(): void {
     this.portal = (this.route.snapshot.data['portal'] || 'client') as Portal;
     this.clientId = this.route.snapshot.queryParamMap.get('clientId') || '';
+    if(this.portal==='contractor'){
+      const month=this.route.snapshot.queryParamMap.get('month')||'';
+      if(/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) this.periodMonth=month;
+      this.invoiceBranch=this.route.snapshot.queryParamMap.get('branchId')||'';
+    }
     this.loadRequests$
       .pipe(
         switchMap(() => this.loadRows()),
@@ -261,7 +274,7 @@ export class ContractorPayrollComputationPageComponent implements OnInit, OnDest
   }
 
   get title(): string {
-    if (this.portal === 'contractor') return 'My Payment Cross-check';
+    if (this.portal === 'contractor') return 'Invoice check & payroll';
     if (this.portal === 'branch') return 'Contractor Payment Review';
     if (this.portal === 'auditor') return 'Contractor Payment Audit Review';
     return 'Contractor Payment Cross-check';
@@ -284,6 +297,7 @@ export class ContractorPayrollComputationPageComponent implements OnInit, OnDest
       return of({ rows: [] });
     const params: Record<string, string> = {};
     if (this.periodMonth) params['periodMonth'] = this.periodMonth;
+    if (this.invoiceBranch) params['branchId'] = this.invoiceBranch;
     if (this.matchStatus) params['matchStatus'] = this.matchStatus;
     if (this.clientId.trim()) params['clientId'] = this.clientId.trim();
 
@@ -340,6 +354,15 @@ export class ContractorPayrollComputationPageComponent implements OnInit, OnDest
           };
         }),
       );
+  }
+
+  /** Same words as the Status filter above, not the stored code. */
+  matchLabel(status: unknown): string {
+    const code = String(status || '');
+    if (code === 'MATCHED') return 'Matched';
+    if (code === 'MISMATCH') return 'Mismatch';
+    if (code === 'NO_QUOTATION') return 'No quotation';
+    return code ? code.replace(/_/g, ' ').toLowerCase().replace(/^\w/, (c) => c.toUpperCase()) : '-';
   }
 
   total(key: string): number {

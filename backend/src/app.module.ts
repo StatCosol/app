@@ -22,11 +22,14 @@ import { NotificationsModule } from './notifications/notifications.module';
 import { ComplianceModule } from './compliance/compliance.module';
 import { ReportsModule } from './reports/reports.module';
 import { EmailModule } from './email/email.module';
+import { WhatsAppModule } from './whatsapp/whatsapp.module';
 import { AuditsModule } from './audits/audits.module';
 import { AuditLogsModule } from './audit-logs/audit-logs.module';
 import { envValidationSchema } from './config/env.validation';
 import { HealthModule } from './health/health.module';
+import { LawTrackerModule } from './law-tracker/law-tracker.module';
 import { APP_GUARD } from '@nestjs/core';
+import { requestLimits } from './common/guards/request-limits';
 import { RequestThrottlerGuard } from './common/guards/request-throttler.guard';
 import { JwtAuthGuard } from './auth/jwt-auth.guard';
 import { RolesGuard } from './auth/roles.guard';
@@ -46,9 +49,11 @@ import { MonthlyCloseModule } from './monthly-close/monthly-close.module';
 import { EssModule } from './ess/ess.module';
 import { AiModule } from './ai/ai.module';
 import { BranchComplianceModule } from './branch-compliance/branch-compliance.module';
+import { SmartUploadModule } from './smart-upload/smart-upload.module';
 import { ComplianceDocumentsModule } from './compliance-documents/compliance-documents.module';
 import { CalendarModule } from './calendar/calendar.module';
 import { RiskModule } from './risk/risk.module';
+import { PredictiveRiskModule } from './predictive-risk/predictive-risk.module';
 import { SlaModule } from './sla/sla.module';
 import { EscalationsModule } from './escalations/escalations.module';
 import { MonthlyDocumentsModule } from './monthly-documents/monthly-documents.module';
@@ -64,10 +69,13 @@ import { BiometricModule } from './biometric/biometric.module';
 import { NewsModule } from './news/news.module';
 import { AutomationModule } from './automation/automation.module';
 import { TaskCenterModule } from './task-center/task-center.module';
+import { AssistantModule } from './assistant/assistant.module';
 import { NoticesModule } from './notices/notices.module';
 import { PerformanceAppraisalModule } from './performance-appraisal/performance-appraisal.module';
 import { AccountsBillingModule } from './accounts-billing/accounts-billing.module';
+import { GlobalSearchModule } from './search/global-search.module';
 import { ClientContactsModule } from './client-contacts/client-contacts.module';
+import { MonthlyReportsModule } from './monthly-reports/monthly-reports.module';
 import { SalesModule } from './sales/sales.module';
 import { MobileAttendanceModule } from './mobile-attendance/mobile-attendance.module';
 import { FaceDeskModule } from './facedesk/facedesk.module';
@@ -75,12 +83,6 @@ import { AccessModule } from './access/access.module';
 import { ListQueriesModule } from './list-queries/list-queries.module';
 import { ServiceEntitlementsModule } from './service-entitlements/service-entitlements.module';
 import { ServiceEntitlementsGuard } from './service-entitlements/service-entitlements.guard';
-
-/** An env override only counts if it parses to a positive number. */
-function positiveIntEnv(raw: string | undefined, fallback: number): number {
-  const n = Number(raw);
-  return Number.isFinite(n) && n > 0 ? Math.floor(n) : fallback;
-}
 
 @Module({
   imports: [
@@ -164,12 +166,7 @@ function positiveIntEnv(raw: string | undefined, fallback: number): number {
     // Per signed-in user (see RequestThrottlerGuard), not per source address.
     // THROTTLE_LIMIT exists so the ceiling can be raised without a code
     // change if a legitimate heavy user starts seeing 429s.
-    ThrottlerModule.forRoot([
-      {
-        ttl: positiveIntEnv(process.env.THROTTLE_TTL_MS, 60000),
-        limit: positiveIntEnv(process.env.THROTTLE_LIMIT, 120),
-      },
-    ]),
+    ThrottlerModule.forRoot([requestLimits()]),
     ScheduleModule.forRoot(),
     ClientsModule,
     BranchesModule,
@@ -183,6 +180,7 @@ function positiveIntEnv(raw: string | undefined, fallback: number): number {
     ComplianceModule,
     ReportsModule,
     EmailModule,
+    WhatsAppModule,
     AuditsModule,
     AuditLogsModule,
     HealthModule,
@@ -203,9 +201,11 @@ function positiveIntEnv(raw: string | undefined, fallback: number): number {
     EssModule,
     AiModule,
     BranchComplianceModule,
+    SmartUploadModule,
     ComplianceDocumentsModule,
     CalendarModule,
     RiskModule,
+    PredictiveRiskModule,
     SlaModule,
     EscalationsModule,
     MonthlyDocumentsModule,
@@ -222,16 +222,20 @@ function positiveIntEnv(raw: string | undefined, fallback: number): number {
     NewsModule,
     AutomationModule,
     TaskCenterModule,
+    AssistantModule,
     NoticesModule,
     PerformanceAppraisalModule,
     AccountsBillingModule,
+    GlobalSearchModule,
     ClientContactsModule,
+    MonthlyReportsModule,
     SalesModule,
     MobileAttendanceModule,
     FaceDeskModule,
     AccessModule,
     ListQueriesModule,
     ServiceEntitlementsModule,
+    LawTrackerModule,
   ],
   controllers: [],
   providers: [

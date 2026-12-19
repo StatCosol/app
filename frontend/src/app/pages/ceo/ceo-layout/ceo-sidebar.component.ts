@@ -1,4 +1,6 @@
-import { Component, Input, Output, EventEmitter, OnChanges, OnDestroy, SimpleChanges } from '@angular/core';
+import { MenuRegistry } from '../../../shared/navigation/menu-registry';
+import { applyRememberedGroups, toggleRememberedGroup } from '../../../shared/navigation/nav-group-memory';
+import { Component, Input, Output, EventEmitter, OnChanges, OnDestroy, SimpleChanges, ChangeDetectionStrategy, inject } from '@angular/core';
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 
 import { Router, RouterModule, NavigationEnd } from '@angular/router';
@@ -143,6 +145,7 @@ interface SidebarItem {
 }
     </aside>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [`
     :host { display: contents; }
 
@@ -418,6 +421,8 @@ export class CeoSidebarComponent implements OnChanges, OnDestroy {
 
   collapsedLinks: SidebarItem[] = [];
   navGroups: SidebarGroup[] = [];
+  /** Shares this menu with the command palette (null when built outside DI, e.g. unit specs). */
+  private readonly menuRegistry = (() => { try { return inject(MenuRegistry); } catch { return null; } })();
 
   private readonly destroy$ = new Subject<void>();
 
@@ -453,9 +458,8 @@ export class CeoSidebarComponent implements OnChanges, OnDestroy {
   }
 
   toggleGroup(group: SidebarGroup): void {
-    const willExpand = !group.expanded;
-    this.navGroups.forEach(g => g.expanded = false);
-    group.expanded = willExpand;
+    const willExpand = toggleRememberedGroup('ceo', group.label, !!group.expanded);
+    this.navGroups.forEach(g => { g.expanded = g.label === group.label ? willExpand : false; });
     // If expanding and current route isn't already in this group, jump to the first item
     // so users don't need a second click to land on a page.
     if (willExpand && group.items.length) {
@@ -494,15 +498,8 @@ export class CeoSidebarComponent implements OnChanges, OnDestroy {
   }
 
   private syncExpandedWithRoute(url: string): void {
-    let matched = false;
-    this.navGroups.forEach(g => {
-      const match = g.items.some(item => url.startsWith(item.route));
-      g.expanded = match;
-      if (match) matched = true;
-    });
-    if (!matched) {
-      this.navGroups.forEach(g => g.expanded = false);
-    }
+    applyRememberedGroups('ceo', this.navGroups, g => g.items.some(item => url.startsWith(item.route)));
+    this.menuRegistry?.publish(this.navGroups);
   }
 
   private setNavData(): void {
@@ -529,6 +526,7 @@ export class CeoSidebarComponent implements OnChanges, OnDestroy {
       { label: 'Receivables', route: '/ceo/receivables', icon: this.svg('M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z') },
       { label: 'Registers', route: '/ceo/registers', icon: this.svg('M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z') },
       { label: 'Executive Reports', route: '/ceo/reports', icon: this.svg('M8 13v-1m4 1v-3m4 3V8M8 21l4-4 4 4M3 4h18M4 4h16v12a1 1 0 01-1 1H5a1 1 0 01-1-1V4z') },
+      { label: 'Monthly Report', route: '/ceo/monthly-reports', icon: this.svg('M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z') },
       { label: 'Notifications', route: '/ceo/notifications', icon: this.svg('M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9') },
       { label: 'Profile', route: '/ceo/profile', icon: this.svg('M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z') },
     ];
@@ -571,6 +569,7 @@ export class CeoSidebarComponent implements OnChanges, OnDestroy {
         expanded: false,
         items: [
           { label: 'Executive Reports', route: '/ceo/reports', icon: this.svg('M8 13v-1m4 1v-3m4 3V8M8 21l4-4 4 4M3 4h18M4 4h16v12a1 1 0 01-1 1H5a1 1 0 01-1-1V4z') },
+          { label: 'Monthly Report', route: '/ceo/monthly-reports', icon: this.svg('M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z') },
         ],
       },
       {

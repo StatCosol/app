@@ -1,3 +1,6 @@
+import { syncReuploadTask } from './audit-entry-reupload-task';
+import { carriedForwardDocumentSql } from './carried-forward-document';
+import { branchCorrectionRecipient } from './audit-correction-recipient';
 import { PayrollDocumentReconciliationService } from '../payroll-reconciliation/payroll-document-reconciliation.service';
 import {
   isTestAudit,
@@ -5,6 +8,7 @@ import {
 } from '../common/actual-records';
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   Logger,
@@ -21,6 +25,7 @@ import { AuditDocumentReviewEntity } from './entities/audit-document-review.enti
 import { AuditNonComplianceEntity } from './entities/audit-non-compliance.entity';
 import { RejectionMailService } from '../email/rejection-mail.service';
 import { AuditListingService } from './audit-listing.service';
+import { auditContentWritable } from './audit-content-writable';
 
 @Injectable()
 export class AuditDocumentReviewService {
@@ -98,7 +103,7 @@ export class AuditDocumentReviewService {
          LEFT JOIN users u ON u.id = bd.uploaded_by
          LEFT JOIN client_branches cb ON cb.id = bd.branch_id
          ${bWhere}
-         ORDER BY bd.created_at DESC`,
+         ORDER BY bd.created_at DESC, bd.id DESC`,
         bp,
       );
     }
@@ -146,6 +151,7 @@ export class AuditDocumentReviewService {
                 cd.reviewed_by_user_id AS "reviewedByUserId",
                 cd.reviewed_at AS "reviewedAt",
                 cd.doc_month AS "docMonth", cd.expiry_date AS "expiryDate",
+                ${carriedForwardDocumentSql('cd')} AS "carriedForward",
                 cd.created_at AS "createdAt",
                 u.name AS "contractorName", u.email AS "contractorEmail",
                 cb.branchname AS "branchName"
@@ -153,7 +159,7 @@ export class AuditDocumentReviewService {
          LEFT JOIN users u ON u.id = cd.contractor_user_id
          LEFT JOIN client_branches cb ON cb.id = cd.branch_id
          ${cWhere}
-         ORDER BY cb.branchname NULLS LAST, cd.created_at DESC`,
+         ORDER BY cb.branchname NULLS LAST, cd.created_at DESC, cd.id DESC`,
         cp,
       );
     }
@@ -162,7 +168,7 @@ export class AuditDocumentReviewService {
     // decision. Restore only the latest review belonging to this audit/file.
     const reviews = await this.docReviewRepo.find({
       where: { auditId },
-      order: { version: 'DESC' },
+      order: { version: 'DESC', reviewedAt: 'DESC', id: 'DESC' },
     });
     // The accepted/rejected correction is the reviewed evidence. Preserve the
     // original upload, but do not display it under the corrected file's decision.
@@ -206,6 +212,7 @@ export class AuditDocumentReviewService {
                 : 'NOT_APPLICABLE'
             : 'SUBMITTED',
           reviewNotes: review?.auditorRemark || '',
+          reviewId: review?.id || null,
           reviewedAt: review?.reviewedAt || null,
           reviewedByUserId: review?.reviewedBy || null,
         };
@@ -219,6 +226,239 @@ export class AuditDocumentReviewService {
       branchDocuments: withAuditReview(branchDocs),
       contractorDocuments: withAuditReview(contractorDocs),
     };
+  }
+
+  async reverseApproval(
+    user: ReqUser,
+    auditId: string,
+    docId: string,
+    sourceTable: string,
+    expectedReviewId: string,
+    reason: string,
+  ) {
+    this.assertAuditor(user);
+    if (!['branch_documents', 'contractor_documents'].includes(sourceTable)) {
+      throw new BadRequestException('Invalid document source');
+    }
+    if (
+      typeof reason !== 'string' ||
+      reason.trim().length < 5 ||
+      reason.length > 2000
+    ) {
+      throw new BadRequestException(
+        'Enter a reversal reason of 5 to 2000 characters',
+      );
+    }
+    if (typeof expectedReviewId !== 'string' || !expectedReviewId) {
+      throw new BadRequestException(
+        'Reload the document before reversing approval',
+      );
+    }
+    const remark = `Approval reversed: ${reason.trim()}`;
+    let auditType = '' as AuditEntity['auditType'];
+    const result = await this.dataSource.transaction(async (manager) => {
+      const [audit] = await manager.query(
+        'SELECT * FROM audits WHERE id=$1 FOR UPDATE',
+        [auditId],
+      );
+      if (!audit) throw new NotFoundException('Audit not found');
+      if (audit.assigned_auditor_id !== user.userId)
+        throw new ForbiddenException('Not your audit');
+      auditType = audit.audit_type;
+      const [report] = await manager.query(
+        'SELECT status,held_at FROM audit_reports WHERE audit_id=$1 ORDER BY updated_at DESC,created_at DESC LIMIT 1',
+        [auditId],
+      );
+      if (!auditContentWritable(audit.status, report)) {
+        throw new BadRequestException(
+          'Start a new draft revision before changing this approval',
+        );
+      }
+      // Source is whitelisted above; all scope checks use the transaction connection.
+      const [doc] = await manager.query(
+        `SELECT * FROM ${sourceTable} WHERE id=$1 FOR UPDATE`,
+        [docId],
+      );
+      if (!doc) throw new NotFoundException('Document not found');
+      const [year, month] = String(audit.period_code || '')
+        .split('-')
+        .map(Number);
+      const periodYear = year || audit.period_year;
+      const periodMatches =
+        sourceTable === 'branch_documents'
+          ? (!periodYear || Number(doc.period_year) === Number(periodYear)) &&
+            (!month || Number(doc.period_month) === month)
+          : doc.audit_id === auditId ||
+            (!!periodYear &&
+              !!month &&
+              doc.doc_month ===
+                `${periodYear}-${String(month).padStart(2, '0')}`);
+      if (
+        doc.client_id !== audit.client_id ||
+        (audit.branch_id && doc.branch_id !== audit.branch_id) ||
+        (sourceTable === 'branch_documents' && !audit.branch_id) ||
+        (sourceTable === 'contractor_documents' &&
+          audit.contractor_user_id &&
+          doc.contractor_user_id !== audit.contractor_user_id) ||
+        !periodMatches
+      ) {
+        throw new ForbiddenException(
+          'Document is not in this audit branch, contractor and period',
+        );
+      }
+      const reviews = manager.getRepository(AuditDocumentReviewEntity);
+      const previous = await reviews.findOne({
+        where: { auditId, documentId: docId, sourceTable },
+        order: { version: 'DESC' },
+      });
+      if (
+        !previous ||
+        previous.id !== expectedReviewId ||
+        previous.complianceMark !== 'COMPLIED' ||
+        doc.status !== 'APPROVED'
+      ) {
+        throw new ConflictException(
+          'The document decision changed. Reload before reversing approval',
+        );
+      }
+      const ncs = manager.getRepository(AuditNonComplianceEntity);
+      const open = await ncs.findOne({
+        where: {
+          auditId,
+          documentId: docId,
+          sourceTable,
+          status: In([
+            'NC_RAISED',
+            'AWAITING_REUPLOAD',
+            'REUPLOADED',
+            'REVERIFICATION_PENDING',
+          ]),
+        },
+      });
+      if (open)
+        throw new ConflictException(
+          'This document already has an open correction. Review that correction first',
+        );
+      let requestedToUserId = doc.contractor_user_id;
+      if (sourceTable === 'branch_documents') {
+        requestedToUserId = await branchCorrectionRecipient(
+          manager,
+          audit.client_id,
+          doc.branch_id,
+        );
+        if (!requestedToUserId)
+          throw new BadRequestException(
+            'No client user is available to receive this correction request',
+          );
+      } else {
+        const [recipient] = await manager.query(
+          'SELECT id FROM users WHERE id=$1 AND is_active=true AND deleted_at IS NULL',
+          [requestedToUserId || null],
+        );
+        if (!recipient)
+          throw new BadRequestException(
+            'No active contractor user is available to receive this correction request',
+          );
+      }
+      const review = await reviews.save(
+        reviews.create({
+          auditId,
+          documentId: docId,
+          sourceTable,
+          complianceMark: 'NON_COMPLIED',
+          auditorRemark: remark,
+          version: previous.version + 1,
+          reviewedBy: user.userId,
+          reviewedAt: new Date(),
+        }),
+      );
+      const docName = doc.title || doc.file_name || 'Document';
+      // Synthetic corrections raise no task; they wait to be sent as before.
+      const synthetic =
+        isTestAudit({
+          notes: audit.notes,
+          branchId: audit.branch_id,
+          auditCode: audit.audit_code,
+        }) || isTestContractorDocument(null, docName);
+      const nc = await ncs.save(
+        ncs.create({
+          auditId,
+          documentId: docId,
+          sourceTable,
+          documentReviewId: review.id,
+          documentName: docName,
+          requestedToRole:
+            sourceTable === 'contractor_documents' ? 'CONTRACTOR' : 'CLIENT',
+          requestedToUserId,
+          remark,
+          status: 'NC_RAISED',
+          // The auditee is asked for this correction at once, by the task raised
+          // below, so it must be there to act on. Other findings stay unsent.
+          publishedAt:
+            audit.preliminary_published_at || !synthetic ? new Date() : null,
+        }),
+      );
+      if (sourceTable === 'branch_documents') {
+        await manager.query(
+          "UPDATE branch_documents SET status='REJECTED',remarks=$2,reviewed_by=$3,reviewed_at=NOW(),reviewer_role='AUDITOR' WHERE id=$1",
+          [docId, remark, user.userId],
+        );
+      } else {
+        await manager.query(
+          "UPDATE contractor_documents SET status='REJECTED',review_notes=$2,reviewed_by_user_id=$3,reviewed_at=NOW(),audit_id=$4 WHERE id=$1",
+          [docId, remark, user.userId, auditId],
+        );
+      }
+      // Before the first submission fieldwork goes on, as after a plain
+      // rejection: the checklist and the auditee's uploads must stay open.
+      const inFieldwork =
+        ['PLANNED', 'IN_PROGRESS'].includes(audit.status) &&
+        !audit.submitted_at;
+      if (!inFieldwork) {
+        await manager.query(
+          "UPDATE audits SET status='CORRECTION_PENDING',updated_at=NOW() WHERE id=$1",
+          [auditId],
+        );
+        await syncReuploadTask(manager, auditId);
+      }
+      await manager.query(
+        `UPDATE audit_checklist_items SET status='NON_COMPLIED',automated_remarks=$4,automation_reviewed=false,updated_at=NOW()
+        WHERE audit_id=$1 AND linked_doc_id=$2 AND linked_doc_table=$3 AND status <> 'NOT_APPLICABLE' AND evidence_revision=0
+          AND NOT EXISTS (SELECT 1 FROM audit_item_reviews r WHERE r.item_id=audit_checklist_items.id)`,
+        [auditId, docId, sourceTable, remark],
+      );
+      await this.ncEngine.createTaskForNc(nc.id, manager);
+      return {
+        ncId: nc.id,
+        reviewId: review.id,
+        docId,
+        status: 'REJECTED',
+        docName,
+      };
+    });
+    // The same observation a plain rejection leaves. The reversal is saved: a
+    // report locked in the meantime may refuse the observation, not undo it.
+    try {
+      await this.autoCreateObservationFromRejection(
+        auditId,
+        docId,
+        sourceTable,
+        reason.trim(),
+        user.userId,
+        { auditType },
+      );
+    } catch {
+      Logger.warn(
+        {
+          event: 'AUDIT_DOCUMENT_FOLLOW_UP_FAILED',
+          auditId,
+          documentId: docId,
+          operation: 'Observation creation',
+        },
+        AuditDocumentReviewService.name,
+      );
+    }
+    return result;
   }
 
   // ─── Auditor: Review Document (COMPLIED / NON_COMPLIED) ───────
@@ -254,6 +494,15 @@ export class AuditDocumentReviewService {
     ) {
       throw new BadRequestException('Invalid document source');
     }
+    const [report] = await this.dataSource.query(
+      'SELECT status,held_at FROM audit_reports WHERE audit_id=$1 ORDER BY updated_at DESC,created_at DESC LIMIT 1',
+      [auditId],
+    );
+    if (!auditContentWritable(audit.status, report)) {
+      throw new BadRequestException(
+        'Start a new draft revision before changing document decisions',
+      );
+    }
     const documents = await this.listDocumentsForAudit(user, auditId);
     const scopedDocuments =
       sourceTable === 'branch_documents'
@@ -262,6 +511,15 @@ export class AuditDocumentReviewService {
     if (!scopedDocuments.some((doc) => doc.id === docId)) {
       throw new ForbiddenException(
         'Document is not in this audit branch, contractor and period',
+      );
+    }
+    if (
+      scopedDocuments.some(
+        (doc) => doc.id === docId && doc.status === 'APPROVED',
+      )
+    ) {
+      throw new ConflictException(
+        'Use Reverse approval with a reason to change an approved document',
       );
     }
 
@@ -281,11 +539,12 @@ export class AuditDocumentReviewService {
       );
     }
 
+    let requestedToUserId: string | null = null;
     if (sourceTable === 'branch_documents') {
-      // AX-H2: ensure the branch document is actually scoped to this audit
-      // (either explicitly via audit_id, or via matching client/branch).
+      // AX-H2: ensure the branch document is actually scoped to this audit by
+      // client and branch. branch_documents has no audit_id column.
       const docRows = await this.dataSource.query(
-        `SELECT audit_id, client_id, branch_id
+        `SELECT client_id, branch_id
          FROM branch_documents WHERE id = $1`,
         [docId],
       );
@@ -293,16 +552,25 @@ export class AuditDocumentReviewService {
         throw new NotFoundException('Document not found');
       }
       const d = docRows[0] as {
-        audit_id?: string | null;
         client_id?: string | null;
         branch_id?: string | null;
       };
       const matchesAudit =
-        (d.audit_id && d.audit_id === auditId) ||
-        (d.client_id === audit.clientId &&
-          (audit.branchId ? d.branch_id === audit.branchId : true));
+        d.client_id === audit.clientId &&
+        (audit.branchId ? d.branch_id === audit.branchId : true);
       if (!matchesAudit) {
         throw new ForbiddenException('Document does not belong to this audit');
+      }
+      if (decision === 'NON_COMPLIED') {
+        requestedToUserId = await branchCorrectionRecipient(
+          this.dataSource,
+          audit.clientId,
+          d.branch_id,
+        );
+        if (!requestedToUserId)
+          throw new BadRequestException(
+            'No client user is available to receive this correction request',
+          );
       }
       await this.dataSource.query(
         `UPDATE branch_documents
@@ -339,6 +607,21 @@ export class AuditDocumentReviewService {
             : true));
       if (!matchesAudit) {
         throw new ForbiddenException('Document does not belong to this audit');
+      }
+      if (decision === 'NON_COMPLIED') {
+        requestedToUserId = d.contractor_user_id || null;
+        if (!requestedToUserId)
+          throw new BadRequestException(
+            'No contractor user is available to receive this correction request',
+          );
+        const [recipient] = await this.dataSource.query(
+          'SELECT id FROM users WHERE id=$1 AND is_active=true AND deleted_at IS NULL',
+          [requestedToUserId],
+        );
+        if (!recipient)
+          throw new BadRequestException(
+            'No active contractor user is available to receive this correction request',
+          );
       }
       await this.dataSource.query(
         `UPDATE contractor_documents
@@ -381,22 +664,8 @@ export class AuditDocumentReviewService {
       const docNameRows = await this.dataSource.query(docNameQuery, [docId]);
       const docName = docNameRows[0]?.name || 'Unknown document';
 
-      // Determine who to request correction from
-      let requestedToRole: string | null = null;
-      let requestedToUserId: string | null = null;
-      if (tbl === 'contractor_documents' && audit.contractorUserId) {
-        requestedToRole = 'CONTRACTOR';
-        requestedToUserId = audit.contractorUserId;
-      } else if (tbl === 'branch_documents' && audit.branchId) {
-        requestedToRole = 'CLIENT';
-        // Find branch user
-        const branchUsers = await this.dataSource.query(
-          `SELECT u.id FROM users u JOIN roles r ON r.id = u.role_id
-           WHERE u.client_id = $1 AND r.code = 'CLIENT' AND u.deleted_at IS NULL LIMIT 1`,
-          [audit.clientId],
-        );
-        requestedToUserId = branchUsers[0]?.id || null;
-      }
+      const requestedToRole =
+        tbl === 'contractor_documents' ? 'CONTRACTOR' : 'CLIENT';
 
       const nc = this.ncRepo.create({
         auditId,
@@ -408,6 +677,8 @@ export class AuditDocumentReviewService {
         requestedToUserId,
         remark: remarks || null,
         status: 'NC_RAISED',
+        // Findings already sent: a later one must not stay hidden.
+        publishedAt: audit.preliminaryPublishedAt ? new Date() : null,
       });
       await this.ncRepo.save(nc);
 
@@ -427,7 +698,12 @@ export class AuditDocumentReviewService {
       }
 
       // Item #7: notify the contractor with NC + Solution mail (best-effort).
-      void this.notifyAuditRejection(audit, docName, remarks);
+      void this.notifyAuditRejection(
+        audit,
+        docName,
+        remarks,
+        tbl === 'contractor_documents' ? requestedToUserId : null,
+      );
     }
 
     // If previously NON_COMPLIED and now COMPLIED, close the NC + task
@@ -543,9 +819,14 @@ export class AuditDocumentReviewService {
     if (!docRows.length) return;
     const { docType, fileName } = docRows[0];
 
-    // Find checklist items not yet reviewed (PENDING = no doc uploaded yet, UPLOADED = doc uploaded but not reviewed)
+    // Find checklist items eligible for linking (include NON_COMPLIED when re-reviewing as COMPLIED)
+    const eligibleStatuses =
+      decision === 'COMPLIED'
+        ? ['PENDING', 'UPLOADED', 'NON_COMPLIED']
+        : ['PENDING', 'UPLOADED'];
     const pendingItems = await this.checklistRepo.find({
-      where: { auditId, status: In(['PENDING', 'UPLOADED']) },
+      where: { auditId, status: In(eligibleStatuses) },
+      order: { sortOrder: 'ASC', createdAt: 'ASC', id: 'ASC' },
     });
     if (!pendingItems.length) return;
 
@@ -560,34 +841,45 @@ export class AuditDocumentReviewService {
     const docTypeNorm = normalize(docType);
     const fileNameNorm = normalize(fileName);
 
-    // Match: exact docType, word-by-word overlap (handles "PF_CHALLAN" → "pf monthly challan"), or filename
-    const matched = pendingItems.find((item) => {
-      if (item.evidenceRevision > 0) return false;
-      const labelNorm = normalize(item.itemLabel);
-      const itemDocTypeNorm = normalize(item.docType ?? '');
-      // 1. Exact docType match (works when checklist item has docType set)
-      if (itemDocTypeNorm && docTypeNorm && itemDocTypeNorm === docTypeNorm)
-        return true;
-      // 2. All words of docType found individually in label words (e.g. "pf challan" ⊆ words of "pf monthly challan")
-      const dtWords = wordsOf(docTypeNorm).map(stem);
-      const lblWordSet = new Set(wordsOf(labelNorm).map(stem));
-      if (dtWords.length > 0 && dtWords.every((w) => lblWordSet.has(w)))
-        return true;
-      // 3. All words of label found in docType words (handles short labels that are subsets of docType)
-      const lblWords = wordsOf(labelNorm).map(stem);
-      const dtWordSet = new Set(wordsOf(docTypeNorm).map(stem));
-      if (lblWords.length > 0 && lblWords.every((w) => dtWordSet.has(w)))
-        return true;
-      // 4. All significant label words appear in the uploaded filename
-      if (
-        fileNameNorm &&
-        wordsOf(labelNorm)
-          .filter((w) => w.length > 3)
-          .every((w) => fileNameNorm.includes(w))
-      )
-        return true;
-      return false;
-    });
+    // Match: for NON_COMPLIED items, only recover the item explicitly linked to THIS document;
+    // otherwise match by exact docType, word-by-word overlap, or filename.
+    const linkedRecovery = pendingItems.find(
+      (item) =>
+        item.evidenceRevision <= 0 &&
+        item.status === 'NON_COMPLIED' &&
+        item.linkedDocId === docId &&
+        item.linkedDocTable === sourceTable,
+    );
+    const matched =
+      linkedRecovery ||
+      pendingItems.find((item) => {
+        if (item.evidenceRevision > 0) return false;
+        if (item.status === 'NON_COMPLIED') return false;
+        const labelNorm = normalize(item.itemLabel);
+        const itemDocTypeNorm = normalize(item.docType ?? '');
+        // 1. Exact docType match (works when checklist item has docType set)
+        if (itemDocTypeNorm && docTypeNorm && itemDocTypeNorm === docTypeNorm)
+          return true;
+        // 2. All words of docType found individually in label words (e.g. "pf challan" ⊆ words of "pf monthly challan")
+        const dtWords = wordsOf(docTypeNorm).map(stem);
+        const lblWordSet = new Set(wordsOf(labelNorm).map(stem));
+        if (dtWords.length > 0 && dtWords.every((w) => lblWordSet.has(w)))
+          return true;
+        // 3. All words of label found in docType words (handles short labels that are subsets of docType)
+        const lblWords = wordsOf(labelNorm).map(stem);
+        const dtWordSet = new Set(wordsOf(docTypeNorm).map(stem));
+        if (lblWords.length > 0 && lblWords.every((w) => dtWordSet.has(w)))
+          return true;
+        // 4. All significant label words appear in the uploaded filename
+        if (
+          fileNameNorm &&
+          wordsOf(labelNorm)
+            .filter((w) => w.length > 3)
+            .every((w) => fileNameNorm.includes(w))
+        )
+          return true;
+        return false;
+      });
 
     if (!matched) return;
 
@@ -620,7 +912,7 @@ export class AuditDocumentReviewService {
     sourceTable: string,
     remarks: string,
     auditorUserId: string,
-    audit: AuditEntity,
+    audit: Pick<AuditEntity, 'auditType'>,
   ): Promise<void> {
     // Fetch doc name and docType for the observation text
     const docQuery =
@@ -631,17 +923,30 @@ export class AuditDocumentReviewService {
     if (!docRows.length) return;
     const { docType, fileName } = docRows[0];
 
-    // Avoid duplicate observation for the same document in this audit
-    const existing = await this.dataSource.query(
-      `SELECT id FROM audit_observations WHERE audit_id = $1 AND observation ILIKE $2 LIMIT 1`,
-      [auditId, `%${docType || fileName}%`],
-    );
-    if (existing.length) return;
-
     // Derive a brief, meaningful observation text
     const docLabel = docType || fileName || 'Document';
-    const observationText =
-      `${docLabel} found Non-Compliant. ${remarks}`.trim();
+    const lead = `${docLabel} found Non-Compliant.`;
+    const observationText = `${lead} ${remarks}`.trim();
+
+    // The checklist point this document was matched to, if any.
+    const [point] = await this.dataSource.query(
+      `SELECT id FROM audit_checklist_items
+        WHERE audit_id = $1 AND linked_doc_id = $2 AND linked_doc_table = $3
+        ORDER BY updated_at DESC LIMIT 1`,
+      [auditId, docId, sourceTable],
+    );
+    const checklistItemId: string | null = point?.id || null;
+
+    // One observation per checklist point. Without a point, skip only when this
+    // document type already has its own generated observation; matching the type
+    // anywhere in any observation text hid unrelated findings.
+    const existing = await this.dataSource.query(
+      checklistItemId
+        ? `SELECT id FROM audit_observations WHERE audit_id = $1 AND checklist_item_id = $2 LIMIT 1`
+        : `SELECT id FROM audit_observations WHERE audit_id = $1 AND left(observation, length($2)) = $2 LIMIT 1`,
+      [auditId, checklistItemId || lead],
+    );
+    if (existing.length) return;
 
     // Map audit type → likely act reference for context
     const actMap: Record<string, string> = {
@@ -655,8 +960,19 @@ export class AuditDocumentReviewService {
     };
     const actRef = actMap[audit.auditType] || 'Applicable Labour Laws';
 
+    const seqRows: Array<{ max_seq: number | null }> =
+      await this.dataSource.query(
+        `SELECT COALESCE(MAX(sequence_number), 0)::int AS max_seq
+           FROM audit_observations
+          WHERE audit_id = $1`,
+        [auditId],
+      );
+    const sequenceNumber = Number(seqRows?.[0]?.max_seq || 0) + 1;
+
     const obs = this.observationRepo.create({
       auditId,
+      checklistItemId,
+      sequenceNumber,
       observation: observationText,
       complianceRequirements: actRef,
       recommendation: `Ensure ${docLabel} is obtained, renewed, and maintained as required.`,
@@ -675,10 +991,11 @@ export class AuditDocumentReviewService {
     audit: AuditEntity,
     docName: string,
     remarks: string | null | undefined,
+    contractorUserId: string | null = audit.contractorUserId,
   ): Promise<void> {
     if (isTestAudit(audit) || isTestContractorDocument(null, docName)) return;
     try {
-      if (!audit?.contractorUserId) return;
+      if (!contractorUserId) return;
       const rows = await this.dataSource.query(
         `SELECT u.email AS email,
                 b.branchname AS branch_name
@@ -686,7 +1003,7 @@ export class AuditDocumentReviewService {
            LEFT JOIN client_branches b ON b.id = $2::uuid
           WHERE u.id = $1::uuid AND u.deleted_at IS NULL
           LIMIT 1`,
-        [audit.contractorUserId, audit.branchId || null],
+        [contractorUserId, audit.branchId || null],
       );
       const email = rows?.[0]?.email as string | undefined;
       if (!email) return;

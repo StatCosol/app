@@ -1,6 +1,10 @@
+import { publicationQa } from './audit-report-qa';
+import { tellCcoReportWaiting } from './cco-audit-notices';
+import { NotificationsService } from '../notifications/notifications.service';
 import { readIssuedReport } from './issued-report';
 import {
   fieldworkAppendix,
+  siteVisitLines,
   assertFieldworkReviewed,
 } from './audit-fieldwork-report';
 import {
@@ -8,6 +12,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
@@ -17,6 +22,7 @@ import { generateAuditReportPdfBuffer } from './utils/report-pdf';
 import { AuditEntity } from './entities/audit.entity';
 import { AuditObservationEntity } from './entities/audit-observation.entity';
 import {
+  assertReportAsSeen,
   normalizeReportRemarks,
   transitionGovernedReport,
 } from './report-governance';
@@ -37,6 +43,7 @@ export class AuditReportService {
     private readonly observationRepo: Repository<AuditObservationEntity>,
     private readonly dataSource: DataSource,
     private readonly assignmentsService: AssignmentsService,
+    @Optional() private readonly notifications?: NotificationsService,
   ) {}
 
   private assertAuditor(user: ReqUser) {
@@ -96,8 +103,17 @@ export class AuditReportService {
           : 'NOT_STARTED';
     return {
       auditId: audit.id,
+      publicationQa:
+        status === 'APPROVED' && latestReport.id
+          ? await publicationQa(this.dataSource, latestReport.id)
+          : null,
       stage,
       status,
+      // Only a CLIENT version is ever released to the client and branch.
+      version:
+        String(latestReport.report_type || '').toUpperCase() === 'CLIENT'
+          ? 'CLIENT'
+          : 'INTERNAL',
       held: !!latestReport.held_at,
       holdRemarks: latestReport.hold_remarks || null,
       heldAt: latestReport.held_at || null,
@@ -115,7 +131,12 @@ export class AuditReportService {
     return this.buildReportStatus(audit);
   }
 
-  async approveReportForCrm(user: ReqUser, auditId: string, remarks?: string) {
+  async approveReportForCrm(
+    user: ReqUser,
+    auditId: string,
+    remarks?: string,
+    seenUpdatedAt?: string,
+  ) {
     const savedRemarks = normalizeReportRemarks(remarks);
     const audit = await this.getForCrm(user, auditId);
     this.assertSubmittedAudit(audit);
@@ -138,6 +159,17 @@ export class AuditReportService {
       'approve',
       user.userId,
       savedRemarks,
+      undefined,
+      seenUpdatedAt,
+    );
+    await tellCcoReportWaiting(
+      this.dataSource,
+      this.notifications,
+      current.id,
+      {
+        userId: user.userId,
+        roleCode: 'CRM',
+      },
     );
     return {
       auditId: audit.id,
@@ -147,7 +179,12 @@ export class AuditReportService {
     };
   }
 
-  async publishReportForCrm(user: ReqUser, auditId: string, remarks?: string) {
+  async publishReportForCrm(
+    user: ReqUser,
+    auditId: string,
+    remarks?: string,
+    seenUpdatedAt?: string,
+  ) {
     const savedRemarks = normalizeReportRemarks(remarks);
     const audit = await this.getForCrm(user, auditId);
     this.assertSubmittedAudit(audit);
@@ -170,6 +207,8 @@ export class AuditReportService {
       'publishCrm',
       user.userId,
       savedRemarks,
+      undefined,
+      seenUpdatedAt,
     );
     return {
       auditId: audit.id,
@@ -179,7 +218,12 @@ export class AuditReportService {
     };
   }
 
-  async sendBackReportForCrm(user: ReqUser, auditId: string, remarks?: string) {
+  async sendBackReportForCrm(
+    user: ReqUser,
+    auditId: string,
+    remarks?: string,
+    seenUpdatedAt?: string,
+  ) {
     const audit = await this.getForCrm(user, auditId);
     if (['COMPLETED', 'CLOSED', 'CANCELLED'].includes(audit.status)) {
       throw new BadRequestException(
@@ -191,7 +235,7 @@ export class AuditReportService {
     }
 
     const rows = await this.dataSource.query(
-      `SELECT id, status, held_at
+      `SELECT id, status, held_at, updated_at, updated_at::text AS revision
        FROM audit_reports
        WHERE audit_id = $1
        ORDER BY updated_at DESC, created_at DESC
@@ -202,6 +246,7 @@ export class AuditReportService {
     if (!current) {
       throw new BadRequestException('No report draft found for this audit');
     }
+    assertReportAsSeen(seenUpdatedAt, current.updated_at);
 
     const status = String(current.status || '').toUpperCase();
     if (!['SUBMITTED', 'APPROVED'].includes(status)) {
@@ -218,10 +263,11 @@ export class AuditReportService {
     const changed = await this.dataSource.query(
       `WITH previous AS MATERIALIZED (
          SELECT * FROM audit_reports WHERE id = $1
-           AND status IN ('SUBMITTED', 'APPROVED') FOR UPDATE
+           AND status IN ('SUBMITTED', 'APPROVED')
+           AND updated_at::text = $5 FOR UPDATE
        ), changed AS (
          UPDATE audit_reports ar
-         SET ${draftSet}, held_at = NULL, held_by_user_id = NULL, hold_remarks = NULL,
+         SET ${draftSet}, version_no=COALESCE(p.version_no,1)+1, held_at = NULL, held_by_user_id = NULL, hold_remarks = NULL,
              approved_by_user_id = NULL, approved_date = NULL, published_date = NULL
          FROM previous p WHERE ar.id = p.id
          RETURNING ar.id, to_jsonb(p) AS prior_report
@@ -231,7 +277,7 @@ export class AuditReportService {
            jsonb_build_object('reportId', id, 'reason', $4::text, 'before', prior_report)
          FROM changed RETURNING id
        ) SELECT id FROM changed`,
-      [current.id, auditId, user.userId, remarks.trim()],
+      [current.id, auditId, user.userId, remarks.trim(), current.revision],
     );
     if (!changed.length)
       throw new BadRequestException('Report changed; reload before continuing');
@@ -718,8 +764,10 @@ export class AuditReportService {
     const version = report.version === 'CLIENT' ? 'CLIENT' : 'INTERNAL';
 
     const fieldwork = await fieldworkAppendix(this.dataSource, auditId);
+    const siteVisits = await siteVisitLines(this.dataSource, auditId);
     return generateAuditReportPdfBuffer({
       fieldwork,
+      siteVisits,
       auditId: report.auditId,
       auditCode: audit.auditCode || audit.id,
       clientName: audit.client?.clientName || null,
@@ -869,6 +917,7 @@ export class AuditReportService {
     id?: string;
     status?: string;
     held_at?: string | null;
+    report_type?: string | null;
     hold_remarks?: string | null;
     updated_at?: string | null;
     finalized_at?: string | null;

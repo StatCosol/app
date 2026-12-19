@@ -403,6 +403,9 @@ export class AuditorObservationsComponent implements OnInit, OnDestroy {
     return this.ageDays(row);
   }
 
+  statusLabel(status: string | null | undefined): string {
+    return String(status || 'OPEN').toLowerCase().replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
+  }
   statusClass(status: string): string {
     const key = this.statusKey(status);
     if (key === 'CLOSED') return 'badge badge--good';

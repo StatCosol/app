@@ -1,23 +1,30 @@
-import { Component, HostListener, OnInit, inject } from '@angular/core';
+import { Component, ElementRef, HostListener, OnInit, inject, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import { ProtectedFileService } from '../files/services/protected-file.service';
+import { ToastService } from '../toast/toast.service';
 
 @Component({
   standalone: true,
   selector: 'app-auditee-audit-documents',
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, RouterLink],
   templateUrl: './auditee-audit-documents.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['../../pages/auditor/auditor-statutory-entry.component.scss'],
+  // Leave room for the 60px sticky portal header, its border and the focus ring.
+  styles: ['article.point { scroll-margin-top: 72px; }'],
 })
 export class AuditeeAuditDocumentsComponent implements OnInit {
   private http = inject(HttpClient);
   private route = inject(ActivatedRoute);
   private files = inject(ProtectedFileService);
+  private router = inject(Router, { optional: true });
+  private toast = inject(ToastService, { optional: true });
+  private host = inject<ElementRef<HTMLElement>>(ElementRef, { optional: true });
   readonly base = `${environment.apiBaseUrl}/api/v1/auditee/statutory-audit-entry`;
   audits: any[] = [];
   auditId = '';
@@ -25,6 +32,11 @@ export class AuditeeAuditDocumentsComponent implements OnInit {
   documents: Record<string, any> = {};
   auditeeName = '';
   readonly = false;
+  submitted = false;
+  mode: 'ONLINE' | 'PHYSICAL' = 'ONLINE';
+  /** Checklist points whose finding still waits for a corrected file from this side. */
+  corrections = new Set<string>();
+  correctionCount = 0;
   locked = false;
   loading = true;
   busy = false;
@@ -38,15 +50,34 @@ export class AuditeeAuditDocumentsComponent implements OnInit {
   get categories(): string[] {
     return [...new Set(this.items.map((p) => p.category as string))];
   }
+  /** The picker is too narrow to show period and mode, so the context line repeats them. */
+  get selectedAudit(): any {
+    return this.audits.find((a) => a.id === this.auditId) || null;
+  }
   get uploaded() {
     return Object.keys(this.documents).length;
+  }
+  get reuploads() {
+    return this.submitted
+      ? 0
+      : Object.values(this.documents).filter((d) => d.review_status === 'REJECTED').length;
+  }
+  /** Corrections are answered by the contractor or branch; a company login has no such screen. */
+  get correctionsLink(): string[] | null {
+    const portal = (this.router?.url || '').split('/')[1];
+    return ['contractor', 'branch'].includes(portal)
+      ? ['/' + portal, 'audits', this.auditId, 'non-compliances']
+      : null;
   }
   get filtered() {
     const q = this.search.trim().toLowerCase();
     return this.items.filter(
       (p) =>
         (!this.category || p.category === this.category) &&
-        (!this.status || (this.documents[p.id]?.review_status || 'MISSING') === this.status) &&
+        (!this.status ||
+          (this.status === 'CORRECTION'
+            ? this.corrections.has(p.id)
+            : (this.documents[p.id]?.review_status || 'MISSING') === this.status)) &&
         (!q || `${p.description} ${p.statute} ${p.auditParameter || ''}`.toLowerCase().includes(q)),
     );
   }
@@ -55,6 +86,19 @@ export class AuditeeAuditDocumentsComponent implements OnInit {
   }
   get visible() {
     return this.filtered.slice((this.page - 1) * this.pageSize, this.page * this.pageSize);
+  }
+  /**
+   * The pager sits below twenty long points: show the new page from its first point and
+   * move focus there, so keyboard users neither stay on Next nor lose focus when Previous
+   * becomes disabled.
+   */
+  goToPage(page: number) {
+    this.page = Math.min(Math.max(1, page), this.pages);
+    setTimeout(() => {
+      const first = this.host?.nativeElement.querySelector<HTMLElement>('article.point');
+      first?.scrollIntoView({ block: 'start' });
+      first?.focus({ preventScroll: true });
+    });
   }
   fail(e: any) {
     this.error = Array.isArray(e?.error?.message)
@@ -89,6 +133,8 @@ export class AuditeeAuditDocumentsComponent implements OnInit {
     this.auditId = id;
     this.items = [];
     this.documents = {};
+    this.corrections = new Set();
+    this.correctionCount = 0;
     this.error = '';
     this.message = '';
     this.category = '';
@@ -104,6 +150,11 @@ export class AuditeeAuditDocumentsComponent implements OnInit {
       const data = await firstValueFrom(this.http.get<any>(`${this.base}/${this.auditId}`));
       this.items = data.items;
       this.readonly = data.readonly;
+      this.submitted = data.submitted ?? data.readonly;
+      this.mode = data.mode === 'PHYSICAL' ? 'PHYSICAL' : 'ONLINE';
+      const open: any[] = data.corrections || [];
+      this.correctionCount = open.length;
+      this.corrections = new Set(open.map((c) => c.itemId).filter(Boolean));
       this.locked = data.uploadLocked;
       this.auditeeName = data.auditeeName;
       this.documents = Object.fromEntries(data.documents.map((d: any) => [d.item_id, d]));
@@ -123,6 +174,9 @@ export class AuditeeAuditDocumentsComponent implements OnInit {
       !/\.(pdf|png|jpe?g|docx?|xlsx?|csv|txt)$/i.test(file.name)
     ) {
       this.error = 'Choose a PDF, image, Word, Excel, CSV or text document up to 10 MB.';
+      this.message = '';
+      // The page's own message sits at the top, far above the point being answered.
+      this.toast?.error('File not uploaded', this.error);
       input.value = '';
       return;
     }
@@ -149,6 +203,7 @@ export class AuditeeAuditDocumentsComponent implements OnInit {
       );
       this.documents[point.id] = document;
       this.message = `Document for point ${point.serial} uploaded. Awaiting auditor review.`;
+      this.toast?.success('Document uploaded', this.message);
       this.page = Math.min(this.page, this.pages);
     } catch (e) {
       this.fail(e);

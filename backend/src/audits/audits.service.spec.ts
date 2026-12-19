@@ -51,7 +51,16 @@ describe('AuditsService', () => {
         AuditsService,
         {
           provide: DataSource,
-          useValue: { query: jest.fn().mockResolvedValue([]) },
+          useValue: {
+            query: jest.fn().mockResolvedValue([]),
+            transaction: jest.fn((work: (em: unknown) => unknown) =>
+              work({
+                query: jest.fn().mockResolvedValue([]),
+                getRepository: (entity: unknown) =>
+                  entity === AuditEntity ? audits : checklist,
+              }),
+            ),
+          },
         },
         { provide: getRepositoryToken(AuditEntity), useValue: repoMock() },
         {
@@ -177,9 +186,7 @@ describe('AuditsService', () => {
             expect(audits.save).toHaveBeenCalledWith(
               expect.objectContaining({ status: 'SUBMITTED' }),
             );
-          expect(notification).toHaveBeenCalledTimes(
-            synthetic ? 0 : flow === 'statutory' ? 1 : 2,
-          );
+          expect(notification).toHaveBeenCalledTimes(synthetic ? 0 : 1);
           if (!synthetic)
             expect(notification).toHaveBeenCalledWith(
               'auditor',
@@ -346,8 +353,74 @@ describe('AuditsService', () => {
     expect(audits.save).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [
+      'TEST ONLY - original fixture',
+      'Closing after review',
+      'TEST ONLY - Closing after review',
+    ],
+    ['TEST ONLY - original fixture', '', 'TEST ONLY - '],
+    [
+      'TEST ONLY - original fixture',
+      'TEST ONLY: closure check',
+      'TEST ONLY: closure check',
+    ],
+    [
+      'TEST ONLY: original fixture',
+      'Review complete',
+      'TEST ONLY - Review complete',
+    ],
+    ['Actual audit', 'Review complete', 'Review complete'],
+  ])(
+    'preserves record scope when closing %s with %s',
+    async (original, notes, expected) => {
+      audits.findOne.mockResolvedValue({
+        id: 'audit',
+        assignedAuditorId: 'auditor',
+        status: 'SUBMITTED',
+        notes: original,
+        score: 62,
+        submittedAt: new Date(),
+      });
+      audits.save.mockImplementation(async (a) => a);
+      checklist.find.mockResolvedValue([{ status: 'COMPLIED' }]);
+      (service as any).reportService.getLatestReportRow = jest
+        .fn()
+        .mockResolvedValue({ status: 'APPROVED' });
+      const result = await service.updateStatus(user, 'audit', 'CLOSED', notes);
+      expect(result).toEqual(
+        expect.objectContaining({ status: 'CLOSED', score: 62 }),
+      );
+      expect(audits.save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          status: 'CLOSED',
+          score: 62,
+          notes: expected,
+        }),
+      );
+    },
+  );
+
   it('should be defined', () => {
     expect(service).toBeDefined();
+  });
+  it('refuses an upload lock on a day that is not on the calendar, before saving', async () => {
+    audits.findOne.mockResolvedValue({
+      id: 'audit',
+      assignedAuditorId: 'auditor',
+      status: 'IN_PROGRESS',
+    });
+    await expect(
+      service.setUploadLock(user, 'audit', '2082-02-30', '2082-03-05'),
+    ).rejects.toThrow(
+      'Lock start date must be a real date in the form YYYY-MM-DD, for example 2025-03-31',
+    );
+    await expect(
+      service.setUploadLock(user, 'audit', '2082-02-01', '2082-04-31'),
+    ).rejects.toThrow(
+      'Lock end date must be a real date in the form YYYY-MM-DD, for example 2025-03-31',
+    );
+    expect(audits.save).not.toHaveBeenCalled();
   });
   it.each(['COMPLETED', 'CLOSED'])(
     'preserves the submitted assessment when marking an audit %s',

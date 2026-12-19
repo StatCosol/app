@@ -21,7 +21,9 @@ export interface DocumentIntent {
 
 // Deterministic read vocabulary: document requests never go to the language model.
 export function documentIntent(request: string): DocumentIntent | null {
-  const text = request.trim().replace(/[’]/g, "'");
+  // Only the short deterministic lookup grammar belongs here.
+  if (request.length > 4096) return null;
+  const text = request.trim().replace(/\s+/g, ' ').replace(/[’]/g, "'");
   const years = text.match(/\b20\d{2}\b/g) || [];
   const monthNames =
     text.match(
@@ -78,7 +80,7 @@ export function documentIntent(request: string): DocumentIntent | null {
     };
   }
   const contractor =
-    /^(?:show|open|view|find)\s+(?:the\s+)?contractor\s+(.+?)(?:'s)?\s+(pending\s+)?documents\.?$/i.exec(
+    /^(?:show|open|view|find) (?:the )?contractor (.+?) (pending )?documents\.?$/i.exec(
       text,
     );
   if (contractor)
@@ -131,16 +133,23 @@ export function documentIntent(request: string): DocumentIntent | null {
       1 || undefined;
   const year = /\b(20\d{2})\b/.exec(text);
   intent.year = year ? Number(year[1]) : undefined;
-  const branch = /\bfor\s+(.+?)\s+branch\b/i.exec(text);
-  intent.branchName = branch?.[1].trim();
+  const start = text.search(/\bfor /i);
+  let withoutBranch = text;
+  if (start !== -1) {
+    const tail = text.slice(start + 4);
+    const end = tail.search(/ branch\b/i);
+    if (end > 0) {
+      intent.branchName = tail.slice(0, end);
+      withoutBranch = text.slice(0, start) + tail.slice(end + ' branch'.length);
+    }
+  }
   // Reject context we cannot resolve rather than silently opening another entity's file.
-  const remaining = text
+  const remaining = withoutBranch
     .replace(/^(show|open|view|find)\s+(?:the\s+)?/i, '')
     .replace(
-      /(?:PF|ESI) (?:challan|acknowledgement|acknowledgment)|(?:Form A\s+)?bonus register|audit report|(?:shops(?:\s+and|\s+&)?)?\s*(?:and\s+)?establishment (?:registration|license|renewal)|shops (?:registration|license|renewal)/gi,
+      /(?:PF|ESI) (?:challan|acknowledgement|acknowledgment)|(?:Form A )?bonus register|audit report|(?:shops (?:and |& )?)?establishment (?:registration|license|renewal)|shops (?:registration|license|renewal)/gi,
       '',
     )
-    .replace(/\bfor\s+.+?\s+branch\b/i, '')
     .replace(/\b(?:for\s+)?last month\b/i, '')
     .replace(
       new RegExp(

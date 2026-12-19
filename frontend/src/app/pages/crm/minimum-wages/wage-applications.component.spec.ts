@@ -8,7 +8,7 @@ import { CrmMinimumWagesService } from '../../../core/crm-minimum-wages.service'
 
 describe('CRM published wage applications',()=>{
   afterEach(()=>TestBed.resetTestingModule());
-  const publication={id:'published',snapshot:{state_code:'TS',skill_category:'SKILLED',monthly_wage:15000,effective_from:'2026-01-01',source:'TEST source'}};
+  const publication={id:'published',snapshot:{zone:'ALL',occupation:'ALL',rate_type:'TOTAL',state_code:'TS',skill_category:'SKILLED',monthly_wage:15000,effective_from:'2026-01-01',source:'TEST source'}};
   async function setup() {
     const api={
       clients:vi.fn(()=>of([{id:'a',clientName:'TEST A'},{id:'b',clientName:'TEST B'}])),
@@ -55,6 +55,12 @@ describe('CRM published wage applications',()=>{
     pending.next({});pending.complete();
     expect(component.message).toContain('Published rate applied');expect(component.error).toContain('history could not refresh');
   });
+  it('excludes basic-only and unclassified historical publications from new applications',async()=>{
+    const {component,api}=await setup();component.clientId='a';component.changeClient();
+    component.publications=[{...publication,snapshot:{...publication.snapshot,rate_type:'BASIC_ONLY'}},{...publication,id:'legacy',snapshot:{...publication.snapshot,zone:null}}];
+    component.publicationId='published';component.effectiveFrom='2030-01-01';component.reason='TEST applicability';
+    expect(component.availableRates).toHaveLength(0);component.apply();expect(api.applyPublication).not.toHaveBeenCalled();
+  });
   it.each([390,768,1440])('keeps the application controls within the page at %s px',async width=>{
     await page.viewport(width,900);
     const {component,fixture}=await setup();
@@ -67,6 +73,6 @@ describe('CRM published wage applications',()=>{
       expect(rect.right).toBeLessThanOrEqual(width);
       expect(rect.width).toBeGreaterThan(0);
     }
-    await page.screenshot({path: '../../../../../../docs/reviews/2026-11-29/wage-applications-'+width+'.png'});
+    await page.screenshot({path: '../../../../../../docs/reviews/2026-11-30/wage-applications-'+width+'.png'});
   });
 });

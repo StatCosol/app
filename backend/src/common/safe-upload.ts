@@ -217,12 +217,17 @@ export function assertSafeFileOnDisk(
 const UPLOADS_ROOT = path.resolve(process.cwd(), 'uploads');
 
 function rebuildInsideUploadsRoot(file: Express.Multer.File): string | null {
-  const filename = path.basename(file.path);
-  const subdir = file.destination ? path.basename(file.destination) : '';
-  const candidate = subdir
-    ? path.join(UPLOADS_ROOT, subdir, filename)
-    : path.join(UPLOADS_ROOT, filename);
-  const resolved = path.resolve(candidate);
+  const resolvedInput = path.resolve(file.path);
+  const rel = path.relative(UPLOADS_ROOT, resolvedInput);
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) {
+    return null;
+  }
+  const safeSegments = rel
+    .split(path.sep)
+    .filter((seg) => seg && seg !== '.' && seg !== '..')
+    .map((seg) => path.basename(seg));
+  if (!safeSegments.length) return null;
+  const resolved = path.resolve(UPLOADS_ROOT, ...safeSegments);
   if (
     resolved !== UPLOADS_ROOT &&
     !resolved.startsWith(UPLOADS_ROOT + path.sep)

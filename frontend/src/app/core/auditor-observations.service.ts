@@ -27,6 +27,8 @@ export class AuditorObservationsService {
   create(data: {
     auditId: string;
     categoryId?: string;
+    /** Checklist point of this audit the finding is raised from. */
+    checklistItemId?: string;
     observation: string;
     consequences?: string;
     complianceRequirements?: string;
@@ -36,6 +38,14 @@ export class AuditorObservationsService {
     risk?: string;
   }): Observable<any> {
     return this.http.post(`${this.baseUrl}/api/v1/auditor/observations`, data);
+  }
+
+  /** One observation per Correction needed checklist point that has none yet. */
+  createFromChecklistPoints(auditId: string, checklistItemIds: string[]): Observable<any> {
+    return this.http.post(
+      `${this.baseUrl}/api/v1/auditor/observations/audit/${auditId}/from-checklist-points`,
+      { checklistItemIds },
+    );
   }
 
   update(id: string, data: any): Observable<any> {

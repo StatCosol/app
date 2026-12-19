@@ -54,6 +54,13 @@ export class AssignTicketDto {
 export class UpdateTicketStatusDto {
   @IsIn(['OPEN', 'IN_PROGRESS', 'AWAITING_CLIENT', 'RESOLVED', 'CLOSED'])
   status: string;
+
+  @IsOptional()
+  @IsIn(['OPEN', 'IN_PROGRESS', 'AWAITING_CLIENT', 'RESOLVED', 'CLOSED'])
+  expectedStatus?: string;
+
+  /** Required to close a registration request the CRM has not approved. */
+  @IsOptional() @IsString() @MaxLength(5000) reason?: string;
 }
 
 export const HELP_DESK_STATUS = [
@@ -541,13 +548,18 @@ export class HelpdeskService {
     );
   }
 
-  async clientCreateTicket(user: ReqUser, dto: CreateTicketDto) {
-    await assertClientRecord(
-      this.dataSource,
-      user,
-      user.clientId!,
-      dto.branchId,
-    );
+  async clientCreateTicket(
+    user: ReqUser,
+    dto: CreateTicketDto,
+    manager?: EntityManager,
+    previewOnly = false,
+  ) {
+    if (manager && !manager.queryRunner?.isTransactionActive)
+      throw new BadRequestException('An active transaction is required');
+    const connection = manager || this.dataSource;
+    const repo =
+      manager?.getRepository(HelpdeskTicketEntity) || this.ticketRepo;
+    await assertClientRecord(connection, user, user.clientId!, dto.branchId);
     const category = String(dto.category || '').toUpperCase();
     const priority = String(dto.priority || 'NORMAL').toUpperCase();
     const allowedCategories = [
@@ -593,7 +605,7 @@ export class HelpdeskService {
           )
         )
           throw new BadRequestException('Invalid registration reference');
-        const linked = await this.dataSource.query(
+        const linked = await connection.query(
           "SELECT r.id FROM branch_registrations r WHERE r.id=$1 AND r.client_id=$2 AND r.branch_id=$3 AND r.status <> 'DELETED' AND " +
             (isTest ? 'NOT ' : '') +
             '(' +
@@ -617,7 +629,7 @@ export class HelpdeskService {
             ? 120
             : 72; // NORMAL = 72h
     const slaDue = new Date(now.getTime() + hours * 60 * 60 * 1000);
-    const ticket = this.ticketRepo.create({
+    const ticket = repo.create({
       isTest,
       subCategory: dto.subCategory,
       branchId: dto.branchId,
@@ -630,7 +642,7 @@ export class HelpdeskService {
       priority,
       slaDueAt: isTest ? null : slaDue,
     });
-    return this.ticketRepo.save(ticket);
+    return previewOnly ? ticket : repo.save(ticket);
   }
 
   async pfTeamUpdateStatus(
@@ -645,7 +657,11 @@ export class HelpdeskService {
     user: ReqUser,
     ticketId: string,
     dto: UpdateTicketStatusDto,
+    manager?: EntityManager,
+    previewOnly = false,
   ) {
+    if (manager && !manager.queryRunner?.isTransactionActive)
+      throw new BadRequestException('An active transaction is required');
     if (
       !user?.id ||
       !['CLIENT', 'ADMIN', 'CRM', 'PF_TEAM'].includes(user.roleCode)
@@ -656,10 +672,20 @@ export class HelpdeskService {
     if (!(HELP_DESK_STATUS as readonly string[]).includes(dto.status)) {
       throw new BadRequestException('Invalid status');
     }
-    const t = await this.ticketRepo.findOne({ where: { id: ticketId } });
+    const t = await (
+      manager?.getRepository(HelpdeskTicketEntity) || this.ticketRepo
+    ).findOne({
+      where: { id: ticketId },
+      ...(manager ? { lock: { mode: 'pessimistic_write' as const } } : {}),
+    });
     if (!t) throw new BadRequestException('Ticket not found');
     if (user.roleCode === 'CLIENT') {
-      await assertClientRecord(this.dataSource, user, t.clientId, t.branchId);
+      await assertClientRecord(
+        manager || this.dataSource,
+        user,
+        t.clientId,
+        t.branchId,
+      );
       if (dto.status !== 'CLOSED' || t.status !== 'RESOLVED') {
         throw new BadRequestException(
           'Clients can close resolved tickets only',
@@ -668,13 +694,44 @@ export class HelpdeskService {
     } else if (!['ADMIN', 'CRM', 'PF_TEAM'].includes(user.roleCode)) {
       throw new ForbiddenException('Access denied');
     }
-    if (t.isTest && isRegistrationRequest(t))
-      throw new BadRequestException(
-        'Use registration review actions with remarks',
-      );
+    // Only the CRM's review approves a registration request (with remarks).
+    // Closing one that was never approved declines it, and asking the branch
+    // for a correction says what to correct: both need a reason, kept in the
+    // ticket history the branch reads, as the review's own actions do.
+    let note = '';
+    const reason = typeof dto.reason === 'string' ? dto.reason.trim() : '';
+    if (isRegistrationRequest(t) && dto.status === 'AWAITING_CLIENT') {
+      if (!reason)
+        throw new BadRequestException(
+          user.roleCode === 'CRM'
+            ? 'Say what the branch must correct: use Request correction on the Registrations & Licences page, with remarks.'
+            : 'Say what the branch must correct. The branch sees the reason.',
+        );
+      note = '[CORRECTION] ' + reason;
+    }
+    if (isRegistrationRequest(t) && t.status !== 'RESOLVED') {
+      if (dto.status === 'RESOLVED')
+        throw new BadRequestException(
+          user.roleCode === 'CRM'
+            ? 'Approve a registration request through the registration review on the Registrations & Licences page, with remarks.'
+            : 'Only the CRM can approve a registration request, through the registration review. To stop it, close it with a reason.',
+        );
+      if (dto.status === 'CLOSED') {
+        note = '[DECLINED] ' + reason;
+        if (!reason)
+          throw new BadRequestException(
+            user.roleCode === 'CRM'
+              ? 'Give a reason to close a registration request that was not approved: use Decline and close on the Registrations & Licences page. The branch sees the reason.'
+              : 'Give a reason to close a registration request that was not approved. The branch sees the reason.',
+          );
+      }
+    }
     // Scope rules:
     if (user.roleCode === 'CRM') {
-      const ids = await this.crmAssignedClientIds(user.id);
+      const ids = await this.crmAssignedClientIds(
+        user.id,
+        manager || this.dataSource,
+      );
       if (!ids.includes(t.clientId))
         throw new ForbiddenException('Not assigned to this client');
     }
@@ -682,18 +739,51 @@ export class HelpdeskService {
       this.assertPfTeamScope(t, user.id, true);
       this.assertPfStatusTransition(t.status, dto.status);
     }
-    // ADMIN allowed unconditionally
-    return this.saveTicketChange(t, { status: dto.status });
+    // Check the reviewer's displayed state as well as the conditional write below.
+    if (
+      (dto.expectedStatus !== undefined && dto.expectedStatus !== t.status) ||
+      (isRegistrationRequest(t) &&
+        dto.status === 'CLOSED' &&
+        t.status === 'RESOLVED' &&
+        reason)
+    ) {
+      throw new ConflictException('Request changed. Reload before reviewing.');
+    }
+    if (previewOnly) return t;
+    if (note) {
+      const withNote = async (tx: EntityManager) => {
+        await tx.save(
+          HelpdeskMessageEntity,
+          tx.create(HelpdeskMessageEntity, {
+            ticketId: t.id,
+            senderUserId: user.id,
+            message: note,
+          }),
+        );
+        return this.saveTicketChange(t, { status: dto.status }, tx);
+      };
+      return manager
+        ? withNote(manager)
+        : this.dataSource.transaction(withNote);
+    }
+    return this.saveTicketChange(t, { status: dto.status }, manager);
   }
 
   async registrationAction(
     user: ReqUser,
     ticketId: string,
     dto: RegistrationActionDto,
+    transactionManager?: EntityManager,
+    previewOnly = false,
   ) {
     if (!['CLIENT', 'CRM'].includes(user.roleCode))
       throw new ForbiddenException('Registration review access required');
-    return this.dataSource.transaction(async (manager) => {
+    if (
+      transactionManager &&
+      !transactionManager.queryRunner?.isTransactionActive
+    )
+      throw new BadRequestException('An active transaction is required');
+    const perform = async (manager: EntityManager) => {
       const repo = manager.getRepository(HelpdeskTicketEntity);
       const ticket = await repo.findOne({
         where: { id: ticketId },
@@ -749,6 +839,7 @@ export class HelpdeskService {
         throw new BadRequestException(
           'Review or correction remarks are required',
         );
+      if (previewOnly) return ticket;
       await manager.save(
         HelpdeskMessageEntity,
         manager.create(HelpdeskMessageEntity, {
@@ -759,15 +850,21 @@ export class HelpdeskService {
       );
       await repo.update(ticket.id, { status: transition.to });
       return { ...ticket, status: transition.to };
-    });
+    };
+    return transactionManager
+      ? perform(transactionManager)
+      : this.dataSource.transaction(perform);
   }
 
   private async saveTicketChange(
     ticket: HelpdeskTicketEntity,
     patch: Partial<Pick<HelpdeskTicketEntity, 'status' | 'assignedToUserId'>>,
+    manager?: EntityManager,
   ) {
     // Reject stale authorization/workflow decisions and update only the intended fields.
-    const result = await this.ticketRepo.update(
+    const repo =
+      manager?.getRepository(HelpdeskTicketEntity) || this.ticketRepo;
+    const result = await repo.update(
       {
         id: ticket.id,
         clientId: ticket.clientId,
@@ -783,7 +880,7 @@ export class HelpdeskService {
         'Ticket changed. Reload it before trying again.',
       );
     }
-    return this.ticketRepo.findOne({ where: { id: ticket.id } });
+    return repo.findOne({ where: { id: ticket.id } });
   }
 
   /**
@@ -977,5 +1074,89 @@ export class HelpdeskService {
       throw new ForbiddenException('Not your ticket');
     }
     return t;
+  }
+
+  /** Aggregated PF Team dashboard KPIs, category/client breakdowns, and recent open tickets */
+  async getPfTeamStats(user: ReqUser) {
+    if (!user?.id || user.roleCode !== 'PF_TEAM') {
+      throw new ForbiddenException('PF Team access required');
+    }
+
+    const baseScope = this.ticketRepo
+      .createQueryBuilder('t')
+      .where('t.category IN (:...cats)', { cats: [...PF_TEAM_CATEGORIES] })
+      .andWhere(
+        '(t.assigned_to_user_id IS NULL OR t.assigned_to_user_id = :uid)',
+        { uid: user.id },
+      )
+      .andWhere(requestScopeSql());
+
+    const [summaryRow, catRows, clientRows, recentOpen] = await Promise.all([
+      baseScope
+        .clone()
+        .select([
+          'COUNT(*)::int AS total',
+          "COUNT(*) FILTER (WHERE t.status = 'OPEN')::int AS open",
+          'COUNT(*) FILTER (WHERE t.status = \'IN_PROGRESS\')::int AS "inProgress"',
+          'COUNT(*) FILTER (WHERE t.status = \'AWAITING_CLIENT\')::int AS "awaitingClient"',
+          "COUNT(*) FILTER (WHERE t.status = 'RESOLVED')::int AS resolved",
+          "COUNT(*) FILTER (WHERE t.status = 'CLOSED')::int AS closed",
+          "COUNT(*) FILTER (WHERE t.sla_due_at IS NOT NULL AND t.sla_due_at < NOW() AND t.status NOT IN ('RESOLVED', 'CLOSED'))::int AS \"slaBreached\"",
+        ])
+        .getRawOne<Record<string, number | string>>(),
+      baseScope
+        .clone()
+        .select(['t.category AS category', 'COUNT(*)::int AS count'])
+        .groupBy('t.category')
+        .orderBy('count', 'DESC')
+        .getRawMany<{ category: string; count: number | string }>(),
+      baseScope
+        .clone()
+        .leftJoin('clients', 'c', 'c.id = t.client_id')
+        .select([
+          't.client_id AS "clientId"',
+          'COALESCE(c.client_name, \'Unknown\') AS "clientName"',
+          'COUNT(*)::int AS total',
+          "COUNT(*) FILTER (WHERE t.status IN ('OPEN', 'IN_PROGRESS', 'AWAITING_CLIENT'))::int AS open",
+        ])
+        .groupBy('t.client_id')
+        .addGroupBy('c.client_name')
+        .orderBy('total', 'DESC')
+        .limit(20)
+        .getRawMany<{
+          clientId: string;
+          clientName: string;
+          total: number | string;
+          open: number | string;
+        }>(),
+      baseScope
+        .clone()
+        .leftJoinAndSelect('t.client', 'c')
+        .andWhere("t.status IN ('OPEN', 'IN_PROGRESS', 'AWAITING_CLIENT')")
+        .orderBy('t.created_at', 'DESC')
+        .take(8)
+        .getMany(),
+    ]);
+
+    return {
+      total: Number(summaryRow?.total ?? 0),
+      open: Number(summaryRow?.open ?? 0),
+      inProgress: Number(summaryRow?.inProgress ?? 0),
+      awaitingClient: Number(summaryRow?.awaitingClient ?? 0),
+      resolved: Number(summaryRow?.resolved ?? 0),
+      closed: Number(summaryRow?.closed ?? 0),
+      slaBreached: Number(summaryRow?.slaBreached ?? 0),
+      byCategory: catRows.map((r) => ({
+        category: r.category || 'OTHER',
+        count: Number(r.count ?? 0),
+      })),
+      byClient: clientRows.map((r) => ({
+        clientId: r.clientId,
+        clientName: r.clientName || 'Unknown',
+        total: Number(r.total ?? 0),
+        open: Number(r.open ?? 0),
+      })),
+      recentOpen,
+    };
   }
 }

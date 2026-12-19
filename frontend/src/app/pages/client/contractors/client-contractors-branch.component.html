@@ -28,7 +28,7 @@
       </div>
       <div class="bg-gray-50 rounded-xl p-4">
         <p class="text-xs uppercase text-gray-500">Branch Upload %</p>
-        <p class="text-2xl font-semibold text-gray-900 mt-1">{{ uploadPercentDisplay(branchView?.branchUploadPercent) }}</p>
+        <p class="text-2xl font-semibold text-gray-900 mt-1">{{ uploadPercentDisplay($safeNavigationMigration(branchView?.branchUploadPercent)) }}</p>
       </div>
       <div class="bg-gray-50 rounded-xl p-4">
         <p class="text-xs uppercase text-gray-500">Contractors in Branch</p>

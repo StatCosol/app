@@ -209,6 +209,24 @@ export class ContractorAttendanceController {
     return this.svc.listAttendance(user, query);
   }
 
+  /** Vendors and branches the reviewer may pull device attendance for. */
+  @Get('device-sources')
+  @Roles('CLIENT', 'BRANCH_DESK')
+  deviceSources(@CurrentUser() user: ReqUser) {
+    return this.svc.listDeviceAttendanceSources(user);
+  }
+
+  /** Branch reviewer submits a vendor's device attendance for approval. */
+  @Post('device')
+  @Roles('CLIENT', 'BRANCH_DESK')
+  submitDevice(
+    @CurrentUser() user: ReqUser,
+    @Body()
+    body: { branchId: string; periodMonth: string; contractorUserId: string },
+  ) {
+    return this.svc.submitDeviceAttendanceForContractor(user, body);
+  }
+
   @Post(':id/review')
   @Roles('CLIENT', 'BRANCH_DESK')
   review(

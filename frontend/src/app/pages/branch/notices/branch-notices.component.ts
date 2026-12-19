@@ -1,21 +1,38 @@
-import { Component, OnInit, OnDestroy, ChangeDetectorRef } from '@angular/core';
+import { Component, OnInit, OnDestroy, ChangeDetectorRef, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Subject, Subscription, finalize, takeUntil, timeout } from 'rxjs';
 import { PageHeaderComponent } from '../../../shared/ui/page-header/page-header.component';
 import { LoadingSpinnerComponent } from '../../../shared/ui/loading-spinner/loading-spinner.component';
 import { EmptyStateComponent } from '../../../shared/ui/empty-state/empty-state.component';
+import { FilterBarComponent } from '../../../shared/ui/filter-bar/filter-bar.component';
 import { NoticesService, Notice, NoticeKpis } from '../../../core/notices.service';
+import { ProtectedFileService } from '../../../shared/files/services/protected-file.service';
+import { downloadErrorMessage } from '../../../shared/files/utils/download-error';
+import { ToastService } from '../../../shared/toast/toast.service';
 
 @Component({
   standalone: true,
   selector: 'app-branch-notices',
-  imports: [CommonModule, FormsModule, PageHeaderComponent, LoadingSpinnerComponent, EmptyStateComponent],
+  imports: [CommonModule, FormsModule, PageHeaderComponent, LoadingSpinnerComponent, EmptyStateComponent, FilterBarComponent],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <div class="max-w-[1400px] mx-auto p-4">
-      <ui-page-header title="Notices & Inspections" subtitle="Notices and inspection orders for your branch"></ui-page-header>
+      <ui-page-header
+        eyebrow="BRANCH COMPLIANCE"
+        title="Notices & Inspections"
+        subtitle="Notices and inspection orders for your branch"
+        icon="bell"
+        [badge]="kpis ? kpis.total + ' Total' : ''"
+        [badgeTone]="(kpis?.overdue ?? 0) > 0 ? 'red' : 'default'">
+      </ui-page-header>
 
-      @if (kpiError) { <p role="alert">{{ kpiError }} <button type="button" (click)="loadKpis()">Retry totals</button></p> }
+      @if (kpiError) {
+        <div role="alert" class="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 flex items-center justify-between gap-4">
+          <span>{{ kpiError }}</span>
+          <button type="button" (click)="loadKpis()" class="px-3 py-1.5 rounded-lg bg-white border border-red-200 text-red-700 text-xs font-semibold hover:bg-red-50 shrink-0">Retry totals</button>
+        </div>
+      }
       @if (kpis) {
 <section class="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">
         <div class="border rounded-lg p-3 bg-white"><span class="block text-xl font-bold">{{ kpis.total }}</span><span class="text-xs text-gray-500">Total</span></div>
@@ -25,7 +42,7 @@ import { NoticesService, Notice, NoticeKpis } from '../../../core/notices.servic
       </section>
 }
 
-      <div class="flex flex-wrap gap-2 mb-4">
+      <ui-filter-bar ariaLabel="Branch notice filters" [activeCount]="(search ? 1 : 0) + (statusFilter ? 1 : 0)" (cleared)="search = ''; statusFilter = ''; load()">
         <input type="text" class="workspace-search border rounded-lg px-3 py-2 text-sm flex-1 min-w-[200px]" placeholder="Search..." [(ngModel)]="search" (input)="load()" />
         <select class="border rounded-lg px-3 py-2 text-sm" [(ngModel)]="statusFilter" (change)="load()">
           <option value="">All Statuses</option>
@@ -33,12 +50,16 @@ import { NoticesService, Notice, NoticeKpis } from '../../../core/notices.servic
 <option [value]="s">{{ s }}</option>
 }
         </select>
-      </div>
-
+      </ui-filter-bar>
       @if (loading) {
 <ui-loading-spinner text="Loading notices..."></ui-loading-spinner>
 }
-      @if (listError) { <p role="alert">{{ listError }} <button type="button" (click)="load()">Retry notices</button></p> }
+      @if (listError) {
+        <div role="alert" class="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 flex items-center justify-between gap-4">
+          <span>{{ listError }}</span>
+          <button type="button" (click)="load()" class="px-3 py-1.5 rounded-lg bg-white border border-red-200 text-red-700 text-xs font-semibold hover:bg-red-50 shrink-0">Retry notices</button>
+        </div>
+      }
       @if (!loading && !listError && !notices.length) {
 <ui-empty-state title="No notices" description="No notices found for your branch."></ui-empty-state>
 }
@@ -81,7 +102,7 @@ import { NoticesService, Notice, NoticeKpis } from '../../../core/notices.servic
               <span class="text-xs font-semibold text-gray-500">Documents</span>
               @for (d of detail.documents; track d) {
 <div class="text-xs text-brand-600 hover:underline mt-0.5">
-                <a [href]="d.fileUrl" target="_blank">{{ d.fileName }}</a>
+                <button type="button" class="standard-action text-left break-words" (click)="$event.stopPropagation(); openDocument(d)">{{ d.fileName }}</button>
               </div>
 }
             </div>
@@ -115,7 +136,7 @@ export class BranchNoticesComponent implements OnInit, OnDestroy {
   statusFilter = '';
   statuses = ['RECEIVED', 'UNDER_REVIEW', 'ACTION_REQUIRED', 'RESPONSE_DRAFTED', 'RESPONSE_SUBMITTED', 'CLOSED', 'ESCALATED'];
 
-  constructor(private api: NoticesService, private cdr: ChangeDetectorRef) {}
+  constructor(private api: NoticesService, private cdr: ChangeDetectorRef, private files: ProtectedFileService, private toast: ToastService) {}
   ngOnInit() { this.load(); this.loadKpis(); }
   loadKpis() {
     this.kpiRequest?.unsubscribe();
@@ -167,6 +188,12 @@ export class BranchNoticesComponent implements OnInit, OnDestroy {
         this.detailError = 'Notice details could not be loaded. Retry to refresh this notice.';
         this.cdr.markForCheck();
       },
+    });
+  }
+
+  openDocument(document: { fileUrl: string; fileName: string }) {
+    this.files.open(document.fileUrl, document.fileName).pipe(takeUntil(this.destroy$)).subscribe({
+      error: async (err) => this.toast.error(await downloadErrorMessage(err, 'Unable to open this document. Please try again.')),
     });
   }
 

@@ -62,7 +62,8 @@ export async function auditChecklistEntries(
     // CRM-configured extras for this contractor
     const dbRows = await db.query(
       `SELECT DISTINCT doc_type FROM contractor_required_documents
-         WHERE contractor_user_id = $1 AND client_id = $2 AND is_required = true`,
+         WHERE contractor_user_id = $1 AND client_id = $2 AND is_required = true
+         ORDER BY doc_type ASC`,
       [audit.contractorUserId, audit.clientId],
     );
     const extraTypes: string[] = (dbRows as { doc_type: string }[]).map(

@@ -6,6 +6,7 @@ import {
   OnDestroy,
   OnInit,
   Output,
+  ChangeDetectionStrategy
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Subject, catchError, of, switchMap, takeUntil } from 'rxjs';
@@ -46,6 +47,7 @@ import {
     </select>
     <small>{{ message }}</small>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [
     `
       :host {

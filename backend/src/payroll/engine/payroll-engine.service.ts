@@ -1,3 +1,5 @@
+import { clearRunLeave } from '../payroll-leave-scope';
+import { GENERIC_WAGE_CLASSIFICATION_SQL } from '../../common/minimum-wage-classification';
 import { appliedMinimumWage } from '../../common/applied-minimum-wage';
 import {
   BadRequestException,
@@ -13,6 +15,7 @@ import { PayrollRunEmployeeEntity } from '../entities/payroll-run-employee.entit
 import { PayrollRunItemEntity } from '../entities/payroll-run-item.entity';
 import { PayrollRunComponentValueEntity } from '../entities/payroll-run-component-value.entity';
 import { PayrollComponentEntity } from '../entities/payroll-component.entity';
+import { calculateOvertime } from './overtime';
 import { PayrollClientSetupEntity } from '../entities/payroll-client-setup.entity';
 import { PayCalcTraceEntity } from '../entities/pay-calc-trace.entity';
 import { PaySalaryStructureItemEntity } from '../entities/pay-salary-structure-item.entity';
@@ -62,6 +65,75 @@ export interface ProcessResult {
   processed: number;
   status: string;
   errors: string[];
+}
+
+type MonthlyAttendance = Awaited<
+  ReturnType<AttendanceService['getMonthlySummary']>
+>[number];
+
+// Attendance is grouped by both ID and historical code. One employee can
+// therefore have multiple disjoint summaries when their code changes.
+function matchAttendance(
+  rows: MonthlyAttendance[],
+  employees: PayrollRunEmployeeEntity[],
+  targets = employees,
+) {
+  const byId = new Map<string, MonthlyAttendance>();
+  const idsByCode = new Map<string, Set<string>>();
+  for (const row of rows) {
+    if (!row.employeeId)
+      throw new BadRequestException('Attendance is missing an employee ID.');
+    const ids = idsByCode.get(row.employeeCode) ?? new Set<string>();
+    ids.add(row.employeeId);
+    idsByCode.set(row.employeeCode, ids);
+    const prior = byId.get(row.employeeId);
+    if (!prior) {
+      byId.set(row.employeeId, { ...row });
+      continue;
+    }
+    for (const key of [
+      'daysPresent',
+      'halfDays',
+      'daysAbsent',
+      'daysOnLeave',
+      'holidays',
+      'weekOffs',
+      'effectivePresent',
+      'totalOvertimeHours',
+    ] as const) {
+      prior[key] = (prior[key] ?? 0) + (row[key] ?? 0);
+    }
+    prior.lopDays = Math.max(
+      0,
+      prior.totalDays -
+        prior.effectivePresent -
+        prior.holidays -
+        prior.weekOffs -
+        prior.daysOnLeave,
+    );
+  }
+  const matched = new Map<string, MonthlyAttendance>();
+  const claimed = new Map<string, boolean>();
+  const selected = new Set(targets);
+  for (const emp of employees) {
+    const ids = idsByCode.get(emp.employeeCode);
+    if (!emp.employeeId && ids && ids.size > 1 && selected.has(emp)) {
+      throw new BadRequestException(
+        'Ambiguous attendance for ' +
+          emp.employeeCode +
+          '. Link the employee before processing payroll.',
+      );
+    }
+    const id = emp.employeeId ?? (ids?.size === 1 ? [...ids][0] : undefined);
+    if (!id || !byId.has(id)) continue;
+    if (claimed.has(id) && (claimed.get(id) || selected.has(emp)))
+      throw new BadRequestException(
+        'Ambiguous attendance. Multiple payroll rows match the same employee.',
+      );
+    claimed.set(id, selected.has(emp));
+    matched.set(emp.employeeCode, byId.get(id)!);
+  }
+  return matched;
 }
 
 @Injectable()
@@ -172,30 +244,15 @@ export class PayrollEngineService {
     const asOfDate = `${run.periodYear}-${String(run.periodMonth).padStart(2, '0')}-01`;
 
     // ── Fetch attendance summaries (LOP/working days) ────────────────────────
-    const attendanceMap = new Map<
-      string,
-      {
-        totalDays: number;
-        effectivePresent: number;
-        lopDays: number;
-        holidays: number;
-        weekOffs: number;
-        daysOnLeave: number;
-      }
-    >();
+    let summaries: MonthlyAttendance[];
     try {
-      const summaries = await this.attendanceService.getMonthlySummary({
+      summaries = await this.attendanceService.getMonthlySummary({
         clientId: run.clientId,
         year: run.periodYear,
         month: run.periodMonth,
+        branchId: run.branchId ?? undefined,
         approvedOnly: true,
       });
-      for (const s of summaries) {
-        if (s.employeeCode) {
-          attendanceMap.set(s.employeeCode, s);
-        }
-      }
-      this.logger.log(`Attendance loaded for ${attendanceMap.size} employees`);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       this.logger.error(`Attendance fetch failed: ${msg}`);
@@ -204,6 +261,7 @@ export class PayrollEngineService {
       );
     }
 
+    const attendanceMap = matchAttendance(summaries, runEmployees);
     const holidayDoubleDays = await this.loadHolidayDoubleWageDays(run);
 
     const errors: string[] = [];
@@ -310,27 +368,15 @@ export class PayrollEngineService {
 
     const asOfDate = `${run.periodYear}-${String(run.periodMonth).padStart(2, '0')}-01`;
 
-    const attendanceMap = new Map<
-      string,
-      {
-        totalDays: number;
-        effectivePresent: number;
-        lopDays: number;
-        holidays: number;
-        weekOffs: number;
-        daysOnLeave: number;
-      }
-    >();
+    let summaries: MonthlyAttendance[];
     try {
-      const summaries = await this.attendanceService.getMonthlySummary({
+      summaries = await this.attendanceService.getMonthlySummary({
         clientId: run.clientId,
         year: run.periodYear,
         month: run.periodMonth,
+        branchId: run.branchId ?? undefined,
         approvedOnly: true,
       });
-      for (const s of summaries) {
-        if (s.employeeCode) attendanceMap.set(s.employeeCode, s);
-      }
     } catch {
       this.logger.error('Attendance fetch failed for specific employees');
       throw new BadRequestException(
@@ -338,6 +384,7 @@ export class PayrollEngineService {
       );
     }
 
+    const attendanceMap = matchAttendance(summaries, runEmployees, targets);
     const holidayDoubleDays = await this.loadHolidayDoubleWageDays(run);
 
     const errors: string[] = [];
@@ -464,6 +511,7 @@ export class PayrollEngineService {
              FROM minimum_wages
             WHERE state_code = $1
               AND skill_category = $2
+              ${GENERIC_WAGE_CLASSIFICATION_SQL}
               AND effective_from <= $3
               AND (effective_to IS NULL OR effective_to >= $3)
               AND (
@@ -662,6 +710,7 @@ export class PayrollEngineService {
     asOfDate: string;
     workedDays?: number;
     payableDays?: number;
+    otHours?: number;
   }): Promise<Record<string, number>> {
     const { clientId, employeeId, grossAmount, asOfDate } = params;
     let branchId = params.branchId;
@@ -686,6 +735,7 @@ export class PayrollEngineService {
     const values: Record<string, number> = {
       ACTUAL_GROSS: grossAmount,
       WORKED_DAYS: params.workedDays ?? 0,
+      ...(params.otHours != null ? { OT_HOURS: params.otHours } : {}),
       PAYABLE_DAYS: params.payableDays ?? params.workedDays ?? 0,
     };
 
@@ -825,19 +875,12 @@ export class PayrollEngineService {
 
     // ── Overtime (OT) — same rule as full process path. Must run BEFORE
     // statutory so OT folds into ESI base and into GROSS for PT slabs.
-    const otHoursPv = Number(values['OT_HOURS'] ?? 0);
-    const otMultiplierPv = Number(setup.otMultiplier) || 2;
-    const otHoursPerDayPv = Number((setup as any).otHoursPerDay) || 8;
-    const otDaysInMonthPv = Number((setup as any).otDaysInMonth) || 26;
     const otBaseGrossPv = Number(values['ACTUAL_GROSS'] ?? 0) || gross;
-    const otAmountPv =
-      otHoursPv > 0 && otBaseGrossPv > 0
-        ? Math.round(
-            otHoursPv *
-              (otBaseGrossPv / otDaysInMonthPv / otHoursPerDayPv) *
-              otMultiplierPv,
-          )
-        : 0;
+    const { amount: otAmountPv, days: otDaysInMonthPv } = calculateOvertime(
+      setup,
+      otBaseGrossPv,
+      Number(values['OT_HOURS'] ?? 0),
+    );
     values['OT_AMOUNT'] = otAmountPv;
     values['GROSS'] = gross + otAmountPv;
     values['ESI_WAGE'] = esiWage + otAmountPv;
@@ -1002,12 +1045,18 @@ export class PayrollEngineService {
         throw new BadRequestException(
           'Register the intern before processing payroll',
         );
+      // Cached totals from earlier passes are not proof of a sheet import.
+      // A single regular day override still needs current approved inputs
+      // for the other fields, including holidays, weekly offs and overtime.
+      const workedInput = values['WORKED_DAYS'];
+      const payableInput = values['PAYABLE_DAYS'];
       const attendanceUploaded =
         emp.totalDays > 0 &&
-        (!isIntern ||
-          !attendance ||
-          values['WORKED_DAYS'] !== undefined ||
-          values['PAYABLE_DAYS'] !== undefined);
+        (isIntern
+          ? !attendance ||
+            workedInput !== undefined ||
+            payableInput !== undefined
+          : workedInput !== undefined && payableInput !== undefined);
       // True when *any* attendance signal exists for this employee. When false the engine
       // treats the employee as having no payable days (gross/net = 0) instead of silently
       // assuming a full 26-day month.
@@ -1046,25 +1095,31 @@ export class PayrollEngineService {
           values['OT_HOURS'] = (attendance as any).totalOvertimeHours ?? 0;
         }
         emp.totalDays = attendance.totalDays;
-        emp.daysPresent = attendance.effectivePresent;
+        emp.daysPresent = workedInput ?? attendance.effectivePresent;
         emp.lopDays = values['LOP_DAYS'];
         emp.ncpDays = values['NCP_DAYS'];
         emp.otHours = values['OT_HOURS'];
       } else {
-        // No attendance data — only fall back to a full month when explicit
-        // PAYABLE_DAYS / WORKED_DAYS values were supplied for this employee.
-        // Otherwise treat as zero so totals don't silently assume a full month.
-        if (attendanceProvided) {
-          emp.totalDays = daysInMonth;
-          emp.daysPresent = daysInMonth - (values['LOP_DAYS'] ?? 0);
-          emp.lopDays = values['LOP_DAYS'] ?? 0;
-          emp.ncpDays = values['NCP_DAYS'] ?? 0;
-        } else {
-          emp.totalDays = 0;
-          emp.daysPresent = 0;
-          emp.lopDays = values['LOP_DAYS'] ?? 0;
-          emp.ncpDays = values['NCP_DAYS'] ?? 0;
-        }
+        // No approved summary. A payable total alone does not establish
+        // worked days for leave accrual. Never reuse withdrawn overtime.
+        emp.totalDays = attendanceProvided ? daysInMonth : 0;
+        emp.daysPresent = workedInput ?? 0;
+        emp.lopDays = values['LOP_DAYS'] ?? 0;
+        emp.ncpDays = values['NCP_DAYS'] ?? 0;
+        emp.otHours = values['OT_HOURS'] ?? 0;
+      }
+
+      // A corrected period total is independent of the attendance source.
+      // Apply it after attendance resolution so it cannot establish worked or paid days.
+      if (
+        !isIntern &&
+        uploadedRows.some(
+          (row) =>
+            row.componentCode === 'TOTAL_DAYS' &&
+            String(row.source) === 'MANUAL_EDIT',
+        )
+      ) {
+        emp.totalDays = values['TOTAL_DAYS'];
       }
 
       // Look up employee's departmentId and gradeId for structure scoping
@@ -1161,15 +1216,9 @@ export class PayrollEngineService {
       const WORKING_DAYS_IN_MONTH =
         wageBasis === 'CALENDAR_DAYS' ? calendarDaysInMonth : 26;
       if (values['WORKED_DAYS'] === undefined) {
-        // No attendance uploaded for this employee → 0, NOT a full month.
-        // Attendance from the system is authoritative even when it is 0 days
-        // present: `daysPresent || 26` turned an all-absent month into a full
-        // month. The full-month fallback is kept only for a sheet upload that
-        // carried no days-present figure at all.
+        // Zero days must remain zero even when reprocessing a previous run.
         values['WORKED_DAYS'] = attendanceProvided
-          ? isIntern || !attendanceUploaded
-            ? Number(emp.daysPresent ?? 0)
-            : emp.daysPresent || WORKING_DAYS_IN_MONTH
+          ? Number(emp.daysPresent ?? 0)
           : 0;
       }
       if (values['PAYABLE_DAYS'] === undefined && !attendanceProvided) {
@@ -1201,17 +1250,10 @@ export class PayrollEngineService {
         const monthStr = `${run.periodYear}-${String(run.periodMonth).padStart(2, '0')}`;
         const entryDate = `${monthStr}-01`;
 
-        await qr.manager
-          .createQueryBuilder()
-          .delete()
-          .from(LeaveLedgerEntity)
-          .where('employee_id = :empId', { empId: emp.employeeId })
-          .andWhere('leave_type = :lt', { lt: 'EL' })
-          .andWhere('remarks LIKE :m', { m: `%${monthStr}%` })
-          .execute();
+        await clearRunLeave(qr.manager, run, emp.employeeId, 'EL');
 
         // Look up current EL balance
-        const elBalance = await this.leaveBalanceRepo.findOne({
+        const elBalance = await qr.manager.findOne(LeaveBalanceEntity, {
           where: {
             employeeId: emp.employeeId,
             year: run.periodYear,
@@ -1220,25 +1262,21 @@ export class PayrollEngineService {
         });
         const opening = elBalance ? parseFloat(elBalance.opening) || 0 : 0;
         const priorElEntries = await qr.manager.find(LeaveLedgerEntity, {
-          where: { employeeId: emp.employeeId, leaveType: 'EL' },
+          where: {
+            employeeId: emp.employeeId,
+            clientId: run.clientId,
+            leaveType: 'EL',
+          },
         });
-        const tagRe = /(\d{4})-(\d{2})/;
         let priorAccrued = 0;
         let priorUsed = 0;
         for (const entry of priorElEntries) {
-          const m = entry.remarks?.match(tagRe);
-          let entryYear: number;
-          let entryMonth: number;
-          if (m) {
-            entryYear = Number(m[1]);
-            entryMonth = Number(m[2]);
-          } else {
-            const d = new Date(entry.entryDate as unknown as string);
-            entryYear = d.getUTCFullYear();
-            entryMonth = d.getUTCMonth() + 1;
-          }
-          if (entryYear !== run.periodYear) continue;
-          if (entryMonth >= run.periodMonth) continue;
+          // The ledger stores ISO dates. Notes may refer to another month.
+          if (
+            entry.entryDate < String(run.periodYear) + '-01-01' ||
+            entry.entryDate >= entryDate
+          )
+            continue;
           const qty = Math.abs(Number(entry.qty) || 0);
           if (entry.refType === 'EL_ACCRUAL') priorAccrued += qty;
           else if (entry.refType === 'EL_PAID_LEAVE') priorUsed += qty;
@@ -1384,6 +1422,12 @@ export class PayrollEngineService {
       values['SL_ACCRUED'] = slAccrued;
 
       if (emp.employeeId && slEnabled) {
+        const previousSl = await clearRunLeave(
+          qr.manager,
+          run,
+          emp.employeeId,
+          'SL',
+        );
         const slBalBefore = await qr.manager.findOne(LeaveBalanceEntity, {
           where: {
             employeeId: emp.employeeId,
@@ -1391,8 +1435,23 @@ export class PayrollEngineService {
             leaveType: 'SL',
           },
         });
+        // Undo this run's prior signed credit/debit before applying its new sick leave.
+        const previousNet = previousSl.reduce(
+          (sum, row) => sum + Number(row.qty),
+          0,
+        );
         const slAvailableBefore = slBalBefore
-          ? parseFloat(slBalBefore.available) || 0
+          ? Math.max(
+              0,
+              Math.round(
+                (Number(slBalBefore.opening) +
+                  Number(slBalBefore.accrued) -
+                  Number(slBalBefore.used) -
+                  Number(slBalBefore.lapsed) -
+                  previousNet) *
+                  100,
+              ) / 100,
+            )
           : 0;
 
         if (uploadedSlDays > 0 && slAvailableBefore > 0) {
@@ -1402,16 +1461,6 @@ export class PayrollEngineService {
 
         const monthStr = `${run.periodYear}-${String(run.periodMonth).padStart(2, '0')}`;
         const entryDate = `${monthStr}-01`;
-
-        // Idempotent: drop existing SL entries for this month
-        await qr.manager
-          .createQueryBuilder()
-          .delete()
-          .from(LeaveLedgerEntity)
-          .where('employee_id = :empId', { empId: emp.employeeId })
-          .andWhere('leave_type = :lt', { lt: 'SL' })
-          .andWhere('remarks LIKE :m', { m: `%${monthStr}%` })
-          .execute();
 
         if (slAccrued > 0) {
           await qr.manager.save(
@@ -1486,8 +1535,12 @@ export class PayrollEngineService {
       values['SL_BALANCE'] = slBalanceAfter;
 
       if (values['PAYABLE_DAYS'] === undefined) {
-        // Payable = worked days + holidays + paid leave from EL balance
-        values['PAYABLE_DAYS'] = workedDays + holidayDays + paidLeaveDays;
+        // The calendar divisor includes weekly offs. Count only approved
+        // WEEK_OFF records and never accrue worked-day leave for them.
+        const paidWeekOffs =
+          !isIntern && wageBasis === 'CALENDAR_DAYS' ? values['WEEK_OFFS'] : 0;
+        values['PAYABLE_DAYS'] =
+          workedDays + holidayDays + paidLeaveDays + paidWeekOffs;
       }
 
       // The state this employee works in, read once here and used for both
@@ -1621,6 +1674,11 @@ export class PayrollEngineService {
         values,
         components,
       });
+      if (payableDays > 0 && gross <= 0) {
+        throw new BadRequestException(
+          'Payable days exist but salary earnings are zero. Correct the salary structure or supplied earnings before processing.',
+        );
+      }
       values['PF_WAGE'] = pfWage;
       values['GROSS'] = gross;
 
@@ -1628,26 +1686,12 @@ export class PayrollEngineService {
       // included in the ESI wage base (per ESIC: ESI is payable on OT
       // wages even though OT does not raise the coverage ceiling). PF
       // wages remain unchanged.
-      // Rule: OT base wage = ACTUAL_GROSS (registered monthly gross, NOT
-      // post-pro-rata earned gross). 1 day = ACTUAL_GROSS / otDaysInMonth;
-      // 1 hour = day / otHoursPerDay; amount = hours × per-hour × multiplier.
-      // Per-client config:
-      //   ot_days_in_month   (default 26)  – e.g. VEIPL: 26
-      //   ot_hours_per_day   (default 8)   – e.g. VEIPL: 8
-      //   ot_multiplier      (default 2.0) – e.g. VEIPL: 1.0 (single wage)
-      const otHoursEarly = Number(values['OT_HOURS'] ?? 0);
-      const otMultiplierEarly = Number(setup.otMultiplier) || 2;
-      const otHoursPerDay = Number((setup as any).otHoursPerDay) || 8;
-      const otDaysInMonth = Number((setup as any).otDaysInMonth) || 26;
       const otBaseGross = Number(values['ACTUAL_GROSS'] ?? 0) || gross;
-      const otAmountEarly =
-        otHoursEarly > 0 && otBaseGross > 0
-          ? Math.round(
-              otHoursEarly *
-                (otBaseGross / otDaysInMonth / otHoursPerDay) *
-                otMultiplierEarly,
-            )
-          : 0;
+      const { amount: otAmountEarly, days: otDaysInMonth } = calculateOvertime(
+        setup,
+        otBaseGross,
+        Number(values['OT_HOURS'] ?? 0),
+      );
       values['OT_AMOUNT'] = otAmountEarly;
       // Earned-gross convention per business rule:
       //   PT base   = basic + HRA + other allowance + OTHER_EARNINGS + OT
@@ -1782,12 +1826,6 @@ export class PayrollEngineService {
         values['TDS'] = 0;
       }
 
-      // ── Overtime (OT) amount ────────────────────────────────────────────
-      // OT_AMOUNT was computed above (before statutory) so OT is included in
-      // the ESI wage base AND in GROSS (for PT slabs). Re-read the persisted
-      // value here for trace coherence.
-      const otAmount = Number(values['OT_AMOUNT'] ?? 0);
-
       // Compute net pay. GROSS already includes OT, so do NOT add OT again.
       values['NET_PAY'] = this.computeNetPay(values, components);
 
@@ -1807,9 +1845,6 @@ export class PayrollEngineService {
       const deductionsRounded = Math.ceil(Number(totalDeductions));
       const employerRounded = Math.ceil(Number(employerCost));
       const netRounded = Math.max(0, grossRounded - deductionsRounded);
-
-      // Reference otAmount to keep lint happy (kept for future audit/trace).
-      void otAmount;
 
       emp.grossEarnings = String(grossRounded);
       emp.totalDeductions = String(deductionsRounded);
@@ -1983,11 +2018,12 @@ export class PayrollEngineService {
     const grossSource = config.grossSource ?? 'ACTUAL_GROSS';
     const targetGross = values[grossSource] ?? values['ACTUAL_GROSS'] ?? 0;
 
-    // Sum all other earnings computed so far
+    // Overtime is paid on top of monthly gross, even when mapped before this item.
     const otherEarnings = allComponents
       .filter(
         (c) =>
           c.componentType === 'EARNING' &&
+          c.code !== 'OT_AMOUNT' &&
           c.id !== item.componentId &&
           values[c.code] !== undefined,
       )

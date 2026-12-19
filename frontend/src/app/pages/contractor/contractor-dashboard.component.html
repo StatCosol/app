@@ -1,11 +1,11 @@
-@if (dataUnavailable) {
-  <div role="alert" class="m-4 rounded border border-amber-300 bg-amber-50 p-4">
-    Dashboard data could not be refreshed. Totals are unavailable until all required data loads.
-    <button type="button" class="compact-action underline" (click)="retry()" title="Retry" aria-label="Retry" data-action-label="Retry" data-action-icon="refresh"><ui-icon name="refresh" [size]="20" /></button>
-  </div>
-}
-@if (!dataUnavailable) {
 <div class="max-w-7xl mx-auto px-4 sm:px-6 py-6">
+
+  @if (partialWarning) {
+    <div role="status" class="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 flex items-center justify-between gap-4">
+      <span>{{ partialWarning }}</span>
+      <button type="button" class="shrink-0 font-semibold text-amber-900 underline hover:no-underline" (click)="retry()">Retry</button>
+    </div>
+  }
 
   <!-- Skeleton Loading -->
   @if (loading) {
@@ -28,86 +28,41 @@
         <ui-icon name="exclamation-triangle" [size]="20" class="text-red-500 flex-shrink-0"></ui-icon>
         <span>{{ errorMsg }}</span>
       </div>
-      <button type="button" (click)="retry()" class="compact-action text-red-800 font-semibold hover:underline ml-4" title="Retry" aria-label="Retry" data-action-label="Retry" data-action-icon="refresh"><ui-icon name="refresh" [size]="20" /></button>
+      <button type="button" (click)="retry()" class="ml-4 px-3 py-1 rounded-lg text-xs font-semibold text-red-800 bg-red-100 hover:bg-red-200 transition">Retry</button>
     </div>
   }
 
   @if (!loading && data) {
 
-    <!-- ═══════ Hero Banner ═══════ -->
-    <div class="ctr-hero mb-6">
-      <div class="ctr-hero__glow ctr-hero__glow--one"></div>
-      <div class="ctr-hero__glow ctr-hero__glow--two"></div>
-      <div class="ctr-hero__content">
-        <div class="ctr-hero__left">
-          <div class="ctr-hero__eyebrow">{{ greeting }}</div>
-          <h1 class="ctr-hero__title">Contractor Compliance Hub</h1>
-          <p class="ctr-hero__subtitle">
-            Working with <strong>{{ mappedClient }}</strong>
-            @if (mappedBranches.length) {
-              <span> across {{ mappedBranches.length }} {{ mappedBranches.length === 1 ? 'branch' : 'branches' }}</span>
-            }
-          </p>
-          <div class="ctr-hero__chips">
-            @for (branch of mappedBranches.slice(0, 4); track branch) {
-              <span class="ctr-hero__chip">{{ branch }}</span>
-            }
-            @if (mappedBranches.length > 4) {
-              <span class="ctr-hero__chip ctr-hero__chip--more">+{{ mappedBranches.length - 4 }} more</span>
-            }
-          </div>
-          <div class="ctr-hero__quickstats">
-            <button type="button" class="ctr-hero__stat" (click)="goToTasks('')">
-              <span class="ctr-hero__stat-value">{{ totalRequiredDocs }}</span>
-              <span class="ctr-hero__stat-label">Total tasks</span>
-            </button>
-            <button type="button" class="ctr-hero__stat" (click)="goToTasks('OVERDUE')">
-              <span class="ctr-hero__stat-value" [class.ctr-hero__stat-value--alert]="overdueCount > 0">{{ overdueCount }}</span>
-              <span class="ctr-hero__stat-label">Overdue</span>
-            </button>
-            <button type="button" class="ctr-hero__stat" (click)="goToTasks('SUBMITTED')">
-              <span class="ctr-hero__stat-value">{{ awaitingApprovalCount }}</span>
-              <span class="ctr-hero__stat-label">In review</span>
-            </button>
-          </div>
+    <!-- ═══════ Enterprise SaaS Hero Banner ═══════ -->
+    <div class="mb-6">
+      <ui-dashboard-hero
+        [eyebrow]="greeting + ' · CONTRACTOR PORTAL'"
+        title="Contractor Compliance Hub"
+        [subtitle]="heroSubtitle"
+        [liveDot]="true"
+        [dotTone]="overdueCount > 0 ? 'amber' : 'emerald'"
+        [ringValue]="heroCompliancePct"
+        ringLabel="Compliant"
+        ringTone="auto"
+        [metrics]="heroMetrics">
+        <div slot="actions" class="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-white bg-white/10 hover:bg-white/20 border border-white/20 transition"
+            (click)="retry()">
+            <ui-icon name="refresh" [size]="14"></ui-icon>
+            <span>Refresh</span>
+          </button>
+          <button
+            type="button"
+            class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold text-slate-900 bg-white hover:bg-slate-100 shadow-sm transition"
+            (click)="goToTasks('')">
+            <ui-icon name="clipboard-check" [size]="15"></ui-icon>
+            <span>Open Tasks</span>
+          </button>
         </div>
-
-        <div class="ctr-hero__right">
-          <!-- Compliance ring -->
-          <div class="ctr-hero__ring">
-            <svg class="progress-ring" width="132" height="132" viewBox="0 0 120 120">
-              <circle cx="60" cy="60" r="52" fill="none" stroke="rgba(255,255,255,0.16)" stroke-width="10"/>
-              <circle class="progress-ring__circle" cx="60" cy="60" r="52" fill="none"
-                      [attr.stroke]="compliancePct >= 85 ? '#34d399' : (compliancePct >= 70 ? '#fbbf24' : '#f87171')"
-                      stroke-width="10"
-                      [attr.stroke-dasharray]="circumference"
-                      [attr.stroke-dashoffset]="strokeOffset"/>
-            </svg>
-            <div class="ctr-hero__ring-center">
-              <span class="ctr-hero__ring-value">{{ compliancePct }}%</span>
-              <span class="ctr-hero__ring-label">Compliant</span>
-            </div>
-          </div>
-          <!-- Vendor score -->
-          <div class="ctr-hero__score">
-            <div class="ctr-hero__score-value">
-              {{ scoreTrend.length ? latestVendorScore : '—' }}
-              @if (scoreTrend.length > 0) {
-                @if (vendorScoreTrend === 'up') { <span class="ctr-hero__trend ctr-hero__trend--up">▲</span> }
-                @if (vendorScoreTrend === 'down') { <span class="ctr-hero__trend ctr-hero__trend--down">▼</span> }
-                @if (vendorScoreTrend === 'flat') { <span class="ctr-hero__trend">—</span> }
-              }
-            </div>
-            <div class="ctr-hero__score-label">Vendor Score</div>
-            <span class="ctr-hero__score-badge"
-                  [class.ctr-hero__score-badge--good]="latestVendorScore >= 85 && scoreTrend.length > 0"
-                  [class.ctr-hero__score-badge--warn]="latestVendorScore >= 70 && latestVendorScore < 85 && scoreTrend.length > 0"
-                  [class.ctr-hero__score-badge--risk]="latestVendorScore < 70 && scoreTrend.length > 0">
-              {{ vendorScoreLabel }}
-            </span>
-          </div>
-        </div>
-      </div>
+      </ui-dashboard-hero>
     </div>
 
     <!-- ═══════ KPI Grid ═══════ -->
@@ -474,6 +429,8 @@
         <ui-data-table
           [columns]="overdueColumns"
           [data]="overdueTableData"
+          [clickable]="true"
+          (rowClick)="openTask($event.row)"
           emptyMessage="No overdue tasks">
           <ng-template uiTableCell="dueDate" let-value>
             <span class="text-red-600 font-semibold text-sm">{{ value }}</span>
@@ -522,8 +479,8 @@
             </thead>
             <tbody>
               @for (t of systemTasks; track t) {
-                <tr class="border-t border-gray-100 hover:bg-gray-50">
-                  <td class="py-2 px-2 text-gray-800">{{ t.title }}</td>
+                <tr class="border-t border-gray-100 hover:bg-gray-50 cursor-pointer" (click)="openSystemTask(t)">
+                  <td class="py-2 px-2 text-gray-800 font-medium">{{ t.title }}</td>
                   <td class="py-2 px-2 text-gray-500">{{ t.module }}</td>
                   <td class="py-2 px-2">
                     <span class="text-xs font-medium px-1.5 py-0.5 rounded"
@@ -546,5 +503,3 @@
     </div>
   }
 </div>
-
-}

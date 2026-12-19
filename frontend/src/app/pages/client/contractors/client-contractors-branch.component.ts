@@ -1,4 +1,4 @@
-import { Component, ChangeDetectorRef, OnDestroy, OnInit } from '@angular/core';
+import { Component, ChangeDetectorRef, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/core';
 
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -13,6 +13,7 @@ import { StatusBadgeComponent, LoadingSpinnerComponent } from '../../../shared/u
   selector: 'app-client-contractors-branch',
   imports: [FormsModule, StatusBadgeComponent, LoadingSpinnerComponent],
   templateUrl: './client-contractors-branch.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['./client-contractors.component.scss'],
 })
 export class ClientContractorsBranchComponent implements OnInit, OnDestroy {

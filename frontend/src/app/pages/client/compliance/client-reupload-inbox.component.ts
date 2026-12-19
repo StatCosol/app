@@ -1,16 +1,18 @@
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
-import { Component, NgZone, OnInit } from '@angular/core';
+import { Component, NgZone, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { finalize } from 'rxjs';
 import { ComplianceApiService } from '../../../shared/services/compliance-api.service';
 import { ToastService } from '../../../shared/toast/toast.service';
 import { ConfirmDialogService } from '../../../shared/ui/confirm-dialog/confirm-dialog.service';
+import { ProtectedFileService } from '../../../shared/files/services/protected-file.service';
 
 @Component({
   selector: 'app-client-reupload-inbox',
   standalone: true,
   imports: [IconComponent, CommonModule, FormsModule],
+  changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './client-reupload-inbox.component.html',
 })
 export class ClientReuploadInboxComponent implements OnInit {
@@ -30,6 +32,7 @@ export class ClientReuploadInboxComponent implements OnInit {
     private toast: ToastService,
     private dialog: ConfirmDialogService,
     private zone: NgZone,
+    private files: ProtectedFileService,
   ) {}
 
   ngOnInit() {
@@ -54,11 +57,28 @@ export class ClientReuploadInboxComponent implements OnInit {
   }
 
   title(row: any): string {
-    return this.pick(row, 'title', 'docName', 'doc_name', 'documentType', 'document_type', 'name') || 'Document';
+    const name = this.pick(row, 'title', 'docName', 'doc_name');
+    if (name) return name;
+    // Requests often carry only their type code, such as COMPLIANCE_EVIDENCE.
+    const type = this.pick(row, 'documentType', 'document_type');
+    return (type ? this.words(type) : this.pick(row, 'name')) || 'Document';
   }
 
   statusText(row: any): string {
     return this.pick(row, 'status') || '-';
+  }
+
+  /** The status in words for the card badge; statusText keeps the code for the logic. */
+  statusLabel(row: any): string {
+    return this.statusWords(this.statusText(row));
+  }
+
+  private statusWords(status: string): string {
+    return status === 'REVERIFIED' ? 'Re-verified' : this.words(status);
+  }
+
+  private words(code: string): string {
+    return String(code).toLowerCase().replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
   }
 
   remarksPreview(row: any): string {
@@ -67,6 +87,20 @@ export class ClientReuploadInboxComponent implements OnInit {
 
   latestFileUrl(row: any): string | null {
     return this.pick(row, 'latestFileUrl', 'latest_file_url', 'fileUrl', 'file_url') || null;
+  }
+
+  /** A corrected file was uploaded for this request, so it can be submitted. */
+  hasCorrectedUpload(row: any): boolean {
+    return !!this.pick(row, 'latestUpload', 'latest_upload');
+  }
+
+  /** Stored files need the sign-in, so they are fetched rather than linked. */
+  openLatest(row: any): void {
+    const url = this.latestFileUrl(row);
+    if (!url) return;
+    this.files.open(url, this.pick(row, 'latestFileName') || null).subscribe({
+      error: () => this.toast.error('Could not open the file. Please try again.'),
+    });
   }
 
   deadlineDate(row: any): string | null {
@@ -146,7 +180,7 @@ export class ClientReuploadInboxComponent implements OnInit {
 
   tabLabel(status: 'OPEN' | 'SUBMITTED' | 'REJECTED' | 'REVERIFIED' | 'ALL'): string {
     const c = (this.tabCounts as any)[status] ?? 0;
-    return `${status} (${c})`;
+    return `${this.statusWords(status)} (${c})`;
   }
 
   /* ═══════ Status guardrails ═══════ */
@@ -158,7 +192,7 @@ export class ClientReuploadInboxComponent implements OnInit {
 
   canSubmit(row: any): boolean {
     if (!this.canUpload(row)) return false;
-    return !!this.latestFileUrl(row);
+    return this.hasCorrectedUpload(row);
   }
 
   statusHint(row: any): string {

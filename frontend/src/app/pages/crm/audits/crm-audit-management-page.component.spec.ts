@@ -11,8 +11,11 @@ describe('CRM report holds', () => {
   const sampleAudit = { id: 'sample-audit', auditCode: 'QA-2026-09', status: 'IN_PROGRESS', client: { clientName: 'QA Sample Manufacturing' } } as any;
   function setup() {
     const api = {
+      crmGetAudit: vi.fn(() => of(sampleAudit)),
+      crmAllAudits: vi.fn(() => of({ data: [{ ...sampleAudit, status: 'SUBMITTED', dueDate: '2020-01-05', publishedReportAvailable: true }] })),
       crmApproveReport: vi.fn(() => of({})),
       crmPublishReport: vi.fn(() => of({})),
+      crmSendBackReport: vi.fn(() => of({})),
       crmReleaseReportHold: vi.fn(() => of({})),
       crmGetReadiness: vi.fn(() => of({})),
       crmAuditActionRequests: vi.fn(() => of([])),
@@ -20,11 +23,29 @@ describe('CRM report holds', () => {
     };
     const toast = { success: vi.fn(), error: vi.fn() };
     const dialog = { prompt: vi.fn(async (_title: string, _message: string, _options: any) => ({confirmed:true,value:'  Evidence reviewed  '})) };
-    const component = new CrmAuditManagementPageComponent(api as any, {} as any, {} as any, {} as any, toast as any, dialog as any, {} as any, { markForCheck: vi.fn() } as any);
+    const component = new CrmAuditManagementPageComponent(api as any, {} as any, { getAuditClosures: () => of({ data: [] }) } as any, {} as any, toast as any, dialog as any, {} as any, { markForCheck: vi.fn() } as any);
     component.selectedAudit = sampleAudit;
     component.latestReportStatus = { status: 'SUBMITTED', held: true, holdRemarks: 'Awaiting evidence' };
     return { component, api, toast, dialog };
   }
+
+  it('counts closed audits as completed and never as overdue, and allows the whole due day', () => {
+    const { component } = setup();
+    const day = (offset: number) => new Date(Date.now() + offset * 86400000).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+    component.filteredAudits = [['CLOSED', -5], ['COMPLETED', -5], ['IN_PROGRESS', 0], ['IN_PROGRESS', -1]]
+      .map(([status, offset]) => ({ status, dueDate: day(offset as number) })) as any;
+    expect([component.completedCount, component.overdueCount, component.completionPct]).toEqual([2, 1, 50]);
+  });
+
+  it('counts an audit whose report the client has as completed, not overdue', () => {
+    const { component } = setup();
+    component.filteredAudits = [
+      { status: 'SUBMITTED', dueDate: '2026-01-05', publishedReportAvailable: true },
+      { status: 'SUBMITTED', dueDate: '2026-01-05', publishedReportAvailable: false },
+      { status: 'CORRECTION_PENDING', dueDate: '2026-01-05', publishedReportAvailable: true },
+    ] as any;
+    expect([component.completedCount, component.overdueCount]).toEqual([1, 2]);
+  });
 
   it('blocks approve and publish when server status is held', () => {
     const { component, api } = setup();
@@ -34,12 +55,38 @@ describe('CRM report holds', () => {
   });
   it.each(['approve','publish'] as const)('sends %s remarks and reloads saved review history', async action => {
     const {component,api} = setup();
-    component.latestReportStatus = {status:action==='approve'?'SUBMITTED':'APPROVED',held:false};
+    component.latestReportStatus = {status:action==='approve'?'SUBMITTED':'APPROVED',held:false,updatedAt:'2077-01-05T10:00:00.123Z'};
     const saved = {decision:action==='approve'?'APPROVED':'PUBLISHED',remarks:'Evidence reviewed',revision:'2',reviewedAt:'2026-11-28T05:00:00Z',reviewedBy:'Synthetic CRM'};
     api.crmGetReportStatus.mockReturnValue(of({status:saved.decision,held:false,reviewHistory:[saved]} as any));
     await (action==='approve'?component.approveReport():component.publishReport());
-    expect(action==='approve'?api.crmApproveReport:api.crmPublishReport).toHaveBeenCalledWith('sample-audit','Evidence reviewed');
+    expect(action==='approve'?api.crmApproveReport:api.crmPublishReport).toHaveBeenCalledWith('sample-audit','Evidence reviewed','2077-01-05T10:00:00.123Z');
     expect(component.latestReportStatus?.reviewHistory).toEqual([saved]);
+    if (action === 'publish') {
+      expect(api.crmAllAudits).toHaveBeenCalled();
+      expect([component.completedCount, component.overdueCount]).toEqual([1, 0]);
+    } else expect(api.crmAllAudits).not.toHaveBeenCalled();
+  });
+  it('warns before and after publishing an internal version, which the client never receives', async () => {
+    const {component,api,toast,dialog}=setup();
+    (toast as any).warning=vi.fn();
+    component.latestReportStatus={status:'APPROVED',held:false,version:'INTERNAL'};
+    expect(component.internalReport).toBe(true);
+    await component.publishReport();
+    expect(dialog.prompt.mock.calls[0][1]).toContain('internal version');
+    expect(api.crmPublishReport).toHaveBeenCalled();
+    expect((toast as any).warning).toHaveBeenCalledWith('Internal report published. The client has not received a report.');
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+  it.each([
+    {status:'APPROVED',held:false,version:'CLIENT'},
+    {status:'APPROVED',held:false},
+    {status:'DRAFT',held:false,version:'INTERNAL'},
+  ] as any[])('gives no internal-version warning for %o', async status => {
+    const {component,dialog}=setup();
+    component.latestReportStatus=status;
+    expect(component.internalReport).toBe(false);
+    await component.publishReport();
+    if (dialog.prompt.mock.calls.length) expect(dialog.prompt.mock.calls[0][1]).not.toContain('internal version');
   });
   it('preserves failed remarks for retry without offering them on another audit', async () => {
     const {component,api,dialog}=setup();
@@ -51,6 +98,25 @@ describe('CRM report holds', () => {
     component.selectedAudit={...sampleAudit,id:'other-audit'};
     await component.approveReport();
     expect(dialog.prompt.mock.calls[2][2].defaultValue).toBe('');
+  });
+  it.each(['approve','publish','send-back'] as const)('decides on the version that was read, then loads the new one when %s is refused', async action => {
+    const {component,api,toast,dialog}=setup();
+    const call={approve:api.crmApproveReport,publish:api.crmPublishReport,'send-back':api.crmSendBackReport}[action] as any;
+    const run=()=>action==='approve'?component.approveReport():action==='publish'?component.publishReport():component.sendBackReport();
+    const status=action==='publish'?'APPROVED':'SUBMITTED';
+    component.latestReportStatus={status,held:false,updatedAt:'first'};
+    component.reportPreview={blob:new Blob(),name:'old.pdf'};
+    api.crmGetReportStatus.mockReturnValue(of({status,held:false,updatedAt:'second'} as any));
+    call.mockReturnValue(throwError(()=>({status:409,error:{message:'This report changed after you opened it.'}})));
+    await run();
+    expect(call.mock.calls[0]).toEqual(['sample-audit','Evidence reviewed','first']);
+    expect(toast.error).toHaveBeenCalledWith('This report changed after you opened it.');
+    expect(component.latestReportStatus?.updatedAt).toBe('second');
+    expect(component.reportPreview).toBeNull();
+    expect(component.governanceBusy).toBe(false);
+    await run();
+    expect(dialog.prompt.mock.calls[1][2].defaultValue).toBe('Evidence reviewed');
+    expect(call.mock.calls[1][2]).toBe('second');
   });
   it('does not approve a different selection after the remarks dialog opens', async () => {
     const {component,api,dialog}=setup();
@@ -190,6 +256,17 @@ describe('CRM schedule actions', () => {
     await t.component.deleteSchedule(t.audit);
     expect(t.component.selectedAudit).toBe(t.audit); expect(t.component.refreshWorkspace).toHaveBeenCalledWith('test');
     expect(t.toast.success).toHaveBeenCalledWith('Deletion request sent to CCO; schedule unchanged');
+  });
+  it('shows the server reason in plain words when a reschedule is refused', () => {
+    const t = setup();
+    const api = t.api as any;
+    api.crmAssignAuditor = vi.fn(() => throwError(() => ({ status: 400, error: { message: ['Due date must be a real date in the form YYYY-MM-DD, for example 2025-03-31'] } })));
+    t.component.scheduleMode = 'ASSIGN' as any;
+    (t.component as any).scheduleAuditId = 'test';
+    Object.assign(t.component.scheduleModel, { assignedAuditorId: 'auditor', dueDate: '2099-02-30', periodYear: 2099 });
+    t.component.saveSchedule();
+    expect(api.crmAssignAuditor).toHaveBeenCalled();
+    expect(t.toast.error).toHaveBeenCalledWith('Due date must be a real date in the form YYYY-MM-DD, for example 2025-03-31');
   });
   it('preserves contractor, due date and notes when editing an assignment', async () => {
     const t = setup();

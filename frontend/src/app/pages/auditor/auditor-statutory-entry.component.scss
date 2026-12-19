@@ -38,6 +38,13 @@ a,
   color: #086c79;
   text-decoration: underline;
 }
+/* Page links (Assigned audits, CRM queries, Review workspace…) are finger-sized. */
+.entry-page > header > a,
+.context > a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
 .filters,
 .answers,
 .category-grid {
@@ -58,6 +65,24 @@ a,
 }
 .checklist-filters {
   grid-template-columns: 2fr 2fr 1fr;
+}
+/* Audit pickers take as many columns as the page has room for, not as the
+   window is wide: a tablet held sideways leaves about 700px beside the
+   sidebar, and four columns there cut off the audit code and period. */
+.filters:not(.checklist-filters) {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+}
+/* Branch / contractor / client audit documents: one audit picker and its
+   Refresh button. The picker takes the row so the code, branch and period
+   show; the button keeps its words on one line inside it. */
+@media (min-width: 601px) {
+  .filters:not(.checklist-filters):has(> button) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+  }
+}
+.filters > button {
+  white-space: nowrap;
 }
 label {
   display: block;
@@ -115,6 +140,33 @@ button:disabled {
   background: #fff7e5;
   border: 1px solid #eed8a7;
 }
+.empty-state h2 {
+  margin: 0 0 6px;
+  color: #183044;
+}
+.empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 12px;
+}
+.action-btn {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid #abbcc8;
+  border-radius: 5px;
+  background: #fff;
+  color: #183044;
+  padding: 8px 13px;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.action-btn.primary {
+  background: #086c79;
+  border-color: #086c79;
+  color: #fff;
+}
 .error {
   background: #fff0ed;
   color: #912821;
@@ -122,6 +174,154 @@ button:disabled {
 .success {
   background: #e9f7ef;
   color: #20553a;
+}
+.doc-actions,
+.artifact-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.brief-label {
+  margin-top: 10px;
+}
+.site-visit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 12px 0;
+  padding: 12px 14px;
+  border: 1px solid #cfe3e6;
+  border-radius: 10px;
+  background: #f4fafb;
+}
+.site-visit ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+}
+.site-visit p {
+  margin: 6px 0 0;
+}
+.capture-stamp {
+  margin: 4px 0 0;
+  font-size: 0.8rem;
+  color: #475569;
+}
+a.map-link {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #086c79;
+  text-decoration: underline;
+}
+.voice-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 0.85rem;
+}
+.voice-note .recording {
+  background: #b42318;
+  border-color: #b42318;
+  color: #fff;
+}
+.brief-unsaved {
+  margin: 4px 0 0;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #92400e;
+}
+.ai-scrutiny {
+  margin: 12px 0;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+}
+.ai-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+.ai-badge {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #dcfce7;
+  color: #166534;
+}
+.ai-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 10px 0;
+  padding: 10px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #f8fafc;
+}
+.ai-summary p {
+  margin: 0;
+  flex: 1 1 260px;
+}
+.ai-queued {
+  margin: 10px 0;
+  font-size: 13px;
+  color: #334155;
+}
+.ai-failed {
+  margin: 12px 0;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: #fff7ed;
+  border: 1px solid #fdba74;
+  color: #7c2d12;
+}
+.ai-failed p {
+  margin: 4px 0 8px;
+}
+.ai-failed .ai-note {
+  margin-left: 10px;
+  color: #7c2d12;
+}
+.repeat-nc {
+  margin: 8px 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #7f1d1d;
+  font-size: 13px;
+}
+.repeat-nc summary {
+  cursor: pointer;
+}
+.repeat-badge {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #b91c1c;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+}
+.repeat-remark {
+  white-space: pre-wrap;
+}
+.ai-note {
+  font-size: 12px;
+  color: #475569;
 }
 .context,
 .progress-bar {
@@ -139,7 +339,7 @@ button:disabled {
 }
 .progress-bar {
   position: sticky;
-  top: 0;
+  top: 56px;
   z-index: 5;
   box-shadow: 0 3px 10px #17334c0d;
 }
@@ -328,3 +528,66 @@ legend {
 .auditee-document button {
   margin: 0.3rem 0.5rem 0.3rem 0;
 }
+
+.scope-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 8px 0 0;
+  font-size: 14px;
+}
+
+.bulk-accept {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+}
+
+.offline-copy {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin: 0.75rem 0;
+  padding: 0.75rem 1rem;
+  border: 1px solid #b45309;
+  border-radius: 10px;
+  background: #fffbeb;
+  color: #78350f;
+}
+.offline-copy p {
+  margin: 0.25rem 0 0;
+  font-size: 0.875rem;
+}
+.queued-captures {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid #b7791f;
+  border-radius: 8px;
+  background: #fdf3d8;
+  color: #4a3200;
+}
+.queued-captures p {
+  margin: 0.25rem 0 0;
+  font-size: 0.875rem;
+}
+.queued-capture {
+  display: block;
+  margin: 0.25rem 0;
+  font-size: 0.8125rem;
+  color: #4a3200;
+  overflow-wrap: anywhere;
+}
+.queued-capture.refused {
+  color: #8a1c1c;
+}
+
+.checklist-source { display: block; flex-basis: 100%; color: #854d0e; font-size: .8rem; overflow-wrap: anywhere; }

@@ -1,5 +1,6 @@
 import {
   actualAuditSql,
+  isTestAudit,
   actualContractorDocumentSql,
   actualAuditNcDocumentSql,
   isTestContractorDocument,
@@ -34,6 +35,18 @@ describe('operational test isolation', () => {
       );
     },
   );
+  it.each([
+    ['TEST ONLY: closure check', true],
+    ['SYNTHETIC TEST ONLY. draft', true],
+    ['TEST ONLY - fixture', true],
+    ['TEST ONLYNESS', false],
+    ['Actual audit with TEST ONLY reference', false],
+    ['Test equipment inspection', false],
+  ])('keeps audit entity and SQL scope aligned for %s', (notes, expected) => {
+    expect(isTestAudit({ notes })).toBe(expected);
+    const pattern = actualAuditSql().match(/!~\* '([^']+)'/)![1];
+    expect(new RegExp(pattern, 'i').test(notes)).toBe(expected);
+  });
   it('rejects unsafe NC SQL aliases', () => {
     expect(() => actualAuditNcDocumentSql('nc;DROP')).toThrow();
   });

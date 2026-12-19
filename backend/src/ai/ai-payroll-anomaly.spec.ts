@@ -41,6 +41,34 @@ describe('AI payroll anomaly scan integrity', () => {
     service = new AiPayrollAnomalyService(repo, db, {} as any);
   });
 
+  it.each([
+    [false, false, null, null, []],
+    [true, false, null, null, ['PF']],
+    [false, true, null, null, ['ESI']],
+    [true, true, 'UAN', 'IP', []],
+    [true, true, null, 'IP', ['PF']],
+    [true, true, 'UAN', null, ['ESI']],
+  ] as const)(
+    'checks only applicable missing identifiers (%s, %s, %s, %s)',
+    async (pf, esi, uan, ip, expected) => {
+      checks[3] = [
+        {
+          pf_applicable: pf,
+          esi_applicable: esi,
+          pf_number: uan,
+          esi_number: ip,
+        },
+      ];
+      const rows = await service.detectAnomalies('company', 'run', {
+        persist: false,
+      });
+      expect(rows.map((x) => x.details?.missingRegistrations)).toEqual(
+        expected.length ? [expected] : [],
+      );
+      expect(db.transaction).not.toHaveBeenCalled();
+    },
+  );
+
   it('rejects missing/deleted companies before scanning or saving', async () => {
     client = [];
     await expect(service.detectAnomalies('company', 'run')).rejects.toThrow(

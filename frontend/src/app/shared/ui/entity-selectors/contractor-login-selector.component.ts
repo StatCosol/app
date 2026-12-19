@@ -6,6 +6,7 @@ import {
   OnChanges,
   OnDestroy,
   Output,
+  ChangeDetectionStrategy
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Subscription } from 'rxjs';
@@ -15,6 +16,7 @@ import { CrmContractorsService } from '../../../core/crm-contractors.service';
   selector: 'ui-contractor-login-selector',
   standalone: true,
   imports: [FormsModule],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <select
       name="contractorLogin"

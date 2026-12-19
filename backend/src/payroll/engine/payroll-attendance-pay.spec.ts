@@ -1,4 +1,7 @@
+import { LeaveLedgerEntity } from '../../ess/entities/leave-ledger.entity';
+import { AttendanceService } from '../../attendance/attendance.service';
 import { PayrollEngineService } from './payroll-engine.service';
+import { RoundingService } from './rounding.service';
 import { WageBaseService } from './wage-base.service';
 import { StatutoryCalculatorService } from '../services/statutory-calculator.service';
 import { EmployeeEntity } from '../../employees/entities/employee.entity';
@@ -16,6 +19,8 @@ describe('Regular payroll from approved attendance', () => {
   function fixture(opts: {
     present: number;
     holidays?: number;
+    calendar?: boolean;
+    weekOffs?: number;
     month?: number;
     basic?: number;
     esi?: boolean;
@@ -81,7 +86,7 @@ describe('Regular payroll from approved attendance', () => {
       runEmpRepo: { find: jest.fn().mockResolvedValue([emp]) },
       setupRepo: {
         findOne: jest.fn().mockResolvedValue({
-          wageBasisDays: 'FIXED_26',
+          wageBasisDays: opts.calendar ? 'CALENDAR_DAYS' : 'FIXED_26',
           pfEnabled: false,
           esiEnabled: !!opts.esi,
           esiWageCeiling: 21000,
@@ -123,9 +128,12 @@ describe('Regular payroll from approved attendance', () => {
             employeeCode: 'E001',
             totalDays: 31,
             effectivePresent: opts.present,
-            lopDays: Math.max(0, 31 - opts.present - (opts.holidays ?? 0)),
+            lopDays: Math.max(
+              0,
+              31 - opts.present - (opts.holidays ?? 0) - (opts.weekOffs ?? 0),
+            ),
             holidays: opts.holidays ?? 0,
-            weekOffs: 0,
+            weekOffs: opts.weekOffs ?? 0,
             daysOnLeave: 0,
           },
         ]),
@@ -151,12 +159,571 @@ describe('Regular payroll from approved attendance', () => {
     return { svc, emp, manager, values };
   }
 
+  it.each([4, 5])(
+    'keeps the single rate on full and individual reruns in month %i',
+    async (month) => {
+      const { svc, values } = fixture({
+        present: month === 4 ? 30 : 31,
+        calendar: true,
+        basic: 15600,
+        otHours: 24.5,
+        month,
+        esi: true,
+      });
+      const setup = await svc.setupRepo.findOne();
+      Object.assign(setup, {
+        otMultiplier: '1.00',
+        otHoursPerDay: '8.00',
+        otDaysInMonth: '26.00',
+      });
+      await svc.processWithEngine('run');
+      const expected = {
+        OT_HOURS: 24.5,
+        OT_AMOUNT: 1838,
+        ESI_WAGES: 17438,
+        GROSS: 17438,
+      };
+      expect(values()).toMatchObject(expected);
+      await svc.processSpecificEmployees('run', ['E001']);
+      await svc.processWithEngine('run');
+      expect(svc.persistComponentValues).toHaveBeenCalledTimes(3);
+      for (const call of svc.persistComponentValues.mock.calls)
+        expect(call[3]).toMatchObject(expected);
+    },
+  );
+
+  it('uses registered monthly gross for overtime even with partial attendance', async () => {
+    const { svc, values } = fixture({
+      present: 15,
+      calendar: true,
+      basic: 20800,
+      otHours: 10,
+      month: 4,
+    });
+    const setup = await svc.setupRepo.findOne();
+    Object.assign(setup, {
+      otMultiplier: '1',
+      otHoursPerDay: '8',
+      otDaysInMonth: '26',
+    });
+    await svc.processWithEngine('run');
+    expect(values()).toMatchObject({
+      BASIC: 10400,
+      OT_AMOUNT: 1000,
+      GROSS: 11400,
+    });
+  });
+
+  it('counts single-rate overtime once even when OT_AMOUNT is listed as an earning', async () => {
+    const { svc, values, emp } = fixture({
+      present: 26,
+      basic: 15600,
+      esi: true,
+      otHours: 10,
+    });
+    Object.assign(await svc.setupRepo.findOne(), {
+      otMultiplier: '1',
+      otHoursPerDay: '8',
+      otDaysInMonth: '26',
+    });
+    const components = await svc.compRepo.find();
+    components.push({
+      code: 'OT_AMOUNT',
+      componentType: 'EARNING',
+      affectsEsiWage: true,
+    });
+    await svc.processWithEngine('run');
+    expect(values()).toMatchObject({
+      OT_AMOUNT: 750,
+      GROSS: 16350,
+      ESI_WAGES: 16350,
+    });
+    expect(emp.grossEarnings).toBe('16350');
+  });
+
+  it.each([26, 13])(
+    'keeps mapped overtime out of the balancing allowance for %i payable days',
+    async (days) => {
+      const { svc, values } = fixture({
+        present: days,
+        basic: 20800,
+        esi: true,
+      });
+      Object.assign(await svc.setupRepo.findOne(), {
+        otMultiplier: '1',
+        otDaysInMonth: '26',
+        otHoursPerDay: '8',
+      });
+      svc.compValRepo.find.mockResolvedValue([
+        { componentCode: 'OT_HOURS', amount: 10 },
+      ]);
+      svc.compRepo.find.mockResolvedValue(
+        ['BASIC', 'OT_AMOUNT', 'ALLOWANCE'].map((code) => ({
+          id: code,
+          code,
+          componentType: 'EARNING',
+          affectsEsiWage: true,
+        })),
+      );
+      svc.structureResolver.resolve.mockResolvedValue({
+        structure: { id: 'salary' },
+        items: [
+          { componentId: 'BASIC', calcMethod: 'FIXED', fixedAmount: 10400 },
+          { componentId: 'OT_AMOUNT', calcMethod: 'FIXED', fixedAmount: 1000 },
+          { componentId: 'ALLOWANCE', calcMethod: 'BALANCING' },
+        ],
+      });
+      svc.rounding = new RoundingService();
+      svc.rulesetResolver = {
+        resolveAndLoad: jest.fn().mockResolvedValue(null),
+      };
+      svc.resolveWorkStateCode = jest.fn().mockResolvedValue('');
+      const expected = {
+        BASIC: 400 * days,
+        ALLOWANCE: 400 * days,
+        OT_AMOUNT: 1000,
+        GROSS: 800 * days + 1000,
+        ESI_WAGES: 800 * days + 1000,
+      };
+      const preview = await svc.previewEmployee({
+        clientId: 'client',
+        grossAmount: 20800,
+        asOfDate: '2026-07-01',
+        payableDays: days,
+        workedDays: days,
+        otHours: 10,
+      });
+      await svc.processWithEngine('run');
+      expect(values()).toMatchObject(expected);
+      expect(preview).toMatchObject(expected);
+    },
+  );
+
+  function attendanceReader() {
+    const processRange = jest.fn();
+    const qb: any = {};
+    for (const method of [
+      'select',
+      'addSelect',
+      'where',
+      'andWhere',
+      'groupBy',
+      'addGroupBy',
+    ]) {
+      qb[method] = jest.fn().mockReturnValue(qb);
+    }
+    qb.getRawMany = jest.fn().mockResolvedValue([
+      {
+        employeeId: 'emp',
+        employeeCode: 'E001',
+        daysPresent: '18',
+        halfDays: '1',
+        daysAbsent: '6',
+        daysOnLeave: '0',
+        holidays: '1',
+        weekOffs: '5',
+        totalOvertimeHours: '0',
+      },
+    ]);
+    const service = Object.assign(Object.create(AttendanceService.prototype), {
+      biometricService: { processRange },
+      repo: { createQueryBuilder: () => qb },
+    });
+    return { processRange, qb, service };
+  }
+
+  it.each(['full', 'employee'])(
+    'reads approved branch attendance without processing punches during %s payroll',
+    async (mode) => {
+      const { svc, values } = fixture({ present: 0 });
+      const run = await svc.runRepo.findOne();
+      run.branchId = 'branch-a';
+      const { processRange, qb, service } = attendanceReader();
+      svc.attendanceService = service;
+      if (mode === 'full') await svc.processWithEngine('run');
+      else await svc.processSpecificEmployees('run', ['E001']);
+      expect(processRange).not.toHaveBeenCalled();
+      expect(qb.where).toHaveBeenCalledWith('a.client_id = :clientId', {
+        clientId: 'client',
+      });
+      expect(qb.andWhere).toHaveBeenCalledWith('a.branch_id = :branchId', {
+        branchId: 'branch-a',
+      });
+      expect(qb.andWhere).toHaveBeenCalledWith(
+        "a.approval_status = 'APPROVED'",
+      );
+      expect(values()).toMatchObject({ WORKED_DAYS: 18.5, PAYABLE_DAYS: 19.5 });
+    },
+  );
+
+  it('keeps the consolidated payroll read scoped to the client without forcing a branch', async () => {
+    const { svc } = fixture({ present: 0 });
+    const { processRange, qb, service } = attendanceReader();
+    svc.attendanceService = service;
+    await svc.processWithEngine('run');
+    expect(processRange).not.toHaveBeenCalled();
+    expect(qb.where).toHaveBeenCalledWith('a.client_id = :clientId', {
+      clientId: 'client',
+    });
+    expect(qb.andWhere).not.toHaveBeenCalledWith(
+      'a.branch_id = :branchId',
+      expect.anything(),
+    );
+    expect(qb.andWhere).toHaveBeenCalledWith("a.approval_status = 'APPROVED'");
+  });
+
+  it('retains ordinary attendance refresh outside the approved payroll read', async () => {
+    const { processRange, service } = attendanceReader();
+    await service.getMonthlySummary({
+      clientId: 'client',
+      year: 2026,
+      month: 11,
+    });
+    expect(processRange).toHaveBeenCalledWith(
+      'client',
+      '2026-11-01',
+      '2026-11-30',
+      false,
+    );
+  });
+
   it('pays nothing for a month of approved absences', async () => {
     const { svc, emp, values } = fixture({ present: 0 });
     expect((await svc.processWithEngine('run')).status).toBe('PROCESSED');
     expect(values().WORKED_DAYS).toBe(0);
     expect(values().PAYABLE_DAYS).toBe(0);
     expect(emp.grossEarnings).toBe('0');
+  });
+
+  it.each(['full', 'selected'])(
+    'matches approved days by identity across a code change during %s processing',
+    async (mode) => {
+      const { svc, values } = fixture({ present: 0 });
+      const read = svc.attendanceService.getMonthlySummary;
+      const [base] = await read();
+      read.mockResolvedValue([
+        {
+          ...base,
+          employeeCode: 'OLD',
+          effectivePresent: 10,
+          holidays: 1,
+          totalOvertimeHours: 2,
+        },
+        { ...base, effectivePresent: 8.5, totalOvertimeHours: 1 },
+        { ...base, employeeId: 'other', effectivePresent: 30 },
+      ]);
+      if (mode === 'full') await svc.processWithEngine('run');
+      else await svc.processSpecificEmployees('run', ['E001']);
+      expect(values()).toMatchObject({
+        WORKED_DAYS: 18.5,
+        PAYABLE_DAYS: 19.5,
+        LOP_DAYS: 11.5,
+        OT_HOURS: 3,
+      });
+    },
+  );
+
+  it('does not use a different employee’s attendance after code reuse', async () => {
+    const { svc, values } = fixture({ present: 20 });
+    const read = svc.attendanceService.getMonthlySummary;
+    const [base] = await read();
+    read.mockResolvedValue([{ ...base, employeeId: 'other' }]);
+    await svc.processWithEngine('run');
+    expect(values()).toMatchObject({ WORKED_DAYS: 0, PAYABLE_DAYS: 0 });
+  });
+
+  it('stops before writing when an unlinked payroll code matches two employees', async () => {
+    const { svc, emp } = fixture({ present: 20 });
+    emp.employeeId = null;
+    const read = svc.attendanceService.getMonthlySummary;
+    const [base] = await read();
+    read.mockResolvedValue([base, { ...base, employeeId: 'other' }]);
+    await expect(svc.processWithEngine('run')).rejects.toThrow(
+      /ambiguous attendance/i,
+    );
+    expect(svc.persistComponentValues).not.toHaveBeenCalled();
+  });
+
+  it('keeps a unique code match for a payroll row without an employee ID', async () => {
+    const { svc, emp, values } = fixture({ present: 12 });
+    emp.employeeId = null;
+    await svc.processWithEngine('run');
+    expect(values()).toMatchObject({ WORKED_DAYS: 12, PAYABLE_DAYS: 12 });
+  });
+
+  it('prevents a partial recalculation from claiming the same attendance twice', async () => {
+    const { svc, emp } = fixture({ present: 20 });
+    svc.runEmpRepo.find.mockResolvedValue([
+      { ...emp, id: 'linked', employeeCode: 'NEW' },
+      { ...emp, employeeId: null },
+    ]);
+    await expect(svc.processSpecificEmployees('run', ['E001'])).rejects.toThrow(
+      /ambiguous attendance/i,
+    );
+    expect(svc.persistComponentValues).not.toHaveBeenCalled();
+  });
+
+  it('keeps zero days on a second processing pass', async () => {
+    const { svc, emp } = fixture({ present: 0 });
+    for (let pass = 0; pass < 2; pass++) {
+      expect((await svc.processWithEngine('run')).processed).toBe(1);
+      expect(emp.grossEarnings).toBe('0');
+      expect(svc.persistComponentValues.mock.calls[pass][3].WORKED_DAYS).toBe(
+        0,
+      );
+    }
+  });
+
+  it('refreshes approved days on rerun and drops stale pay if the summary disappears', async () => {
+    const { svc, emp } = fixture({ present: 11 });
+    await svc.processWithEngine('run');
+    emp.totalDays = 31;
+    emp.daysPresent = 9;
+    await svc.processWithEngine('run');
+    expect(emp.grossEarnings).toBe('11000');
+    svc.attendanceService.getMonthlySummary.mockResolvedValue([]);
+    await svc.processWithEngine('run');
+    expect(emp.grossEarnings).toBe('0');
+    expect(emp.daysPresent).toBe(0);
+  });
+
+  it.each([true, false])(
+    'uses approved weekly offs only on calendar basis (%s)',
+    async (calendar) => {
+      const { svc, values } = fixture({
+        present: 19,
+        weekOffs: 4,
+        holidays: 1,
+        calendar,
+      });
+      await svc.processWithEngine('run');
+      expect(values().WORKED_DAYS).toBe(19);
+      expect(values().PAYABLE_DAYS).toBe(calendar ? 24 : 20);
+      expect(values().EL_ACCRUED).toBe(0.95);
+    },
+  );
+
+  it('respects explicitly supplied zero days over the approved calendar', async () => {
+    const { svc, emp, values } = fixture({
+      present: 20,
+      weekOffs: 4,
+      holidays: 1,
+      calendar: true,
+    });
+    emp.totalDays = 31;
+    svc.compValRepo.find.mockResolvedValue([
+      { componentCode: 'BASIC', amount: 26000 },
+      { componentCode: 'WORKED_DAYS', amount: 0 },
+      { componentCode: 'PAYABLE_DAYS', amount: 0 },
+    ]);
+    await svc.processWithEngine('run');
+    expect(values().PAYABLE_DAYS).toBe(0);
+    expect(emp.grossEarnings).toBe('0');
+  });
+
+  it.each(['UPLOADED', 'MANUAL_EDIT'])(
+    'preserves %s October day totals before and after approval withdrawal',
+    async (source) => {
+      const { svc, emp } = fixture({
+        month: 10,
+        present: 22,
+        holidays: 2,
+        weekOffs: 4,
+        calendar: true,
+      });
+      Object.assign(emp, {
+        totalDays: 31,
+        daysPresent: 24.5,
+        lopDays: 6.5,
+        ncpDays: 6.5,
+      });
+      svc.compValRepo.find.mockResolvedValue([
+        { componentCode: 'BASIC', amount: 31000, source },
+        { componentCode: 'WORKED_DAYS', amount: 31, source },
+        { componentCode: 'PAYABLE_DAYS', amount: 24.5, source },
+        { componentCode: 'LOP_DAYS', amount: 6.5, source },
+      ]);
+      for (let pass = 0; pass < 2; pass++) {
+        await svc.processWithEngine('run');
+        expect(emp.grossEarnings).toBe('24500');
+        expect(svc.persistComponentValues.mock.calls[pass][3]).toMatchObject({
+          WORKED_DAYS: 31,
+          PAYABLE_DAYS: 24.5,
+          LOP_DAYS: 6.5,
+        });
+        svc.attendanceService.getMonthlySummary.mockResolvedValue([]);
+      }
+    },
+  );
+
+  it('retains a total-only correction during employee and full reprocessing without inventing attendance', async () => {
+    const { svc, emp, values } = fixture({ present: 20, holidays: 2 });
+    emp.totalDays = 29;
+    svc.compValRepo.find.mockResolvedValue([
+      { componentCode: 'BASIC', amount: 26000, source: 'UPLOADED' },
+      { componentCode: 'TOTAL_DAYS', amount: '29', source: 'MANUAL_EDIT' },
+      { componentCode: 'LOP_DAYS', amount: '7', source: 'MANUAL_EDIT' },
+    ]);
+    await svc.processSpecificEmployees('run', ['E001']);
+    expect(emp.totalDays).toBe(29);
+    expect(values()).toMatchObject({
+      WORKED_DAYS: 20,
+      PAYABLE_DAYS: 22,
+      TOTAL_DAYS: 29,
+    });
+    svc.attendanceService.getMonthlySummary.mockResolvedValue([]);
+    await svc.processWithEngine('run');
+    expect(emp.totalDays).toBe(29);
+    expect(emp.daysPresent).toBe(0);
+    expect(emp.grossEarnings).toBe('0');
+  });
+
+  it('applies worked-only overrides consistently and drops approved extras on withdrawal', async () => {
+    const { svc, emp } = fixture({
+      month: 10,
+      present: 22,
+      holidays: 2,
+      weekOffs: 4,
+      calendar: true,
+    });
+    svc.compValRepo.find.mockResolvedValue([
+      { componentCode: 'BASIC', amount: 31000, source: 'UPLOADED' },
+      { componentCode: 'WORKED_DAYS', amount: 10, source: 'MANUAL_EDIT' },
+    ]);
+    for (let pass = 0; pass < 2; pass++) {
+      await svc.processWithEngine('run');
+      expect(emp.grossEarnings).toBe('16000');
+    }
+    svc.attendanceService.getMonthlySummary.mockResolvedValue([]);
+    await svc.processWithEngine('run');
+    expect(emp.grossEarnings).toBe('10000');
+    expect(emp.daysPresent).toBe(10);
+  });
+
+  it('respects payable-only input without inventing worked days or carrying withdrawn overtime', async () => {
+    const { svc, emp, values } = fixture({ present: 0 });
+    emp.otHours = 6;
+    svc.attendanceService.getMonthlySummary.mockResolvedValue([]);
+    svc.compValRepo.find.mockResolvedValue([
+      { componentCode: 'BASIC', amount: 26000, source: 'UPLOADED' },
+      { componentCode: 'PAYABLE_DAYS', amount: 12, source: 'MANUAL_EDIT' },
+    ]);
+    await svc.processWithEngine('run');
+    expect(emp.grossEarnings).toBe('12000');
+    expect(emp.otHours).toBe(0);
+    expect(values()).toMatchObject({ WORKED_DAYS: 0, EL_ACCRUED: 0 });
+  });
+
+  it('does not process positive payable days with an empty resolved salary structure', async () => {
+    const { svc } = fixture({ present: 26 });
+    svc.compValRepo.find.mockResolvedValue([]);
+    svc.rulesetResolver = { resolveAndLoad: jest.fn().mockResolvedValue(null) };
+    svc.structureResolver.resolve.mockResolvedValue({
+      structure: { id: 'empty' },
+      items: [],
+    });
+    const result = await svc.processWithEngine('run');
+    expect(result.status).toBe('DRAFT');
+    expect(result.errors.join(' ')).toContain('salary earnings are zero');
+    expect(svc.persistComponentValues).not.toHaveBeenCalled();
+  });
+
+  it.each(['full', 'selected'])(
+    'protects unrelated ledger entries during %s payroll',
+    async (mode) => {
+      const { svc, manager } = fixture({ present: 20 });
+      svc.leavePolicyRepo.count.mockResolvedValue(1);
+      if (mode === 'full') await svc.processWithEngine('run');
+      else await svc.processSpecificEmployees('run', ['E001']);
+      for (const lt of ['EL', 'SL'])
+        expect(manager.delete).toHaveBeenCalledWith(
+          LeaveLedgerEntity,
+          expect.objectContaining({
+            employeeId: 'emp',
+            clientId: 'client',
+            refId: 'run',
+            leaveType: lt,
+            entryDate: expect.objectContaining({
+              _type: 'between',
+              _value: ['2026-07-01', '2026-07-31'],
+            }),
+            refType: expect.objectContaining({
+              _type: 'in',
+              _value: [lt + '_ACCRUAL', lt + '_PAID_LEAVE'],
+            }),
+          }),
+        );
+      expect(manager.createQueryBuilder().andWhere).not.toHaveBeenCalledWith(
+        expect.stringMatching(/remarks LIKE/i),
+        expect.anything(),
+      );
+    },
+  );
+
+  it('blocks a competing payroll run before replacing leave', async () => {
+    const { svc, manager } = fixture({ present: 20 });
+    manager.find.mockResolvedValueOnce([{ refId: 'other-run' }]);
+    expect(await svc.processWithEngine('run')).toMatchObject({
+      status: 'DRAFT',
+      processed: 0,
+      errors: [expect.stringMatching(/leave/i)],
+    });
+    expect(manager.delete).not.toHaveBeenCalledWith(
+      LeaveLedgerEntity,
+      expect.anything(),
+    );
+    expect(svc.ds.createQueryRunner().rollbackTransaction).toHaveBeenCalled();
+  });
+
+  it('restores the prior sick leave debit before recalculating the same employee', async () => {
+    const { svc, manager } = fixture({ present: 18 });
+    svc.compValRepo.find.mockResolvedValue([
+      { componentCode: 'BASIC', amount: 26000, source: 'UPLOADED' },
+      { componentCode: 'SL_DAYS', amount: 2, source: 'UPLOADED' },
+    ]);
+    manager.find
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([
+        { refId: 'run', refType: 'SL_ACCRUAL', qty: '0.30' },
+        { refId: 'run', refType: 'SL_PAID_LEAVE', qty: '-2' },
+      ]);
+    manager.findOne.mockResolvedValue({
+      available: '0.30',
+      opening: '2',
+      accrued: '0.30',
+      used: '2',
+      lapsed: '0',
+    });
+    expect((await svc.processWithEngine('run')).processed).toBe(1);
+    expect(manager.save).toHaveBeenCalledWith(
+      LeaveLedgerEntity,
+      expect.objectContaining({
+        refType: 'SL_PAID_LEAVE',
+        qty: '-2',
+        refId: 'run',
+      }),
+    );
+  });
+
+  it('uses the posted leave date instead of a month in remarks', async () => {
+    const { svc, manager, values } = fixture({ present: 20 });
+    manager.find.mockResolvedValueOnce([]).mockResolvedValueOnce([
+      {
+        entryDate: '2026-06-01',
+        remarks: 'Reviewed 2026-07',
+        refType: 'EL_ACCRUAL',
+        qty: '2',
+      },
+      {
+        entryDate: '2026-08-01',
+        remarks: 'Correction 2026-06',
+        refType: 'EL_ACCRUAL',
+        qty: '5',
+      },
+    ]);
+    expect((await svc.processWithEngine('run')).processed).toBe(1);
+    expect(values().EL_BALANCE).toBe(3);
   });
 
   it('pays part of the month for part attendance', async () => {

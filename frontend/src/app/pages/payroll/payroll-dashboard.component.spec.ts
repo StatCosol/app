@@ -1,6 +1,8 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { HttpClientTestingModule } from '@angular/common/http/testing';
+import { Router } from '@angular/router';
 import { RouterTestingModule } from '@angular/router/testing';
+import { vi } from 'vitest';
 import { PayrollDashboardComponent } from './payroll-dashboard.component';
 
 describe('PayrollDashboardComponent', () => {
@@ -33,5 +35,36 @@ describe('PayrollDashboardComponent', () => {
       { status: 'COMPLETED' } as any,
     ];
     expect(component.activeRunsCount).toBe(2);
+  });
+
+  it('navigates assigned client cards to the specific client overview route', () => {
+    const router = TestBed.inject(Router);
+    const navSpy = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+    component.openClient({ id: 'c-42', name: 'Acme' } as any);
+    expect(navSpy).toHaveBeenCalledWith(['/payroll/clients', 'c-42', 'overview']);
+  });
+
+  it('computes statutory readiness from applicable scheme memberships only', () => {
+    component.summary = {
+      assignedClients: 1,
+      totalEmployees: 100,
+      activeEmployees: 100,
+      exitedEmployees: 0,
+      pendingRuns: 0,
+      completedThisMonth: 0,
+      totalRuns: 0,
+      pfRegistered: 0,
+      esiRegistered: 0,
+      pfPending: 10,
+      esiPending: 0,
+      joinersThisMonth: 0,
+      leaversThisMonth: 0,
+    };
+    (component as any).recomputeViewModels();
+    expect(component.statutoryReadinessPct).toBe(0);
+
+    component.summary = { ...component.summary, pfPending: 0 };
+    (component as any).recomputeViewModels();
+    expect(component.statutoryReadinessPct).toBeNull();
   });
 });

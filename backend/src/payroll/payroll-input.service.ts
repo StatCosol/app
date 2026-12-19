@@ -91,6 +91,21 @@ export class PayrollInputService {
     }
   }
 
+  private assertClientInputBranchScope(
+    user: ReqUser,
+    input: { clientId: string; branchId?: string | null },
+  ): void {
+    if (input.clientId !== user.clientId) {
+      throw new ForbiddenException('Access denied');
+    }
+    if (user.userType === 'BRANCH') {
+      const allowed = user.branchIds ?? [];
+      if (!input.branchId || !allowed.includes(input.branchId)) {
+        throw new ForbiddenException('Access denied');
+      }
+    }
+  }
+
   async clientUpdatePayrollInputStatus(
     user: ReqUser,
     payrollInputId: string,
@@ -101,12 +116,13 @@ export class PayrollInputService {
       where: { id: payrollInputId },
     });
     if (!input) throw new BadRequestException('Payroll input not found');
-    if (input.clientId !== user.clientId)
-      throw new ForbiddenException('Access denied');
+    this.assertClientInputBranchScope(user, input);
     const fromStatus =
       (input.status as PayrollInputStatus) || PayrollInputStatus.DRAFT;
     const toStatus = dto.status as PayrollInputStatus; // SUBMITTED | CANCELLED
     this.assertClientTransition(fromStatus, toStatus);
+    // Whoever sent the input back, read before this change replaces it.
+    const sentBackByUserId = input.statusUpdatedByUserId;
     input.status = toStatus;
     input.statusUpdatedAt = new Date();
     input.statusUpdatedByUserId = user.id;
@@ -130,19 +146,55 @@ export class PayrollInputService {
       const message = dto.remarks?.trim()
         ? `Client has re-submitted the payroll input.\n\nClient remarks: ${dto.remarks.trim()}`
         : `Client has re-submitted the payroll input after clarification/rejection. Please review.`;
-      await this.notificationsSvc.createTicket(
-        user.id,
-        'ADMIN', // or another valid RoleCode, adjust as needed
-        {
-          queryType: 'GENERAL',
-          subject,
-          message,
-          clientId: input.clientId,
-          branchId: input.branchId ?? undefined,
-        },
+      const notice = {
+        queryType: 'GENERAL' as const,
+        subject,
+        message,
+        clientId: input.clientId,
+        branchId: input.branchId ?? undefined,
+      };
+      // "Please review" is for the payroll team. As a GENERAL query it went
+      // to Admin, and the payroll user who asked for the correction was
+      // never told it had come back.
+      const reviewerId = await this.payrollReviewerFor(
+        input.clientId,
+        sentBackByUserId,
       );
+      if (reviewerId)
+        await this.notificationsSvc.notifyUser(reviewerId, notice, {
+          fromUserId: user.id,
+          fromRole: 'CLIENT',
+        });
+      // Nobody on the payroll team is assigned to this company: Admin, as before.
+      else await this.notificationsSvc.createTicket(user.id, 'CLIENT', notice);
     }
     return saved;
+  }
+
+  /**
+   * The payroll user who should review a company's re-submitted input: the
+   * one who sent it back if they are still assigned to the company, otherwise
+   * the longest-assigned active payroll user. Null when nobody is assigned.
+   */
+  private async payrollReviewerFor(
+    clientId: string,
+    preferredUserId?: string | null,
+  ): Promise<string | null> {
+    const rows: Array<{ id: string }> = await this.assignRepo.query(
+      `SELECT p.payroll_user_id AS id
+         FROM payroll_client_assignments p
+         JOIN users u ON u.id = p.payroll_user_id
+        WHERE p.client_id = $1
+          AND p.status = 'ACTIVE'
+          AND p.end_date IS NULL
+          AND u.is_active = true
+          AND u.deleted_at IS NULL
+        ORDER BY COALESCE(p.payroll_user_id = $2::uuid, false) DESC,
+                 p.created_at ASC
+        LIMIT 1`,
+      [clientId, preferredUserId ?? null],
+    );
+    return rows?.[0]?.id ?? null;
   }
 
   async clientGetPayrollInputStatusHistory(
@@ -154,8 +206,7 @@ export class PayrollInputService {
       where: { id: payrollInputId },
     });
     if (!input) throw new BadRequestException('Payroll input not found');
-    if (input.clientId !== user.clientId)
-      throw new ForbiddenException('Access denied');
+    this.assertClientInputBranchScope(user, input);
     return this.statusHistoryRepo.find({
       where: { payrollInputId: input.id },
       order: { changedAt: 'DESC' },
@@ -306,8 +357,7 @@ export class PayrollInputService {
       where: { id: payrollInputId },
     });
     if (!input) throw new BadRequestException('Payroll input not found');
-    if (input.clientId !== user.clientId)
-      throw new ForbiddenException('Access denied');
+    this.assertClientInputBranchScope(user, input);
     const row = this.fileRepo.create({
       payrollInputId: input.id,
       docType: dto?.docType ?? null,
@@ -326,8 +376,7 @@ export class PayrollInputService {
       where: { id: payrollInputId },
     });
     if (!input) throw new BadRequestException('Payroll input not found');
-    if (input.clientId !== user.clientId)
-      throw new ForbiddenException('Access denied');
+    this.assertClientInputBranchScope(user, input);
     const files = await this.fileRepo.find({
       where: { payrollInputId: input.id },
       order: { createdAt: 'DESC' },
@@ -584,39 +633,51 @@ export class PayrollInputService {
       const message = dto.remarks?.trim()
         ? `Payroll team requested clarification.\n\nRemarks: ${dto.remarks.trim()}`
         : `Payroll team requested clarification for this payroll input. Please review and re-submit.`;
-      await this.notificationsSvc.createTicket(user.id, 'CLIENT', {
-        queryType: 'GENERAL',
-        subject,
-        message,
-        clientId: input.clientId,
-        branchId: input.branchId ?? undefined,
-      });
+      await this.notificationsSvc.notifyUser(
+        input.submittedByUserId,
+        {
+          queryType: 'GENERAL',
+          subject,
+          message,
+          clientId: input.clientId,
+          branchId: input.branchId ?? undefined,
+        },
+        { fromUserId: user.id, fromRole: String(user.roleCode) },
+      );
     }
     if (toStatus === PayrollInputStatus.REJECTED) {
       const subject = `Payroll input rejected: ${subjectBase}`;
       const message = dto.remarks?.trim()
         ? `Payroll team rejected this payroll input.\n\nRemarks: ${dto.remarks.trim()}`
         : `Payroll team rejected this payroll input. Please review and re-submit.`;
-      await this.notificationsSvc.createTicket(user.id, 'CLIENT', {
-        queryType: 'GENERAL',
-        subject,
-        message,
-        clientId: input.clientId,
-        branchId: input.branchId ?? undefined,
-      });
+      await this.notificationsSvc.notifyUser(
+        input.submittedByUserId,
+        {
+          queryType: 'GENERAL',
+          subject,
+          message,
+          clientId: input.clientId,
+          branchId: input.branchId ?? undefined,
+        },
+        { fromUserId: user.id, fromRole: String(user.roleCode) },
+      );
     }
     if (toStatus === PayrollInputStatus.APPROVED) {
       const subject = `Payroll input approved: ${subjectBase}`;
       const message = dto.remarks?.trim()
         ? `Payroll team approved this payroll input.\n\nNotes: ${dto.remarks.trim()}`
         : `Payroll team approved this payroll input.`;
-      await this.notificationsSvc.createTicket(user.id, 'CLIENT', {
-        queryType: 'GENERAL',
-        subject,
-        message,
-        clientId: input.clientId,
-        branchId: input.branchId ?? undefined,
-      });
+      await this.notificationsSvc.notifyUser(
+        input.submittedByUserId,
+        {
+          queryType: 'GENERAL',
+          subject,
+          message,
+          clientId: input.clientId,
+          branchId: input.branchId ?? undefined,
+        },
+        { fromUserId: user.id, fromRole: String(user.roleCode) },
+      );
     }
     return saved;
   }
@@ -652,8 +713,7 @@ export class PayrollInputService {
       where: { id: file.payrollInputId },
     });
     if (!input) throw new BadRequestException('Payroll input not found');
-    if (input.clientId !== user.clientId)
-      throw new ForbiddenException('Access denied');
+    this.assertClientInputBranchScope(user, input);
     const buffer = fs.readFileSync(file.filePath);
     return { fileName: file.fileName, fileType: file.fileType, buffer };
   }

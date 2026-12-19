@@ -93,6 +93,7 @@ export class CreateLeadActivityDto {
 
 export class ListLeadsQueryDto {
   @IsOptional() @IsEnum(LeadStage) stage?: LeadStage;
+  @IsOptional() @IsString() stages?: string;
   @IsOptional() @IsEnum(LeadPriority) priority?: LeadPriority;
   @IsOptional() @IsEnum(LeadSource) source?: LeadSource;
   @IsOptional() @IsUUID() ownerUserId?: string;

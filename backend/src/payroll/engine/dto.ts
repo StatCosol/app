@@ -33,6 +33,12 @@ export class PreviewEmployeeDto {
   @Min(0)
   @Max(31)
   payableDays?: number;
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  @Max(744)
+  otHours?: number;
 }
 
 export class CreateRuleSetDto {

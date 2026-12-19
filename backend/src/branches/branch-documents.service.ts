@@ -33,10 +33,7 @@ export class BranchDocumentsService {
 
   /* ── helpers ─────────────────────────────── */
 
-  private async ensureBranchBelongsToClient(
-    branchId: string,
-    clientId: string,
-  ) {
+  async ensureBranchBelongsToClient(branchId: string, clientId: string) {
     const branch = await this.branchRepo.findOne({
       where: { id: branchId, isDeleted: false },
     });
@@ -207,6 +204,12 @@ export class BranchDocumentsService {
     doc.uploadedBy = userId;
 
     return this.docRepo.save(doc);
+  }
+
+  async findById(docId: string): Promise<BranchDocumentEntity> {
+    const doc = await this.docRepo.findOne({ where: { id: docId } });
+    if (!doc) throw new NotFoundException('Document not found');
+    return doc;
   }
 
   /* ── review (CRM / AUDITOR role) ─────────── */

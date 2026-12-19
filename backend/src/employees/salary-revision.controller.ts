@@ -27,8 +27,7 @@ export class SalaryRevisionController {
   @Post()
   @Roles('CLIENT', 'ADMIN', 'PAYROLL')
   create(@Body() dto: CreateSalaryRevisionDto, @CurrentUser() user: ReqUser) {
-    dto.clientId = dto.clientId || user.clientId!;
-    return this.service.create(dto, user.userId);
+    return this.service.createForUser(dto, user);
   }
 
   @ApiOperation({ summary: 'List' })
@@ -38,7 +37,7 @@ export class SalaryRevisionController {
     @Param('employeeId', ParseUUIDPipe) employeeId: string,
     @CurrentUser() user: ReqUser,
   ) {
-    return this.service.listForEmployee(user.clientId!, employeeId);
+    return this.service.listForEmployeeForUser(employeeId, user);
   }
 
   @ApiOperation({ summary: 'Find One' })

@@ -52,6 +52,63 @@ export class ComplianceReuploadService {
     }
   }
 
+  /** Every branch the branch user is linked to, never only the first one. */
+  private branchIdsOf(user: ReqUser): string[] {
+    const ids = (user.branchIds || []).map(String).filter(Boolean);
+    if (!ids.length)
+      throw new ForbiddenException('Branch user missing branchId');
+    return ids;
+  }
+
+  /**
+   * What the uploader needs on each row: the branch it belongs to, the
+   * document's current file (to download it) and whether a corrected file was already uploaded for this
+   * request (Submit is only possible after that).
+   */
+  private async withUploadState(rows: DocumentReuploadRequest[]) {
+    if (!rows.length) return [];
+    const docIds = [...new Set(rows.map((r) => Number(r.documentId)))].filter(
+      (id) => Number.isFinite(id),
+    );
+    const docs = docIds.length
+      ? await this.evidence.find({ where: { id: In(docIds) } })
+      : [];
+    const docById = new Map(docs.map((d) => [String(d.id), d]));
+    const versions = await this.versionRepo.find({
+      where: { reuploadRequestId: In(rows.map((r) => r.id)) },
+      order: { versionNo: 'DESC' },
+    });
+    const unitIds = [
+      ...new Set(rows.map((r) => r.unitId).filter((id): id is string => !!id)),
+    ];
+    const units = unitIds.length
+      ? await this.branches.find({ where: { id: In(unitIds) } })
+      : [];
+    const unitName = new Map(units.map((b) => [String(b.id), b.branchName]));
+    const uploadByRequest = new Map<string, DocumentVersion>();
+    for (const v of versions) {
+      const key = String(v.reuploadRequestId);
+      if (!uploadByRequest.has(key)) uploadByRequest.set(key, v);
+    }
+    return rows.map((r) => {
+      const doc = docById.get(String(r.documentId));
+      const upload = uploadByRequest.get(String(r.id));
+      return {
+        ...r,
+        unitName: (r.unitId && unitName.get(String(r.unitId))) || null,
+        latestFileUrl: doc?.filePath || null,
+        latestFileName: doc?.fileName || null,
+        latestUpload: upload
+          ? {
+              versionId: upload.id,
+              fileName: upload.fileName,
+              uploadedAt: upload.uploadedAt,
+            }
+          : null,
+      };
+    });
+  }
+
   private async assertAuditorAssignedToClient(
     auditorUserId: string,
     clientId: string,
@@ -103,7 +160,7 @@ export class ComplianceReuploadService {
     qb.orderBy('req.createdAt', 'DESC');
 
     const data = await qb.getMany();
-    return { data };
+    return { data: await this.withUploadState(data) };
   }
 
   /**
@@ -209,12 +266,16 @@ export class ComplianceReuploadService {
     // Notify the auditor who requested the reupload
     if (request.requestedByUserId) {
       try {
-        await this.notifications.createTicket(user.userId, 'CLIENT', {
-          queryType: 'COMPLIANCE',
-          subject: `Reupload Submitted — Doc #${request.documentId}`,
-          message: `A client user has re-uploaded a document and it is ready for your review.`,
-          clientId: request.clientId ? String(request.clientId) : undefined,
-        });
+        await this.notifications.notifyUser(
+          request.requestedByUserId,
+          {
+            queryType: 'COMPLIANCE',
+            subject: `Reupload Submitted — Doc #${request.documentId}`,
+            message: `A client user has re-uploaded a document and it is ready for your review.`,
+            clientId: request.clientId ? String(request.clientId) : undefined,
+          },
+          { fromUserId: user.userId, fromRole: 'CLIENT' },
+        );
       } catch (e) {
         this.logger.warn(
           'notification failure (non-blocking)',
@@ -261,12 +322,11 @@ export class ComplianceReuploadService {
     filters?: Record<string, string>,
   ) {
     this.assertRole(user, ['CLIENT']);
-    const branchId = user.branchIds?.[0];
-    if (!branchId) throw new ForbiddenException('Branch user missing branchId');
+    const branchIds = this.branchIdsOf(user);
 
     const qb = this.reuploadReqRepo
       .createQueryBuilder('req')
-      .where('req.unitId = :unitId', { unitId: String(branchId) })
+      .where('req.unitId IN (:...unitIds)', { unitIds: branchIds })
       .andWhere('req.targetRole = :role', { role: 'BRANCH' });
 
     if (filters?.status) {
@@ -276,7 +336,7 @@ export class ComplianceReuploadService {
     qb.orderBy('req.createdAt', 'DESC');
 
     const data = await qb.getMany();
-    return { data };
+    return { data: await this.withUploadState(data) };
   }
 
   /**
@@ -288,8 +348,7 @@ export class ComplianceReuploadService {
     file: Express.Multer.File,
   ) {
     this.assertRole(user, ['CLIENT']);
-    const branchId = user.branchIds?.[0];
-    if (!branchId) throw new ForbiddenException('Branch user missing branchId');
+    const branchIds = this.branchIdsOf(user);
 
     const request = await this.reuploadReqRepo.findOne({
       where: { id: requestId },
@@ -298,7 +357,7 @@ export class ComplianceReuploadService {
 
     if (
       request.targetRole !== 'BRANCH' ||
-      String(request.unitId) !== String(branchId)
+      !branchIds.includes(String(request.unitId))
     ) {
       throw new ForbiddenException('Not your request');
     }
@@ -351,8 +410,7 @@ export class ComplianceReuploadService {
    */
   async branchSubmitReupload(user: ReqUser, requestId: string) {
     this.assertRole(user, ['CLIENT']);
-    const branchId = user.branchIds?.[0];
-    if (!branchId) throw new ForbiddenException('Branch user missing branchId');
+    const branchIds = this.branchIdsOf(user);
 
     const request = await this.reuploadReqRepo.findOne({
       where: { id: requestId },
@@ -361,7 +419,7 @@ export class ComplianceReuploadService {
 
     if (
       request.targetRole !== 'BRANCH' ||
-      String(request.unitId) !== String(branchId)
+      !branchIds.includes(String(request.unitId))
     ) {
       throw new ForbiddenException('Not your request');
     }
@@ -384,12 +442,16 @@ export class ComplianceReuploadService {
     // Notify the auditor who requested the reupload
     if (request.requestedByUserId) {
       try {
-        await this.notifications.createTicket(user.userId, 'CLIENT', {
-          queryType: 'COMPLIANCE',
-          subject: `Reupload Submitted — Doc #${request.documentId}`,
-          message: `A branch user has re-uploaded a document and it is ready for your review.`,
-          clientId: request.clientId ? String(request.clientId) : undefined,
-        });
+        await this.notifications.notifyUser(
+          request.requestedByUserId,
+          {
+            queryType: 'COMPLIANCE',
+            subject: `Reupload Submitted — Doc #${request.documentId}`,
+            message: `A branch user has re-uploaded a document and it is ready for your review.`,
+            clientId: request.clientId ? String(request.clientId) : undefined,
+          },
+          { fromUserId: user.userId, fromRole: 'CLIENT' },
+        );
       } catch (e) {
         this.logger.warn(
           'notification failure (non-blocking)',
@@ -439,8 +501,7 @@ export class ComplianceReuploadService {
       throw new BadRequestException('Remarks are required');
     }
 
-    const branchId = user.branchIds?.[0];
-    if (!branchId) throw new ForbiddenException('Branch user missing branchId');
+    const branchIds = this.branchIdsOf(user);
 
     const request = await this.reuploadReqRepo.findOne({
       where: { id: requestId },
@@ -449,7 +510,7 @@ export class ComplianceReuploadService {
 
     if (
       request.targetRole !== 'BRANCH' ||
-      String(request.unitId) !== String(branchId)
+      !branchIds.includes(String(request.unitId))
     ) {
       throw new ForbiddenException('Not your request');
     }
@@ -632,12 +693,16 @@ export class ComplianceReuploadService {
     // Notify the auditor who requested the reupload
     if (request.requestedByUserId) {
       try {
-        await this.notifications.createTicket(user.userId, 'CONTRACTOR', {
-          queryType: 'COMPLIANCE',
-          subject: `Reupload Submitted — Doc #${request.documentId}`,
-          message: `A contractor has re-uploaded a document for reupload request and it is ready for your review.`,
-          clientId: request.clientId ? String(request.clientId) : undefined,
-        });
+        await this.notifications.notifyUser(
+          request.requestedByUserId,
+          {
+            queryType: 'COMPLIANCE',
+            subject: `Reupload Submitted — Doc #${request.documentId}`,
+            message: `A contractor has re-uploaded a document for reupload request and it is ready for your review.`,
+            clientId: request.clientId ? String(request.clientId) : undefined,
+          },
+          { fromUserId: user.userId, fromRole: 'CONTRACTOR' },
+        );
       } catch (e) {
         this.logger.warn(
           'notification failure (non-blocking)',
@@ -702,6 +767,39 @@ export class ComplianceReuploadService {
           `Evidence #${item.docId} not found for task #${dto.taskId}`,
         );
       }
+      const open = await this.reuploadReqRepo.findOne({
+        where: {
+          documentId: Number(item.docId),
+          documentType: 'COMPLIANCE_EVIDENCE',
+          status: In(['OPEN', 'SUBMITTED']),
+        },
+      });
+      if (open) {
+        throw new BadRequestException(
+          `Evidence #${item.docId} was already returned and is not closed yet`,
+        );
+      }
+    }
+
+    // The request goes to whoever owns the document: the assigned contractor,
+    // else the branch, else (a company-level task) the client.
+    let targetRole: 'CONTRACTOR' | 'BRANCH' | 'CLIENT' = 'CLIENT';
+    if (task.assignedToUserId) targetRole = 'CONTRACTOR';
+    else if (task.branchId) {
+      const branch = await this.branches.findOne({
+        where: { id: String(task.branchId) },
+      });
+      if (!branch || String(branch.clientId) !== String(task.clientId)) {
+        throw new BadRequestException(
+          'Task branch does not belong to its client',
+        );
+      }
+      if (!branch.isActive || branch.isDeleted || branch.deletedAt) {
+        throw new BadRequestException(
+          'This branch is inactive or removed, so nobody there can re-upload the file',
+        );
+      }
+      targetRole = 'BRANCH';
     }
 
     const created: DocumentReuploadRequest[] = [];
@@ -719,7 +817,7 @@ export class ComplianceReuploadService {
         contractorUserId: task.assignedToUserId
           ? String(task.assignedToUserId)
           : null,
-        targetRole: 'CONTRACTOR',
+        targetRole,
         requestedByRole: 'AUDITOR',
         requestedByUserId: String(user.userId),
         reason: item.remarks.substring(0, 200),
@@ -733,13 +831,17 @@ export class ComplianceReuploadService {
     // Notify assigned contractor
     if (task.assignedToUserId) {
       try {
-        await this.notifications.createTicket(user.userId, 'AUDITOR', {
-          queryType: 'COMPLIANCE',
-          subject: `Reupload Required — Task #${taskIdNum}`,
-          message: `An auditor has requested re-upload of ${created.length} document(s) for compliance task #${taskIdNum}. Please review and upload corrected files within 7 days.`,
-          clientId: task.clientId ? String(task.clientId) : undefined,
-          branchId: task.branchId ? String(task.branchId) : undefined,
-        });
+        await this.notifications.notifyUser(
+          task.assignedToUserId,
+          {
+            queryType: 'COMPLIANCE',
+            subject: `Reupload Required — Task #${taskIdNum}`,
+            message: `An auditor has requested re-upload of ${created.length} document(s) for compliance task #${taskIdNum}. Please review and upload corrected files within 7 days.`,
+            clientId: task.clientId ? String(task.clientId) : undefined,
+            branchId: task.branchId ? String(task.branchId) : undefined,
+          },
+          { fromUserId: user.userId, fromRole: 'AUDITOR' },
+        );
       } catch (e) {
         this.logger.warn(
           'notification failure (non-blocking)',
@@ -807,6 +909,10 @@ export class ComplianceReuploadService {
       });
       qb.andWhere('r.deadlineDate >= :today', { today });
       qb.andWhere('r.deadlineDate <= :dueSoon', { dueSoon: dueSoonStr });
+    } else if (q?.status === 'ACTIVE') {
+      qb.andWhere('r.status IN (:...activeStatuses)', {
+        activeStatuses: ['OPEN', 'SUBMITTED'],
+      });
     } else if (q?.status) {
       qb.andWhere('r.status = :status', { status: q.status });
     } else {
@@ -903,12 +1009,16 @@ export class ComplianceReuploadService {
     // Notify contractor of approval
     if (request.contractorUserId) {
       try {
-        await this.notifications.createTicket(user.userId, 'AUDITOR', {
-          queryType: 'COMPLIANCE',
-          subject: `Reupload Approved — Doc #${request.documentId}`,
-          message: `Your re-uploaded document has been approved by the auditor.`,
-          clientId: request.clientId ? String(request.clientId) : undefined,
-        });
+        await this.notifications.notifyUser(
+          request.contractorUserId,
+          {
+            queryType: 'COMPLIANCE',
+            subject: `Reupload Approved — Doc #${request.documentId}`,
+            message: `Your re-uploaded document has been approved by the auditor.`,
+            clientId: request.clientId ? String(request.clientId) : undefined,
+          },
+          { fromUserId: user.userId, fromRole: 'AUDITOR' },
+        );
       } catch (e) {
         this.logger.warn(
           'notification failure (non-blocking)',
@@ -1004,12 +1114,16 @@ export class ComplianceReuploadService {
     // Notify contractor of rejection
     if (request.contractorUserId) {
       try {
-        await this.notifications.createTicket(user.userId, 'AUDITOR', {
-          queryType: 'COMPLIANCE',
-          subject: `Reupload Rejected — Doc #${request.documentId}`,
-          message: `Your re-uploaded document was rejected. Reason: ${remarks.trim()}. Please upload a corrected version within 7 days.`,
-          clientId: request.clientId ? String(request.clientId) : undefined,
-        });
+        await this.notifications.notifyUser(
+          request.contractorUserId,
+          {
+            queryType: 'COMPLIANCE',
+            subject: `Reupload Rejected — Doc #${request.documentId}`,
+            message: `Your re-uploaded document was rejected. Reason: ${remarks.trim()}. Please upload a corrected version within 7 days.`,
+            clientId: request.clientId ? String(request.clientId) : undefined,
+          },
+          { fromUserId: user.userId, fromRole: 'AUDITOR' },
+        );
       } catch (e) {
         this.logger.warn(
           'notification failure (non-blocking)',

@@ -33,6 +33,10 @@ const config = {
 };
 const database = `auditxpert_regression_${randomUUID().replaceAll('-', '')}`;
 const admin = new Client(config);
+async function clearSample() {
+  await ds.query(`INSERT INTO audit_report_qa_reviews(report_id,audit_id,client_id,version_no,citation_accuracy,evidence_clarity,brief_professionalism,verdict,reviewed_by)
+  SELECT r.id,a.id,a.client_id,r.version_no,5,5,5,'BENCHMARK',gen_random_uuid() FROM audit_reports r JOIN audits a ON a.id=r.audit_id WHERE r.status='APPROVED'`);
+}
 const column = (name, type = 'text', nullable = true) => ({
   name,
   type,
@@ -176,13 +180,14 @@ async function main() {
   );
   await ds.query(migration);
   await ds.query(migration);
+  await ds.query(`CREATE TABLE audit_entry_sessions(audit_id uuid PRIMARY KEY,audit_mode text,submitted_at timestamptz)`);
   await ds.query(`CREATE TABLE audit_checklist_items(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),audit_id uuid,linked_doc_id uuid,linked_doc_table text,status text,remarks text,automated_remarks text,automation_reviewed boolean DEFAULT false,evidence_revision int DEFAULT 0,reviewed_by uuid,reviewed_at timestamptz,updated_at timestamptz);
     CREATE TABLE audit_item_reviews(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),item_id uuid);
     CREATE TABLE users(id uuid PRIMARY KEY,name text);
     CREATE TABLE audit_logs(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),entity_type text,entity_id uuid,action text,performed_by uuid,snapshot jsonb,created_at timestamptz DEFAULT now());`);
 
   await ds.query(`
-    ALTER TABLE audits ADD COLUMN branch_id uuid, ADD COLUMN contractor_user_id uuid, ADD COLUMN audit_code text, ADD COLUMN audit_type text, ADD COLUMN period_code text, ADD COLUMN score numeric, ADD COLUMN score_calculated_at timestamptz, ADD COLUMN submitted_at timestamptz;
+    ALTER TABLE audits ADD COLUMN notes text, ADD COLUMN branch_id uuid, ADD COLUMN contractor_user_id uuid, ADD COLUMN audit_code text, ADD COLUMN audit_type text, ADD COLUMN period_code text, ADD COLUMN score numeric, ADD COLUMN score_calculated_at timestamptz, ADD COLUMN submitted_at timestamptz;
     ALTER TABLE audit_reports ADD COLUMN report_type text DEFAULT 'CLIENT', ADD COLUMN version_no int DEFAULT 1, ADD COLUMN executive_summary text, ADD COLUMN scope text, ADD COLUMN methodology text, ADD COLUMN findings text, ADD COLUMN recommendations text, ADD COLUMN selected_observation_ids jsonb, ADD COLUMN finalized_at timestamptz;
     ALTER TABLE audit_checklist_items ADD COLUMN item_label text, ADD COLUMN sort_order int, ADD COLUMN created_at timestamptz;
     CREATE TABLE clients(id uuid PRIMARY KEY,client_name text,is_deleted boolean DEFAULT false);
@@ -191,9 +196,13 @@ async function main() {
     CREATE TABLE audit_observations(id uuid PRIMARY KEY,audit_id uuid,category_id uuid,sequence_number int,observation text,clause text,risk text,status text,recommendation text,consequences text,compliance_requirements text,elaboration text,evidence_file_paths text,created_at timestamptz);
     CREATE TABLE audit_item_evidence(id uuid,item_id uuid,file_name text,uploaded_role text,revision int,description text,location text,created_at timestamptz);
     CREATE TABLE audit_entry_answers(audit_id uuid,item_id text,answer text,status text,remarks text);
-    CREATE TABLE audit_entry_evidence(audit_id uuid,item_id text,filename text);
+    CREATE TABLE audit_entry_evidence(audit_id uuid,item_id text,filename text,captured_at timestamptz,latitude double precision,longitude double precision,accuracy_m integer);
+    CREATE TABLE audit_entry_voice_notes(audit_id uuid,item_id text,duration_s integer);
+    CREATE TABLE audit_entry_site_checkins(audit_id uuid,user_id uuid,latitude double precision,longitude double precision,accuracy_m integer,checked_in_at timestamptz);
+    CREATE TABLE system_tasks(reference_type text,reference_id uuid,status text,closed_at timestamptz,updated_at timestamptz);
     CREATE TABLE audit_entry_documents(audit_id uuid,item_id text,filename text,revision int,review_status text);
   `);
+  await ds.query(readFileSync(join(__dirname,'../migrations/20261210c_audit_report_qa_reviews.sql'),'utf8'));
   await ds.query(readFileSync(join(__dirname,'../migrations/20261128_audit_report_publications.sql'),'utf8'));
   await test('missing upload cannot close an NC or audit', async () => {
     await assert.rejects(
@@ -342,6 +351,8 @@ async function main() {
     await assert.rejects(reports.publishReportForCrm(crm, auditId), /hold/);
     await reports.releaseReportHoldForCrm(crm, auditId);
     await reports.approveReportForCrm(crm, auditId);
+    await assert.rejects(reports.publishReportForCrm(crm, auditId), /CCO sample/);
+    await clearSample();
     await reports.publishReportForCrm(crm, auditId);
     assert.equal(
       (await reports.getReportStatusForCrm(crm, auditId)).status,
@@ -383,7 +394,7 @@ async function main() {
           await ds.query('UPDATE audit_reports SET held_at=NOW() WHERE id=$1',[report.id]);
           return ds.transaction(fn);
         },
-      });
+      }, { notifyUser: async () => {} });
       await assert.rejects(
         action === 'approve'
           ? controller.approveAuditReport(report.id, crm)
@@ -420,6 +431,9 @@ async function main() {
       AuditOutputEngineService,
     } = require('../dist/src/automation/services/audit-output-engine.service');
     const {
+      NotificationsService,
+    } = require('../dist/src/notifications/notifications.service');
+    const {
       createGlobalValidationPipe,
     } = require('../dist/src/common/validators/global-validation-pipe');
     const facade = Object.assign(Object.create(AuditsService.prototype), {
@@ -438,6 +452,10 @@ async function main() {
         { provide: DataSource, useValue: ds },
         { provide: BranchAccessService, useValue: {} },
         { provide: AuditOutputEngineService, useValue: {} },
+        {
+          provide: NotificationsService,
+          useValue: { notifyUser: async () => {} },
+        },
         {
           provide: AssignmentsService,
           useValue: { isClientAssignedToAuditor: async () => true },
@@ -516,6 +534,8 @@ async function main() {
         .post(`${base}/report/release-hold`)
         .send({})
         .expect(201);
+      await request(server).patch(`${adminBase}/publish`).set('x-test-role','ADMIN').expect(400);
+      await clearSample();
       await request(server)
         .patch(`${adminBase}/publish`)
         .set('x-test-role', 'ADMIN')

@@ -1,3 +1,7 @@
+import { readFile, realpath, stat } from 'node:fs/promises';
+import { resolve, sep } from 'node:path';
+import { actualContractorDocumentSql } from '../common/actual-records';
+import { GENERIC_WAGE_CLASSIFICATION_SQL } from '../common/minimum-wage-classification';
 import { operationalDate } from '../common/operational-date';
 import { PayrollDocumentReconciliationService } from '../payroll-reconciliation/payroll-document-reconciliation.service';
 import { appliedMinimumWage } from '../common/applied-minimum-wage';
@@ -41,7 +45,7 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import * as ExcelJS from 'exceljs';
-import { IsNull, Repository } from 'typeorm';
+import { EntityManager, IsNull, Repository } from 'typeorm';
 import { AccessScopeService, ReqUser } from '../access/access-scope.service';
 import { BranchContractorEntity } from '../branches/entities/branch-contractor.entity';
 import { BranchEntity } from '../branches/entities/branch.entity';
@@ -403,14 +407,47 @@ export class ContractorComputationService {
       branchId?: string;
       periodMonth?: string;
       uploadId?: string;
+      reuseOnly?: string;
     },
     file: Express.Multer.File,
   ) {
-    if (!file?.buffer) throw new BadRequestException('Excel file is required');
+    let buffer = file?.buffer;
+    let savedPath: string | undefined;
+    if (dto.uploadId) {
+      if (
+        user.roleCode !== 'CONTRACTOR' ||
+        !user.clientId ||
+        !dto.branchId ||
+        !dto.periodMonth
+      )
+        throw new BadRequestException(
+          'Contractor, branch and month are required',
+        );
+      const [doc] = await this.computationRepo.manager.query(
+        `SELECT file_path FROM contractor_documents WHERE id=$1 AND client_id=$2 AND contractor_user_id=$3 AND uploaded_by_user_id=$3
+         AND branch_id=$4 AND doc_month=$5 AND doc_type IN ('MUSTER_ROLL','MUSTER_ROLL_REGISTER','WAGE_CUM_MUSTER','ATTENDANCE','ATTENDANCE_REGISTER')
+         AND status NOT IN ('REJECTED','EXPIRED') AND lower(file_name) LIKE '%.xlsx' AND ${actualContractorDocumentSql()}`,
+        [dto.uploadId, user.clientId, user.id, dto.branchId, dto.periodMonth],
+      );
+      if (!doc?.file_path)
+        throw new BadRequestException(
+          'No eligible attendance workbook for this branch and month',
+        );
+      const root = await realpath(resolve(process.cwd(), 'uploads'));
+      const source = await realpath(resolve(root, doc.file_path));
+      if (
+        !source.startsWith(root + sep) ||
+        (await stat(source)).size > 10 * 1024 * 1024
+      )
+        throw new BadRequestException('Invalid attendance workbook');
+      savedPath = doc.file_path;
+      buffer = await readFile(source);
+    }
+    if (!buffer) throw new BadRequestException('Excel file is required');
     if (!dto.periodMonth || !/^\d{4}-\d{2}$/.test(dto.periodMonth)) {
       throw new BadRequestException('periodMonth is required as YYYY-MM');
     }
-    const sheet = await this.firstSheet(file.buffer);
+    const sheet = await this.firstSheet(buffer);
     const headers = this.headers(sheet);
     const rows: AttendanceComputeRow[] = [];
     for (let rowNumber = 2; rowNumber <= sheet.rowCount; rowNumber++) {
@@ -505,6 +542,7 @@ export class ContractorComputationService {
       branchId: dto.branchId ?? null,
       periodMonth: dto.periodMonth,
       uploadId: dto.uploadId ?? null,
+      ...(savedPath ? { savedPath, reuseOnly: dto.reuseOnly === 'true' } : {}),
       rows: submittedRows,
     });
   }
@@ -710,6 +748,8 @@ export class ContractorComputationService {
       branchId?: string | null;
       periodMonth: string;
       uploadId?: string | null;
+      savedPath?: string;
+      reuseOnly?: boolean;
       rows: AttendanceComputeRow[];
     },
   ) {
@@ -729,48 +769,145 @@ export class ContractorComputationService {
       throw new BadRequestException('Select a branch and payroll month');
     await this.scope.assertBranchAllowed(user, input.branchId);
     await this.assertContractorLinked(user.clientId, user.id, input.branchId);
-    const from = input.periodMonth + '-01';
-    const day = new Date(
-      Number(input.periodMonth.slice(0, 4)),
-      Number(input.periodMonth.slice(5)),
-      0,
-    ).getDate();
-    const summary = await this.contractorDays.summarise(
-      user.clientId,
-      from,
-      input.periodMonth + '-' + day,
-      user.id,
-      input.branchId,
-    );
-    if (summary.unpayable.length)
-      throw new BadRequestException(
-        'Assign employee IDs to all workers before submitting device attendance',
-      );
     return this.submitAttendanceRows(
       user,
       {
         clientId: user.clientId,
         contractorUserId: user.id,
         ...input,
-        rows: summary.rows.map((row) => ({
-          employee_code: row.employeeCode,
-          days_worked: row.daysWorked,
-          ot_hours: row.otHours ?? 0,
-          ...(row.attendanceDates
-            ? {
-                daily_attendance:
-                  row.dailyAttendance ??
-                  row.attendanceDates.map((date) => ({
-                    date,
-                    days: 1,
-                    hours: 0,
-                  })),
-              }
-            : {}),
-        })),
+        rows: await this.deviceAttendanceRows(
+          user.clientId,
+          user.id,
+          input.branchId,
+          input.periodMonth,
+        ),
       },
       'SYSTEM',
     );
+  }
+
+  /**
+   * Branches and vendors a branch reviewer may pull device attendance for:
+   * every vendor linked to a branch the reviewer is assigned to.
+   */
+  async listDeviceAttendanceSources(user: ReqUser) {
+    if (!this.isAttendanceApprover(user)) return { data: [] };
+    const clientId = this.scope.resolveClientId(user);
+    if (!clientId) throw new BadRequestException('Select a client');
+    await this.scope.assertClientAllowed(user, clientId);
+    if (!user.branchIds?.length) return { data: [] };
+    const data = await this.computationRepo.manager.query(
+      `SELECT bc.branch_id AS "branchId", b.branchname AS "branchName",
+              bc.contractor_user_id AS "contractorUserId", u.name AS "contractorName"
+         FROM branch_contractor bc
+         JOIN client_branches b ON b.id = bc.branch_id
+         JOIN users u ON u.id = bc.contractor_user_id
+        WHERE bc.client_id = $1 AND bc.branch_id = ANY($2::uuid[])
+          AND COALESCE(b.isdeleted, false) = false
+          AND u.deleted_at IS NULL AND u.is_active
+        ORDER BY b.branchname, u.name`,
+      [clientId, user.branchIds],
+    );
+    return { data };
+  }
+
+  /**
+   * A branch reviewer submits a vendor's device attendance on the vendor's
+   * behalf, so the month does not wait for the vendor to log in.
+   *
+   * It only moves the same device figures into the same approval queue: the
+   * batch is still PENDING, records the reviewer as the submitter, and nothing
+   * is calculated until the branch approves it.
+   */
+  async submitDeviceAttendanceForContractor(
+    user: ReqUser,
+    input: { branchId: string; periodMonth: string; contractorUserId: string },
+  ) {
+    if (!this.isAttendanceApprover(user))
+      throw new ForbiddenException('Branch reviewer access required');
+    const clientId = this.scope.resolveClientId(user);
+    if (!clientId) throw new BadRequestException('Select a client');
+    const isUuid = (v: unknown) =>
+      typeof v === 'string' &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
+    if (
+      !/^\d{4}-(0[1-9]|1[0-2])$/.test(input?.periodMonth || '') ||
+      !isUuid(input?.branchId) ||
+      !isUuid(input?.contractorUserId)
+    )
+      throw new BadRequestException(
+        'Select a vendor, a branch and a payroll month',
+      );
+    await this.scope.assertClientAllowed(user, clientId);
+    await this.scope.assertBranchAllowed(user, input.branchId);
+    await this.assertContractorLinked(
+      clientId,
+      input.contractorUserId,
+      input.branchId,
+    );
+    return this.submitAttendanceRows(
+      user,
+      {
+        clientId,
+        contractorUserId: input.contractorUserId,
+        branchId: input.branchId,
+        periodMonth: input.periodMonth,
+        rows: await this.deviceAttendanceRows(
+          clientId,
+          input.contractorUserId,
+          input.branchId,
+          input.periodMonth,
+        ),
+      },
+      'SYSTEM',
+      true,
+    );
+  }
+
+  /** Accepted device punches of one vendor at one branch, as attendance rows. */
+  private async deviceAttendanceRows(
+    clientId: string,
+    contractorUserId: string,
+    branchId: string,
+    periodMonth: string,
+  ): Promise<AttendanceComputeRow[]> {
+    const from = periodMonth + '-01';
+    const day = new Date(
+      Number(periodMonth.slice(0, 4)),
+      Number(periodMonth.slice(5)),
+      0,
+    ).getDate();
+    const summary = await this.contractorDays.summarise(
+      clientId,
+      from,
+      periodMonth + '-' + day,
+      contractorUserId,
+      branchId,
+    );
+    if (summary.unpayable.length)
+      throw new BadRequestException(
+        'Assign employee IDs to all workers before submitting device attendance',
+      );
+    if (!summary.rows.length)
+      throw new BadRequestException(
+        'No accepted device punches for this vendor, branch and month',
+      );
+    return summary.rows.map((row) => ({
+      employee_code: row.employeeCode,
+      days_worked: row.daysWorked,
+      ot_hours: row.otHours ?? 0,
+      ...(row.attendanceDates
+        ? {
+            daily_attendance:
+              row.dailyAttendance ??
+              row.attendanceDates.map((date) => ({
+                date,
+                days: 1,
+                hours: 0,
+              })),
+          }
+        : {}),
+    }));
   }
 
   private async submitAttendanceRows(
@@ -781,11 +918,22 @@ export class ContractorComputationService {
       branchId?: string | null;
       periodMonth: string;
       uploadId?: string | null;
+      savedPath?: string;
+      reuseOnly?: boolean;
       rows: Array<AttendanceComputeRow>;
     },
     source: 'EXCEL' | 'SYSTEM' = 'EXCEL',
+    /** A branch reviewer submitting device attendance for the vendor. */
+    onBehalfOfContractor = false,
   ) {
-    if (user.roleCode !== 'CONTRACTOR')
+    if (
+      user.roleCode !== 'CONTRACTOR' &&
+      !(
+        onBehalfOfContractor &&
+        source === 'SYSTEM' &&
+        this.isAttendanceApprover(user)
+      )
+    )
       throw new ForbiddenException(
         'Only the contractor can submit Excel attendance',
       );
@@ -990,6 +1138,50 @@ export class ContractorComputationService {
     };
     return this.computationRepo.manager.transaction(async (manager) => {
       await this.workflow.lock(manager, key);
+      if (input.uploadId && input.savedPath) {
+        const [current] = await manager.query(
+          `SELECT id FROM contractor_documents WHERE id=$1 AND client_id=$2 AND contractor_user_id=$3 AND branch_id=$4 AND doc_month=$5 AND file_path=$6 AND status NOT IN ('REJECTED','EXPIRED') FOR SHARE`,
+          [
+            input.uploadId,
+            clientId,
+            contractorUserId,
+            input.branchId,
+            input.periodMonth,
+            input.savedPath,
+          ],
+        );
+        if (!current)
+          throw new ConflictException(
+            'Attendance changed. Refresh the monthly checklist.',
+          );
+        const [existing] = await manager.query(
+          `SELECT id,status,jsonb_array_length(rows_snapshot::jsonb) AS total FROM contractor_attendance_batches WHERE client_id=$1 AND contractor_user_id=$2 AND branch_id=$3 AND period_month=$4 AND source_document_id=$5 AND is_current AND status <> 'RETURNED'`,
+          [
+            clientId,
+            contractorUserId,
+            input.branchId,
+            input.periodMonth,
+            input.uploadId,
+          ],
+        );
+        if (existing) return { ...existing, reused: true };
+        // Monthly inspection copies must not replace a device batch or its payroll.
+        const [device] = await manager.query(
+          "SELECT id,status,jsonb_array_length(rows_snapshot) AS total FROM contractor_attendance_batches WHERE client_id=$1 AND contractor_user_id=$2 AND branch_id=$3 AND period_month=$4 AND is_current AND source='SYSTEM' AND status IN ('PENDING','APPROVED')",
+          [clientId, contractorUserId, input.branchId, input.periodMonth],
+        );
+        if (device) return { ...device, reused: true, retainedDevice: true };
+        if (input.reuseOnly) {
+          const [active] = await manager.query(
+            "SELECT id FROM contractor_attendance_batches WHERE client_id=$1 AND contractor_user_id=$2 AND branch_id=$3 AND period_month=$4 AND is_current AND status IN ('PENDING','APPROVED')",
+            [clientId, contractorUserId, input.branchId, input.periodMonth],
+          );
+          if (active)
+            throw new ConflictException(
+              'Attendance is already pending or approved. Review it in payroll before changing the source.',
+            );
+        }
+      }
       const [previous] = await manager.query(
         'SELECT status FROM contractor_payroll_versions WHERE client_id=$1 AND contractor_user_id=$2 AND branch_id=$3 AND period_month=$4 AND is_current',
         [clientId, contractorUserId, input.branchId, input.periodMonth],
@@ -1001,6 +1193,18 @@ export class ContractorComputationService {
         throw new ConflictException(
           'Return or reopen payroll before replacing attendance',
         );
+      if (onBehalfOfContractor) {
+        // Never replace what is already waiting for review: it may be the
+        // vendor's own sheet, with corrections the device does not know.
+        const [waiting] = await manager.query(
+          "SELECT id FROM contractor_attendance_batches WHERE client_id=$1 AND contractor_user_id=$2 AND branch_id=$3 AND period_month=$4 AND is_current AND status='PENDING' LIMIT 1",
+          [clientId, contractorUserId, input.branchId, input.periodMonth],
+        );
+        if (waiting)
+          throw new ConflictException(
+            'Attendance for this vendor and month is already waiting for review. Approve or return it first.',
+          );
+      }
       await manager.query(
         'UPDATE contractor_attendance_batches SET is_current=false WHERE client_id=$1 AND contractor_user_id=$2 AND branch_id=$3 AND period_month=$4 AND is_current',
         [clientId, contractorUserId, input.branchId, input.periodMonth],
@@ -1163,6 +1367,10 @@ export class ContractorComputationService {
       params.push(user.branchIds || []);
       where.push('a.branch_id=ANY($' + params.length + '::uuid[])');
     }
+    if (query.branchId) {
+      params.push(query.branchId);
+      where.push('a.branch_id=$' + params.length);
+    }
     if (query.periodMonth) {
       params.push(query.periodMonth);
       where.push('a.period_month=$' + params.length);
@@ -1230,6 +1438,11 @@ export class ContractorComputationService {
       sunday_coff_days?: number;
       coff_days_availed?: number;
     }>,
+    /**
+     * Ask StatCo's confirmed action: run inside its transaction, or only
+     * check and describe the decision. The approvals page passes neither.
+     */
+    joined: { manager?: EntityManager; previewOnly?: boolean } = {},
   ) {
     if (!this.isAttendanceApprover(user))
       throw new ForbiddenException(
@@ -1245,7 +1458,7 @@ export class ContractorComputationService {
       throw new BadRequestException(
         'Provide review remarks (5 to 2000 characters)',
       );
-    const [batch] = await this.computationRepo.manager.query(
+    let [batch] = await (joined.manager ?? this.computationRepo.manager).query(
       'SELECT * FROM contractor_attendance_batches WHERE id=$1',
       [id],
     );
@@ -1258,6 +1471,18 @@ export class ContractorComputationService {
         'Attendance is outside your assigned branch',
       );
     await this.scope.assertBranchAllowed(user, batch.branch_id);
+    if (joined.manager) {
+      // Lock in the order the approvals page does: the payroll period first,
+      // then the attendance row. The other order lets a confirmation and a
+      // page review of the same batch each hold what the other needs, and
+      // PostgreSQL aborts one as a deadlock instead of "already reviewed".
+      await this.workflow.lock(joined.manager, batch);
+      [batch] = await joined.manager.query(
+        'SELECT * FROM contractor_attendance_batches WHERE id=$1 FOR UPDATE',
+        [id],
+      );
+      if (!batch) throw new NotFoundException('Attendance batch not found');
+    }
     let approvedRows = batch.rows_snapshot;
     if (decision === 'approve' && adjustments !== undefined) {
       if (
@@ -1327,6 +1552,19 @@ export class ContractorComputationService {
         };
       });
     }
+    if (joined.manager || joined.previewOnly) {
+      if (!batch.is_current || batch.status !== 'PENDING')
+        throw new ConflictException(
+          'Attendance was already reviewed or replaced. Refresh the queue.',
+        );
+      if (joined.previewOnly)
+        return {
+          id,
+          status: batch.status as string,
+          batch,
+          rows: approvedRows,
+        };
+    }
     // Expired C-off converted to double wages, per employee code, filled while
     // settling the C-off ledger inside the approval transaction.
     const convertedCoff = new Map<string, number>();
@@ -1359,10 +1597,12 @@ export class ContractorComputationService {
         );
     };
     if (decision === 'return') {
-      await this.computationRepo.manager.transaction(async (manager) => {
+      const sendBack = async (manager: EntityManager) => {
         await this.workflow.lock(manager, batch);
         await review(manager);
-      });
+      };
+      if (joined.manager) await sendBack(joined.manager);
+      else await this.computationRepo.manager.transaction(sendBack);
       return { id, status: 'RETURNED' };
     }
     const result = await this.workflow.saveDraft(
@@ -1393,32 +1633,49 @@ export class ContractorComputationService {
         return output;
       },
       review,
+      joined.manager,
     );
-    // saveDraft resolves after the approval and payroll transaction commits.
-    const mismatches = result.saved.filter(
-      (row) => row.matchStatus !== 'MATCHED',
-    );
-    if (mismatches.length) {
-      await this.notifyCrm(
-        batch.client_id,
-        batch.branch_id,
-        batch.contractor_user_id,
-        batch.period_month,
-        mismatches,
+    // Everything below needs the approval and payroll rows committed.
+    const afterCommit = async () => {
+      const mismatches = result.saved.filter(
+        (row) => row.matchStatus !== 'MATCHED',
       );
-    }
-    await this.reconciliation
-      ?.checkPeriod(
-        batch.client_id,
-        batch.branch_id,
-        batch.contractor_user_id,
-        batch.period_month,
-      )
-      .catch(() =>
-        this.logger.warn(
-          'Payroll document checks need a retry from the auditor portal',
-        ),
-      );
+      if (mismatches.length) {
+        await this.notifyCrm(
+          batch.client_id,
+          batch.branch_id,
+          batch.contractor_user_id,
+          batch.period_month,
+          mismatches,
+        );
+      }
+      await this.reconciliation
+        ?.checkPeriod(
+          batch.client_id,
+          batch.branch_id,
+          batch.contractor_user_id,
+          batch.period_month,
+        )
+        .catch(() =>
+          this.logger.warn(
+            'Payroll document checks need a retry from the auditor portal',
+          ),
+        );
+    };
+    if (joined.manager)
+      // The caller commits, then runs this.
+      return {
+        id,
+        status: 'APPROVED',
+        total: result.saved.length,
+        version: result.version,
+        afterCommit: async () => {
+          await this.workflow.precheckQuietly(user, result.version?.id);
+          await afterCommit();
+        },
+      };
+    // saveDraft resolved after the approval and payroll transaction committed.
+    await afterCommit();
     return {
       id,
       status: 'APPROVED',
@@ -2026,6 +2283,7 @@ export class ContractorComputationService {
       .createQueryBuilder('mw')
       .where('mw.state_code = :stateCode', { stateCode })
       .andWhere('mw.skill_category = :skillCategory', { skillCategory })
+      .andWhere('1=1 ' + GENERIC_WAGE_CLASSIFICATION_SQL)
       .andWhere('mw.effective_from <= :onDate', { onDate })
       .andWhere('(mw.effective_to IS NULL OR mw.effective_to >= :onDate)', {
         onDate,
@@ -2226,6 +2484,7 @@ export class ContractorComputationService {
         to: string;
         divisor: number | null;
         rounding: string;
+        overtimeRate: string;
         components: unknown[];
       }
     >();
@@ -2241,7 +2500,13 @@ export class ContractorComputationService {
       // Blank is the expected value: runs divide by the wage month's working
       // days. A number from an older sheet is kept but never used to prorate.
       const divisor = text('divisor') ? Number(text('divisor')) : null,
-        rounding = text('rounding').toUpperCase();
+        rounding = text('rounding').toUpperCase(),
+        // Blank is SINGLE, so sheets made before this column still load.
+        overtimeRate = text('overtime_rate').toUpperCase() || 'SINGLE';
+      if (!['SINGLE', 'DOUBLE'].includes(overtimeRate))
+        throw new BadRequestException(
+          'Overtime rate must be SINGLE, DOUBLE or blank',
+        );
       const key = JSON.stringify([skill, designation, from]);
       let group = groups.get(key);
       if (!group) {
@@ -2252,6 +2517,7 @@ export class ContractorComputationService {
           to,
           divisor,
           rounding,
+          overtimeRate,
           components: [],
         };
         groups.set(key, group);
@@ -2259,10 +2525,11 @@ export class ContractorComputationService {
       if (
         group.divisor !== divisor ||
         group.rounding !== rounding ||
+        group.overtimeRate !== overtimeRate ||
         group.to !== to
       )
         throw new BadRequestException(
-          'All rows in a rate card must use the same divisor, rounding and end date',
+          'All rows in a rate card must use the same divisor, rounding, overtime rate and end date',
         );
       const prorate = text('prorate').toLowerCase();
       if (!['true', 'false', 'yes', 'no'].includes(prorate))
@@ -2307,6 +2574,7 @@ export class ContractorComputationService {
         JSON.stringify({
           ...(g.divisor != null ? { divisor: g.divisor } : {}),
           rounding: g.rounding,
+          ...(g.overtimeRate === 'DOUBLE' ? { overtimeRate: 'DOUBLE' } : {}),
           components: g.components,
         }),
       ]);
@@ -2383,6 +2651,7 @@ export class ContractorComputationService {
           stateCode: stateCode.toUpperCase(),
         })
         .andWhere('mw.skill_category = :skill', { skill })
+        .andWhere('1=1 ' + GENERIC_WAGE_CLASSIFICATION_SQL)
         .andWhere('mw.effective_from <= :onDate', { onDate })
         .andWhere('(mw.effective_to IS NULL OR mw.effective_to >= :onDate)', {
           onDate,
@@ -2570,6 +2839,7 @@ export class ContractorComputationService {
       'prorate',
       'formula',
       'billable',
+      'overtime_rate',
     ]);
     for (const [designation, basic, site] of [
       ['SECURITY GUARD', 16000, 2000],
@@ -2678,7 +2948,7 @@ export class ContractorComputationService {
         'Add the remaining approved quotation charges. The sample does not represent a complete commercial bill.',
       ],
       [
-        'Overtime: use method HOURLY, value as the approved hourly amount and prorate=no. Use code OT.',
+        'Overtime: use method HOURLY, value as the normal (single) hourly wage and prorate=no. Use code OT. Put DOUBLE in overtime_rate on every row of the designation to pay overtime at twice that rate; blank or SINGLE pays it once.',
       ],
       [
         'Leave divisor empty. Fixed monthly components with prorate=yes are paid as payable days / working days of the wage month (calendar days excluding Sundays). Percentage components must use prorate=no.',

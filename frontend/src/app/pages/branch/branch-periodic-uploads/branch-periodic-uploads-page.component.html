@@ -10,6 +10,12 @@
   </div>
 }
 
+  <app-branch-picker [branchId]="branchId" [disabled]="uploading || !!smart?.busy" (branchIdChange)="changeBranch($event)"></app-branch-picker>
+
+  @if (recordScope === 'ACTUAL') {
+    <app-smart-upload [branchId]="branchId || null" (filed)="load()"></app-smart-upload>
+  }
+
   <div class="filter-bar">
     <div class="filter-field">
       <label for="bpup-record-scope">Records</label>
@@ -333,9 +339,14 @@
 
       <div
         class="upload-zone"
+        role="button"
+        tabindex="0"
+        [attr.aria-label]="selectedFile ? 'Chosen file ' + selectedFile.name + '. Choose a different file' : 'Choose a file to upload'"
         (drop)="onFileDrop($event)"
         (dragover)="onDragOver($event)"
-        (click)="fileInput.click()">
+        (click)="fileInput.click()"
+        (keydown.enter)="$event.preventDefault(); fileInput.click()"
+        (keydown.space)="$event.preventDefault(); fileInput.click()">
         <input
           #fileInput
           type="file"

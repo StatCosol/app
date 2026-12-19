@@ -22,7 +22,10 @@ describe('CRM monthly approval', () => {
       assignmentsService: {
         isClientAssignedToCrm: jest.fn().mockResolvedValue(true),
       },
-      users: { findOne: jest.fn().mockResolvedValue(null) },
+      users: {
+        findOne: jest.fn().mockResolvedValue(null),
+        query: jest.fn().mockResolvedValue([]),
+      },
     });
     return { svc: svc as ComplianceCrmTasksService, manager };
   }

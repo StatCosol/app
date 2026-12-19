@@ -21,6 +21,7 @@ import {
   DueKpis,
   DueTab,
 } from '../../../shared/models/crm-due-items.model';
+import { ProtectedFileService } from '../../../shared/files/services/protected-file.service';
 import { ToastService } from '../../../shared/toast/toast.service';
 import { ConfirmDialogService } from '../../../shared/ui/confirm-dialog/confirm-dialog.service';
 import {
@@ -102,7 +103,8 @@ export class CrmAmendmentsComponent implements OnInit, OnDestroy {
   private readonly destroy$ = new Subject<void>();
 
   tab: DueTab = 'OVERDUE';
-  month = new Date().toISOString().slice(0, 7);
+  /** Empty: every month, so work overdue from an earlier one is not hidden. */
+  month = '';
   clientId = '';
   branchId = '';
   q = '';
@@ -125,13 +127,14 @@ export class CrmAmendmentsComponent implements OnInit, OnDestroy {
   detailLoading = false;
   actionBusy = false;
 
-  readonly tabs: DueTab[] = ['OVERDUE', 'DUE_SOON', 'THIS_MONTH', 'COMPLETED'];
+  readonly tabs: DueTab[] = ['OVERDUE', 'DUE_SOON', 'THIS_MONTH', 'AWAITING_APPROVAL', 'COMPLETED'];
 
   constructor(
     private readonly svc: CrmDueItemsService,
     private readonly toast: ToastService,
     private readonly dialog: ConfirmDialogService,
     private readonly router: Router,
+    private readonly files: ProtectedFileService,
     private readonly cdr: ChangeDetectorRef,
   ) {}
 
@@ -164,12 +167,15 @@ export class CrmAmendmentsComponent implements OnInit, OnDestroy {
       page: this.page,
       limit: this.limit,
     };
+    // The server's COMPLETED tab also holds submitted filings, which still need this CRM.
+    if (this.tab === 'AWAITING_APPROVAL') Object.assign(params, { tab: '', status: 'SUBMITTED' });
+    if (this.tab === 'COMPLETED') params['status'] = 'APPROVED';
     if (this.clientId.trim()) params['clientId'] = this.clientId.trim();
     if (this.branchId.trim()) params['branchId'] = this.branchId.trim();
     if (this.q) params['q'] = this.q;
 
     forkJoin([
-      this.svc.getKpis({ month: this.month, category: 'AMENDMENT', clientId: this.clientId }),
+      this.svc.getKpis({ month: this.month, category: 'AMENDMENT', clientId: this.clientId, branchId: this.branchId, q: this.q }),
       this.svc.list(params),
     ])
       .pipe(
@@ -193,8 +199,16 @@ export class CrmAmendmentsComponent implements OnInit, OnDestroy {
       });
   }
 
+  openFile(path: string | null | undefined): void {
+    if (!path) return;
+    this.files
+      .open(path)
+      .pipe(takeUntil(this.destroy$))
+      .subscribe({ error: (err) => this.toast.error(err?.error?.message || 'Unable to open file.') });
+  }
+
   clearFilters(): void {
-    this.month = new Date().toISOString().slice(0, 7);
+    this.month = '';
     this.clientId = '';
     this.branchId = '';
     this.q = '';
@@ -466,6 +480,10 @@ export class CrmAmendmentsComponent implements OnInit, OnDestroy {
     return 'due-chip due-chip--ok';
   }
 
+  get approvedCount(): number {
+    return Math.max(0, this.kpis.completed - (this.kpis.awaitingApproval || 0));
+  }
+
   get evidenceCount(): number {
     return this.viewItems.filter((x) => x.evidenceUrl !== null && x.evidenceUrl !== '').length;
   }
@@ -635,7 +653,8 @@ export class CrmAmendmentsComponent implements OnInit, OnDestroy {
   }
 
   private normalizedStatus(item: DueItemRow): WorkflowStatus {
-    if (item.status === 'OVERDUE') return 'PENDING';
+    // Overdue replaces the real status; of the overdue ones only work in progress can be rejected.
+    if (item.status === 'OVERDUE') return item.canReject ? 'IN_PROGRESS' : 'PENDING';
     return item.status as WorkflowStatus;
   }
 
@@ -737,7 +756,7 @@ export class CrmAmendmentsComponent implements OnInit, OnDestroy {
       timeline.push({
         title: 'Amendment due date tracked',
         timestamp: dueAt || '',
-        note: `Due date: ${new Date(dueAt || '').toLocaleDateString()}`,
+        note: `Due date: ${new Date(dueAt || '').toLocaleDateString('en-IN')}`,
         kind: 'ACTION',
       });
     }

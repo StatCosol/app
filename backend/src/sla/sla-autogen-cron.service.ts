@@ -1,9 +1,10 @@
 import { actualRegistrationSql } from '../common/actual-records';
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { DataSource } from 'typeorm';
 import { SlaComplianceResolverService } from '../compliances/sla-compliance-resolver.service';
 import { SlaComplianceScheduleService } from '../compliances/sla-compliance-schedule.service';
+import { CronLockService } from '../common/services/cron-lock.service';
 
 type Priority = 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
 
@@ -20,12 +21,23 @@ export class SlaAutogenCronService {
     private readonly ds: DataSource,
     private readonly resolver: SlaComplianceResolverService,
     private readonly schedule: SlaComplianceScheduleService,
+    @Optional() private readonly cronLock?: CronLockService,
   ) {}
 
   // 08:00 IST (the 02:30 UTC it always ran at). Its date maths uses the
   // server's UTC calendar, which matches India's only after 05:30 IST.
   @Cron('0 0 8 * * *', { timeZone: 'Asia/Kolkata' })
   async runDaily(): Promise<void> {
+    if (this.cronLock) {
+      await this.cronLock.runExclusive('sla-autogen-daily', () =>
+        this.executeDaily(),
+      );
+      return;
+    }
+    await this.executeDaily();
+  }
+
+  private async executeDaily(): Promise<void> {
     this.logger.log('SLA auto-generation started...');
 
     const branches: { id: string; clientid: string }[] = await this.ds.query(
@@ -99,7 +111,15 @@ export class SlaAutogenCronService {
               ? 'MEDIUM'
               : 'LOW';
 
-      const dueDate = days < 0 ? this.toISODate(today) : this.toISODate(exp);
+      // Always the expiry date: today's date made a new task every day.
+      const dueDate = this.toISODate(exp);
+      if (days < 0) {
+        if (
+          await this.raiseExpiredOnce(clientId, branchId, r, dueDate, priority)
+        )
+          count++;
+        continue;
+      }
       const title =
         days < 0
           ? `Renew expired registration: ${r.type}`
@@ -119,6 +139,56 @@ export class SlaAutogenCronService {
       if (ok) count++;
     }
     return count;
+  }
+
+  /**
+   * An unrenewed licence gets one "expired" task per expiry date, even when the
+   * "renew before expiry" task was closed early. A renewal moves the expiry
+   * date, which starts a new pair of tasks.
+   */
+  private async raiseExpiredOnce(
+    clientId: string,
+    branchId: string,
+    r: { id: string; type: string },
+    dueDate: string,
+    priority: Priority,
+  ): Promise<boolean> {
+    const expiredKey = `REG:${r.id}:EXPIRED`;
+    const title = `Renew expired registration: ${r.type}`;
+    const rows: { id: string; status: string; source_key: string }[] =
+      await this.ds.query(
+        `SELECT id, status, source_key FROM sla_tasks
+          WHERE client_id = $1 AND branch_id = $2 AND module = 'REGISTRATION'
+            AND source_key = ANY($3::text[]) AND due_date = $4 AND deleted_at IS NULL
+          ORDER BY (source_key = $5) DESC, (status <> 'CLOSED') DESC, created_at
+          LIMIT 1`,
+        [clientId, branchId, [expiredKey, `REG:${r.id}`], dueDate, expiredKey],
+      );
+    const found = rows[0];
+    // Already raised for this expiry (open or closed): only refresh an open one.
+    // An open pre-expiry task becomes the expired task instead of a second one.
+    if (
+      found &&
+      (found.source_key === expiredKey || found.status !== 'CLOSED')
+    ) {
+      if (found.status !== 'CLOSED')
+        await this.ds.query(
+          `UPDATE sla_tasks SET source_key = $1, title = $2, priority = $3, entity_id = $4, updated_at = NOW()
+            WHERE id = $5`,
+          [expiredKey, title, priority, r.id, found.id],
+        );
+      return false;
+    }
+    return this.upsertSla(
+      clientId,
+      branchId,
+      'REGISTRATION',
+      r.id,
+      expiredKey,
+      title,
+      priority,
+      dueDate,
+    );
   }
 
   // ── COMPLIANCE MASTER (resolver-based, state-specific) ──

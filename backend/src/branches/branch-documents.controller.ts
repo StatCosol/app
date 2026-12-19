@@ -14,6 +14,7 @@ import {
   UseGuards,
   UseInterceptors,
   ForbiddenException,
+  Optional,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
@@ -31,8 +32,15 @@ import { UpdateBranchRegistrationDto } from './dto/update-branch-registration.dt
 import { UploadBranchDocumentDto } from './dto/upload-branch-document.dto';
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
-import { ReqUser } from '../access/access-scope.service';
-import { makeSafeUploadOptions, assertSafeFile } from '../common/safe-upload';
+import { AccessScopeService, ReqUser } from '../access/access-scope.service';
+import {
+  makeSafeUploadOptions,
+  assertSafeFile,
+  assertSafeFileOnDisk,
+} from '../common/safe-upload';
+import { Throttle } from '@nestjs/throttler';
+import { AiDocumentCheckService } from '../ai/ai-document-check.service';
+import { BranchDocumentPrecheckDto } from '../ai/dto/document-precheck.dto';
 
 const fileUploadOptions = makeSafeUploadOptions({
   folder: 'branch-documents',
@@ -43,6 +51,13 @@ const fileUploadOptions = makeSafeUploadOptions({
     'image/jpeg',
     'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   ],
+});
+
+/** AI pre-check reads the bytes in memory and never writes them to disk. */
+const precheckUploadOptions = makeSafeUploadOptions({
+  memory: true,
+  maxMb: 10,
+  allowedMimes: ['application/pdf', 'image/png', 'image/jpeg'],
 });
 
 const registrationUploadOptions = makeSafeUploadOptions({
@@ -65,7 +80,47 @@ export class ClientBranchDocumentsController {
     private readonly svc: BranchDocumentsService,
     private readonly regSvc: BranchRegistrationsService,
     private readonly branchAccess: BranchAccessService,
+    @Optional() private readonly aiDocCheck?: AiDocumentCheckService,
   ) {}
+
+  /** AI reads the saved file in the background; never blocks the upload. */
+  private queueAiCheck(documentId: string, userId: string) {
+    this.aiDocCheck
+      ?.checkAfterUpload('BRANCH', documentId, userId)
+      .catch(() => undefined);
+  }
+
+  /**
+   * POST /api/v1/client/branches/:id/documents/ai-precheck — AI reads the
+   * file before upload (nothing is saved to the branch's documents).
+   */
+  @ApiOperation({ summary: 'AI pre-check before upload' })
+  @Post(':id/documents/ai-precheck')
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @UseInterceptors(FileInterceptor('file', precheckUploadOptions))
+  async precheckDoc(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: ReqUser,
+    @Body() dto: BranchDocumentPrecheckDto,
+    @UploadedFile() file: Express.Multer.File,
+  ) {
+    assertSafeFile(file);
+    await this.branchAccess.assertBranchUserOnly(user.userId, id);
+    await this.svc.ensureBranchBelongsToClient(id, user.clientId!);
+    if (!this.aiDocCheck) return { aiAvailable: false, result: 'PENDING' };
+    const year = dto.periodYear ? Number(dto.periodYear) : null;
+    const month = dto.periodMonth ? Number(dto.periodMonth) : null;
+    return this.aiDocCheck.precheckUpload({
+      source: 'BRANCH',
+      buffer: file.buffer,
+      createdBy: user.userId,
+      clientId: user.clientId!,
+      branchId: id,
+      docType: dto.docType,
+      periodMonth:
+        year && month ? `${year}-${String(month).padStart(2, '0')}` : null,
+    });
+  }
 
   /** GET /api/client/branches/:id/documents */
   @ApiOperation({ summary: 'List Docs' })
@@ -97,9 +152,9 @@ export class ClientBranchDocumentsController {
     @Body() dto: UploadBranchDocumentDto,
     @UploadedFile() file: Express.Multer.File,
   ) {
-    assertSafeFile(file);
+    assertSafeFileOnDisk(file);
     await this.branchAccess.assertBranchUserOnly(user.userId, id);
-    return this.svc.upload(
+    const saved = await this.svc.upload(
       id,
       user.clientId!,
       {
@@ -111,6 +166,8 @@ export class ClientBranchDocumentsController {
       file,
       user.userId,
     );
+    this.queueAiCheck(saved.id, user.userId);
+    return saved;
   }
 
   /** PUT /api/client/branches/documents/:docId/reupload — branch users only */
@@ -122,7 +179,7 @@ export class ClientBranchDocumentsController {
     @CurrentUser() user: ReqUser,
     @UploadedFile() file: Express.Multer.File,
   ) {
-    assertSafeFile(file);
+    assertSafeFileOnDisk(file);
     // Master users cannot reupload documents
     const isMaster = await this.branchAccess.isMasterUser(user.userId);
     if (isMaster) {
@@ -135,7 +192,14 @@ export class ClientBranchDocumentsController {
     // other branch's REJECTED document if they know the docId.
     const docMeta = await this.svc.getDocumentMeta(docId, user.clientId!);
     await this.branchAccess.assertBranchAccess(user.userId, docMeta.branchId);
-    return this.svc.reupload(docId, user.clientId!, file, user.userId);
+    const saved = await this.svc.reupload(
+      docId,
+      user.clientId!,
+      file,
+      user.userId,
+    );
+    this.queueAiCheck(saved.id, user.userId);
+    return saved;
   }
 
   /** GET /api/client/branches/:id/mcd?year=2026&month=1 — single month */
@@ -156,54 +220,54 @@ export class ClientBranchDocumentsController {
 
   /** GET /api/v1/client/branches/:id/registrations — branch registrations */
   @ApiOperation({ summary: 'List Registrations' })
+  @Roles('CLIENT', 'BRANCH_DESK')
   @Get(':id/registrations')
   async listRegistrations(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() user: ReqUser,
   ) {
-    await this.branchAccess.assertBranchAccess(user.userId, id);
+    await this.branchAccess.registrationScope(user, id);
     return this.regSvc.listByBranch(id, user.clientId!);
   }
 
   /** GET /api/v1/client/branches/:id/registration-summary — summary + compliance score */
   @ApiOperation({ summary: 'Registration Summary' })
+  @Roles('CLIENT', 'BRANCH_DESK')
   @Get(':id/registration-summary')
   async registrationSummary(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() user: ReqUser,
   ) {
-    await this.branchAccess.assertBranchAccess(user.userId, id);
+    await this.branchAccess.registrationScope(user, id);
     return this.regSvc.getRegistrationSummary(user.clientId!, id);
   }
 
   /** GET /api/v1/client/branches/registration-summary — client-wide summary */
   @ApiOperation({ summary: 'Client Registration Summary' })
+  @Roles('CLIENT', 'BRANCH_DESK')
   @Get('registration-summary')
   async clientRegistrationSummary(@CurrentUser() user: ReqUser) {
-    const branchIds =
-      user.userType === 'BRANCH'
-        ? await this.branchAccess.getUserBranchIds(user.userId)
-        : undefined;
-    return this.regSvc.getRegistrationSummary(user.clientId!, branchIds);
+    const scope = await this.branchAccess.registrationScope(user);
+    return this.regSvc.getRegistrationSummary(
+      user.clientId!,
+      scope === 'ALL' ? undefined : scope,
+    );
   }
 
   /** GET /api/v1/client/branches/registration-alerts — in-app alerts */
   @ApiOperation({ summary: 'Registration Alerts' })
+  @Roles('CLIENT', 'BRANCH_DESK')
   @Get('registration-alerts')
   async registrationAlerts(
     @CurrentUser() user: ReqUser,
     @Query('branchId') branchId?: string,
   ) {
-    if (branchId) {
-      await this.branchAccess.assertBranchAccess(user.userId, branchId);
-    }
-    const assigned = await this.branchAccess.getUserBranchIds(user.userId);
-    const restricted = user.userType === 'BRANCH' || assigned.length > 0;
+    const scope = await this.branchAccess.registrationScope(user, branchId);
     return this.regSvc.getAlerts(
       user.clientId!,
       branchId,
       50,
-      restricted ? assigned : undefined,
+      scope === 'ALL' ? undefined : scope,
     );
   }
 
@@ -246,6 +310,7 @@ export class CrmBranchDocumentsController {
   constructor(
     private readonly svc: BranchDocumentsService,
     private readonly assignmentsService: AssignmentsService,
+    private readonly access: AccessScopeService,
   ) {}
 
   /** GET /api/crm/branch-documents?branchId=...&category=...&status=... */
@@ -263,14 +328,8 @@ export class CrmBranchDocumentsController {
     if (!branchId || !clientId) {
       throw new BadRequestException('branchId and clientId are required');
     }
-    // CRM must be assigned to the client
-    if (user.roleCode === 'CRM') {
-      const assigned = await this.assignmentsService.isClientAssignedToCrm(
-        clientId,
-        user.userId,
-      );
-      if (!assigned) throw new ForbiddenException('Client not assigned');
-    }
+    // Enforce client assignment scope for CRM, AUDITOR, and CCO users
+    await this.access.assertClientAllowed(user, clientId);
     return this.svc.listByBranch(branchId, clientId, {
       category,
       status,
@@ -290,6 +349,8 @@ export class CrmBranchDocumentsController {
     if (!['APPROVED', 'REJECTED'].includes(body.status)) {
       throw new BadRequestException('status must be APPROVED or REJECTED');
     }
+    const doc = await this.svc.findById(docId);
+    await this.access.assertClientAllowed(user, doc.clientId);
     return this.svc.review(
       docId,
       body.status,
@@ -419,7 +480,7 @@ export class CrmBranchRegistrationsController {
     @UploadedFile() file: Express.Multer.File,
     @Query('field') field?: string,
   ) {
-    assertSafeFile(file);
+    assertSafeFileOnDisk(file);
     if (user.roleCode === 'CRM') {
       const assigned = await this.assignmentsService.isClientAssignedToCrm(
         clientId,

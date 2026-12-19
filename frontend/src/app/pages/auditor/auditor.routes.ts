@@ -4,7 +4,7 @@ import { roleGuard } from '../../core/role.guard';
 const AuditorLayoutComponent = () =>
   import('./auditor-layout/auditor-layout.component').then((m) => m.AuditorLayoutComponent);
 const AuditorDashboardComponent = () =>
-  import('./auditor-dashboard.component').then((m) => m.AuditorDashboardComponent);
+  import('./auditor-action-dashboard.component').then((m) => m.AuditorActionDashboardComponent);
 const AuditorAuditsComponent = () =>
   import('./auditor-audits.component').then((m) => m.AuditorAuditsComponent);
 const AuditorObservationsVerificationPageComponent = () =>
@@ -55,8 +55,11 @@ export const AUDITOR_ROUTES: Routes = [
       { path: 'my-work', loadComponent: () => import('../../shared/my-work/my-work.component').then(m => m.MyWorkComponent) },
       { path: 'dashboard', loadComponent: AuditorDashboardComponent },
       { path: 'conduct-audit', loadComponent: () => import('./auditor-entry.component').then(m => m.AuditorEntryComponent) },
+      { path: 'new-audit', loadComponent: () => import('./auditor-entry.component').then(m => m.AuditorEntryComponent) },
       { path: 'audits/:auditId/workspace', loadComponent: AuditorAuditCockpitPageComponent },
-      { path: 'audits', loadComponent: AuditorAuditsComponent },
+      { path: 'audits/:auditId/crm-queries', loadComponent: () => import('./auditor-crm-queries.component').then(m => m.AuditorCrmQueriesComponent) },
+      { path: 'audits/list', loadComponent: AuditorAuditsComponent },
+      { path: 'audits', loadComponent: () => import('../../shared/audit-schedules/audit-schedules.component').then(m => m.AuditSchedulesComponent) },
       { path: 'audit-workspace', redirectTo: 'conduct-audit', pathMatch: 'full' },
       { path: 'observations', loadComponent: AuditorObservationsVerificationPageComponent },
       { path: 'contractor-payroll', loadComponent: ContractorPayrollComputationPageComponent, data: { portal: 'auditor' } },

@@ -1,4 +1,4 @@
-import { Component, Input } from '@angular/core';
+import { Component, Input, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 
 @Component({
@@ -6,6 +6,7 @@ import { CommonModule } from '@angular/common';
   standalone: true,
   imports: [CommonModule],
   template: `<span class="chip" [ngClass]="isBreached ? 'bad' : 'ok'">{{ ageLabel }}</span>`,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [
     `.chip { font-size: 11px; font-weight: 700; border-radius: 9999px; padding: 2px 8px; }`,
     `.ok { background:#dcfce7; color:#166534; }`,

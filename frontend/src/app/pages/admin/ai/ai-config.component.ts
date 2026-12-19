@@ -42,7 +42,7 @@ import {
             <span class="text-2xl">{{ status.aiEnabled ? '✅' : '⚠️' }}</span>
             <div>
               <p class="font-semibold" [ngClass]="status.aiEnabled ? 'text-emerald-800' : 'text-amber-800'">
-                {{ status.aiEnabled ? 'OpenAI Connected' : 'Running in Rule-Based Mode' }}
+                {{ status.aiEnabled ? 'OpenAI Key Configured' : 'Running in Rule-Based Mode' }}
               </p>
               <p class="text-sm" [ngClass]="status.aiEnabled ? 'text-emerald-600' : 'text-amber-600'">
                 {{ status.message }}
@@ -88,8 +88,14 @@ import {
 
             <div>
               <label for="ai-apikey" class="block text-sm font-medium text-gray-700 mb-1">API Key</label>
-              <input type="password" id="ai-apikey" name="apiKey" autocomplete="off" [(ngModel)]="form.apiKey" placeholder="sk-..."
+              <label class="flex items-center gap-2 mb-2">
+                <input type="checkbox" [(ngModel)]="replaceApiKey" (ngModelChange)="form.apiKey = ''" />
+                Replace API key
+              </label>
+              @if (replaceApiKey) {
+              <input type="password" id="ai-apikey" name="openaiReplacementSecret" autocomplete="new-password" [(ngModel)]="form.apiKey" placeholder="sk-..."
                      class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm font-mono focus:ring-2 focus:ring-brand-500" />
+              }
               <p class="text-xs text-gray-500 mt-1">
                 {{ config?.configured ? '🔑 API key is configured. Enter a new key to replace it.' : 'No API key set. The system will use rule-based analysis without an API key.' }}
               </p>
@@ -140,6 +146,7 @@ export class AiConfigComponent implements OnInit, OnDestroy {
 
   loading = true;
   saving = false;
+  replaceApiKey = false;
   config: AiConfig | null = null;
   status: AiStatus | null = null;
 
@@ -187,6 +194,7 @@ export class AiConfigComponent implements OnInit, OnDestroy {
           this.form.temperature = cfg.temperature ?? 0.3;
           this.form.maxTokens = cfg.maxTokens ?? 2048;
           this.form.apiKey = '';
+          this.replaceApiKey = false;
           this.cdr.markForCheck();
         },
         error: () => {
@@ -206,6 +214,10 @@ export class AiConfigComponent implements OnInit, OnDestroy {
   }
 
   save(): void {
+    if (this.replaceApiKey && !/^sk-[A-Za-z0-9_-]{16,}$/.test(this.form.apiKey.trim())) {
+      this.toast.error('Enter a complete OpenAI secret key. No settings were saved.');
+      return;
+    }
     this.saving = true;
     this.cdr.markForCheck();
 
@@ -215,7 +227,7 @@ export class AiConfigComponent implements OnInit, OnDestroy {
       temperature: this.form.temperature,
       maxTokens: this.form.maxTokens,
     };
-    if (this.form.apiKey) payload.apiKey = this.form.apiKey;
+    if (this.replaceApiKey) payload.apiKey = this.form.apiKey.trim();
 
     this.ai.updateConfig(payload)
       .pipe(
@@ -230,7 +242,7 @@ export class AiConfigComponent implements OnInit, OnDestroy {
           this.toast.success('AI configuration saved successfully!');
           this.loadConfig();
         },
-        error: () => this.toast.error('Failed to save configuration.'),
+        error: (err) => this.toast.error(err?.error?.message || 'Failed to save configuration.'),
       });
   }
 }

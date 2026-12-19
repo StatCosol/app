@@ -9,6 +9,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, DataSource } from 'typeorm';
 import { AiAuditObservationEntity } from './entities/ai-audit-observation.entity';
 import { AiCoreService } from './ai-core.service';
+import { maskIdentityNumbers } from '../common/identity-mask';
 import { AiAuditObservationLearningService } from './ai-audit-observation-learning.service';
 
 /** "telangana" -> "Telangana", "west bengal" -> "West Bengal"; codes and mixed case are kept as typed. */
@@ -47,7 +48,9 @@ export class AiAuditService {
       findingType,
       applicableState,
     } = params;
-    const findingDescription = rawDescription.trim();
+    // The finding goes to the AI, or word for word into the standard draft, and
+    // from there to the report: an identity number in it must not travel along.
+    const findingDescription = maskIdentityNumbers(rawDescription.trim());
     if (!findingDescription)
       throw new BadRequestException('Finding description is required');
 
@@ -160,7 +163,7 @@ export class AiAuditService {
 
     const isReady = await this.aiCore.isReady();
     if (isReady) {
-      const result = await this.aiCore.complete(
+      const result = await this.aiCore.completeWithTracking(
         AUDIT_OBSERVATION_SYSTEM_PROMPT,
         JSON.stringify({
           clientName: clientInfo[0]?.client_name || 'Client',
@@ -170,11 +173,14 @@ export class AiAuditService {
           findingDescription,
           currentDate: new Date().toISOString(),
         }),
+        { clientId, module: 'audit-observation' },
       );
 
       if (result) {
         try {
-          const parsed = JSON.parse(result.content);
+          const parsed = JSON.parse(result.content, (_key, value) =>
+            typeof value === 'string' ? maskIdentityNumbers(value) : value,
+          );
           observation = {
             ...observation,
             observationTitle: parsed.observationTitle || '',
@@ -262,31 +268,31 @@ export class AiAuditService {
       },
     };
 
-    const rule = ruleMap[type] || {
-      section: 'Applicable section under relevant labour law',
-      consequence:
-        'Potential penalty including fine and/or prosecution under applicable Act.',
-      fineMin: 5000,
-      fineMax: 100000,
-    };
+    // No AI analysis ran. Without a rule for this finding type nothing legal is
+    // known, so nothing is stated: an invented section, penalty range, risk or
+    // confidence would be read by the auditor as an assessment.
+    const rule = ruleMap[type];
 
     return {
       // Name the finding itself; the type code ("NON_COMPLIANCE") read as noise.
       observationTitle: `Non-Compliance: ${
         finding.length > 80 ? `${finding.slice(0, 77).trimEnd()}…` : finding
       }`,
-      observationText: `During the audit, the following non-compliance was identified:\n\n${finding}\n\nThis constitutes a violation under ${rule.section}. ${state ? `State-specific rules of ${state} may apply.` : ''}`,
-      consequence: rule.consequence,
-      sectionReference: rule.section,
-      fineEstimationMin: rule.fineMin,
-      fineEstimationMax: rule.fineMax,
-      riskRating: rule.fineMax >= 100000 ? 'HIGH' : 'MEDIUM',
-      correctiveAction: `1. Immediately address the identified non-compliance.\n2. Calculate and pay arrears/interest if applicable.\n3. File revised returns if needed.\n4. Implement preventive controls to avoid recurrence.\n5. Document corrective actions taken.`,
-      timelineDays: rule.fineMax >= 100000 ? 15 : 30,
-      stateSpecificRules: state
-        ? `Refer to ${state} Shops & Establishments Act and state-specific labour rules for additional applicability.`
-        : '',
-      confidenceScore: 60, // lower confidence for fallback
+      observationText: rule
+        ? `During the audit, the following non-compliance was identified:\n\n${finding}\n\nThis constitutes a violation under ${rule.section}.${state ? ` State-specific rules of ${state} may apply.` : ''}`
+        : `During the audit, the following was identified:\n\n${finding}`,
+      consequence: rule?.consequence || '',
+      sectionReference: rule?.section || '',
+      fineEstimationMin: rule?.fineMin ?? null,
+      fineEstimationMax: rule?.fineMax ?? null,
+      // Not assessed: the column default, never a rating derived from a fine.
+      riskRating: 'MEDIUM',
+      correctiveAction: '',
+      timelineDays: null,
+      stateSpecificRules: '',
+      // A template has no confidence. aiModel stays null, which is how the
+      // screens tell a template from an AI or library result.
+      confidenceScore: null,
     };
   }
 

@@ -1,3 +1,7 @@
+import {
+  isClientAuditFinished,
+  seesUnpublishedObservations,
+} from './client-audit-progress';
 import { AuditorSummaryQueryDto } from '../auditor/dto/auditor-dashboard-query.dto';
 import {
   Body,
@@ -76,12 +80,18 @@ export class AuditKpiController {
       await this.accessScope.assertBranchAllowed(user, branchId);
     }
     if (user.roleCode === 'CLIENT' || user.roleCode === 'BRANCH') {
+      await this.accessScope.assertBranchAllowed(user, branchId);
       await this.branchAccess.assertBranchAccess(user.userId, branchId);
     }
     if (user.roleCode === 'CCO') {
       await this.accessScope.assertCcoBranchAllowed(user, branchId);
     }
-    return this.svc.getBranchAuditKpi(branchId, from, to);
+    return this.svc.getBranchAuditKpi(
+      branchId,
+      from,
+      to,
+      !seesUnpublishedObservations(user.roleCode),
+    );
   }
 
   @ApiOperation({ summary: 'Get Branch Kpi Single' })
@@ -95,12 +105,17 @@ export class AuditKpiController {
       await this.accessScope.assertBranchAllowed(user, branchId);
     }
     if (user.roleCode === 'CLIENT' || user.roleCode === 'BRANCH') {
+      await this.accessScope.assertBranchAllowed(user, branchId);
       await this.branchAccess.assertBranchAccess(user.userId, branchId);
     }
     if (user.roleCode === 'CCO') {
       await this.accessScope.assertCcoBranchAllowed(user, branchId);
     }
-    return this.svc.getBranchAuditKpiSingle(branchId, periodCode);
+    return this.svc.getBranchAuditKpiSingle(
+      branchId,
+      periodCode,
+      !seesUnpublishedObservations(user.roleCode),
+    );
   }
 }
 
@@ -259,9 +274,14 @@ export class CrmAuditsController {
   approveReport(
     @CurrentUser() user: ReqUser,
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() body: { remarks?: string },
+    @Body() body: { remarks?: string; seenUpdatedAt?: string },
   ) {
-    return this.svc.approveReportForCrm(user, id, body?.remarks);
+    return this.svc.approveReportForCrm(
+      user,
+      id,
+      body?.remarks,
+      body?.seenUpdatedAt,
+    );
   }
 
   @ApiOperation({ summary: 'Publish approved report (CRM)' })
@@ -269,9 +289,14 @@ export class CrmAuditsController {
   publishReport(
     @CurrentUser() user: ReqUser,
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() body: { remarks?: string },
+    @Body() body: { remarks?: string; seenUpdatedAt?: string },
   ) {
-    return this.svc.publishReportForCrm(user, id, body?.remarks);
+    return this.svc.publishReportForCrm(
+      user,
+      id,
+      body?.remarks,
+      body?.seenUpdatedAt,
+    );
   }
 
   @ApiOperation({ summary: 'Send report back to draft (CRM)' })
@@ -279,9 +304,14 @@ export class CrmAuditsController {
   sendBackReport(
     @CurrentUser() user: ReqUser,
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() body: { remarks: string },
+    @Body() body: { remarks: string; seenUpdatedAt?: string },
   ) {
-    return this.svc.sendBackReportForCrm(user, id, body?.remarks);
+    return this.svc.sendBackReportForCrm(
+      user,
+      id,
+      body?.remarks,
+      body?.seenUpdatedAt,
+    );
   }
 
   @ApiOperation({ summary: 'Hold report in review queue (CRM)' })
@@ -484,6 +514,23 @@ export class AuditorAuditsController {
       body.decision,
       body.remarks,
       body.sourceTable,
+    );
+  }
+
+  @Post(':id/documents/:docId/reverse-approval')
+  async reverseDocumentApproval(
+    @CurrentUser() user: ReqUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('docId', ParseUUIDPipe) docId: string,
+    @Body() body: { sourceTable: string; reviewId: string; reason: string },
+  ) {
+    return this.svc.reverseDocumentApproval(
+      user,
+      id,
+      docId,
+      body.sourceTable,
+      body.reviewId,
+      body.reason,
     );
   }
 
@@ -959,9 +1006,12 @@ export class ClientAuditsController {
     const rows = await this.list(user, {});
     return {
       total: rows.length,
-      completed: rows.filter((a) => ['COMPLETED', 'CLOSED'].includes(a.status))
-        .length,
-      inProgress: rows.filter((a) => a.status === 'IN_PROGRESS').length,
+      completed: rows.filter(isClientAuditFinished).length,
+      inProgress: rows.filter(
+        (a) =>
+          !['PLANNED', 'CANCELLED'].includes(a.status) &&
+          !isClientAuditFinished(a),
+      ).length,
       planned: rows.filter((a) => a.status === 'PLANNED').length,
     };
   }

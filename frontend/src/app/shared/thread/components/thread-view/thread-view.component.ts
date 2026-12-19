@@ -1,5 +1,5 @@
 import { IconComponent } from '../../../ui/icon/icon.component';
-import { Component, Input, Output, EventEmitter, ElementRef, ViewChild, AfterViewChecked } from '@angular/core';
+import { Component, Input, Output, EventEmitter, ElementRef, ViewChild, AfterViewChecked, ChangeDetectionStrategy } from '@angular/core';
 
 import { ThreadDetail } from '../../models/thread.model';
 import { MessageBubbleComponent } from '../message-bubble/message-bubble.component';
@@ -8,6 +8,7 @@ import { MessageBubbleComponent } from '../message-bubble/message-bubble.compone
   selector: 'app-thread-view',
   standalone: true,
   imports: [IconComponent, MessageBubbleComponent],
+  changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './thread-view.component.html',
 })
 export class ThreadViewComponent implements AfterViewChecked {

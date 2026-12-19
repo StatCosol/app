@@ -1,3 +1,7 @@
+import { AuditActionDashboardController } from './audit-action-dashboard.controller';
+import { AuditActionDashboardService } from './audit-action-dashboard.service';
+import { AuditProgrammeService } from './audit-programme.service';
+import { AuditProgrammeController } from './audit-programme.controller';
 import { ClientAuditAssignmentService } from './client-audit-assignment.service';
 import { ClientAuditAssignmentController } from './client-audit-assignment.controller';
 import {
@@ -5,8 +9,16 @@ import {
   AuditeeStatutoryAuditEntryController,
 } from './statutory-audit-entry.controller';
 import { StatutoryAuditEntryService } from './statutory-audit-entry.service';
+import { StatutoryEntryPointQueriesService } from './statutory-entry-point-queries.service';
+import { StatutoryEntryCrossCheckService } from './statutory-entry-cross-check.service';
+import { StatutoryEntryCrossCheckController } from './statutory-entry-cross-check.controller';
+import {
+  AuditorStatutoryEntryQueriesController,
+  CrmStatutoryEntryPointsController,
+} from './statutory-entry-point-queries.controller';
 import { AuditFieldworkController } from './audit-fieldwork.controller';
 import { AuditActionApprovalController } from './audit-action-approval.controller';
+import { AuditReportQaController } from './audit-report-qa.controller';
 import { AuditFieldworkService } from './audit-fieldwork.service';
 import { PayrollDocumentReconciliationModule } from '../payroll-reconciliation/payroll-document-reconciliation.module';
 import { Module, forwardRef } from '@nestjs/common';
@@ -54,6 +66,12 @@ import { AuditLogsModule } from '../audit-logs/audit-logs.module';
 import { AccessModule } from '../access/access.module';
 import { AuditEntryController } from './audit-entry.controller';
 import { AuditEntryService } from './audit-entry.service';
+import { AuditCopilotSuggestionEntity } from './copilot/audit-copilot-suggestion.entity';
+import { AuditCopilotService } from './copilot/audit-copilot.service';
+import {
+  AuditCopilotController,
+  AuditCopilotStatsController,
+} from './copilot/audit-copilot.controller';
 
 @Module({
   imports: [
@@ -66,6 +84,7 @@ import { AuditEntryService } from './audit-entry.service';
       AuditDocumentReviewEntity,
       AuditNonComplianceEntity,
       AuditResubmissionEntity,
+      AuditCopilotSuggestionEntity,
     ]),
     ClientsModule,
     UsersModule,
@@ -79,10 +98,16 @@ import { AuditEntryService } from './audit-entry.service';
     forwardRef(() => AutomationModule),
   ],
   controllers: [
+    AuditActionDashboardController,
+    AuditProgrammeController,
     ClientAuditAssignmentController,
     StatutoryAuditEntryController,
+    StatutoryEntryCrossCheckController,
     AuditeeStatutoryAuditEntryController,
+    CrmStatutoryEntryPointsController,
+    AuditorStatutoryEntryQueriesController,
     AuditActionApprovalController,
+    AuditReportQaController,
     AuditFieldworkController,
     AuditFollowUpsController,
     AuditEntryController,
@@ -96,10 +121,16 @@ import { AuditEntryService } from './audit-entry.service';
     ContractorAuditNcController,
     BranchAuditNcController,
     AuditorObservationsController,
+    AuditCopilotController,
+    AuditCopilotStatsController,
   ],
   providers: [
+    AuditActionDashboardService,
+    AuditProgrammeService,
     ClientAuditAssignmentService,
     StatutoryAuditEntryService,
+    StatutoryEntryPointQueriesService,
+    StatutoryEntryCrossCheckService,
     AuditFieldworkService,
     AuditFollowUpsService,
     AuditFollowUpsJob,
@@ -114,7 +145,8 @@ import { AuditEntryService } from './audit-entry.service';
     AuditListingService,
     AuditDocumentReviewService,
     AuditNcEscalationJob,
+    AuditCopilotService,
   ],
-  exports: [TypeOrmModule, AuditsService],
+  exports: [TypeOrmModule, AuditsService, AuditListingService],
 })
 export class AuditsModule {}

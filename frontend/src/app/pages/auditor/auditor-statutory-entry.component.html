@@ -1,11 +1,12 @@
-<main class="entry-page">
+<section class="entry-page" aria-label="Statutory audit entry">
   <header>
     <div>
       <p class="eyebrow">AUDITXPERT</p>
-      <h1>Auditor level entry</h1>
+      <h1>Statutory audit entry</h1>
       <p>Review the legal requirements, record your findings and save each compliance point.</p>
     </div>
     <a routerLink="/auditor/audits">Assigned audits</a>
+    @if (auditId) { <a [routerLink]="['/auditor/audits', auditId, 'crm-queries']" data-testid="crm-queries-link">CRM queries</a> }
   </header>
   @if (loading) {
     <p role="status">Loading assigned audits…</p>
@@ -18,56 +19,83 @@
   @if (message) {
     <p class="success" role="status">{{ message }}</p>
   }
+  @if (offlineCopyAt) {
+    <section class="offline-copy" role="status" data-testid="offline-copy">
+      <div>
+        <strong>No connection: this is the checklist as kept on this device</strong>
+        <p>
+          It was last loaded on {{ offlineCopyAt | date: 'd MMM y, h:mm a' }}. Answers, artifacts and voice notes
+          you save now are kept on this device and sent when the connection returns. Site check-in, AI checks,
+          document review and submitting the audit need a connection.
+        </p>
+      </div>
+      <button type="button" data-testid="offline-refresh" (click)="refreshFromServer()" [disabled]="busy">
+        Try the connection
+      </button>
+    </section>
+  }
+  @if (otherKept.length) {
+    <section class="queued-captures" role="status" data-testid="other-kept">
+      <div>
+        <strong>Work for other audits is kept on this device</strong>
+        @for (group of otherKept; track group.auditId) {
+          <p>
+            {{ group.name }}: {{ group.entries.length }} {{ group.entries.length === 1 ? 'item' : 'items' }} not sent yet.
+            @if (group.canOpen) {
+              <button type="button" (click)="openKept(group.auditId)" [disabled]="busy || sendingQueued">Open audit</button>
+            }
+          </p>
+          @if (!group.canOpen) {
+            @for (entry of group.entries; track entry.key) {
+              <p class="queued-capture" [class.refused]="!!entry.problem">
+                {{ entry.filename }}
+                @if (entry.kind === 'answer') { · {{ waitingAnswerText(entry) }} }
+                @if (entry.problem) { · not accepted: {{ entry.problem }} }
+                <button type="button" (click)="discardQueued(entry)" [disabled]="sendingQueued">Discard</button>
+              </p>
+            }
+          }
+        }
+      </div>
+      @if (!auditId) {
+        <button type="button" (click)="sendQueued(true)" [disabled]="sendingQueued || busy">
+          {{ sendingQueued ? 'Sending…' : 'Send now' }}
+        </button>
+      }
+    </section>
+  }
   <section class="filters" aria-label="Audit selection">
-    <label
-      >Company<select
-        [ngModel]="clientId"
-        (ngModelChange)="changeContext('clientId', $event)"
-        [disabled]="busy || loading"
-      >
-        <option value="">Select company</option>
-        @for (c of clients; track c.id) {
-          <option [value]="c.id">{{ c.name }}</option>
-        }
-      </select></label
-    >
-    <label
-      >Unit type<select
-        [ngModel]="unitType"
-        (ngModelChange)="changeContext('unitType', $event)"
-        [disabled]="busy || loading"
-      >
-        @for (t of types; track t.value) {
-          <option [value]="t.value">{{ t.label }}</option>
-        }
-      </select></label
-    >
-    <label
-      >Unit<select
-        [ngModel]="branchId"
-        (ngModelChange)="changeContext('branchId', $event)"
-        [disabled]="busy || !clientId"
-      >
-        <option value="">Select unit</option>
-        @for (u of units; track u.id) {
-          <option [value]="u.id">{{ u.name }}</option>
-        }
-      </select></label
-    >
-    <label
-      >Audit<select
-        [ngModel]="auditId"
-        (ngModelChange)="selectAudit($event)"
-        [disabled]="busy || !branchId"
-      >
-        <option value="">Select audit</option>
-        @for (a of audits; track a.id) {
-          <option [value]="a.id">{{ a.auditCode || a.id }} · {{ a.periodCode }}</option>
-        }
-      </select></label
-    >
+    <label>1. Client<select [ngModel]="clientId" (ngModelChange)="changeContext('clientId', $event)" [disabled]="busy || loading">
+      <option value="">Select client</option>
+      @for (c of clients; track c.id) { <option [value]="c.id">{{ c.name }}</option> }
+    </select></label>
+    <label>2. Schedule<select [ngModel]="scheduleId" (ngModelChange)="changeContext('scheduleId', $event)" [disabled]="busy || loading || !clientId">
+      <option value="">Select schedule</option>
+      @for (s of schedules; track s.id) { <option [value]="s.id">{{ s.name }}</option> }
+    </select></label>
+    <label>3. Branch<select [ngModel]="branchId" (ngModelChange)="changeContext('branchId', $event)" [disabled]="busy || loading || !scheduleId">
+      <option value="">Select branch</option>
+      @for (u of units; track u.id) { <option [value]="u.id">{{ u.name }}</option> }
+    </select></label>
+    <label>4. Audit type<select [ngModel]="unitType" (ngModelChange)="changeContext('unitType', $event)" [disabled]="busy || loading || !branchId">
+      <option value="">Select audit type</option>
+      @for (t of availableTypes; track t.value) { <option [value]="t.value">{{ t.label }}</option> }
+    </select></label>
+    <label>5. Audit / contractor<select [ngModel]="auditId" (ngModelChange)="selectAudit($event)" [disabled]="busy || loading || !unitType || !audits.length">
+      <option value="">Select audit</option>
+      @for (a of audits; track a.id) { <option [value]="a.id">{{ auditOption(a) }}</option> }
+    </select></label>
   </section>
-  @if (!supported && !loading) {
+  @if (scheduleId === 'UNASSIGNED') {
+    <p class="notice">These existing audits have no confirmed parent schedule. CRM must allocate them; their saved work remains available.</p>
+  }
+  @if (draftScopeCategories.length) {
+    <p class="notice" role="status"><strong>Draft checklist content:</strong>
+      @for (c of draftScopeCategories; track c.name) { <span>{{ categoryLabel(c.name) }}; </span> }
+      These categories were drafted internally and require compliance-team review. They are not verified statutory masters.
+    </p>
+  }
+  @if (unitType && !supported && !loading) {
     <section class="notice">
       <h2>Checklist source pending</h2>
       <p>
@@ -83,7 +111,7 @@
       ><span
         >Auditor <strong>{{ audit.auditorName }}</strong></span
       ><span
-        >Status <strong>{{ audit.status.replaceAll('_', ' ') }}</strong></span
+        >Status <strong>{{ label(audit.status) }}</strong></span
       >
       @if (session) {
         <span
@@ -101,37 +129,59 @@
         <section class="scope">
           <h2>Choose the audit scope</h2>
           <p>
-            17 supplied categories contain 1,121 points. Select the categories included in this
-            audit. The scope is fixed once started.
+            Tick only the categories this audit covers. Those written for a
+            {{ unitTypeLabel }} audit are listed first.
+            {{ categories.length }} categories are available, {{ cataloguePoints | number }} points
+            in all. After starting you can add categories, or remove ones you have not yet recorded anything in, until the entry is submitted.
           </p>
-          <p class="notice">
-            Source still required: {{ missing.join(', ') }}. These categories cannot be audited here
-            yet.
-          </p>
+          @if (missing.length && unitType === 'FACTORY') {
+            <p class="notice">
+              Not available here yet: {{ missingLabels }}. These are left out of this audit.
+            </p>
+          }
           <label>Auditee name<input [(ngModel)]="auditeeName" maxlength="200" required /></label>
           <label
             >Audit mode<select [(ngModel)]="auditMode">
-              <option value="PHYSICAL">Physical / onsite inspection</option>
-              <option value="ONLINE">Online / virtual document audit</option>
+              <option value="PHYSICAL">Physical / Manual onsite audit</option>
+              <option value="ONLINE">Online / Virtual document audit</option>
             </select></label
           >
           @if (auditMode === 'ONLINE') {
             <p class="notice">
-              The auditee can upload documents against each point from their Audit Documents page.
-              Review their uploads before recording compliance. A complied point requires an
-              approved document.
+              <strong>Online audit flow:</strong> The auditee uploads documents against every
+              checklist point from their Audit Documents page. AI scrutinises each document as
+              soon as it is uploaded and leaves a draft on the point. You check the draft, accept
+              the document or request a re-upload, save, and submit.
+            </p>
+          } @else {
+            <p class="notice">
+              <strong>Physical / Manual audit flow:</strong> Inspect physical documents onsite,
+              record observations and remarks, upload onsite artifacts and brief the artifact
+              details. Run AI scrutiny on one point, or on every point with an artifact at once,
+              to draft remarks from the artifact &amp; brief. You check each draft, save, and submit.
             </p>
           }
           <fieldset>
             <legend>Included categories</legend>
+            <p class="scope-tools">
+              <button type="button" (click)="selectAllScope(true)" [disabled]="busy">Select all</button>
+              <button type="button" (click)="selectAllScope(false)" [disabled]="busy || !scope.length">Clear</button>
+              <span role="status"
+                >{{ scope.length }} of {{ categories.length }} categories selected ·
+                {{ scopeCount | number }} points</span
+              >
+            </p>
             <div class="category-grid">
-              @for (c of categories; track c.name) {
+              @for (c of scopeCategories; track c.name) {
                 <label class="check"
                   ><input
                     type="checkbox"
                     [checked]="scope.includes(c.name)"
                     (change)="toggleScope(c.name, $any($event.target).checked)"
-                  />{{ c.name }} <span>{{ c.count }}</span></label
+                  />{{ categoryLabel(c.name) }}
+                  <small class="checklist-source">{{ categoryProvenance(c.name) }}</small>
+                  @if (suitsType(c)) { <em data-testid="suits-type">(for this audit type)</em> }
+                  <span>{{ c.count }}</span></label
                 >
               }
             </div>
@@ -146,7 +196,7 @@
             (click)="configure()"
             [disabled]="busy || !auditeeName.trim() || !scope.length || !scopeAcknowledged"
           >
-            Start {{ scopeCount }} audit points
+            {{ scope.length ? 'Start with ' + (scopeCount | number) + ' audit points' : 'Select at least one category' }}
           </button>
         </section>
       }
@@ -155,16 +205,180 @@
       <p class="notice">
         Mode:
         <strong>{{
-          session.audit_mode === 'ONLINE' ? 'Online / Virtual' : 'Physical / Onsite'
+          session.audit_mode === 'ONLINE'
+            ? 'Online / Virtual document audit'
+            : 'Physical / Manual onsite audit'
         }}</strong
         >. Scope: {{ session.categories.length }} selected categories.
+        @if (session.audit_mode === 'ONLINE') {
+          Auditee uploads documents per point → AI scrutinises each upload &amp; drafts remarks → Auditor checks, saves &amp; submits.
+        } @else {
+          Auditor inspects onsite, uploads artifacts &amp; briefs details → AI checks &amp; drafts remarks → Auditor checks, saves &amp; submits.
+        }
       </p>
+      @if (session.audit_mode !== 'ONLINE') {
+        <section class="site-visit" aria-label="Site check-in" data-testid="site-visit">
+          <div>
+            <strong>Site check-in</strong>
+            @if (siteCheckins.length) {
+              <ul>
+                @for (c of siteCheckins; track c.id) {
+                  <li>
+                    {{ c.checked_in_at | date: 'dd MMM yyyy, HH:mm' }} ·
+                    <a class="map-link" [href]="mapLink(c)" target="_blank" rel="noopener noreferrer">{{ positionLabel(c) }}</a>
+                    @if (c.user_name) {
+                      · {{ c.user_name }}
+                    }
+                  </li>
+                }
+              </ul>
+            } @else {
+              <p>
+                No check-in recorded for this audit yet. Check in when you reach the unit: it records
+                the time and this device's location.
+              </p>
+            }
+          </div>
+          @if (!readonly) {
+            <button type="button" (click)="checkIn()" [disabled]="busy || checkingIn">
+              {{ checkingIn ? 'Finding location…' : 'Check in at site' }}
+            </button>
+          }
+        </section>
+      }
+      @if (queuedCaptures.length) {
+        <section class="queued-captures" role="status" data-testid="queued-captures">
+          <div>
+            <strong>
+              {{ queuedCaptures.length }} {{ queuedCaptures.length === 1 ? 'item' : 'items' }} kept on this device
+            </strong>
+            <p>
+              There was no connection, so {{ queuedCaptures.length === 1 ? 'it was' : 'they were' }} not sent.
+              Answers, artifacts and voice notes are sent by themselves when the connection returns. Keep using
+              this browser and do not clear its data until then. The audit cannot be submitted while anything is
+              waiting.
+            </p>
+          </div>
+          <button type="button" data-testid="queued-send" (click)="sendQueued(true)" [disabled]="sendingQueued || busy">
+            {{ sendingQueued ? 'Sending…' : 'Send now' }}
+          </button>
+        </section>
+      }
+      @if (!readonly && !session.submitted_at && !editingScope) {
+        <button
+          type="button"
+          (click)="openScopeEdit()"
+          [disabled]="busy || hasUnsavedWork"
+          [title]="hasUnsavedWork ? 'Save your answers and document review remarks before changing the scope' : 'Add or remove categories'"
+        >
+          Change scope
+        </button>
+      }
+      @if (editingScope) {
+        <section class="scope">
+          <h2>Change the audit scope</h2>
+          <p>
+            Tick categories to add them. A category you have already recorded answers, evidence or
+            documents in stays in the scope.
+          </p>
+          <fieldset>
+            <legend>Included categories</legend>
+            <p class="scope-tools">
+              <span role="status"
+                >{{ scopeEdit.length }} of {{ categories.length }} categories selected ·
+                {{ scopeEditCount | number }} points</span
+              >
+            </p>
+            <div class="category-grid">
+              @for (c of scopeCategories; track c.name) {
+                <label class="check"
+                  ><input
+                    type="checkbox"
+                    [checked]="scopeEdit.includes(c.name)"
+                    [disabled]="busy || categoriesWithWork.has(c.name)"
+                    (change)="toggleScopeEdit(c.name, $any($event.target).checked)"
+                  />{{ categoryLabel(c.name) }}
+                  <small class="checklist-source">{{ categoryProvenance(c.name) }}</small>
+                  @if (categoriesWithWork.has(c.name)) { <em>(work recorded)</em> }
+                  <span>{{ c.count }}</span></label
+                >
+              }
+            </div>
+          </fieldset>
+          <label class="check"
+            ><input type="checkbox" [(ngModel)]="scopeEditAcknowledged" />I confirm this audit covers
+            the selected categories only.</label
+          >
+          @if (hasUnsavedWork) {
+            <p class="notice" role="status">
+              You have unsaved answers or document review remarks. Save them first: changing the
+              scope reloads this audit.
+            </p>
+          }
+          <button
+            type="button"
+            class="primary"
+            (click)="saveScopeEdit()"
+            [disabled]="busy || hasUnsavedWork || !scopeEdit.length || !scopeEditAcknowledged || !scopeEditChanged"
+          >
+            Save scope
+          </button>
+          <button type="button" (click)="editingScope = false" [disabled]="busy">Cancel</button>
+        </section>
+      }
       <button type="button" (click)="reloadSaved()" [disabled]="busy">Reload saved answers</button>
       @if (session.audit_mode === 'ONLINE') {
         <button type="button" (click)="refreshDocuments()" [disabled]="busy">
           Refresh auditee documents
         </button>
+        @if (!readonly && documentsWaiting.length) {
+          @if (confirmingBulkAccept) {
+            <span class="bulk-accept" role="group" aria-label="Accept waiting documents">
+              Accept {{ documentsWaiting.length }} document{{ documentsWaiting.length === 1 ? '' : 's' }}
+              without a re-upload request? Open the ones you have not seen first.
+              <button type="button" data-testid="bulk-accept-confirm" (click)="acceptWaitingDocuments()" [disabled]="busy">
+                Yes, accept
+              </button>
+              <button type="button" (click)="confirmingBulkAccept = false" [disabled]="busy">Cancel</button>
+            </span>
+          } @else {
+            <button type="button" data-testid="bulk-accept" (click)="confirmingBulkAccept = true" [disabled]="busy">
+              Accept all waiting documents ({{ documentsWaiting.length }})
+            </button>
+          }
+        }
       }
+      @if (!readonly) {
+        <section class="ai-summary" aria-label="AI scrutiny">
+          <p role="status" data-testid="ai-summary">
+            <strong>AI scrutiny:</strong>
+            {{ aiReadyCount }} draft{{ aiReadyCount === 1 ? '' : 's' }} waiting for your check ·
+            {{ aiFailedCount }} could not be scrutinised
+            @if (aiQueued.size) { · {{ aiQueued.size }} in progress }
+          </p>
+          <button
+            type="button"
+            data-testid="ai-scrutinise-all"
+            (click)="scrutinizeAll()"
+            [disabled]="busy || aiQueued.size > 0 || (aiScrutinisable === 0 && aiFailedCount === 0)"
+            [title]="aiScrutinisable === 0 && aiFailedCount === 0 ? (session.audit_mode === 'ONLINE' ? 'No uploaded document is waiting for AI scrutiny' : 'Upload an artifact on a point first') : 'Draft remarks for every unanswered point that has something to read'"
+          >
+            {{ aiQueued.size ? 'AI is working…' : 'AI scrutinise all pending' }}
+          </button>
+          @if (aiReadyCount) {
+            <button type="button" (click)="statusFilter = 'AI_READY'; page = 1">Show AI drafts</button>
+          }
+          @if (aiFailedCount) {
+            <button type="button" (click)="statusFilter = 'AI_FAILED'; page = 1">Show AI failures</button>
+          }
+        </section>
+      }
+      <app-auditor-cross-register-check
+        [auditId]="auditId"
+        [readonly]="readonly"
+        [documentsChanged]="documentsChanged"
+        (openPoint)="showPoint($event)"
+      />
       <section class="progress-bar">
         <div>
           <strong>{{ completed }} / {{ items.length }} saved</strong
@@ -179,7 +393,7 @@
           >Category<select [(ngModel)]="category" (ngModelChange)="page = 1">
             <option value="">All selected categories</option>
             @for (c of session.categories; track c) {
-              <option [value]="c">{{ c }}</option>
+              <option [value]="c">{{ categoryLabel(c) }}</option>
             }
           </select></label
         >
@@ -197,6 +411,8 @@
             <option value="COMPLIED">Complied</option>
             <option value="NON_COMPLIED">Non-complied</option>
             <option value="NOT_APPLICABLE">Not applicable</option>
+            <option value="AI_READY">AI draft waiting</option>
+            <option value="AI_FAILED">AI could not scrutinise</option>
           </select></label
         >
       </section>
@@ -205,14 +421,29 @@
         select the compliance status. Non-compliance and non-applicability require remarks.
       </p>
       @for (p of visible; track p.id) {
-        <article class="point" [class.unsaved]="dirty.has(p.id)">
+        <article class="point" [id]="'point-' + p.id" [class.unsaved]="dirty.has(p.id)">
           <header>
             <div>
-              <p class="eyebrow">{{ p.category }} · POINT {{ p.serial }}</p>
+              <p class="eyebrow">{{ categoryLabel(p.category) }} · POINT {{ p.serial }}</p>
               <h2>{{ p.description }}</h2>
+            <small class="checklist-source">{{ categoryProvenance(p.category) }}</small>
             </div>
             <span class="risk">{{ p.riskType }} · {{ p.maxMarks }} marks</span>
           </header>
+          @if (repeatNcs[p.id]; as repeat) {
+            <details class="repeat-nc" data-testid="repeat-nc">
+              <summary>
+                <span class="repeat-badge">Repeat NC</span>
+                Non-complied in {{ repeat.count }} earlier audit{{ repeat.count === 1 ? '' : 's' }} of this unit
+              </summary>
+              <p>
+                <strong>Last time:</strong>
+                {{ repeat.audit_code || 'Earlier audit' }}@if (repeat.period_code) { · {{ repeat.period_code }} }
+                @if (repeat.status) { · {{ label(repeat.status) }} }
+              </p>
+              @if (repeat.remark) { <p class="repeat-remark">{{ repeat.remark }}</p> }
+            </details>
+          }
           <dl>
             <div>
               <dt>Statute</dt>
@@ -243,10 +474,10 @@
             <section class="auditee-document">
               <h3>Auditee document</h3>
               @if (documents[p.id]; as doc) {
-                <button type="button" (click)="openDocument(p)">{{ doc.filename }}</button>
+                <button type="button" class="standard-action" (click)="openDocument(p)">{{ doc.filename }}</button>
                 <p>
                   Version {{ doc.revision }} ·
-                  {{ doc.review_status === 'REJECTED' ? 'Re-upload requested' : doc.review_status }}
+                  {{ doc.review_status === 'REJECTED' ? 'Re-upload requested' : doc.review_status === 'APPROVED' ? 'Accepted' : 'Awaiting review' }}
                 </p>
                 <label
                   >Document review feedback<textarea
@@ -256,19 +487,28 @@
                     rows="2"
                   ></textarea>
                 </label>
-                <button
-                  type="button"
-                  (click)="reviewDocument(p, 'APPROVED')"
-                  [disabled]="readonly || busy"
-                >
-                  Accept document</button
-                ><button
-                  type="button"
-                  (click)="reviewDocument(p, 'REJECTED')"
-                  [disabled]="readonly || busy || !reviewRemarks[p.id]?.trim()"
-                >
-                  Request re-upload
-                </button>
+                <div class="doc-actions">
+                  <button
+                    type="button"
+                    (click)="scrutinize(p)"
+                    [disabled]="readonly || busy || aiLoading.has(p.id)"
+                  >
+                    {{ aiLoading.has(p.id) ? 'AI scrutinizing…' : 'AI scrutinize document' }}
+                  </button>
+                  <button
+                    type="button"
+                    (click)="reviewDocument(p, 'APPROVED')"
+                    [disabled]="readonly || busy"
+                  >
+                    Accept document</button
+                  ><button
+                    type="button"
+                    (click)="reviewDocument(p, 'REJECTED')"
+                    [disabled]="readonly || busy || !reviewRemarks[p.id]?.trim()"
+                  >
+                    Request re-upload
+                  </button>
+                </div>
               } @else {
                 <p>
                   Awaiting document from the auditee. Record a reason if the point is non-complied
@@ -313,7 +553,7 @@
                 <option value="NON_COMPLIED">Non-complied</option>
                 <option value="NOT_APPLICABLE">Not applicable</option></select
               ><small
-                >Saved: {{ saved[p.id]?.status?.replaceAll('_', ' ') || 'PENDING' }}</small
+                >Saved: {{ label(saved[p.id]?.status || 'PENDING') }}</small
               ></label
             >
             <label
@@ -326,24 +566,174 @@
                 placeholder="Findings, reason or supporting detail"
               ></textarea>
             </label>
-            <div>
+            <div class="artifact-box">
               <label
-                >Auditor snapshot / evidence<input
+                >{{
+                  session.audit_mode === 'ONLINE'
+                    ? 'Auditor snapshot / evidence'
+                    : 'Onsite artifact upload'
+                }}<input
                   type="file"
                   accept="image/png,image/jpeg,application/pdf"
                   (change)="upload(p, $event)"
                   [disabled]="readonly || busy" /></label
               ><small>PNG, JPEG or PDF · up to 5 MB</small>
+              @if (queuedFor(p.id, 'evidence'); as waiting) {
+                <p class="queued-capture" [class.refused]="!!waiting.problem" data-testid="queued-evidence">
+                  {{ waiting.filename }} ·
+                  {{ waiting.problem ? 'not accepted: ' + waiting.problem : 'kept on this device, waiting for a connection' }}
+                  <button type="button" (click)="discardQueued(waiting)" [disabled]="sendingQueued">Discard</button>
+                </p>
+              }
               @if (evidence[p.id]) {
                 <button type="button" class="file-link" (click)="openEvidence(p)">
                   {{ evidence[p.id] }}
                 </button>
               }
+              @if (session.audit_mode !== 'ONLINE' && evidence[p.id] && evidenceFacts[p.id]; as facts) {
+                <p class="capture-stamp" data-testid="capture-stamp">
+                  @if (facts.captured_at) {
+                    Captured {{ facts.captured_at | date: 'dd MMM yyyy, HH:mm' }}
+                  } @else if (facts.uploaded_at) {
+                    Uploaded {{ facts.uploaded_at | date: 'dd MMM yyyy, HH:mm' }}
+                  }
+                  @if (hasPosition(facts)) {
+                    · <a class="map-link" [href]="mapLink(facts)" target="_blank" rel="noopener noreferrer">{{ positionLabel(facts) }}</a>
+                  } @else {
+                    · location not recorded
+                  }
+                </p>
+              }
+              @if (session.audit_mode !== 'ONLINE') {
+                <label class="brief-label"
+                  >Artifact brief / details<textarea
+                    [(ngModel)]="artifactBriefs[p.id]"
+                    [disabled]="readonly || busy"
+                    rows="2"
+                    maxlength="4000"
+                    placeholder="Brief the physical register, license, or photo inspected onsite"
+                  ></textarea>
+                </label>
+                @if (!readonly && briefUnsaved(p.id)) {
+                  <p class="brief-unsaved" role="status">
+                    {{ evidence[p.id]
+                      ? 'Brief not saved yet. Click Save brief to keep it.'
+                      : 'Brief not saved yet. Upload the onsite artifact to keep it, or clear it.' }}
+                  </p>
+                }
+                <div class="voice-note" data-testid="voice-note">
+                  @if (queuedFor(p.id, 'voice'); as waiting) {
+                    <span class="queued-capture" [class.refused]="!!waiting.problem" data-testid="queued-voice">
+                      {{ waiting.problem ? 'Voice note not accepted: ' + waiting.problem : 'Voice note kept on this device, waiting for a connection' }}
+                      <button type="button" (click)="discardQueued(waiting)" [disabled]="sendingQueued">Discard</button>
+                    </span>
+                  }
+                  @if (voiceNotes[p.id]; as note) {
+                    <span>Voice note saved{{ note.duration_s ? ' · ' + note.duration_s + ' s' : '' }}</span>
+                    <button type="button" (click)="playVoice(p)">
+                      {{ playingFor === p.id ? 'Stop' : 'Play' }}
+                    </button>
+                    @if (!readonly) {
+                      <button type="button" (click)="deleteVoice(p)" [disabled]="busy">Delete</button>
+                    }
+                  }
+                  @if (!readonly && canRecordVoice) {
+                    @if (recordingFor === p.id) {
+                      <button type="button" class="recording" (click)="stopVoice(p)">Stop and save</button>
+                      <span role="status">Recording… up to 3 minutes</span>
+                    } @else {
+                      <button type="button" (click)="startVoice(p)" [disabled]="busy || !!recordingFor">
+                        {{ voiceNotes[p.id] ? 'Record again' : 'Record voice note' }}
+                      </button>
+                    }
+                  }
+                </div>
+                <div class="artifact-actions">
+                  @if (evidence[p.id]) {
+                    <button
+                      type="button"
+                      (click)="saveArtifactBrief(p)"
+                      [disabled]="readonly || busy"
+                    >
+                      Save brief
+                    </button>
+                  }
+                  <button
+                    type="button"
+                    (click)="scrutinize(p)"
+                    [disabled]="readonly || busy || aiLoading.has(p.id)"
+                  >
+                    {{ aiLoading.has(p.id) ? 'AI checking…' : 'AI check & draft remarks' }}
+                  </button>
+                </div>
+              }
             </div>
           </div>
+          @if (aiQueued.has(p.id)) {
+            <p class="ai-queued" role="status">AI is scrutinising this point…</p>
+          }
+          @if (aiFailures[p.id]; as failure) {
+            <section class="ai-failed" role="status" aria-label="AI scrutiny failed" data-testid="ai-failed">
+              <strong>AI could not scrutinise this point</strong>
+              <p>{{ failure.reason }}</p>
+              <button
+                type="button"
+                (click)="scrutinize(p)"
+                [disabled]="readonly || busy || aiLoading.has(p.id)"
+              >
+                {{ aiLoading.has(p.id) ? 'Retrying…' : 'Retry AI' }}
+              </button>
+              <span class="ai-note">Or enter the result and remarks yourself below.</span>
+            </section>
+          }
+          @if (aiScrutiny[p.id]; as ai) {
+            <section class="ai-scrutiny" aria-label="AI scrutiny suggestion">
+              <div class="ai-head">
+                <strong>AI scrutiny draft</strong>
+                <span class="ai-badge">{{ label(ai.suggestedStatus) }} · {{ ai.confidence }} confidence</span>
+              </div>
+              @if (ai.suggestedAnswer) {
+                <p><strong>Observed check:</strong> {{ ai.suggestedAnswer }}</p>
+              }
+              @if (ai.suggestedRemarks) {
+                <p><strong>AI remarks:</strong> {{ ai.suggestedRemarks }}</p>
+              }
+              @if (ai.documentFeedback) {
+                <p><strong>Document feedback:</strong> {{ ai.documentFeedback }}</p>
+              }
+              <p class="ai-note">{{ ai.limitation }}</p>
+              <button
+                type="button"
+                class="primary"
+                (click)="applyAiScrutiny(p)"
+                [disabled]="readonly || busy"
+              >
+                Apply AI remarks to draft
+              </button>
+            </section>
+          }
+          @if (queuedFor(p.id, 'answer'); as waiting) {
+            <p class="queued-capture" [class.refused]="!!waiting.problem" data-testid="queued-answer">
+              @if (waiting.problem) {
+                The answer kept on this device was not accepted: {{ waiting.problem.replace(trailingStop, '') }}. It read:
+                {{ waitingAnswerText(waiting) }}
+              } @else {
+                This answer is kept on this device, waiting for a connection.
+              }
+              <button type="button" (click)="discardQueued(waiting)" [disabled]="sendingQueued">Discard</button>
+            </p>
+          }
           <footer>
             <span>{{
-              dirty.has(p.id) ? 'Unsaved changes' : saved[p.id] ? 'Saved' : 'Not yet saved'
+              dirty.has(p.id)
+                ? 'Unsaved changes'
+                : queuedFor(p.id, 'answer')?.problem
+                  ? 'Not accepted by the server'
+                  : queuedFor(p.id, 'answer')
+                    ? 'Kept on this device'
+                    : saved[p.id]
+                      ? 'Saved'
+                      : 'Not yet saved'
             }}</span
             ><button
               type="button"
@@ -403,6 +793,38 @@
       }
     }
   } @else if (!loading) {
-    <p class="notice">Choose a company, unit and assigned audit to begin.</p>
+    @if (clientId && supported && !typeAssignments.length) {
+      <section class="notice empty-state" role="status">
+        <h2>No assigned {{ unitTypeLabel }} audits for {{ selectedClientName }}</h2>
+        <p>
+          This company has no assigned {{ unitTypeLabel.toLowerCase() }} audit yet.
+          @if (otherClientAuditTypes.length) {
+            Assigned audit type(s) for {{ selectedClientName }}:
+            <strong>{{ otherClientAuditTypes.join(', ') }}</strong
+            >.
+          }
+          The {{ unitTypeLabel }} statutory checklist ({{ categories.length }} categories ·
+          {{ cataloguePoints | number }} points) opens once a {{ unitTypeLabel.toLowerCase() }}
+          audit is started or assigned.
+        </p>
+        <div class="empty-actions">
+          <a class="action-btn primary" routerLink="/auditor/conduct-audit"
+            >Start a {{ unitTypeLabel }} audit</a
+          >
+          <a
+            class="action-btn"
+            routerLink="/auditor/audits"
+            [queryParams]="{ clientId: clientId }"
+            >View assigned audits</a
+          >
+        </div>
+      </section>
+    } @else if (clientId && supported && !branchId) {
+      <p class="notice">Select a unit and assigned audit above to open the checklist.</p>
+    } @else if (clientId && supported && branchId && !auditId) {
+      <p class="notice">Select an assigned audit above to open the checklist.</p>
+    } @else {
+      <p class="notice">Choose a company, unit and assigned audit to begin.</p>
+    }
   }
-</main>
+</section>

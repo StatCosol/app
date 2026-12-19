@@ -1,5 +1,6 @@
 import { IsOptional, IsString, IsInt, IsIn, Min, Max } from 'class-validator';
 import { Type } from 'class-transformer';
+import { CalendarDate } from './audit-period.validation';
 
 export class AuditListQueryDto {
   @IsOptional()
@@ -64,7 +65,7 @@ export class AssignAuditorDto {
   assignedAuditorId?: string;
 
   @IsOptional()
-  @IsString()
+  @CalendarDate('Due date')
   dueDate?: string | null;
 
   @IsOptional()

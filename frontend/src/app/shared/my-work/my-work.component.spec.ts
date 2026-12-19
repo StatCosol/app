@@ -68,6 +68,16 @@ describe('My Work browser behavior', () => {
     f.detectChanges();
     return f;
   }
+  it('opens the exact audit for checkpoint evidence, for the branch and the auditor', () => {
+    const f = mount();
+    http.expectOne((r) => r.url.endsWith('/tasks/workspace')).flush(response);
+    const item = { ...response.items[0], module: 'AUDIT', reference_type: 'AUDIT_CHECKPOINTS', reference_id: 'a1', audit_id: 'a1' } as any;
+    expect(f.componentInstance.workArea(item)).toBe('/branch/audits');
+    expect(f.componentInstance.workContext(item)).toEqual({ auditId: 'a1' });
+    router.url = '/auditor/my-work';
+    expect(f.componentInstance.workArea(item)).toBe('/auditor/audits/a1/workspace');
+    expect(f.componentInstance.workContext(item)).toEqual({ tab: 'checklist' });
+  });
   it('routes audit and CRM filing tasks to their scoped source records', () => {
     const f = mount();
     http.expectOne((r) => r.url.endsWith('/tasks/workspace')).flush(response);
@@ -84,6 +94,42 @@ describe('My Work browser behavior', () => {
     item.reference_id = 'filing-a';
     expect(f.componentInstance.workArea(item)).toBe('/crm/returns');
     expect(f.componentInstance.workContext(item).filingId).toBe('filing-a');
+    f.destroy();
+  });
+  it('opens an auditor\'s audit, late correction and query where each is handled', () => {
+    const f = mount();
+    http.expectOne((r) => r.url.endsWith('/tasks/workspace')).flush(response);
+    router.url = '/auditor/my-work';
+    const c = f.componentInstance;
+    const audit = { ...response.items[0], reference_type: 'AUDIT', audit_id: 'audit-a', status: 'OPEN' } as any;
+    expect(c.workArea(audit)).toBe('/auditor/audits/audit-a/workspace');
+    expect(c.workContext(audit)).toEqual({});
+    expect(c.workAreaLabel(audit)).toBe('Open audit');
+    expect(c.nextStep(audit)).toContain('has not been started');
+    const late = { ...audit, reference_type: 'AUDIT_OVERDUE_NC' };
+    expect(c.workArea(late)).toBe('/auditor/audits/audit-a/workspace');
+    expect(c.workContext(late)).toEqual({ tab: 'corrected' });
+    expect(c.workAreaLabel(late)).toBe('Open corrections');
+    // The stored "verify corrected document" task opens the same tab.
+    expect(c.workContext({ ...audit, reference_type: 'AUDIT_NON_COMPLIANCE' })).toEqual({ tab: 'corrected' });
+    const query = { ...audit, reference_type: 'NOTIFICATION_THREAD', audit_id: null };
+    expect(c.workArea(query)).toBe('/auditor/notifications');
+    expect(c.workAreaLabel(query)).toBe('Open Notifications');
+    f.destroy();
+  });
+  it('opens the register check for the CRM and Admin, and the correction for Payroll', () => {
+    const f = mount();
+    http.expectOne((r) => r.url.endsWith('/tasks/workspace')).flush(response);
+    const c = f.componentInstance;
+    const item = { ...response.items[0], reference_type: 'REGISTER_REVIEW', reference_id: 'reg-a', client_id: 'client-a' } as any;
+    for (const portal of ['crm', 'admin']) {
+      router.url = `/${portal}/my-work`;
+      expect(c.workArea(item)).toBe(`/${portal}/registers`);
+      expect(c.workContext(item)).toEqual({ registerId: 'reg-a' });
+    }
+    router.url = '/payroll/my-work';
+    expect(c.workArea(item)).toBe('/payroll/clients/client-a/registers');
+    expect(c.nextStep(item)).toContain('prepare the register again');
     f.destroy();
   });
   it('keeps a single client company visible when the task queue is empty', () => {
@@ -226,5 +272,63 @@ describe('My Work browser behavior', () => {
     }
     f.destroy();
     shell.remove();
+  });
+
+  it.each(['crm','auditor','payroll','cco','ceo','admin','contractor'])('starts %s work with clients, then branches and scoped tasks', (portal) => {
+    router.url = '/' + portal + '/my-work';
+    params.next(convertToParamMap({}));
+    const f = mount();
+    const group = {id:'c',name:'Example Company',total:80,overdue:20,returned:3,due_date:'2026-09-12'};
+    http.expectOne(r => r.url.endsWith('/tasks/workspace')).flush({...response,clientGroups:[group],pagination:{page:1,total:80}});
+    f.detectChanges();
+    expect(f.nativeElement.querySelectorAll('.work-group').length).toBe(1);
+    expect(f.nativeElement.querySelector('.work-group').textContent).toContain('80');
+    expect(f.nativeElement.querySelector('.task-list')).toBeNull();
+    f.nativeElement.querySelector('.work-group button').click();
+    expect(router.navigate).toHaveBeenLastCalledWith([],expect.objectContaining({queryParams:expect.objectContaining({clientId:'c',branchId:null,page:1})}));
+    params.next(convertToParamMap({clientId:'c'}));
+    http.expectOne(r => r.params.get('clientId') === 'c').flush({...response,branchGroups:[{...group,id:'b',name:'North Branch'}]});
+    f.detectChanges();
+    expect(f.componentInstance.groupLevel).toBe('branch');
+    f.nativeElement.querySelector('.work-group button').click();
+    expect(router.navigate).toHaveBeenLastCalledWith([],expect.objectContaining({queryParams:expect.objectContaining({clientId:'c',branchId:'b',page:1})}));
+    params.next(convertToParamMap({clientId:'c',branchId:'b'}));
+    http.expectOne(r => r.params.get('branchId') === 'b').flush(response);
+    f.detectChanges();
+    expect(f.nativeElement.querySelector('.task-list').textContent).toContain('Upload monthly attendance');
+    f.destroy();
+  });
+  it.each(['client','branch'])('starts %s at its own branches without exposing a client picker', (portal) => {
+    router.url = '/' + portal + '/my-work'; params.next(convertToParamMap({}));
+    const f = mount();
+    http.expectOne(r => !r.params.has('clientId')).flush({...response,branchGroups:[{id:'b',name:'North Branch',total:1,overdue:1,returned:0,due_date:null}]});
+    f.detectChanges();
+    expect(f.componentInstance.groupLevel).toBe('branch');
+    expect(f.nativeElement.querySelector('select[name="company"]')).toBeNull();
+    expect(f.nativeElement.querySelector('.work-group').textContent).toContain('North Branch');
+    f.destroy();
+  });
+  it('keeps general work reachable and clears its special filter on client changes', () => {
+    router.url='/admin/my-work'; params.next(convertToParamMap({})); const f=mount();
+    http.expectOne(r=>r.url.endsWith('/tasks/workspace')).flush({...response,clientGroups:[]});
+    f.componentInstance.openGroup({id:null,name:'General work',total:1,overdue:0,returned:0,due_date:null});
+    expect(router.navigate).toHaveBeenLastCalledWith([],expect.objectContaining({queryParams:expect.objectContaining({unassigned:'client'})}));
+    params.next(convertToParamMap({unassigned:'client'}));
+    http.expectOne(r=>r.params.get('unassigned')==='client').flush(response);
+    expect(f.componentInstance.groupLevel).toBeNull();
+    f.componentInstance.company='c'; f.componentInstance.companyChanged();
+    expect(f.componentInstance.unassigned).toBe(''); f.destroy();
+  });
+  it('keeps grouped cards usable on desktop, tablet and mobile', async () => {
+    router.url='/crm/my-work';params.next(convertToParamMap({}));const f=mount();
+    http.expectOne(r=>r.url.endsWith('/tasks/workspace')).flush({...response,summary:{all:80,active:80,overdue:20,returned:3,closed:0,soon:0},pagination:{page:1,total:80},clientGroups:[{id:'c',name:'Example Company',total:80,overdue:20,returned:3,due_date:null}]});
+    document.body.append(f.nativeElement);
+    for(const width of [1440,768,390]) {
+      await browserPage.viewport(width,1800);f.detectChanges();await f.whenStable();
+      const grid=f.nativeElement.querySelector('.work-groups');expect(grid.scrollWidth).toBeLessThanOrEqual(grid.clientWidth+1);
+      expect(f.nativeElement.querySelector('.work-group button').getBoundingClientRect().height).toBeGreaterThanOrEqual(44 - 0.5);
+      await browserPage.screenshot({element:f.nativeElement,path:'../../../../../docs/reviews/2026-12-06/client-first-work-'+width+'.png'});
+    }
+    f.destroy();f.nativeElement.remove();
   });
 });

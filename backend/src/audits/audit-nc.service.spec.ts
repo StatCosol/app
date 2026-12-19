@@ -66,7 +66,7 @@ describe('Audit correction lifecycle', () => {
       [AuditDocumentReviewEntity, reviewRepo],
     ]);
     const manager = {
-      query: jest.fn(),
+      query: jest.fn(async () => []),
       getRepository: jest.fn((entity) => repositories.get(entity)),
     };
     const transaction = jest.fn(async (callback) => callback(manager));
@@ -95,6 +95,33 @@ describe('Audit correction lifecycle', () => {
       followUps,
     };
   }
+
+  it.each([
+    ['PLANNED', null, 'PLANNED'],
+    ['IN_PROGRESS', null, 'IN_PROGRESS'],
+    ['IN_PROGRESS', new Date(), 'CORRECTION_PENDING'],
+    ['REVERIFICATION_PENDING', new Date(), 'CORRECTION_PENDING'],
+    ['CORRECTION_PENDING', null, 'CORRECTION_PENDING'],
+  ])(
+    'returns a corrected file on a %s audit submitted at %s, leaving it %s',
+    async (status, submittedAt, expected) => {
+      const t = setup();
+      Object.assign(t.audit, { status, submittedAt });
+      // One correction on the audit, none closed.
+      t.ncRepo.count.mockResolvedValueOnce(1).mockResolvedValueOnce(0);
+      await t.service.reviewCorrectedDocument(
+        auditor,
+        'nc',
+        'NON_COMPLIED',
+        'Still the wrong month',
+      );
+      expect(t.nc.status).toBe('NC_RAISED');
+      expect(t.audit.status).toBe(expected);
+      expect(t.auditRepo.save).toHaveBeenCalledTimes(
+        expected === 'CORRECTION_PENDING' ? 1 : 0,
+      );
+    },
+  );
 
   it('persists the follow-up inside the correction transaction and dispatches after commit', async () => {
     const t = setup();

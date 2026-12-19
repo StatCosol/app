@@ -30,12 +30,18 @@ export class CreateManualAuditScheduleDto {
   auditorId!: string;
 
   @ApiProperty()
-  @IsDateString()
+  @IsDateString(
+    { strict: true },
+    { message: 'Schedule date must be a real date, for example 2025-03-31' },
+  )
   scheduleDate!: string;
 
   @ApiPropertyOptional()
   @IsOptional()
-  @IsDateString()
+  @IsDateString(
+    { strict: true },
+    { message: 'Due date must be a real date, for example 2025-03-31' },
+  )
   dueDate?: string;
 
   @ApiPropertyOptional()

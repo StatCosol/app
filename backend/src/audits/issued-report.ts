@@ -1,6 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import { createHash } from 'crypto';
-import { fieldworkAppendix } from './audit-fieldwork-report';
+import { fieldworkAppendix, siteVisitLines } from './audit-fieldwork-report';
 import { generateAuditReportPdfBuffer } from './utils/report-pdf';
 import { operationalDate } from '../common/operational-date';
 
@@ -100,6 +100,7 @@ async function renderIssuedReport(
     findings: r.findings || '',
     recommendations: r.recommendations || '',
     fieldwork: await fieldworkAppendix(db, r.audit_id),
+    siteVisits: await siteVisitLines(db, r.audit_id),
     observations: observations.map((o: any) => ({
       sequenceNumber: o.sequence_number,
       observation: o.observation,

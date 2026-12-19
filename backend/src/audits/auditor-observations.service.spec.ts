@@ -95,6 +95,86 @@ describe('AuditXpert assignment and verification boundaries', () => {
       expect(x.observations.remove).not.toHaveBeenCalled();
     },
   );
+  it('links a finding to a checklist point of the same audit, and refuses any other point', async () => {
+    const x = setup();
+    (x.observations as any).create = jest.fn((o) => o);
+    x.audits.query.mockImplementation(async (sql: string, params: any[]) =>
+      sql.includes('audit_checklist_items') && params[0] === 'point-a'
+        ? [{ ok: 1 }]
+        : [],
+    );
+    const saved: any = await x.service.create(user, {
+      auditId: 'audit-a',
+      observation: 'Fire NOC expired',
+      checklistItemId: 'point-a',
+    });
+    expect(saved.checklistItemId).toBe('point-a');
+    expect(x.audits.query).toHaveBeenCalledWith(
+      expect.stringContaining(
+        'audit_checklist_items WHERE id=$1 AND audit_id=$2',
+      ),
+      ['point-a', 'audit-a'],
+    );
+    await expect(
+      x.service.create(user, {
+        auditId: 'audit-a',
+        observation: 'Fire NOC expired',
+        checklistItemId: 'point-of-another-audit',
+      }),
+    ).rejects.toThrow('does not belong to this audit');
+    const free: any = await x.service.create(user, {
+      auditId: 'audit-a',
+      observation: 'Typed freely',
+    });
+    expect(free.checklistItemId).toBeNull();
+  });
+  it('creates one linked observation per Correction needed point that has none', async () => {
+    const x = setup();
+    (x.observations as any).create = jest.fn((o) => o);
+    x.observations.findOne.mockResolvedValue({ sequenceNumber: 4 });
+    x.audits.query.mockImplementation(async (sql: string) => {
+      if (sql.includes('FROM audit_checklist_items i')) {
+        return [
+          { id: 'point-a', item_label: 'Fire NOC', remarks: ' Expired ' },
+          { id: 'point-b', item_label: 'Form XII', remarks: null },
+        ];
+      }
+      if (sql.includes('MAX(sequence_number)')) {
+        return [{ max_seq: 4 }];
+      }
+      return [];
+    });
+    const result: any = await x.service.createFromChecklistPoints(
+      user,
+      'audit-a',
+      ['point-a', 'point-b', 'point-with-observation'],
+    );
+    expect(result.created).toBe(2);
+    expect(result.skipped).toBe(1);
+    expect(result.observations).toEqual([
+      expect.objectContaining({
+        auditId: 'audit-a',
+        checklistItemId: 'point-a',
+        sequenceNumber: 5,
+        observation: 'Fire NOC',
+        elaboration: 'Expired',
+        risk: 'MEDIUM',
+        status: 'OPEN',
+        recordedByUserId: 'auditor-a',
+      }),
+      expect.objectContaining({
+        checklistItemId: 'point-b',
+        sequenceNumber: 6,
+        elaboration: null,
+      }),
+    ]);
+    const [sql, params] = x.audits.query.mock.calls.find(([s]: [string]) =>
+      s.includes('FROM audit_checklist_items i'),
+    );
+    expect(sql).toContain("i.status='NON_COMPLIED'");
+    expect(sql).toContain('o.checklist_item_id=i.id');
+    expect(params[0]).toBe('audit-a');
+  });
   it('records a draft deletion before removing the finding', async () => {
     const x = setup();
     await x.service.delete(user, 'observation-a');

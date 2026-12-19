@@ -53,4 +53,63 @@ describe('HelpdeskService', () => {
   it('should be defined', () => {
     expect(service).toBeDefined();
   });
+
+  it('rejects non-PF_TEAM callers on getPfTeamStats', async () => {
+    await expect(
+      service.getPfTeamStats({ id: 'u1', roleCode: 'CLIENT' } as any),
+    ).rejects.toThrow('PF Team access required');
+  });
+
+  it('returns aggregated PF Team stats including awaitingClient and slaBreached', async () => {
+    const qb: any = {
+      clone: jest.fn(),
+      where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      select: jest.fn().mockReturnThis(),
+      leftJoin: jest.fn().mockReturnThis(),
+      leftJoinAndSelect: jest.fn().mockReturnThis(),
+      groupBy: jest.fn().mockReturnThis(),
+      addGroupBy: jest.fn().mockReturnThis(),
+      orderBy: jest.fn().mockReturnThis(),
+      limit: jest.fn().mockReturnThis(),
+      take: jest.fn().mockReturnThis(),
+      getRawOne: jest.fn().mockResolvedValue({
+        total: 10,
+        open: 3,
+        inProgress: 2,
+        awaitingClient: 2,
+        resolved: 2,
+        closed: 1,
+        slaBreached: 1,
+      }),
+      getRawMany: jest
+        .fn()
+        .mockResolvedValueOnce([{ category: 'PF', count: 6 }])
+        .mockResolvedValueOnce([
+          { clientId: 'c1', clientName: 'Acme', total: 6, open: 4 },
+        ]),
+      getMany: jest.fn().mockResolvedValue([]),
+    };
+    qb.clone.mockReturnValue(qb);
+    (service as any).ticketRepo.createQueryBuilder = jest.fn(() => qb);
+
+    const res = await service.getPfTeamStats({
+      id: 'pf1',
+      roleCode: 'PF_TEAM',
+    } as any);
+
+    expect(res).toMatchObject({
+      total: 10,
+      open: 3,
+      inProgress: 2,
+      awaitingClient: 2,
+      resolved: 2,
+      closed: 1,
+      slaBreached: 1,
+    });
+    expect(res.byCategory).toEqual([{ category: 'PF', count: 6 }]);
+    expect(res.byClient).toEqual([
+      { clientId: 'c1', clientName: 'Acme', total: 6, open: 4 },
+    ]);
+  });
 });

@@ -1,3 +1,4 @@
+import { currentFilingTaskSql } from '../../returns/filing-task-owner';
 import { AutomationScope, scopedRows } from '../automation-scope';
 import { Injectable, Logger } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
@@ -39,7 +40,8 @@ export interface CreateSystemTaskInput {
   clientId?: string | null;
   branchId?: string | null;
   contractorId?: string | null;
-  dueDate?: Date | null;
+  // Bind ISO dates directly to PostgreSQL DATE without a timezone shift.
+  dueDate?: Date | string | null;
   createdByUserId?: string | null;
   reuseTerminal?: boolean;
   occurrenceDate?: string;
@@ -221,8 +223,9 @@ export class TaskEngineService {
     const tasks = await this.dataSource.query(
       `
       SELECT id, due_date, status
-      FROM system_tasks
+      FROM system_tasks t
       WHERE status IN ('OPEN', 'IN_PROGRESS', 'AWAITING_REUPLOAD')
+        AND ${currentFilingTaskSql}
         AND (assigned_user_id = $1 OR (assigned_role = $2 AND assigned_user_id IS NULL))
       `,
       [userId, role],
@@ -245,8 +248,9 @@ export class TaskEngineService {
     return this.dataSource.query(
       `
       SELECT *
-      FROM system_tasks
+      FROM system_tasks t
       WHERE status IN ('OPEN', 'IN_PROGRESS', 'AWAITING_REUPLOAD')
+        AND ${currentFilingTaskSql}
         AND (assigned_user_id = $1 OR (assigned_role = $2 AND assigned_user_id IS NULL))
       ORDER BY
         CASE priority
@@ -268,8 +272,9 @@ export class TaskEngineService {
       this.dataSource,
       `
       SELECT *
-      FROM system_tasks
+      FROM system_tasks t
       WHERE status IN ('OPEN', 'IN_PROGRESS', 'AWAITING_REUPLOAD')
+        AND ${currentFilingTaskSql}
         AND due_date < $1::date
       ORDER BY due_date ASC
       `,
@@ -283,8 +288,9 @@ export class TaskEngineService {
       this.dataSource,
       `
       SELECT *
-      FROM system_tasks
+      FROM system_tasks t
       WHERE status IN ('OPEN', 'IN_PROGRESS', 'AWAITING_REUPLOAD')
+        AND ${currentFilingTaskSql}
         AND due_date >= $2::date
         AND due_date <= $2::date + $1::int
       ORDER BY due_date ASC

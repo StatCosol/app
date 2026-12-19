@@ -115,7 +115,7 @@ const REASONS: { value: string; label: string }[] = [
         </div>
         <div class="bg-white rounded-xl border border-gray-200 p-3 shadow-sm col-span-2 md:col-span-1">
           <div class="text-xs font-medium text-gray-500">Top reason</div>
-          <div class="text-sm font-semibold text-rose-700 truncate" [title]="topReason()?.reason">
+          <div class="text-sm font-semibold text-rose-700 truncate" [title]="$safeNavigationMigration(topReason()?.reason)">
             {{ topReason()?.reason || '—' }}
           </div>
           <div class="text-xs text-gray-500">{{ topReason()?.count || 0 }} hits</div>
@@ -1163,7 +1163,9 @@ export class BranchFaceFailuresComponent implements OnInit {
     if (!this.topSubjects.length) return;
     const header = ['Subject Type', 'Name', 'Code/Contractor', 'Count', 'Avg Match %', 'Last Failed At', 'Top Reason'];
     const esc = (v: unknown): string => {
-      const s = v === null || v === undefined ? '' : String(v);
+      if (typeof v === 'number' && Number.isFinite(v)) return String(v);
+      let s = v === null || v === undefined ? '' : String(v);
+      if (/^[\s]*[=+\-@\t\r]/.test(s)) s = `'${s}`;
       return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
     };
     const lines = [header.join(',')];

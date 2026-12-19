@@ -1,3 +1,4 @@
+import { currentFilingTaskSql } from '../returns/filing-task-owner';
 import { Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { AiCoreService } from '../ai/ai-core.service';
@@ -17,6 +18,7 @@ export class AutomationGapReviewService {
       `SELECT t.id,t.title,t.status,t.due_date,t.client_id,t.branch_id,t.assigned_role
       FROM system_tasks t LEFT JOIN clients c ON c.id=t.client_id
       WHERE t.status NOT IN ('CLOSED','CANCELLED') AND (t.client_id IS NULL OR c.is_deleted=false)
+      AND ${currentFilingTaskSql}
       ORDER BY CASE t.priority WHEN 'CRITICAL' THEN 0 WHEN 'HIGH' THEN 1 WHEN 'MEDIUM' THEN 2 ELSE 3 END,t.due_date ASC NULLS LAST,t.id`,
       [],
       scope,

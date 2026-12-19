@@ -2,7 +2,7 @@ import { AuditFilePreviewComponent, AuditFilePreview } from '../../../shared/fil
 import { ProtectedFileService } from '../../../shared/files/services/protected-file.service';
 import { ComplianceDocumentRecordsComponent } from '../../../shared/compliance/compliance-document-records.component';
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
-import { Component, ChangeDetectorRef, OnInit, OnDestroy } from '@angular/core';
+import { Component, ChangeDetectorRef, OnInit, OnDestroy, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
@@ -33,6 +33,7 @@ import { ToastService } from '../../../shared/toast/toast.service';
     LoadingSpinnerComponent,
   ],
   templateUrl: './client-compliance-library.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['../shared/client-theme.scss', './client-compliance-library.component.scss'],
 })
 export class ClientComplianceLibraryComponent implements OnInit, OnDestroy {

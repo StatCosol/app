@@ -129,6 +129,8 @@ const ClientAppraisalApproveComponent = () =>
   import('./performance-appraisal/client-appraisal-approve.component').then((m) => m.ClientAppraisalApproveComponent);
 const ClientAppraisalCyclesComponent = () =>
   import('./performance-appraisal/client-appraisal-cycles.component').then((m) => m.ClientAppraisalCyclesComponent);
+const MonthlyReportsPageComponent = () =>
+  import('../../shared/monthly-reports/monthly-reports-page.component').then((m) => m.MonthlyReportsPageComponent);
 const ClientAppraisalReportsComponent = () =>
   import('./performance-appraisal/client-appraisal-reports.component').then((m) => m.ClientAppraisalReportsComponent);
 const ClientAppraisalTemplatesComponent = () =>
@@ -155,6 +157,7 @@ export const CLIENT_ROUTES: Routes = [
       { path: 'branches', loadComponent: ClientBranchesComponent, canActivate: [moduleAccessGuard(['EMPLOYEE_COMPLIANCE', 'CONTRACTOR_AUDIT', 'CONTRACTOR_DOCUMENTS', 'CONTRACTOR_FACE_ATTENDANCE'])] },
       { path: 'branches/:branchId', loadComponent: ClientBranchDetailWorkspacePageComponent, canActivate: [moduleAccessGuard(['EMPLOYEE_COMPLIANCE', 'CONTRACTOR_AUDIT', 'CONTRACTOR_DOCUMENTS', 'CONTRACTOR_FACE_ATTENDANCE'])] },
       { path: 'contractors', loadComponent: ClientContractorsComponent, canActivate: [moduleAccessGuard(['CONTRACTOR_AUDIT', 'CONTRACTOR_DOCUMENTS'])] },
+      { path: 'invoice-verification', loadComponent: () => import('../../shared/contractor-payroll/invoice-verification.component').then(m => m.InvoiceVerificationComponent), data: { portal: 'client' }, canActivate: [moduleAccessGuard(['CONTRACTOR_AUDIT', 'CONTRACTOR_DOCUMENTS', 'PAYROLL'])] },
       { path: 'contractor-payroll', loadComponent: ContractorPayrollComputationPageComponent, data: { portal: 'client' }, canActivate: [moduleAccessGuard(['CONTRACTOR_AUDIT', 'CONTRACTOR_DOCUMENTS', 'PAYROLL'])] },
       { path: 'contractors/branch/:branchId', loadComponent: ClientContractorsBranchComponent, canActivate: [moduleAccessGuard(['CONTRACTOR_AUDIT', 'CONTRACTOR_DOCUMENTS'])] },
       { path: 'compliance/status', loadComponent: ClientComplianceStatusComponent, canActivate: [moduleAccessGuard('EMPLOYEE_COMPLIANCE')], runGuardsAndResolvers: 'always' },
@@ -180,6 +183,7 @@ export const CLIENT_ROUTES: Routes = [
       { path: 'audit-summaries', loadComponent: ClientAuditSummariesComponent, canActivate: [moduleAccessGuard('CONTRACTOR_AUDIT')] },
       { path: 'renewals', loadComponent: ClientRenewalsComponent, canActivate: [moduleAccessGuard('EMPLOYEE_COMPLIANCE')] },
       { path: 'returns-summary', loadComponent: ClientReturnsSummaryComponent, canActivate: [moduleAccessGuard('EMPLOYEE_COMPLIANCE')] },
+      { path: 'automation-rules', loadComponent: () => import('../../shared/automation-rules/automation-rules.component').then(m => m.AutomationRulesComponent) },
       { path: 'reminders', loadComponent: ClientComplianceRemindersComponent, canActivate: [moduleAccessGuard('EMPLOYEE_COMPLIANCE')] },
       { path: 'returns-status', loadComponent: ClientReturnsPageComponent, canActivate: [moduleAccessGuard('EMPLOYEE_COMPLIANCE')] },
       { path: 'renewals-status', loadComponent: ClientRenewalsPageComponent, canActivate: [moduleAccessGuard('EMPLOYEE_COMPLIANCE')] },
@@ -218,6 +222,7 @@ export const CLIENT_ROUTES: Routes = [
       { path: 'appraisals/:id', loadComponent: ClientAppraisalApproveComponent, canActivate: [moduleAccessGuard('APPRAISAL')] },
       { path: 'appraisal-cycles', loadComponent: ClientAppraisalCyclesComponent, canActivate: [moduleAccessGuard('APPRAISAL')] },
       { path: 'appraisal-templates', loadComponent: ClientAppraisalTemplatesComponent, canActivate: [moduleAccessGuard('APPRAISAL')] },
+      { path: 'monthly-reports', loadComponent: MonthlyReportsPageComponent, data: { kind: 'CLIENT' } },
       { path: 'appraisal-reports', loadComponent: ClientAppraisalReportsComponent, canActivate: [moduleAccessGuard('APPRAISAL')] },
       { path: '', pathMatch: 'full', redirectTo: 'dashboard' },
     ],

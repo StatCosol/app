@@ -121,6 +121,14 @@ export async function changeAuditSchedule(
         WHERE audit_id=$1 AND status NOT IN ('ACCEPTED','CLOSED')`,
         [id],
       );
+      await manager.query(
+        `UPDATE system_tasks SET status='CLOSED',closed_at=NOW(),updated_at=NOW()
+        WHERE status NOT IN ('CLOSED','CANCELLED') AND (
+          (reference_type IN ('AUDIT_CHECKPOINTS','AUDIT_ENTRY_REUPLOAD') AND reference_id=$1)
+          OR (reference_type='AUDIT_NON_COMPLIANCE' AND reference_id IN
+            (SELECT n.id FROM audit_non_compliances n WHERE n.audit_id=$1)))`,
+        [id],
+      );
     }
     return { id, status: action === 'DELETE' ? 'DELETED' : 'CANCELLED' };
   });

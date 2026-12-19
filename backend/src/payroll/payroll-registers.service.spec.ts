@@ -327,4 +327,48 @@ describe('Register downloads in LegitX and BranchDesk', () => {
     expect(zip.files[0].path).toContain('_generated_');
     expect(await zip.files[0].buffer()).toEqual(bytes);
   });
+
+  it('enforces client assignment on payrollUploadRegisterRecord and CRM register listing', async () => {
+    const assertPayrollAccessToClient = jest
+      .fn()
+      .mockRejectedValueOnce(
+        new ForbiddenException('Payroll user not assigned to this client'),
+      );
+    const getAssignedClientIds = jest.fn().mockResolvedValue(['client-a']);
+    const rrRepo = { create: jest.fn(), save: jest.fn() };
+    const svc = new PayrollRegistersService(
+      rrRepo as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      { assertPayrollAccessToClient, getAssignedClientIds } as any,
+    );
+
+    const payrollUser = {
+      id: 'p1',
+      userId: 'p1',
+      roleCode: 'PAYROLL',
+    } as ReqUser;
+    await expect(
+      svc.payrollUploadRegisterRecord(
+        payrollUser,
+        { clientId: 'foreign-client', title: 'PF Challan' },
+        {
+          originalname: 'ecr.txt',
+          path: '/tmp/ecr.txt',
+          mimetype: 'text/plain',
+          size: 100,
+        } as any,
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(rrRepo.save).not.toHaveBeenCalled();
+
+    const crmUser = { id: 'crm1', userId: 'crm1', roleCode: 'CRM' } as ReqUser;
+    await expect(
+      svc.payrollListRegistersRecords(crmUser, { clientId: 'foreign-client' }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    const scoped = await svc.payrollListRegistersRecords(crmUser, {});
+    expect(scoped).toEqual({ ids: ['client-a'], q: {} });
+  });
 });

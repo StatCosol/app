@@ -1,4 +1,4 @@
-import { Component, Input } from '@angular/core';
+import { Component, Input, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule, DatePipe } from '@angular/common';
 import { ThreadMessage } from '../../models/thread.model';
 import { ThreadAttachmentComponent } from '../../../components/thread/thread-attachment.component';
@@ -7,6 +7,7 @@ import { ThreadAttachmentComponent } from '../../../components/thread/thread-att
   selector: 'app-message-bubble',
   standalone: true,
   imports: [CommonModule, DatePipe, ThreadAttachmentComponent],
+  changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './message-bubble.component.html',
 })
 export class MessageBubbleComponent {

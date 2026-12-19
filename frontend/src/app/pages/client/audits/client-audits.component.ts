@@ -1,21 +1,24 @@
 import { AuditFieldworkComponent } from '../../../shared/audit-fieldwork/audit-fieldwork.component';
+import { ChecklistAuditsNoticeComponent } from '../../../shared/statutory-audit-entry/checklist-audits-notice.component';
 import { auditTypeLabel } from '../../auditor/audit-context';
 import { AuditFilePreviewComponent, AuditFilePreview } from '../../../shared/files/components/audit-file-preview.component';
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
-import { Component, ChangeDetectorRef, OnDestroy } from '@angular/core';
+import { Component, ChangeDetectorRef, OnDestroy, ChangeDetectionStrategy } from '@angular/core';
 
 import { FormsModule } from '@angular/forms';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { Subject, Subscription } from 'rxjs';
 import { finalize, takeUntil, timeout } from 'rxjs/operators';
 import { ClientAuditsService } from '../../../core/client-audits.service';
 import { ReportsService } from '../../../core/reports.service';
-import { PageHeaderComponent, DataTableComponent, TableCellDirective, TableColumn, FormSelectComponent, StatusBadgeComponent } from '../../../shared/ui';
+import { PageHeaderComponent, DataTableComponent, TableCellDirective, TableColumn, FormSelectComponent, StatusBadgeComponent, FilterBarComponent } from '../../../shared/ui';
 
 @Component({
   standalone: true,
   selector: 'app-client-audits',
-  imports: [AuditFieldworkComponent, AuditFilePreviewComponent, TableCellDirective, IconComponent, FormsModule, PageHeaderComponent, DataTableComponent, FormSelectComponent, StatusBadgeComponent],
+  imports: [ChecklistAuditsNoticeComponent, RouterLink, AuditFieldworkComponent, AuditFilePreviewComponent, TableCellDirective, IconComponent, FormsModule, PageHeaderComponent, DataTableComponent, FormSelectComponent, StatusBadgeComponent, FilterBarComponent],
   templateUrl: './client-audits.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['../shared/client-theme.scss', './client-audits.component.scss'],
 })
 export class ClientAuditsComponent implements OnDestroy {
@@ -38,7 +41,15 @@ export class ClientAuditsComponent implements OnDestroy {
   columns: TableColumn[] = [
     { key: 'auditCode', header: 'Audit', sortable: true },
     { key: 'branchName', header: 'Branch / unit', sortable: true },
-    { key: 'report', header: 'Published report', sortable: false },
+    {
+      key: 'report', header: 'Published report', sortable: false,
+      matchesSearch: (row, term) => {
+        const query = term.replace(/\s+/g, ' ');
+        // A search for the positive status must not match the negative label.
+        if (query === 'published') return !!row.publishedReportAvailable;
+        return (row.publishedReportAvailable ? 'view published report' : 'not published').includes(query);
+      },
+    },
     { key: 'auditType', header: 'Audit Type', sortable: true },
     { key: 'period', header: 'Period', sortable: false },
     { key: 'auditor', header: 'Auditor', sortable: false },
@@ -79,10 +90,31 @@ export class ClientAuditsComponent implements OnDestroy {
     { value: 'YEARLY', label: 'Yearly' },
   ];
 
-  constructor(private api: ClientAuditsService, private cdr: ChangeDetectorRef) {}
+  constructor(private api: ClientAuditsService, private cdr: ChangeDetectorRef, private route: ActivatedRoute) {}
+
+  /** Where this portal shows the audit checklists. */
+  readonly checklistLink = window.location.pathname.includes('/branch/')
+    ? '/branch/audit-documents'
+    : '/client/audit-documents';
+  readonly typeLabel = auditTypeLabel;
+
+  /** BranchDesk shows this same page; corrections are uploaded by the branch. */
+  awaitsCorrection(audit: { status?: string }): boolean {
+    return (
+      window.location.pathname.includes('/branch/') &&
+      ['CORRECTION_PENDING', 'REVERIFICATION_PENDING'].includes(audit?.status || '')
+    );
+  }
 
   ngOnInit() {
     this.loadAudits();
+    // A task opens its own audit; the server checks access to it.
+    // Read on every change: a search from this page opens another audit on it.
+    this.route.queryParamMap.pipe(takeUntil(this.destroy$)).subscribe(params => {
+      const auditId = params.get('auditId');
+      if (auditId) this.selectedAudit = { id: auditId };
+      this.cdr.markForCheck();
+    });
   }
 
   ngOnDestroy() {
@@ -168,9 +200,14 @@ export class ClientAuditsComponent implements OnDestroy {
     return {
       total: this.audits.length,
       planned: this.audits.filter(a => a.status === 'PLANNED').length,
-      inProgress: this.audits.filter(a => a.status === 'IN_PROGRESS').length,
-      completed: this.audits.filter(a => ['COMPLETED','CLOSED'].includes(a.status)).length,
+      inProgress: this.audits.filter(a => !['PLANNED', 'CANCELLED'].includes(a.status) && !this.isFinished(a)).length,
+      completed: this.audits.filter(a => this.isFinished(a)).length,
     };
+  }
+
+  /** A published audit is finished for the client, whatever is left to close internally. */
+  private isFinished(a: any): boolean {
+    return ['COMPLETED', 'CLOSED'].includes(a.status) || (a.status === 'SUBMITTED' && !!a.publishedReportAvailable);
   }
 
   openAuditDetail(audit: any) {

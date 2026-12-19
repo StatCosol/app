@@ -6,6 +6,11 @@ import { UnitsModule } from '../units/units.module';
 import { AutomationControlController } from './control-center.controller';
 import { AutomationControlService } from './control-center.service';
 import { Module } from '@nestjs/common';
+import { EmailModule } from '../email/email.module';
+import { RulesController } from './rules/rules.controller';
+import { RulesService } from './rules/rules.service';
+import { RuleEngineService } from './rules/rule-engine.service';
+import { RuleActionsService } from './rules/rule-actions.service';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
 // Entities
@@ -44,7 +49,6 @@ import { ReturnsFilingAutomationController } from './controllers/returns-filing-
 // Cron jobs
 import { NonComplianceRemindersJob } from './jobs/non-compliance-reminders.job';
 import { MonthlyCycleOpenJob } from './jobs/monthly-cycle-open.job';
-import { AuditScheduleGeneratorJob } from './jobs/audit-schedule-generator.job';
 import { DueRemindersJob } from './jobs/due-reminders.job';
 import { ExpiryRemindersJob } from './jobs/expiry-reminders.job';
 import { ApplicabilityRecomputeJob } from './jobs/applicability-recompute.job';
@@ -71,8 +75,10 @@ import { AccessModule } from '../access/access.module';
     ]),
     NotificationsModule,
     AuthModule,
+    EmailModule,
   ],
   controllers: [
+    RulesController,
     ScheduledJobInventoryController,
     AutomationControlController,
     AutomationController,
@@ -84,6 +90,9 @@ import { AccessModule } from '../access/access.module';
     ReturnsFilingAutomationController,
   ],
   providers: [
+    RulesService,
+    RuleEngineService,
+    RuleActionsService,
     AutomationGapReviewService,
     AutomationControlService,
     // Core
@@ -105,7 +114,6 @@ import { AccessModule } from '../access/access.module';
     // Cron jobs
     NonComplianceRemindersJob,
     MonthlyCycleOpenJob,
-    AuditScheduleGeneratorJob,
     DueRemindersJob,
     ExpiryRemindersJob,
     ApplicabilityRecomputeJob,

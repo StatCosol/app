@@ -1,5 +1,5 @@
 import { IconComponent } from '../../ui/icon/icon.component';
-import { Component, EventEmitter, Input, Output } from '@angular/core';
+import { Component, EventEmitter, Input, Output, ChangeDetectionStrategy } from '@angular/core';
 
 import { FormsModule } from '@angular/forms';
 
@@ -7,6 +7,7 @@ import { FormsModule } from '@angular/forms';
   selector: 'ui-reply-composer',
   standalone: true,
   imports: [IconComponent, FormsModule],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <div class="border border-gray-200 rounded-lg bg-white p-3">
       <textarea autocomplete="off"

@@ -1,3 +1,4 @@
+import { exactWageDimension } from '../../common/minimum-wage-classification';
 import {
   BadRequestException,
   ForbiddenException,
@@ -57,9 +58,13 @@ export class MinimumWageApplicationsService {
             Number(rate.daily_wage) <= 0)) ||
         !String(rate.source || '').trim() ||
         !String(rate.state_code || '').trim() ||
-        !['UNSKILLED', 'SEMI_SKILLED', 'SKILLED', 'HIGHLY_SKILLED'].includes(
-          rate.skill_category,
-        ) ||
+        ![
+          'UNSKILLED',
+          'SEMI_SKILLED',
+          'SKILLED',
+          'HIGHLY_SKILLED',
+          'NOTIFIED_CATEGORY',
+        ].includes(rate.skill_category) ||
         !rate.effective_from ||
         (rate.effective_to && rate.effective_to < rate.effective_from)
       )
@@ -74,7 +79,22 @@ export class MinimumWageApplicationsService {
         throw new BadRequestException(
           'Verify the complete wage and allowance before publishing',
         );
+      if (
+        (rate.skill_category === 'NOTIFIED_CATEGORY' &&
+          ![rate.scheduled_employment, rate.zone, rate.occupation].every(
+            exactWageDimension,
+          )) ||
+        rate.rate_type !== 'TOTAL' ||
+        !String(rate.zone || '').trim() ||
+        !String(rate.occupation || '').trim()
+      )
+        throw new BadRequestException(
+          'Verify the total rate, zone and occupation before publishing. Use ALL only when the notification applies to all.',
+        );
       const snapshot = JSON.stringify({
+        zone: String(rate.zone).trim(),
+        occupation: String(rate.occupation).trim(),
+        rate_type: rate.rate_type,
         state_code: String(rate.state_code).trim().toUpperCase(),
         skill_category: rate.skill_category,
         scheduled_employment:
@@ -142,6 +162,18 @@ export class MinimumWageApplicationsService {
       );
       if (!publication) throw new NotFoundException('Published rate not found');
       const rate = publication.snapshot;
+      if (
+        (rate.skill_category === 'NOTIFIED_CATEGORY' &&
+          ![rate.scheduled_employment, rate.zone, rate.occupation].every(
+            exactWageDimension,
+          )) ||
+        rate.rate_type !== 'TOTAL' ||
+        !String(rate.zone || '').trim() ||
+        !String(rate.occupation || '').trim()
+      )
+        throw new BadRequestException(
+          'Ask Admin to publish a verified total with zone and occupation before a new application.',
+        );
       if (
         input.effectiveFrom < rate.effective_from ||
         (rate.effective_to && input.effectiveFrom > rate.effective_to)

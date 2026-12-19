@@ -1,5 +1,5 @@
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
-import { Component, ChangeDetectorRef, OnDestroy, OnInit } from '@angular/core';
+import { Component, ChangeDetectorRef, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { RouterModule } from '@angular/router';
 import { ActivatedRoute } from '@angular/router';
@@ -35,6 +35,7 @@ type ActiveTab = 'branches' | 'tasks' | 'returns' | 'contractors' | 'audit';
     EmptyStateComponent,
   ],
   templateUrl: './client-compliance-status.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['../shared/client-theme.scss', './client-compliance-status.component.scss'],
 })
 export class ClientComplianceStatusComponent implements OnInit, OnDestroy {

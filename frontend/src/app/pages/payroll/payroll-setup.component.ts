@@ -83,6 +83,8 @@ interface LocalSetupAddon {
 export class PayrollSetupComponent implements OnInit, OnDestroy {
   private readonly destroy$ = new Subject<void>();
 
+  private readonly clientChanged$ = new Subject<void>();
+  setupLoadFailed = false;
   loading = true;
   selectedClientId = '';
   /** True when this component was opened from a client-scoped route
@@ -305,6 +307,7 @@ export class PayrollSetupComponent implements OnInit, OnDestroy {
   ngOnDestroy(): void {
     this.destroy$.next();
     this.destroy$.complete();
+    this.clientChanged$.complete();
   }
 
   get filteredComponents(): PayrollComponent[] {
@@ -330,6 +333,8 @@ export class PayrollSetupComponent implements OnInit, OnDestroy {
   onClientChange(): void {
     if (!this.selectedClientId) return;
 
+    this.clientChanged$.next();
+    this.setupLoadFailed = false;
     this.loading = true;
     this.clearMessages();
     this.setup = this.defaultSetup();
@@ -344,13 +349,21 @@ export class PayrollSetupComponent implements OnInit, OnDestroy {
       .getSetup(this.selectedClientId)
       .pipe(
         takeUntil(this.destroy$),
-        catchError(() => of({ clientId: this.selectedClientId, exists: false })),
+        takeUntil(this.clientChanged$),
+        catchError(() => {
+          this.setupLoadFailed = true;
+          return of(null);
+        }),
         finalize(() => {
           this.loading = false;
           this.cdr.markForCheck();
         }),
       )
       .subscribe((raw) => {
+        if (!raw || (raw.clientId && raw.clientId !== this.selectedClientId)) {
+          this.setupLoadFailed = true;
+          return;
+        }
         this.setup = this.mapSetup(raw);
         this.addon = this.mapAddon(raw);
         this.clearValidationIssues();
@@ -404,6 +417,7 @@ export class PayrollSetupComponent implements OnInit, OnDestroy {
       .saveSetup(this.selectedClientId, payload)
       .pipe(
         takeUntil(this.destroy$),
+        takeUntil(this.clientChanged$),
         finalize(() => {
           this.savingSection.statutory = false;
           this.cdr.markForCheck();
@@ -427,7 +441,7 @@ export class PayrollSetupComponent implements OnInit, OnDestroy {
   }
 
   savePayCycle(): void {
-    if (!this.selectedClientId) return;
+    if (!this.selectedClientId || this.loading || this.setupLoadFailed || this.savingSection['pay-cycle']) return;
     const errors = this.validatePayCycle();
     this.setValidationIssues('pay-cycle', errors);
     if (errors.length) {
@@ -446,10 +460,13 @@ export class PayrollSetupComponent implements OnInit, OnDestroy {
         lockDay: this.addon.lockDay,
         arrearMode: this.addon.arrearMode,
         wageBasisDays: this.setup.wageBasisDays,
-        otMultiplier: this.setup.otMultiplier as any,
+        otMultiplier: this.setup.otMultiplier,
+        otDaysInMonth: this.setup.otDaysInMonth,
+        otHoursPerDay: this.setup.otHoursPerDay,
       })
       .pipe(
         takeUntil(this.destroy$),
+        takeUntil(this.clientChanged$),
         finalize(() => {
           this.savingSection['pay-cycle'] = false;
           this.cdr.markForCheck();
@@ -492,6 +509,7 @@ export class PayrollSetupComponent implements OnInit, OnDestroy {
       })
       .pipe(
         takeUntil(this.destroy$),
+        takeUntil(this.clientChanged$),
         finalize(() => {
           this.savingSection['leave-policy'] = false;
           this.cdr.markForCheck();
@@ -566,6 +584,7 @@ export class PayrollSetupComponent implements OnInit, OnDestroy {
       })
       .pipe(
         takeUntil(this.destroy$),
+        takeUntil(this.clientChanged$),
         finalize(() => {
           this.savingSection.attendance = false;
           this.cdr.markForCheck();
@@ -608,6 +627,7 @@ export class PayrollSetupComponent implements OnInit, OnDestroy {
       })
       .pipe(
         takeUntil(this.destroy$),
+        takeUntil(this.clientChanged$),
         finalize(() => {
           this.savingSection.deductions = false;
           this.cdr.markForCheck();
@@ -1105,7 +1125,7 @@ export class PayrollSetupComponent implements OnInit, OnDestroy {
       .pipe(
         takeUntil(this.destroy$),
         finalize(() => {
-          this.loading = false;
+          if (!this.selectedClientId) this.loading = false;
           this.cdr.markForCheck();
         }),
       )
@@ -1182,6 +1202,8 @@ export class PayrollSetupComponent implements OnInit, OnDestroy {
         raw?.wageBasisDays ?? raw?.wage_basis_days ?? defaults.wageBasisDays,
       ) as 'FIXED_26' | 'CALENDAR_DAYS' | 'WORKING_DAYS'),
       otMultiplier: this.numberOrDefault(raw?.otMultiplier ?? raw?.ot_multiplier, defaults.otMultiplier),
+      otDaysInMonth: this.numberOrDefault(raw?.otDaysInMonth ?? raw?.ot_days_in_month, defaults.otDaysInMonth),
+      otHoursPerDay: this.numberOrDefault(raw?.otHoursPerDay ?? raw?.ot_hours_per_day, defaults.otHoursPerDay),
       updatedAt: raw?.updatedAt || raw?.updated_at || '',
     };
   }
@@ -1221,8 +1243,22 @@ export class PayrollSetupComponent implements OnInit, OnDestroy {
     return errors;
   }
 
+  get overtimeDivisor(): number | null {
+    const { otDaysInMonth, otHoursPerDay } = this.setup;
+    if (!(otDaysInMonth > 0 && otDaysInMonth <= 31 && otHoursPerDay > 0 && otHoursPerDay <= 24)) return null;
+    return Number((otDaysInMonth * otHoursPerDay).toFixed(4));
+  }
+
   private validatePayCycle(): string[] {
     const errors: string[] = [];
+    const checkRate = (value: number, min: number, max: number, name: string) => {
+      if (!Number.isFinite(value) || value < min || value > max || Number(value.toFixed(2)) !== value) {
+        errors.push(`${name} must be between ${min} and ${max} with at most two decimal places.`);
+      }
+    };
+    checkRate(this.setup.otDaysInMonth, 0.01, 31, 'Overtime days');
+    checkRate(this.setup.otHoursPerDay, 0.01, 24, 'Overtime hours per day');
+    checkRate(this.setup.otMultiplier, 1, 3, 'Overtime multiplier');
     if (!this.payCycleOptions.includes(this.setup.payCycle)) errors.push('Select a valid pay cycle');
     if (this.addon.cycleStartDay < 1 || this.addon.cycleStartDay > 31) errors.push('Cycle start day must be between 1 and 31');
     if (this.addon.payoutDay < 1 || this.addon.payoutDay > 31) errors.push('Payout day must be between 1 and 31');
@@ -1312,6 +1348,10 @@ export class PayrollSetupComponent implements OnInit, OnDestroy {
         payoutDay: this.addon.payoutDay,
         lockDay: this.addon.lockDay,
         arrearMode: this.addon.arrearMode,
+        wageBasisDays: this.setup.wageBasisDays,
+        otMultiplier: this.setup.otMultiplier,
+        otDaysInMonth: this.setup.otDaysInMonth,
+        otHoursPerDay: this.setup.otHoursPerDay,
       });
     }
 
@@ -1377,6 +1417,8 @@ export class PayrollSetupComponent implements OnInit, OnDestroy {
       recoveryOrder: 'STATUTORY > LOAN > ADVANCE > OTHER',
       wageBasisDays: 'FIXED_26',
       otMultiplier: 2,
+      otDaysInMonth: 26,
+      otHoursPerDay: 8,
       updatedAt: '',
     };
   }

@@ -321,13 +321,23 @@ async function main() {
       nc,
       due,
       cycles,
-      schedules,
       applicability,
       gaps,
       notifications,
     );
     const overview = await service.overview();
-    assert.equal(overview.controls.length, 9);
+    // The seeded audit_schedules control is retired: kept in the table, never listed.
+    assert.equal(overview.controls.length, 8);
+    assert.ok(!overview.rules.some((r) => r.key === 'audit_schedules'));
+    assert.ok(!overview.controls.some((c) => c.rule_key === 'audit_schedules'));
+    assert.equal(
+      (
+        await ds.query(
+          "SELECT COUNT(*)::int AS n FROM automation_controls WHERE rule_key='audit_schedules'",
+        )
+      )[0].n,
+      1,
+    );
     for (const ruleKey of [
       'expiry',
       'filing_overdue',
@@ -335,7 +345,6 @@ async function main() {
       'monthly_filings',
       'monthly_cycles',
       'applicability',
-      'audit_schedules',
     ]) {
       const empty = await service.preview({ ruleKey });
       assert.ok(empty.groups.every((g) => g.count === 0));
@@ -701,6 +710,162 @@ async function main() {
       )[0].n,
       1,
     );
+    // A filing has one task, held by whoever must act next.
+    const filingTasks = async () =>
+      (
+        await ds.query(
+          "SELECT t.assigned_role r FROM system_tasks t JOIN compliance_returns c ON c.id=t.reference_id WHERE c.return_type='CONTROL_RETURN' AND c.branch_id=$1",
+          [id(11)],
+        )
+      ).map((x) => x.r);
+    const setFiling = (status) =>
+      ds.query(
+        "UPDATE compliance_returns SET status=$2 WHERE return_type='CONTROL_RETURN' AND branch_id=$1",
+        [id(11), status],
+      );
+    const regenerate = () =>
+      filing.generateFilings(year, month, { branchId: id(11) });
+    assert.deepEqual(await filingTasks(), ['BRANCH'], 'no CRM: branch files');
+    await seed(ClientAssignmentCurrentEntity, {
+      id: id(811),
+      clientId: id(1),
+      assignmentType: 'CRM',
+      assignedToUserId: id(31),
+      startDate: new Date(),
+    });
+    await filing.generateFilings(year, month, { branchId: id(21) });
+    assert.deepEqual(await filingTasks(), ['BRANCH'], 'outside the run scope');
+    await setFiling('IN_PROGRESS');
+    await regenerate();
+    assert.deepEqual(await filingTasks(), ['BRANCH'], 'work already started');
+    await setFiling('PENDING');
+    assert.equal((await regenerate()).tasksCreated, 0);
+    assert.deepEqual(await filingTasks(), ['CRM'], 'moved, not duplicated');
+    await ds.query('UPDATE users SET is_active=false WHERE id=$1', [id(31)]);
+    await regenerate();
+    assert.deepEqual(await filingTasks(), ['BRANCH'], 'inactive CRM');
+    await ds.query('UPDATE users SET is_active=true WHERE id=$1', [id(31)]);
+    await ds.query(
+      "UPDATE compliance_return_master SET category='FACTORY', return_name='Fixture muster roll' WHERE return_code='CONTROL_RETURN'",
+    );
+    await regenerate();
+    assert.equal(
+      (
+        await ds.query(
+          "SELECT t.status s FROM system_tasks t JOIN compliance_returns c ON c.id=t.reference_id WHERE c.return_type='CONTROL_RETURN' AND c.branch_id=$1",
+          [id(11)],
+        )
+      )[0].s,
+      'CANCELLED',
+      'a register raises no filing task',
+    );
+    await ds.query(
+      "DELETE FROM system_tasks WHERE reference_type='COMPLIANCE_RETURN'",
+    );
+    assert.equal((await regenerate()).tasksCreated, 0);
+    await ds.query(
+      "UPDATE compliance_return_master SET category=NULL, return_name='Fixture monthly return' WHERE return_code='CONTROL_RETURN'",
+    );
+    await ds.query(
+      "DELETE FROM system_tasks WHERE reference_type='COMPLIANCE_RETURN'",
+    );
+    assert.equal((await regenerate()).tasksCreated, 1);
+    assert.deepEqual(await filingTasks(), ['CRM'], 'new tasks start there');
+    // A manually created return may already have proof before its first task.
+    for (const [status, creator, uploader, owner] of [
+      ['IN_PROGRESS', 'CLIENT', 'BRANCH', 'BRANCH'],
+      ['IN_PROGRESS', 'SYSTEM', 'BRANCH', 'BRANCH'],
+      ['IN_PROGRESS', 'CLIENT', null, 'BRANCH'],
+      ['IN_PROGRESS', 'CLIENT', 'CRM', 'CRM'],
+      ['IN_PROGRESS', 'CRM', null, 'CRM'],
+      ['PENDING', 'CLIENT', null, 'CRM'],
+    ]) {
+      await ds.query(
+        `DELETE FROM system_tasks t USING compliance_returns r
+         WHERE t.reference_type='COMPLIANCE_RETURN' AND t.reference_id=r.id
+           AND r.branch_id=$1 AND r.return_type='CONTROL_RETURN'`,
+        [id(11)],
+      );
+      await ds.query(
+        `UPDATE compliance_returns SET status=$2, created_by_role=$3, uploaded_by_role=$4
+         WHERE branch_id=$1 AND return_type='CONTROL_RETURN'`,
+        [id(11), status, creator, uploader],
+      );
+      assert.equal((await regenerate()).tasksCreated, 1);
+      assert.deepEqual(
+        await filingTasks(),
+        [owner],
+        [status, creator, uploader].join('/'),
+      );
+      assert.equal((await regenerate()).tasksCreated, 0);
+      assert.deepEqual(await filingTasks(), [owner]);
+    }
+    // A year view or a manual filing can precede its first task. Replaying
+    // the original period must not replace the filing deadline or duplicate it.
+    for (const code of ['FIXTURE_AP', 'FIXTURE_TS', 'FIXTURE_ESI']) {
+      const annual = code !== 'FIXTURE_ESI';
+      await seed(ComplianceReturnMasterEntity, {
+        returnCode: code,
+        returnName: annual ? 'Fixture annual return' : 'Fixture monthly challan',
+        lawArea: 'TEST',
+        category: annual ? 'COMBINED_RETURN' : 'LABOUR',
+        frequency: annual ? 'YEARLY' : 'MONTHLY',
+        dueDay: annual ? 31 : 15,
+        dueDateRule: annual ? 'BEFORE_31_JAN' : null,
+        stateCode: 'ALL',
+        applicableFor: 'BOTH',
+        appliesTo: 'BOTH',
+      });
+      await ds.query(
+        `INSERT INTO compliance_returns
+          (client_id,branch_id,law_type,return_type,period_year,period_month,
+           due_date,status,created_by_role)
+         VALUES ($1,$2,'TEST',$3,2026,$4,$5,'PENDING',$6)`,
+        [
+          id(1),
+          id(11),
+          code,
+          annual ? null : 4,
+          annual ? '2027-01-31' : '2026-05-15',
+          annual ? 'SYSTEM' : 'CRM',
+        ],
+      );
+    }
+    const replay = (y) => filing.generateFilings(y, 4, { branchId: id(11) });
+    await Promise.all([replay(2026), replay(2026)]);
+    const deadlines = async (y) =>
+      ds.query(
+        `SELECT r.return_type, r.due_date::text AS filing, t.due_date::text AS task,
+                t.assigned_role
+         FROM compliance_returns r LEFT JOIN system_tasks t
+           ON t.reference_id=r.id AND t.reference_type='COMPLIANCE_RETURN'
+         WHERE r.branch_id=$1 AND r.period_year=$2 AND r.return_type LIKE 'FIXTURE%'
+         ORDER BY r.return_type`,
+        [id(11), y],
+      );
+    const expected = (y) =>
+      ['FIXTURE_AP', 'FIXTURE_ESI', 'FIXTURE_TS'].map((code) => {
+        const date = code === 'FIXTURE_ESI' ? `${y}-05-15` : `${y + 1}-01-31`;
+        return { return_type: code, filing: date, task: date, assigned_role: 'CRM' };
+      });
+    assert.deepEqual(await deadlines(2026), expected(2026));
+    await replay(2027);
+    assert.deepEqual(await deadlines(2027), expected(2027));
+    // A manual date must win even if it differs from the master.
+    await ds.query(
+      `INSERT INTO compliance_returns
+         (client_id,branch_id,law_type,return_type,period_year,period_month,
+          due_date,status,created_by_role)
+       VALUES ($1,$2,'TEST','FIXTURE_ESI',2028,4,'2028-05-12','PENDING','CRM')`,
+      [id(1), id(11)],
+    );
+    await replay(2028);
+    const custom = expected(2028);
+    custom[1].filing = custom[1].task = '2028-05-12';
+    assert.deepEqual(await deadlines(2028), custom);
+    await ds.query('DELETE FROM client_assignments_current WHERE id=$1', [
+      id(811),
+    ]);
     const auditInput = {
       clientId: id(1),
       branchId: id(12),
@@ -732,6 +897,13 @@ async function main() {
       "INSERT INTO audit_frequency_rules(id,client_id,branch_id,audit_type,frequency) VALUES($1,$2,$3,'SAFETY_AUDIT','MONTHLY')",
       [id(821), id(1), id(12)],
     );
+    // The assigned user is not an auditor yet: nothing may be scheduled for them.
+    const unstaffed = await schedules.generateDueSchedules({ branchId: id(12) });
+    assert.equal(unstaffed.created, 0);
+    assert.equal(unstaffed.failures, 1);
+    assert.equal(unstaffed.activeRules, 1);
+    await seed(RoleEntity, { id: id(996), code: 'AUDITOR', name: 'Auditor' });
+    await ds.query('UPDATE users SET role_id=$1 WHERE id=$2', [id(996), id(32)]);
     assert.equal(
       (await schedules.generateDueSchedules({ branchId: id(12) })).created,
       1,

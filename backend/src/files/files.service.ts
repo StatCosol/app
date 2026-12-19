@@ -9,6 +9,7 @@ import { Repository } from 'typeorm';
 import { IsNull } from 'typeorm';
 import * as path from 'path';
 import { PayrollInputFileEntity } from '../payroll/entities/payroll-input-file.entity';
+import { isPublishedFor } from '../payroll/register-review';
 import { RegistersRecordEntity } from '../payroll/entities/registers-record.entity';
 import { HelpdeskMessageFileEntity } from '../helpdesk/entities/helpdesk-message-file.entity';
 import { ContractorDocumentEntity } from '../contractor/entities/contractor-document.entity';
@@ -111,7 +112,8 @@ export class FilesService {
     });
     if (rr) {
       if (user.roleCode === 'CLIENT') {
-        if (user.clientId !== rr.clientId) throw new ForbiddenException();
+        if (user.clientId !== rr.clientId || !isPublishedFor(rr, user.id))
+          throw new ForbiddenException();
         return;
       }
       if (user.roleCode === 'PAYROLL') {
@@ -479,6 +481,13 @@ export class FilesService {
       ) {
         return;
       }
+      throw new ForbiddenException();
+    }
+
+    // Contractors have dedicated authorization paths for their own contractor
+    // documents and assigned audit resubmissions above; client-wide scope must
+    // never let a contractor download company/employee/payroll documents.
+    if (user.roleCode === 'CONTRACTOR') {
       throw new ForbiddenException();
     }
 

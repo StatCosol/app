@@ -6,6 +6,17 @@ const guides: Record<string, PagePurpose> = {};
 function add(role: string, entries: Record<string, [string, string]>): void {
   for (const [route, [title, purpose]] of Object.entries(entries)) guides[`/${role}/${route}`] = { title, purpose };
 }
+for (const role of ['client', 'branch']) {
+  add(role, {
+    'invoice-verification': ['Invoice verification', 'Select a month and branch to compare contractor charges with approved attendance and wages. Download the report to review differences and CRM decisions.'],
+  });
+}
+add('crm', {
+  'invoice-verification': ['Invoice verification', 'Check the invoice and attendance against calculated charges. Return discrepancies with a reason or approve a matching invoice after reviewing the files.'],
+});
+add('contractor', {
+  'invoice-verification': ['Invoice verification', 'Select a branch and month, check your uploaded files and submit the invoice amounts. Review CRM remarks here before resubmitting a correction.'],
+});
 for (const role of ['client', 'crm', 'auditor', 'contractor', 'payroll', 'cco']) {
   add(role, {
     'my-work': ['Your action queue', 'Find work assigned to you, check due dates and open the relevant record to complete the next action.'],
@@ -13,12 +24,18 @@ for (const role of ['client', 'crm', 'auditor', 'contractor', 'payroll', 'cco'])
     'notifications': ['Updates requiring your attention', 'Read workflow updates and open the related record for its current status and available actions.'],
   });
 }
+for (const role of ['client', 'crm']) {
+  add(role, {
+    'automation-rules': ['Your own reminders and escalations', 'Build rules that create tasks, notify people and escalate after a delay when documents expire, uploads are missing or work goes overdue. Preview before switching a rule on.'],
+  });
+}
 for (const role of ['client']) {
   add(role, {
-    'audit-documents': ['Documents for online audits', 'Select an online or virtual audit, upload the documents requested for each checklist point and follow the auditor’s feedback when a replacement is needed.'],
+    'audit-documents': ['Audit checklists and documents', 'Select an audit to see each point the auditor checks. Online audits take a document against each point; for on-site audits keep the records ready.'],
   });
 }
 add('contractor', {
+  'audit-checklist-documents': ['Audit checklists and documents', 'Select an audit to see each point the auditor checks. Online audits take a document against each point; for on-site audits keep the records ready.'],
   'audit-documents': ['Documents for your assigned audits', 'Select the assigned branch and audit period, upload supporting documents and follow the auditor’s correction requests. Test audits are kept in a separate view.'],
 });
 add('auditor', {
@@ -100,13 +117,13 @@ add('crm', {
   'risk-trend': ['Review risk over time', 'Compare compliance risk between reporting periods and identify clients requiring follow-up. Use Risk Heatmap for the current distribution.'],
 });
 add('auditor', {
-  'dashboard': ['Your audit workload', 'Review assigned audits, outstanding findings and deadlines. Select an audit scope before reviewing documents or recording results.'],
+  'dashboard': ['Your audit workload', 'What needs your action on each assigned audit, most urgent first. Each line opens that audit at the right place.'],
   'conduct-audit': ['Choose the audit you are conducting', 'Select the client, branch and audit type. For contractor audits, select the contractor or vendor to load the correct audit documents and checklist.'],
-  'audits': ['Audits assigned to you', 'Open an assigned audit and confirm its client, branch, audit type and contractor before reviewing evidence and preparing the report.'],
+  'audits': ['Audits assigned to you', 'All your assigned audits in one list. Open an audit to review evidence, record findings and prepare the report.'],
   'contractor-payroll': ['Verify contractor payment evidence', 'Compare wage calculations with wage registers, bank proofs and contractor bills for the selected period. Record verification only where evidence supports it.'],
-  'observations': ['Verify corrections to audit findings', 'Review responses and correction evidence against audit observations. Record verification or return the finding for further correction.'],
-  'analytics/overdue-ncs': ['Findings past their due date', 'Identify overdue non-compliances and open the related audit finding to review its response, correction evidence and next action.'],
-  'analytics/repeat-ncs': ['Recurring non-compliance patterns', 'Compare repeated findings across audits to identify persistent risks. Open the underlying audit for evidence and corrective action.'],
+  'observations': ['Verify corrections to audit observations', 'Review responses and correction evidence against audit observations. Record verification or return the observation for further correction.'],
+  'analytics/overdue-ncs': ['Corrections past their due date', 'Rejected documents whose correction date has passed. Open the audit to review the response, the corrected evidence and the next action.'],
+  'analytics/repeat-ncs': ['Findings that keep coming back', 'Compare repeated findings across audits to identify persistent risks. Open the underlying audit for evidence and corrective action.'],
   'reports': ['Audit reports and review status', 'Review your draft and submitted reports, confirm their audit scope and check review feedback. Submission is followed by CRM review before publication.'],
   'ai-audit': ['Assisted audit analysis', 'Review suggested insights alongside the original evidence. Validate findings yourself before including them in an audit report.'],
 });
@@ -115,6 +132,7 @@ add('contractor', {
   'tasks': ['Compliance tasks and document submissions', 'Review assigned compliance requirements, upload supporting documents and respond to correction requests. Select Audits for audit-specific work.'],
   'employees': ['Your workers and skill categories', 'Maintain worker details, skill categories and assignments. Scheduled employment belongs to the contractor and should match the actual work performed.'],
   'clra': ['Contract labour registration and licence evidence', 'Review CLRA requirements and supporting registration or licence records for your assignments. Confirm the client and branch for each record.'],
+  'daily-punches': ['Your workers’ daily punches', 'Read IN/OUT evidence for your assigned branches. Check missing punches without changing attendance or payroll.'],
   'payroll-computation': ['Wage and payment cross-check', 'Review contractor wage calculations and supporting payment evidence used for billing and audit reconciliation. This is not a contractor payslip-generation service.'],
   'support': ['Contractor support requests', 'Raise questions and track responses about your assigned work, submissions or account, with relevant supporting information.'],
   'audits': ['Audit findings and corrective evidence', 'Review findings for the selected contractor audit and provide responses or correction evidence for the auditor to verify.'],
@@ -142,6 +160,7 @@ add('cco', {
   'approvals': ['General approval requests', 'Review the details and evidence for each request before recording a decision. Payroll, service packages and audit actions have dedicated approval pages.'],
   'service-package-approvals': ['Review client service access changes', 'Check requested service-package changes and their effect on client access before approving or rejecting the request.'],
   'audit-action-approvals': ['Approve audit cancellation or deletion requests', 'Review the requested action, reason and audit status. CCO approval is required before the requested audit schedule action takes effect.'],
+  'report-quality': ['Check a sample of published audit reports', 'Read each sampled report, score it and record a verdict. The auditor and CRM are told the outcome; the report itself is not changed.'],
   'payroll-approvals': ['Independent payroll review', 'Review submitted payroll results and supporting details before approval or return for correction. Publication follows the required approval workflow.'],
   'oversight': ['Client and team compliance oversight', 'Review compliance execution and outstanding issues across your scope. Open individual records to investigate delays or exceptions.'],
   'crms-under-me': ['Your CRM team and assignments', 'Review the CRM team reporting to you and their client assignments. Use CRM Performance to compare delivery and workload.'],
@@ -167,6 +186,22 @@ add('crm', {
   'clients/:clientId/unit-documents': ['Manage this client’s unit records', 'Review certificates, registrations and other unit documents by branch. Confirm the document category and branch before uploading or replacing a record.'],
   'clients/:clientId/safety': ['Review this client’s safety evidence', 'Check safety requirements, submitted records and open actions for the selected client and branch. Review evidence before recording the available verification decision.'],
 });
+add('client', {
+  'monthly-reports': ['Approved monthly compliance reports', 'Read the monthly summary your StatCo team approved for your company: what changed, what is at risk and what to do next. Download the PDF to share it internally.'],
+});
+add('crm', {
+  'monthly-reports': ['Review monthly client reports', 'Check each draft against the facts table, edit the three paragraphs if needed, then approve. Only approved reports are visible to the client, and nothing is emailed until you choose Send.'],
+});
+add('cco', {
+  'monthly-reports': ['Review the CEO monthly report', 'Check the portfolio summary, top and bottom clients and CRM performance against the facts, edit the text if needed, then approve. The CEO sees only approved reports.'],
+});
+add('ceo', {
+  'monthly-reports': ['Approved monthly portfolio report', 'Read the month in three paragraphs with portfolio facts, top and bottom clients and CRM performance. Reports appear here after the CCO approves them.'],
+});
+add('crm', {
+  'registers': ['Check registers before they are published', 'Download each register and compare it with its source records for the branch and month. Approve it when it is right, or return it and tell Payroll what to correct.'],
+});
+
 export function portalPagePurpose(url: string): PagePurpose | undefined {
   const detail = detailPagePurpose(url);
   if (detail) return detail;

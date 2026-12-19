@@ -43,4 +43,20 @@ describe('BranchDashboardComponent', () => {
 
     expect(component.hasContractorFaceAttendanceModule).toBe(true);
   });
+
+  it('hides payroll widgets when branchPayrollAllowed is false', () => {
+    sessionStorage.setItem(
+      'user',
+      JSON.stringify({
+        roleCode: 'CLIENT',
+        userType: 'BRANCH',
+        servicePackage: 'CUSTOM_SERVICES',
+        enabledModules: ['PAYROLL'],
+      }),
+    );
+    component.branchPayrollAllowed = false;
+    expect(component.hasPayrollModule).toBe(false);
+    component.branchPayrollAllowed = true;
+    expect(component.hasPayrollModule).toBe(true);
+  });
 });

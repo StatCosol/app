@@ -13,7 +13,8 @@ export type AiRequestModule =
   | 'DOCUMENT'
   | 'QUERY'
   | 'RISK'
-  | 'GENERAL';
+  | 'GENERAL'
+  | 'ASSISTANT';
 
 @Entity({ name: 'ai_requests' })
 export class AiRequestEntity {

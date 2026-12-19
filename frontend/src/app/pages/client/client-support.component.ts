@@ -1,5 +1,5 @@
 import { IconComponent } from '../../shared/ui/icon/icon.component';
-import { Component } from '@angular/core';
+import { Component, ChangeDetectionStrategy } from '@angular/core';
 
 import { ThreadLayoutComponent } from '../../shared/thread';
 import { ClientThreadApiService } from '../../core/client-thread-api.service';
@@ -10,6 +10,7 @@ import { AuthService } from '../../core/auth.service';
   selector: 'app-client-support',
   standalone: true,
   imports: [IconComponent, ThreadLayoutComponent, CreateQueryComponent],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <div class="max-w-7xl mx-auto px-4 sm:px-6 py-6">
       <!-- Tabs -->

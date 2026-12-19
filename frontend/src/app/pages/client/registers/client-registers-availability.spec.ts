@@ -33,8 +33,8 @@ describe('Register preparation and approval status', () => {
     const { fixture, c } = setup(get);
     expect(fixture.nativeElement.textContent).toContain('Saved: 16');
     expect(fixture.nativeElement.textContent).toContain('Awaiting approval: 16');
-    expect(fixture.nativeElement.textContent).toContain('Registers Awaiting Payroll Approval');
-    expect(fixture.nativeElement.textContent).toContain('Ask Payroll to review and approve');
+    expect(fixture.nativeElement.textContent).toContain('Registers Awaiting CRM Check');
+    expect(fixture.nativeElement.textContent).toContain('after your CRM approves them');
     expect(c.filteredRows).toEqual([]); expect(packButton(fixture).disabled).toBe(true);
     expect(get.mock.calls.every((call: any) => call[1].params.get('periodMonth') === '3')).toBe(true);
   });
@@ -42,7 +42,7 @@ describe('Register preparation and approval status', () => {
   it('distinguishes a month with no saved registers from one awaiting approval', () => {
     const { fixture } = setup(vi.fn((url: string) => of(url.endsWith('/availability') ? { total: 0, approved: 0, pending: 0, rejected: 0 } : [])));
     expect(fixture.nativeElement.textContent).toContain('No registers have been saved');
-    expect(fixture.nativeElement.textContent).not.toContain('Registers Awaiting Payroll Approval');
+    expect(fixture.nativeElement.textContent).not.toContain('Registers Awaiting CRM Check');
   });
 
   it('shows correction guidance for rejected registers', () => {
@@ -60,7 +60,7 @@ describe('Register preparation and approval status', () => {
     c.download(c.filteredRows[0]); expect(files.download).toHaveBeenCalled();
   });
 
-  it('refreshes approval status and enables downloads when Payroll approves the files', () => {
+  it('refreshes approval status and enables downloads when the CRM approves the files', () => {
     let released = false;
     const get = vi.fn((url: string) => of(url.endsWith('/availability') ?
       { total: 16, approved: released ? 16 : 0, pending: released ? 0 : 16, rejected: 0 } :
@@ -68,7 +68,7 @@ describe('Register preparation and approval status', () => {
     const { fixture, c } = setup(get);
     released = true; c.reload(); fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('Approved: 16');
-    expect(fixture.nativeElement.textContent).not.toContain('Registers Awaiting Payroll Approval');
+    expect(fixture.nativeElement.textContent).not.toContain('Registers Awaiting CRM Check');
     expect(c.filteredRows.length).toBe(16); expect(packButton(fixture).disabled).toBe(false);
   });
 

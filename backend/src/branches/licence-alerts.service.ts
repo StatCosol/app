@@ -1,4 +1,9 @@
-import { ForbiddenException, Injectable, Logger } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Injectable,
+  Logger,
+  Optional,
+} from '@nestjs/common';
 import { actualRegistrationSql } from '../common/actual-records';
 import { Cron } from '@nestjs/schedule';
 import { DataSource } from 'typeorm';
@@ -14,7 +19,9 @@ import {
   DAILY_MANPOWER_SQL,
   LICENCE_RECIPIENTS_SQL,
   LICENCE_REGISTRATIONS_SQL,
+  licenceRecipientUserIdsSql,
 } from './licence-alerts.sql';
+import { WhatsAppNotifierService } from '../whatsapp/whatsapp-notifier.service';
 
 interface LicenceRow {
   registrationId: string;
@@ -35,6 +42,7 @@ export class LicenceAlertsService {
     private readonly dataSource: DataSource,
     private readonly email: EmailService,
     private readonly access: AccessScopeService,
+    @Optional() private readonly whatsapp?: WhatsAppNotifierService,
   ) {}
 
   async listForUser(user: ReqUser, branchId?: string) {
@@ -170,6 +178,7 @@ export class LicenceAlertsService {
       ],
     );
     if (!alerts.length) return;
+    if (type === 'RENEWAL_REMINDER') await this.whatsappRenewal(row, key);
     const recipients: Array<{ email: string }> = await this.dataSource.query(
       LICENCE_RECIPIENTS_SQL,
       [row.clientId, row.branchId],
@@ -215,6 +224,31 @@ export class LicenceAlertsService {
       this.logger.error(
         'Licence alert email failed; retained for retry',
         error,
+      );
+    }
+  }
+
+  /** WhatsApp alongside the email; once per reminder key and recipient. */
+  private async whatsappRenewal(row: LicenceRow, key: string) {
+    if (!this.whatsapp) return;
+    try {
+      const users: Array<{ id: string }> = await this.dataSource.query(
+        licenceRecipientUserIdsSql(),
+        [row.clientId, row.branchId],
+      );
+      await this.whatsapp.notify({
+        alert: 'DOCUMENT_EXPIRY',
+        userIds: users.map((u) => u.id),
+        clientId: row.clientId,
+        params: [
+          `${row.type}${row.registrationNumber ? ' (' + row.registrationNumber + ')' : ''} at ${row.branchName}`,
+          row.expiryDate || 'soon',
+        ],
+        dedup: ['licence-renewal', key],
+      });
+    } catch (error) {
+      this.logger.warn(
+        `Licence WhatsApp skipped: ${error instanceof Error ? error.message : String(error)}`,
       );
     }
   }

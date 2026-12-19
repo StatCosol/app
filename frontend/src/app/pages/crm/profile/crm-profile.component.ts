@@ -1,5 +1,5 @@
 
-import { Component, OnInit, OnDestroy, ChangeDetectorRef } from '@angular/core';
+import { Component, OnInit, OnDestroy, ChangeDetectorRef, ChangeDetectionStrategy } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Subject } from 'rxjs';
 import { finalize, takeUntil, timeout } from 'rxjs/operators';
@@ -11,6 +11,7 @@ import { ChangePasswordComponent } from '../../../shared/components/change-passw
   standalone: true,
   selector: 'app-crm-profile',
   imports: [FormsModule, PageHeaderComponent, LoadingSpinnerComponent, ChangePasswordComponent],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <ui-page-header title="Profile" description="Manage your CRM profile"></ui-page-header>
 

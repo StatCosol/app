@@ -19,20 +19,6 @@ jobs:
 
   backend:
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: statcompy_ci
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
     defaults:
       run:
         working-directory: backend
@@ -43,16 +29,25 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: backend/package-lock.json
+      - name: Start CI PostgreSQL
+        working-directory: .
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: statcompy_ci
+        run: bash scripts/ci-registry.sh postgres
       - name: Install dependencies
         run: npm ci
       - name: Typecheck
         run: npx tsc --noEmit
       - name: Lint
         run: npm run lint:check
+      - name: Estree project matcher compatibility
+        run: node scripts/verify-estree-minimatch.cjs
       - name: Deep module check
         run: npm run deep-module-check
       - name: Module checker regressions
-        run: node --test scripts/deep-module-check.test.js scripts/deployment-gate.test.js scripts/release-checks.test.cjs
+        run: node --test scripts/deep-module-check.test.js scripts/deployment-gate.test.js scripts/release-checks.test.cjs scripts/ci-registry.test.cjs
       - name: Isolated recovery workflow guards
         working-directory: .
         run: node --test scripts/dr-restore-guard.test.cjs
@@ -69,10 +64,31 @@ jobs:
         run: |
           npm run build
           node scripts/verify-time-office-postgres.cjs
+      - name: Contractor daily punches read-only PostgreSQL regressions
+        env:
+          CONTRACTOR_PUNCH_TEST_DB_URL: postgresql://postgres:postgres@localhost:5432/statcompy_ci
+        run: node scripts/test-contractor-daily-punches.cjs
+      - name: Client-first work queue PostgreSQL regressions
+        env:
+          AUTOMATION_TEST_PORT: '5432'
+          AUTOMATION_TEST_USER: postgres
+          AUTOMATION_TEST_PASSWORD: postgres
+          AUTOMATION_TEST_DATABASE: statcompy_ci
+        run: node scripts/client-work-queue-check.cjs
       - name: Daily notification summary PostgreSQL regressions
         env:
           DIGEST_TEST_DB_URL: postgresql://postgres:postgres@localhost:5432/statcompy_ci
         run: node scripts/test-notification-digests.cjs
+      - name: Assistant confirmation and payment PostgreSQL regressions
+        # Unique disposable schema in the local CI DB; no production variables.
+        env:
+          AUTOMATION_TEST_PORT: '5432'
+          AUTOMATION_TEST_PASSWORD: postgres
+        run: |
+          node scripts/validate-assistant-actions-db.cjs
+          node scripts/validate-assistant-helpdesk-db.cjs
+          node scripts/validate-assistant-modules-db.cjs
+          node scripts/validate-assistant-approvals-db.cjs
       - name: Reminder schema recovery and dashboard health PostgreSQL regressions
         env:
           DIGEST_TEST_DB_URL: postgresql://postgres:postgres@localhost:5432/statcompy_ci
@@ -103,6 +119,10 @@ jobs:
         env:
           AUDIT_CLOSURES_TEST_URL: postgresql://postgres:postgres@localhost:5432/statcompy_ci
         run: node scripts/verify-crm-audit-closures.cjs
+      - name: Predictive risk feature SQL regressions
+        env:
+          PREDICTIVE_RISK_TEST_URL: postgresql://postgres:postgres@localhost:5432/statcompy_ci
+        run: node scripts/verify-predictive-risk-postgres.cjs
       - name: Registration test-data isolation regressions
         env:
           REGISTRATION_TEST_URL: postgresql://postgres:postgres@localhost:5432/statcompy_ci
@@ -111,6 +131,10 @@ jobs:
         env:
           CONTRACTOR_REVIEW_TEST_URL: postgresql://postgres:postgres@localhost:5432/statcompy_ci
         run: node scripts/verify-contractor-review-postgres.cjs
+      - name: Carried-forward document detection PostgreSQL regressions
+        env:
+          CARRIED_FORWARD_TEST_URL: postgresql://postgres:postgres@localhost:5432/statcompy_ci
+        run: node scripts/verify-carried-forward-postgres.cjs
       - name: Salary structure test-data isolation regressions
         env:
           STRUCTURE_ISOLATION_TEST_URL: postgresql://postgres:postgres@localhost:5432/statcompy_ci
@@ -136,6 +160,7 @@ jobs:
           node scripts/validate-compliance-news.cjs
           node scripts/validate-attendance-punch-details.cjs
           node scripts/validate-licence-alerts.cjs
+          node scripts/validate-ask-statco-scope-db.cjs
           node scripts/validate-ui-automation-upgrade.cjs
           node scripts/validate-contractor-payroll-authority.cjs
           node scripts/validate-payroll-document-reconciliation.cjs
@@ -143,10 +168,12 @@ jobs:
           node scripts/validate-notice-checklist-options.cjs
           node scripts/validate-endpoint-role-options.cjs
           node -r ts-node/register scripts/test-monthly-close-db.js
+          node -r ts-node/register scripts/test-monthly-report-facts-db.js
           node scripts/test-contractor-evidence-isolation.cjs
           node scripts/test-payroll-reconciliation-db.js
           node scripts/validate-nomination-repair.cjs
           node scripts/validate-clra-scope.cjs
+          node scripts/validate-global-search-scope.cjs
           node scripts/validate-contractor-punch-list.cjs
           node scripts/validate-report-queries.cjs
       - name: Audit correction and report governance PostgreSQL regressions
@@ -166,6 +193,7 @@ jobs:
             node scripts/verify-audit-schedule-actions.cjs ./auditxpert-test-db.cjs
             node scripts/verify-audit-cancel-finalize-race.cjs
           node scripts/verify-auditor-dashboard.cjs ./auditxpert-test-db.cjs
+          node scripts/test-audit-action-dashboard.cjs
           node scripts/verify-dashboard-review-parity.cjs
           node scripts/verify-payslip-layout-db.cjs
           node scripts/verify-register-generation-time-db.cjs
@@ -208,6 +236,12 @@ jobs:
         run: node scripts/verify-ai-payroll-anomalies-db.cjs
       - name: Payslip PDF layout regressions
         run: node scripts/verify-payslip-layout.cjs
+      - name: Audit approval reversal PostgreSQL regressions
+        env:
+          AUDITXPERT_TEST_PORT: 5432
+          AUDITXPERT_TEST_USER: postgres
+          AUDITXPERT_TEST_PASSWORD: postgres
+        run: node scripts/verify-audit-document-reversal.cjs
       - name: Auditor observation PDF scope regressions
         run: node scripts/verify-auditor-observation-pdf.cjs
       - name: Boot check (entity metadata + DB connect)
@@ -222,6 +256,13 @@ jobs:
           DB_PASS: postgres
           DB_NAME: statcompy_ci
         run: npx jest ci-boot-check --runInBand
+
+      - name: Stop CI PostgreSQL
+        if: always()
+        run: |
+          if docker container inspect statcompy-ci-postgres >/dev/null 2>&1; then
+            docker stop statcompy-ci-postgres
+          fi
 
   frontend:
     # The pinned Playwright release supports Ubuntu 24.04; ubuntu-latest
@@ -245,11 +286,15 @@ jobs:
         run: npm run lint
       - name: Navigation compatibility regressions
         run: node --test navigation-contract.test.cjs
+      - name: Translation coverage and installable-app guard rails
+        run: node --test i18n-pwa.test.cjs
       - name: Portal option and menu inventory
         run: node puppeteer-tests/option-inventory.cjs
       - name: ESS native session bridge regressions
         run: node scripts/validate-ess-session-bridge.cjs
         working-directory: .
+      - name: Browser helper listener isolation
+        run: node --test puppeteer-tests/local-listener.test.cjs
       - name: Unit tests (Vitest service specs)
         run: npm run test:unit
       - name: Intern enrollment and branch view regressions
@@ -260,6 +305,8 @@ jobs:
         # is unavailable and prevent every required downstream check.
         timeout-minutes: 5
         run: npx playwright install chromium
+      - name: Browser tool compatibility
+        run: node --test scripts/puppeteer-compatibility.test.cjs
       - name: Unit tests (Angular TestBed suite)
         run: npm test
 
@@ -270,6 +317,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Set up Buildx
         uses: docker/setup-buildx-action@v3
+        with:
+          driver-opts: image=mirror.gcr.io/moby/buildkit:buildx-stable-1
       - name: Build backend image
         # Validates backend/Dockerfile (multi-stage build + nest build in the
         # container) so a broken Dockerfile fails here, not at deploy.

@@ -36,6 +36,7 @@ const SKILL_OPTIONS: MinimumWageSkill[] = [
   'SEMI_SKILLED',
   'SKILLED',
   'HIGHLY_SKILLED',
+  'NOTIFIED_CATEGORY',
 ];
 
 interface FormState extends UpsertWagePayload {
@@ -124,9 +125,10 @@ interface FormState extends UpsertWagePayload {
       <ng-template uiTableCell="dailyWage" let-row>{{ row.dailyWage !== null && row.dailyWage !== undefined ? '₹' + (row.dailyWage | number:'1.2-2') : '—' }}</ng-template>
       <ng-template uiTableCell="effectiveTo" let-row>{{ row.effectiveTo || '—' }}</ng-template>
       <ng-template uiTableCell="scheduledEmployment" let-row>{{ row.scheduledEmployment || 'Default' }}</ng-template>
+      <ng-template uiTableCell="classification" let-row>{{ row.zone || 'Zone unverified' }} · {{ row.occupation || 'Occupation unverified' }} · {{ row.rateType || 'UNSPECIFIED' }}<span class="block text-xs">{{ row.publicationRequired === false ? 'Legacy automatic rate' : 'Prepared rate — publication and CRM application required' }}</span></ng-template>
       <ng-template uiTableCell="actions" let-row>
         <div class="flex gap-2">
-          <button class="compact-action text-brand-600 text-sm" (click)="publish(row)" [disabled]="publishing" aria-label="Publish rate">Publish</button>
+          <button class="compact-action text-brand-600 text-sm" (click)="publish(row)" [disabled]="publishing || !canPublish(row)" title="Verify total rate, zone and occupation before publishing" aria-label="Publish rate">Publish</button>
           <button class="compact-action text-brand-600 hover:underline text-sm" (click)="openEdit(row)" title="Edit" aria-label="Edit" data-action-label="Edit" data-action-icon="pencil"><ui-icon name="pencil" [size]="20" /></button>
           <button class="compact-action text-red-600 hover:underline text-sm" (click)="remove(row)" title="Delete" aria-label="Delete" data-action-label="Delete" data-action-icon="trash"><ui-icon name="trash" [size]="20" /></button>
         </div>
@@ -139,7 +141,7 @@ interface FormState extends UpsertWagePayload {
 <div
       class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
       (click)="cancelForm()">
-      <div class="bg-white rounded-lg shadow-xl max-w-2xl w-full p-6"
+      <div class="bg-white rounded-lg shadow-xl max-w-2xl w-full p-6 max-h-[90vh] overflow-y-auto"
         (click)="$event.stopPropagation()">
         <h3 class="text-lg font-semibold mb-4">{{ form.id ? 'Edit' : 'Add' }} Minimum Wage</h3>
         <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -162,6 +164,21 @@ interface FormState extends UpsertWagePayload {
               placeholder="leave blank for default / wildcard"
               class="w-full rounded-lg border-gray-300" />
           </div>
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">Zone</label>
+            <input type="text" maxlength="80" aria-label="Wage zone" [(ngModel)]="form.zone" class="w-full rounded-lg border-gray-300" />
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">Occupation / category</label>
+            <input type="text" maxlength="160" aria-label="Wage occupation" [(ngModel)]="form.occupation" class="w-full rounded-lg border-gray-300" />
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">Rate basis</label>
+            <select aria-label="Wage rate basis" [(ngModel)]="form.rateType" class="w-full rounded-lg border-gray-300">
+              <option value="UNSPECIFIED">Unverified</option><option value="BASIC_ONLY">Basic only</option><option value="TOTAL">Total minimum wage including applicable VDA</option>
+            </select>
+          </div>
+          <p class="text-sm md:col-span-2">Publishing requires a verified total, zone and occupation. For notified grades, enter the exact schedule, zone and occupation. ALL is only available for generic skills where explicitly notified.</p>
           <div>
             <label class="block text-sm font-medium text-gray-700 mb-1">Monthly Wage *</label>
             <input type="number" min="0" step="0.01" [(ngModel)]="form.monthlyWage"
@@ -227,6 +244,7 @@ export class CrmMinimumWagesComponent implements OnInit, OnDestroy {
     { key: 'stateCode', header: 'State', width: '8%' },
     { key: 'skillCategory', header: 'Skill', width: '14%' },
     { key: 'scheduledEmployment', header: 'Schedule', width: '20%' },
+    { key: 'classification', header: 'Zone / Occupation / Basis' },
     { key: 'monthlyWage', header: 'Monthly', width: '12%' },
     { key: 'dailyWage', header: 'Daily', width: '10%' },
     { key: 'effectiveFrom', header: 'From', width: '10%' },
@@ -247,8 +265,14 @@ export class CrmMinimumWagesComponent implements OnInit, OnDestroy {
     return this.auth.getRoleCode() === 'ADMIN';
   }
 
+  canPublish(row: MinimumWageRow): boolean {
+    if (row.skillCategory === 'NOTIFIED_CATEGORY' && (!row.source?.trim() ||
+      ![row.scheduledEmployment, row.zone, row.occupation].every(v => v?.trim() && v.trim().toUpperCase() !== 'ALL'))) return false;
+    return row.rateType === 'TOTAL' && !!row.zone?.trim() && !!row.occupation?.trim();
+  }
+
   publish(row: MinimumWageRow): void {
-    if (!this.canManageRates || this.publishing) return;
+    if (!this.canManageRates || this.publishing || !this.canPublish(row)) return;
     this.publishing = true;
     this.api.publish(row.id).pipe(takeUntil(this.destroy$), finalize(() => {
       this.publishing = false; this.cdr.markForCheck();
@@ -323,6 +347,7 @@ export class CrmMinimumWagesComponent implements OnInit, OnDestroy {
       stateCode: row.stateCode,
       skillCategory: row.skillCategory,
       scheduledEmployment: row.scheduledEmployment ?? '',
+      zone: row.zone ?? '', occupation: row.occupation ?? '', rateType: row.rateType ?? 'UNSPECIFIED',
       monthlyWage: row.monthlyWage,
       dailyWage: row.dailyWage ?? null,
       effectiveFrom: row.effectiveFrom,
@@ -349,6 +374,7 @@ export class CrmMinimumWagesComponent implements OnInit, OnDestroy {
       stateCode: f.stateCode.trim().toUpperCase(),
       skillCategory: f.skillCategory,
       scheduledEmployment: f.scheduledEmployment?.toString().trim() || null,
+      zone: f.zone?.trim() || null, occupation: f.occupation?.trim() || null, rateType: f.rateType ?? 'UNSPECIFIED',
       monthlyWage: Number(f.monthlyWage),
       dailyWage: f.dailyWage != null && f.dailyWage !== ('' as any) ? Number(f.dailyWage) : null,
       effectiveFrom: f.effectiveFrom,
@@ -404,6 +430,7 @@ export class CrmMinimumWagesComponent implements OnInit, OnDestroy {
       'stateCode',
       'skillCategory',
       'scheduledEmployment',
+      'zone', 'occupation', 'rateType',
       'monthlyWage',
       'dailyWage',
       'effectiveFrom',
@@ -413,14 +440,15 @@ export class CrmMinimumWagesComponent implements OnInit, OnDestroy {
     ];
     const sample = [
       {
-        stateCode: 'KA',
+        stateCode: 'ZZ',
         skillCategory: 'UNSKILLED',
         scheduledEmployment: 'Shops & Establishments',
+        zone: '', occupation: '', rateType: 'UNSPECIFIED',
         monthlyWage: 17500,
         dailyWage: 673,
         effectiveFrom: '2026-04-01',
         effectiveTo: '',
-        source: 'Karnataka Govt notification dated 01-Apr-2026',
+        source: 'EXAMPLE ONLY - replace with verified official source',
         notes: '',
       },
     ];
@@ -459,6 +487,8 @@ export class CrmMinimumWagesComponent implements OnInit, OnDestroy {
 
   private async bulkUpload(rows: any[]): Promise<void> {
     if (!this.canManageRates) return;
+    const notified = rows.some(r => String(r?.skillCategory || '').trim().toUpperCase().replace(/[\s-]+/g, '_') === 'NOTIFIED_CATEGORY');
+    const grades: UpsertWagePayload[] = [];
     let ok = 0;
     let failed = 0;
     const errors: string[] = [];
@@ -477,6 +507,8 @@ export class CrmMinimumWagesComponent implements OnInit, OnDestroy {
         stateCode: String(r.stateCode || '').trim().toUpperCase(),
         skillCategory: skill,
         scheduledEmployment: r.scheduledEmployment ? String(r.scheduledEmployment).trim() : null,
+        zone: r.zone ? String(r.zone).trim() : null, occupation: r.occupation ? String(r.occupation).trim() : null,
+        rateType: r.rateType ? String(r.rateType).trim().toUpperCase() as UpsertWagePayload['rateType'] : 'UNSPECIFIED',
         monthlyWage: Number(r.monthlyWage),
         dailyWage: r.dailyWage !== '' && r.dailyWage != null ? Number(r.dailyWage) : null,
         effectiveFrom: this.normaliseDate(r.effectiveFrom),
@@ -489,6 +521,13 @@ export class CrmMinimumWagesComponent implements OnInit, OnDestroy {
         errors.push(`Row ${i + 2}: missing stateCode, effectiveFrom, or monthlyWage`);
         continue;
       }
+      if (notified) {
+        if (skill !== 'NOTIFIED_CATEGORY' || (r.effectiveTo && !payload.effectiveTo)) {
+          failed++;
+          errors.push(`Row ${i + 2}: check the end date and import notified grades separately`);
+        } else grades.push(payload);
+        continue;
+      }
       try {
         await this.api.create(payload).toPromise();
         ok++;
@@ -496,6 +535,38 @@ export class CrmMinimumWagesComponent implements OnInit, OnDestroy {
         failed++;
         errors.push(`Row ${i + 2}: ${err?.error?.message || err?.message || 'create failed'}`);
       }
+    }
+    if (notified) {
+      try {
+        if (failed || grades.length !== rows.length) {
+          this.toast.warning(errors[0] || 'Incomplete notified rate sheet');
+          return;
+        }
+        const preview = await this.api.importNotified(grades, true).toPromise();
+        if (!preview) throw new Error('No preview received');
+        if (preview.errors) {
+          const first = preview.results.find(r => r.outcome === 'error');
+          this.toast.warning(`Nothing saved. Row ${(first?.index ?? 0) + 2} — ${first?.message || 'check notified grade'}`);
+          return;
+        }
+        if (!preview.inserted) {
+          this.toast.success('All notified rates already exist');
+          return;
+        }
+        const confirmed = await this.dialog.confirm('Prepare notified grades',
+          `${preview.inserted} new drafts and ${preview.skipped} unchanged rates. Publishing and client application are separate steps.`);
+        if (!confirmed || !this.canManageRates) return;
+        const saved = await this.api.importNotified(grades, false).toPromise();
+        if (!saved || saved.errors) throw new Error('Check the import results');
+        this.toast.success(`Prepared ${saved.inserted} notified rates. Skipped ${saved.skipped} unchanged rates.`);
+        this.load();
+      } catch (e: any) {
+        this.toast.error(e?.error?.message || e?.message || 'Rate import failed');
+      } finally {
+        this.loading = false;
+        this.cdr.markForCheck();
+      }
+      return;
     }
     this.loading = false;
     this.cdr.markForCheck();
@@ -509,6 +580,10 @@ export class CrmMinimumWagesComponent implements OnInit, OnDestroy {
 
   private normaliseDate(v: any): string {
     if (!v) return '';
+    if (typeof v === 'number') {
+      const d = XLSX.SSF.parse_date_code(v);
+      return d ? [d.y, String(d.m).padStart(2, '0'), String(d.d).padStart(2, '0')].join('-') : '';
+    }
     if (v instanceof Date) return v.toISOString().slice(0, 10);
     const s = String(v).trim();
     if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
@@ -529,9 +604,10 @@ export class CrmMinimumWagesComponent implements OnInit, OnDestroy {
       stateCode: '',
       skillCategory: 'UNSKILLED',
       scheduledEmployment: '',
+      zone: '', occupation: '', rateType: 'UNSPECIFIED',
       monthlyWage: 0,
       dailyWage: null,
-      effectiveFrom: new Date().toISOString().slice(0, 10),
+      effectiveFrom: new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }),
       effectiveTo: '',
       source: '',
       notes: '',

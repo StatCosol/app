@@ -35,6 +35,10 @@ export class AuditObservationEntity {
   @JoinColumn({ name: 'category_id' })
   category?: AuditObservationCategoryEntity;
 
+  /** The audit checklist point this finding was raised from, when it was raised from one. */
+  @Column({ type: 'uuid', name: 'checklist_item_id', nullable: true })
+  checklistItemId: string | null;
+
   @Column({ type: 'int', name: 'sequence_number', nullable: true })
   sequenceNumber: number | null;
 

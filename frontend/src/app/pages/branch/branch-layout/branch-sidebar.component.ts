@@ -1,7 +1,10 @@
+import { hasContractorInvoices } from '../branch-invoice-access';
+import { MenuRegistry } from '../../../shared/navigation/menu-registry';
+import { loadOpenGroups, toggleRememberedGroup } from '../../../shared/navigation/nav-group-memory';
 import { branchNavigationUrl } from '../../../shared/navigation/detail-page-purpose';
 import { ResponsiveNavigationDirective } from '../../../shared/directives/responsive-navigation.directive';
 import { activeNavigationRoute } from '../../../shared/navigation/active-route';
-import { Component, Input, Output, EventEmitter, OnDestroy, OnInit } from '@angular/core';
+import { Component, Input, Output, EventEmitter, OnDestroy, OnInit, ChangeDetectionStrategy, inject } from '@angular/core';
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 
 import { FormsModule } from '@angular/forms';
@@ -233,6 +236,7 @@ interface SidebarItem {
 }
     </aside>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [`
     :host { display: contents; }
 
@@ -253,9 +257,12 @@ interface SidebarItem {
     }
 
     @media (min-width: 1024px) {
+      /* Above the z-40 top bar and unclipped, so the half of the collapse button
+         outside the sidebar can be seen and clicked; the panel sits beside the bar. */
       .sidebar-panel {
         position: sticky;
-        z-index: 30;
+        z-index: 41;
+        overflow: visible;
         width: 15rem;
         transform: none;
       }
@@ -280,8 +287,8 @@ interface SidebarItem {
     .sidebar-toggle {
       position: absolute;
       top: 18px;
-      right: -10px;
-      width: 26px;
+      right: -16px;
+      width: 32px;
       height: 32px;
       background: rgba(255, 255, 255, 0.08);
       border-radius: 999px;
@@ -521,6 +528,8 @@ export class BranchSidebarComponent implements OnInit, OnDestroy {
   }
 
   private readonly destroy$ = new Subject<void>();
+  /** Shares this menu with the command palette (null outside DI). */
+  private readonly menuRegistry = (() => { try { return inject(MenuRegistry); } catch { return null; } })();
 
   constructor(
     private router: Router,
@@ -586,13 +595,16 @@ export class BranchSidebarComponent implements OnInit, OnDestroy {
       catchError(() => of(null)),
     ).subscribe(settings => {
       if (!settings?.allowBranchPayrollAccess) {
+        const keep = (route: string) => route !== '/branch/contractor-payroll'
+          && (route !== '/branch/invoice-verification' || hasContractorInvoices(this.auth));
         this.navItems = this.navItems
           .map(item => {
             if (!item.children) return item;
-            const children = item.children.filter(child => child.route !== '/branch/contractor-payroll');
+            const children = item.children.filter(child => keep(child.route));
             return { ...item, children };
           })
-          .filter(item => item.children ? item.children.length > 0 && item.label !== 'Payroll' : item.route !== '/branch/contractor-payroll');
+          .filter(item => item.children ? item.children.length > 0 && item.label !== 'Payroll' : keep(item.route));
+        this.menuRegistry?.publish(this.navItems);
       }
     });
   }
@@ -600,6 +612,7 @@ export class BranchSidebarComponent implements OnInit, OnDestroy {
   private applyModuleAccess(): void {
     const hasServicePackage = !!this.auth.getServicePackage();
     const isAllowed = (route: string) => {
+      if (route === '/branch/invoice-verification') return hasContractorInvoices(this.auth) || this.auth.hasModule('PAYROLL');
       if (!hasServicePackage) return true;
       const module = this.moduleForRoute(route);
       return !module || this.auth.hasAnyModule(module);
@@ -628,7 +641,7 @@ export class BranchSidebarComponent implements OnInit, OnDestroy {
     if (route.startsWith('/branch/employees')) return ['EMPLOYEE_COMPLIANCE'];
     if (route.startsWith('/branch/attendance')) return ['EMPLOYEE_ATTENDANCE'];
     if (route.startsWith('/branch/appraisal') || route.startsWith('/branch/appraisals')) return ['APPRAISAL'];
-    if (route.startsWith('/branch/compliance') || route.startsWith('/branch/uploads') || route.startsWith('/branch/calendar') || route.startsWith('/branch/registrations') || route.startsWith('/branch/safety') || route.startsWith('/branch/unit-documents') || route.startsWith('/branch/documents') || route.startsWith('/branch/notices')) return ['EMPLOYEE_COMPLIANCE'];
+    if (route.startsWith('/branch/compliance') || route.startsWith('/branch/uploads') || route.startsWith('/branch/returns-filings') || route.startsWith('/branch/calendar') || route.startsWith('/branch/registrations') || route.startsWith('/branch/safety') || route.startsWith('/branch/unit-documents') || route.startsWith('/branch/documents') || route.startsWith('/branch/notices')) return ['EMPLOYEE_COMPLIANCE'];
     return null;
   }
 
@@ -659,18 +672,27 @@ export class BranchSidebarComponent implements OnInit, OnDestroy {
   }
 
   private autoExpandCompliance(): void {
+    const openGroups = loadOpenGroups('branch');
+    const activeItem = this.navItems.find(
+      item => item.children?.some(c => this.isCurrentPage(c.route)),
+    );
+    const remembered = !activeItem
+      ? this.navItems.find(item => item.children && openGroups.has(item.label))
+      : undefined;
+    const target = activeItem || remembered;
     for (const item of this.navItems) {
       if (!item.children) continue;
-      const shouldExpand = item.children.some(c => this.isCurrentPage(c.route));
-      if (shouldExpand) item.expanded = true;
+      item.expanded = item === target;
     }
+    this.menuRegistry?.publish(this.navItems);
   }
 
   /** Toggle a collapsible group (collapse others) */
   toggleGroup(item: SidebarItem): void {
-    const opening = !item.expanded;
-    this.navItems.forEach(n => { if (n.children && n !== item) n.expanded = false; });
-    item.expanded = opening;
+    const willExpand = toggleRememberedGroup('branch', item.label, !!item.expanded);
+    for (const nav of this.navItems) {
+      if (nav.children) nav.expanded = nav.label === item.label ? willExpand : false;
+    }
   }
 
   /** Sum all badges for a group */
@@ -717,6 +739,7 @@ export class BranchSidebarComponent implements OnInit, OnDestroy {
           { label: 'Compliance Dashboard', route: '/branch/compliance/status',       icon: this.svg('M3 13h4v8H3v-8zm7-5h4v13h-4V8zm7-5h4v18h-4V3z') },
           { label: 'Monthly Compliance',   route: '/branch/compliance/monthly',      icon: this.svg('M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z') },
           { label: 'Periodic Uploads',     route: '/branch/uploads',                 icon: this.svg('M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12') },
+          { label: 'Returns & Filings',    route: '/branch/returns-filings',         icon: this.svg('M9 12h6m-6 4h6M9 8h6m2-4H7l-2 2v12a2 2 0 002 2h10a2 2 0 002-2V6a2 2 0 00-2-2z') },
           { label: 'Compliance Items',     route: '/branch/compliance-items',        icon: this.svg('M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4') },
           { label: 'Compliance Calendar',  route: '/branch/calendar',                icon: this.svg('M8 7V3m8 4V3M4 11h16M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z') },
           { label: 'Registrations',        route: '/branch/registrations',           icon: this.svg('M9 12h6m-6 4h6M9 8h6m2-4H7l-2 2v12a2 2 0 002 2h10a2 2 0 002-2V6a2 2 0 00-2-2z') },
@@ -745,6 +768,7 @@ export class BranchSidebarComponent implements OnInit, OnDestroy {
           { label: 'FaceDesk Enrollment', route: '/branch/facedesk-enrollment', icon: this.svg('M9 12a3 3 0 100-6 3 3 0 000 6zm-7 9a7 7 0 1114 0H2zm15-3l2 2 4-4') },
           { label: 'Face Failures',     route: '/branch/face-failures',     icon: this.svg('M12 9v2m0 4h.01M4.93 19h14.14c1.54 0 2.5-1.67 1.73-3L13.73 4a2 2 0 00-3.46 0L3.2 16c-.77 1.33.19 3 1.73 3z') },
           { label: 'Contractors',       route: '/branch/contractors',        icon: this.svg('M10 6H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V8a2 2 0 00-2-2h-5m-4 0V5a2 2 0 114 0v1m-4 0a2 2 0 104 0m-5 8a2 2 0 100-4 2 2 0 000 4zm0 0c1.306 0 2.417.835 2.83 2M9 14a3.001 3.001 0 00-2.83 2M15 11h3m-3 4h2') },
+          { label: 'Invoice Verification', route: '/branch/invoice-verification', icon: this.svg('M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-2m0-6h2a2 2 0 012 2v4a2 2 0 01-2 2h-2') },
           { label: 'Contractor Payroll', route: '/branch/contractor-payroll', icon: this.svg('M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-2m0-6h2a2 2 0 012 2v4a2 2 0 01-2 2h-2') },
         ],
       },

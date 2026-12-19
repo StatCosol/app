@@ -3,13 +3,15 @@ import {
   BadRequestException,
   ForbiddenException,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, Repository, EntityManager } from 'typeorm';
 import { withPayrollRunLock } from './engine/payroll-period-lock';
 import { PayrollRunEntity } from './entities/payroll-run.entity';
 import { PayrollProcessingService } from './payroll-processing.service';
 import { AccessScopeService, ReqUser } from '../access/access-scope.service';
+import { PayrollPrecheckService } from './precheck/payroll-precheck.service';
 
 /**
  * Payroll Approval Workflow
@@ -28,7 +30,64 @@ export class PayrollApprovalService {
     private readonly processingSvc: PayrollProcessingService,
     private readonly access: AccessScopeService,
     private readonly ds: DataSource,
+    @Optional() private readonly precheck?: PayrollPrecheckService,
   ) {}
+
+  /** The assistant's saved proposal and payroll decision commit together. */
+  async confirmedTransition(
+    user: ReqUser,
+    runId: string,
+    action: 'SUBMIT' | 'APPROVE' | 'REJECT' | 'REVERT',
+    remarks: string,
+    manager: EntityManager,
+    previewOnly: boolean,
+  ) {
+    if (!manager.queryRunner?.isTransactionActive)
+      throw new BadRequestException('An active transaction is required');
+    const roles = {
+      SUBMIT: ['PAYROLL', 'ADMIN', 'CLIENT'],
+      APPROVE: ['CCO'],
+      REJECT: ['CCO'],
+      REVERT: ['PAYROLL', 'ADMIN', 'CCO'],
+    };
+    if (!roles[action]?.includes(user.roleCode))
+      throw new ForbiddenException('Role cannot perform this payroll decision');
+    const [lock] = await manager.query(
+      'SELECT pg_try_advisory_xact_lock(hashtextextended($1,0)) AS acquired',
+      [`payroll-run:${runId.replace(/-/g, '').toLowerCase()}`],
+    );
+    if (!lock?.acquired)
+      throw new BadRequestException(
+        'Another payroll operation is processing this run',
+      );
+    if (action === 'SUBMIT')
+      return this.submitUnderLock(
+        runId,
+        user.userId,
+        user,
+        manager,
+        previewOnly,
+      );
+    if (action === 'APPROVE')
+      return this.approveUnderLock(
+        runId,
+        user.userId,
+        remarks,
+        user,
+        manager,
+        previewOnly,
+      );
+    if (action === 'REJECT')
+      return this.rejectUnderLock(
+        runId,
+        user.userId,
+        remarks,
+        user,
+        manager,
+        previewOnly,
+      );
+    return this.revertUnderLock(runId, user, manager, previewOnly);
+  }
 
   /** Submit a processed run for approval */
   async submitForApproval(
@@ -45,8 +104,10 @@ export class PayrollApprovalService {
     runId: string,
     submittedByUserId: string,
     user?: ReqUser,
+    manager?: EntityManager,
+    previewOnly = false,
   ) {
-    const run = await this.findRun(runId);
+    const run = await this.findRun(runId, manager);
     if (user) await this.access.assertClientAllowed(user, run.clientId);
 
     if (run.status !== 'PROCESSED') {
@@ -93,8 +154,22 @@ export class PayrollApprovalService {
       );
     }
 
+    // Pre-release check: unresolved HIGH findings block submission until
+    // fixed or acknowledged with a reason (runs on current data).
+    if (previewOnly) return { ...run };
+    if (this.precheck) {
+      await this.precheck.assertReleasable(
+        'EMPLOYEE_RUN',
+        runId,
+        'PRE_SUBMIT',
+        user,
+      );
+    }
+
     // Atomic transition: only succeed if status is still PROCESSED.
-    const result = await this.runRepo.update(
+    const result = await (
+      manager?.getRepository(PayrollRunEntity) || this.runRepo
+    ).update(
       { id: runId, status: 'PROCESSED' },
       {
         status: 'SUBMITTED',
@@ -138,8 +213,10 @@ export class PayrollApprovalService {
     approvedByUserId: string,
     comments?: string,
     user?: ReqUser,
+    manager?: EntityManager,
+    previewOnly = false,
   ) {
-    const run = await this.findRun(runId);
+    const run = await this.findRun(runId, manager);
     if (user) await this.access.assertClientAllowed(user, run.clientId);
 
     if (run.status !== 'SUBMITTED') {
@@ -160,7 +237,21 @@ export class PayrollApprovalService {
       );
     }
 
-    const result = await this.runRepo.update(
+    // Release gate: re-check right before approval — data may have changed
+    // since submission. HIGH findings must be resolved or acknowledged.
+    if (previewOnly) return { ...run };
+    if (this.precheck) {
+      await this.precheck.assertReleasable(
+        'EMPLOYEE_RUN',
+        runId,
+        'PRE_APPROVE',
+        user,
+      );
+    }
+
+    const result = await (
+      manager?.getRepository(PayrollRunEntity) || this.runRepo
+    ).update(
       { id: runId, status: 'SUBMITTED' },
       {
         status: 'APPROVED',
@@ -202,8 +293,10 @@ export class PayrollApprovalService {
     rejectedByUserId: string,
     reason: string,
     user?: ReqUser,
+    manager?: EntityManager,
+    previewOnly = false,
   ) {
-    const run = await this.findRun(runId);
+    const run = await this.findRun(runId, manager);
     if (user) await this.access.assertClientAllowed(user, run.clientId);
 
     if (run.status !== 'SUBMITTED') {
@@ -220,7 +313,10 @@ export class PayrollApprovalService {
       throw new BadRequestException('Rejection reason is required');
     }
 
-    const result = await this.runRepo.update(
+    if (previewOnly) return { ...run };
+    const result = await (
+      manager?.getRepository(PayrollRunEntity) || this.runRepo
+    ).update(
       { id: runId, status: 'SUBMITTED' },
       {
         status: 'REJECTED',
@@ -253,8 +349,13 @@ export class PayrollApprovalService {
     );
   }
 
-  private async revertUnderLock(runId: string, user?: ReqUser) {
-    const run = await this.findRun(runId);
+  private async revertUnderLock(
+    runId: string,
+    user?: ReqUser,
+    manager?: EntityManager,
+    previewOnly = false,
+  ) {
+    const run = await this.findRun(runId, manager);
     if (user) await this.access.assertClientAllowed(user, run.clientId);
 
     if (run.status !== 'REJECTED' && run.status !== 'APPROVED') {
@@ -278,7 +379,10 @@ export class PayrollApprovalService {
     // Update only decision fields and only while the observed state still holds.
     // Saving the previously read entity could overwrite a competing submission
     // or unrelated run edits made while access checks were in flight.
-    const result = await this.runRepo.update(
+    if (previewOnly) return { ...run };
+    const result = await (
+      manager?.getRepository(PayrollRunEntity) || this.runRepo
+    ).update(
       { id: runId, status: run.status },
       {
         status: 'DRAFT',
@@ -318,8 +422,16 @@ export class PayrollApprovalService {
     };
   }
 
-  private async findRun(runId: string): Promise<PayrollRunEntity> {
-    const run = await this.runRepo.findOne({ where: { id: runId } });
+  private async findRun(
+    runId: string,
+    manager?: EntityManager,
+  ): Promise<PayrollRunEntity> {
+    const run = await (
+      manager?.getRepository(PayrollRunEntity) || this.runRepo
+    ).findOne({
+      where: { id: runId },
+      ...(manager ? { lock: { mode: 'pessimistic_write' as const } } : {}),
+    });
     if (!run) throw new NotFoundException('Payroll run not found');
     return run;
   }

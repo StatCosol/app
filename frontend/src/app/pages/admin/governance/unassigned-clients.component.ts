@@ -1,4 +1,4 @@
-import { Component, OnInit, ChangeDetectorRef } from '@angular/core';
+import { Component, OnInit, ChangeDetectorRef, ChangeDetectionStrategy } from '@angular/core';
 
 import { RouterModule } from '@angular/router';
 import { finalize } from 'rxjs/operators';
@@ -25,6 +25,7 @@ import {
     DataTableComponent,
     TableCellDirective
 ],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <div class="max-w-7xl mx-auto px-4 sm:px-6 py-6">
       <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">

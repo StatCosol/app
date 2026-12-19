@@ -84,7 +84,8 @@ export class StatutoryCalculatorService {
 
     for (const comp of components) {
       const val = result[comp.code] ?? 0;
-      if (comp.componentType === 'EARNING') {
+      // OT is added once below, even if a client lists it as an earning.
+      if (comp.componentType === 'EARNING' && comp.code !== 'OT_AMOUNT') {
         gross += val;
         if (comp.affectsPfWage) {
           pfWage += val;

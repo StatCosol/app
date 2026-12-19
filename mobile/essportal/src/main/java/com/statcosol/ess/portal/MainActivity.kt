@@ -106,7 +106,8 @@ class MainActivity : AppCompatActivity() {
         val req = pendingPermissionRequest ?: return@registerForActivityResult
         pendingPermissionRequest = null
         if (granted) {
-            req.grant(req.resources)
+            val allowed = req.resources.filter { it == PermissionRequest.RESOURCE_VIDEO_CAPTURE }.toTypedArray()
+            if (allowed.isNotEmpty()) req.grant(allowed) else req.deny()
         } else {
             req.deny()
             Toast.makeText(this, R.string.permission_camera_denied, Toast.LENGTH_LONG).show()
@@ -194,26 +195,45 @@ class MainActivity : AppCompatActivity() {
                     Toast.makeText(this, "Finish the current download first", Toast.LENGTH_SHORT).show()
                     return@addWebMessageListener
                 }
-                try {
-                    val raw = message.data ?: error("Empty download")
-                    check(raw.length <= 28 * 1024 * 1024) { "Download exceeds 20 MB" }
-                    val payload = JSONObject(raw)
-                    val bytes = Base64.decode(payload.getString("data"), Base64.NO_WRAP)
-                    check(bytes.size <= 20 * 1024 * 1024) { "Download exceeds 20 MB" }
-                    val name = payload.optString("fileName", "document")
-                        .replace(Regex("[\\\\/\\p{Cntrl}]"), "_").take(180).ifBlank { "document" }
-                    val mime = payload.optString("mimeType", "application/octet-stream")
-                        .takeIf { it.matches(Regex("[a-zA-Z0-9.+-]+/[a-zA-Z0-9.+-]+")) } ?: "application/octet-stream"
-                    pendingDownload = bytes
-                    saveDownloadLauncher.launch(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
-                        addCategory(Intent.CATEGORY_OPENABLE)
-                        type = mime
-                        putExtra(Intent.EXTRA_TITLE, name)
-                    })
-                } catch (e: Exception) {
-                    pendingDownload = null
-                    Toast.makeText(this, "Could not start download: ${e.message}", Toast.LENGTH_LONG).show()
+                val raw = message.data
+                if (raw.isNullOrEmpty()) {
+                    Toast.makeText(this, "Could not start download: Empty download", Toast.LENGTH_LONG).show()
+                    return@addWebMessageListener
                 }
+                if (raw.length > 28 * 1024 * 1024) {
+                    Toast.makeText(this, "Could not start download: Download exceeds 20 MB", Toast.LENGTH_LONG).show()
+                    return@addWebMessageListener
+                }
+                // Reserve download slot immediately and decode off the UI thread to avoid ANRs on large PDFs.
+                pendingDownload = ByteArray(0)
+                Thread {
+                    try {
+                        val payload = JSONObject(raw)
+                        val bytes = Base64.decode(payload.getString("data"), Base64.NO_WRAP)
+                        check(bytes.size <= 20 * 1024 * 1024) { "Download exceeds 20 MB" }
+                        val name = payload.optString("fileName", "document")
+                            .replace(Regex("[\\\\/\\p{Cntrl}]"), "_").take(180).ifBlank { "document" }
+                        val mime = payload.optString("mimeType", "application/octet-stream")
+                            .takeIf { it.matches(Regex("[a-zA-Z0-9.+-]+/[a-zA-Z0-9.+-]+")) } ?: "application/octet-stream"
+                        runOnUiThread {
+                            if (isFinishing || isDestroyed) {
+                                pendingDownload = null
+                                return@runOnUiThread
+                            }
+                            pendingDownload = bytes
+                            saveDownloadLauncher.launch(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                                addCategory(Intent.CATEGORY_OPENABLE)
+                                type = mime
+                                putExtra(Intent.EXTRA_TITLE, name)
+                            })
+                        }
+                    } catch (e: Exception) {
+                        runOnUiThread {
+                            pendingDownload = null
+                            Toast.makeText(this, "Could not start download: ${e.message}", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }.start()
             }
             downloadBridgeRegistered = true
         }
@@ -267,16 +287,19 @@ class MainActivity : AppCompatActivity() {
             override fun shouldOverrideUrlLoading(
                 view: WebView, request: WebResourceRequest
             ): Boolean {
-                val host = request.url.host ?: return false
-                return if (isAllowedHost(host)) {
-                    false // let WebView load it
-                } else {
-                    // External link â†’ system browser, never inside this app.
+                val urlStr = request.url.toString()
+                if (isAllowedUrl(urlStr)) {
+                    return false // let WebView load trusted HTTPS Statcosol pages
+                }
+                val scheme = request.url.scheme?.lowercase()
+                if (scheme == "http" || scheme == "https" || scheme == "mailto" || scheme == "tel") {
+                    // External link -> system browser/handler, never inside this app.
                     runCatching {
                         startActivity(Intent(Intent.ACTION_VIEW, request.url))
                     }
-                    true
                 }
+                // Block javascript:, file:, data:, content:, and any unknown schemes.
+                return true
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
@@ -308,16 +331,25 @@ class MainActivity : AppCompatActivity() {
 
             override fun onPermissionRequest(request: PermissionRequest) {
                 runOnUiThread {
-                    val needsCam = request.resources.any {
-                        it == PermissionRequest.RESOURCE_VIDEO_CAPTURE
+                    val originStr = request.origin?.toString().orEmpty()
+                    if (!isAllowedUrl(originStr)) {
+                        request.deny()
+                        return@runOnUiThread
                     }
-                    if (needsCam && ContextCompat.checkSelfPermission(
+                    val allowed = request.resources
+                        .filter { it == PermissionRequest.RESOURCE_VIDEO_CAPTURE }
+                        .toTypedArray()
+                    if (allowed.isEmpty()) {
+                        request.deny()
+                        return@runOnUiThread
+                    }
+                    if (ContextCompat.checkSelfPermission(
                             this@MainActivity, Manifest.permission.CAMERA
                         ) != PackageManager.PERMISSION_GRANTED) {
                         pendingPermissionRequest = request
                         cameraPermLauncher.launch(Manifest.permission.CAMERA)
                     } else {
-                        request.grant(request.resources)
+                        request.grant(allowed)
                     }
                 }
             }
@@ -326,6 +358,10 @@ class MainActivity : AppCompatActivity() {
                 origin: String?,
                 callback: android.webkit.GeolocationPermissions.Callback?
             ) {
+                if (origin.isNullOrBlank() || !isAllowedUrl(origin)) {
+                    callback?.invoke(origin, false, false)
+                    return
+                }
                 val granted = ContextCompat.checkSelfPermission(
                     this@MainActivity, Manifest.permission.ACCESS_FINE_LOCATION
                 ) == PackageManager.PERMISSION_GRANTED

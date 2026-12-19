@@ -41,3 +41,39 @@ describe('table record search', () => {
     expect(table.displayedRows).toHaveLength(2);
   });
 });
+
+describe('table phone cards (opt-in)', () => {
+  const columns = [
+    { key: 'name', header: 'Task', card: 'title' as const },
+    { key: 'branch', header: 'Branch', cardLabel: 'Unit' },
+    { key: 'select', header: '' },
+    { key: 'actions', header: 'Actions', align: 'right' as const, card: 'actions' as const },
+  ];
+
+  it('adds no class, role or label while off, even with card columns named', () => {
+    const table = new DataTableComponent();
+    table.columns = columns;
+    expect(table.phoneCards).toBe(false);
+    expect(columns.map(col => table.getCellClasses(col))).toEqual([
+      'px-4 py-4 text-sm text-gray-700 truncate max-w-0 text-left',
+      'px-4 py-4 text-sm text-gray-700 truncate max-w-0 text-left',
+      'px-4 py-4 text-sm text-gray-700 truncate max-w-0 text-left',
+      'px-4 py-4 text-sm text-gray-700 truncate max-w-0 text-right',
+    ]);
+    expect(columns.map(col => table.cardLabel(col))).toEqual([null, null, null, null]);
+    expect(['table', 'row', 'cell', 'columnheader'].map(role => table.cardRole(role))).toEqual([null, null, null, null]);
+  });
+
+  it('names each value by its header (or cardLabel), marks the card parts and keeps table roles when on', () => {
+    for (const mode of [true, 1000] as const) {
+      const table = new DataTableComponent();
+      table.columns = columns;
+      table.phoneCards = mode;
+      expect(columns.map(col => table.cardLabel(col))).toEqual([null, 'Unit', null, 'Actions']);
+      expect(table.getCellClasses(columns[0])).toMatch(/ phone-cards__title$/);
+      expect(table.getCellClasses(columns[1])).not.toContain('phone-cards__');
+      expect(table.getCellClasses(columns[3])).toMatch(/text-right phone-cards__actions$/);
+      expect(table.cardRole('cell')).toBe('cell');
+    }
+  });
+});

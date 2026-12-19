@@ -196,6 +196,36 @@ describe('Audit document review scope and remarks', () => {
     );
     expect(reviewRepo.save).not.toHaveBeenCalled();
   });
+  it.each(['COMPLIED', 'NON_COMPLIED'] as const)(
+    'blocks %s while the report is held or has left draft',
+    async (decision) => {
+      for (const report of [
+        { status: 'DRAFT', held_at: '2026-12-07' },
+        { status: 'SUBMITTED' },
+        { status: 'APPROVED' },
+        { status: 'PUBLISHED' },
+      ]) {
+        const h = setup();
+        h.query.mockResolvedValueOnce([report]);
+        const list = jest.spyOn(h.service, 'listDocumentsForAudit');
+        await expect(
+          h.service.reviewDocumentForAudit(
+            user,
+            'audit',
+            'vendor-doc',
+            decision,
+            'Checked evidence',
+            'contractor_documents',
+          ),
+        ).rejects.toThrow('Start a new draft revision');
+        expect(list).not.toHaveBeenCalled();
+        expect(h.query).toHaveBeenCalledTimes(1);
+        expect(h.reviewRepo.save).not.toHaveBeenCalled();
+        expect(h.checklistRepo.save).not.toHaveBeenCalled();
+      }
+    },
+  );
+
   it('keeps closed audits read-only and rejects invalid document sources', async () => {
     const { service, repo, query } = setup();
     repo.findOne.mockResolvedValueOnce({ ...audit, status: 'CLOSED' });
@@ -213,5 +243,70 @@ describe('Audit document review scope and remarks', () => {
       ),
     ).rejects.toThrow('Invalid document source');
     expect(query).not.toHaveBeenCalled();
+  });
+  it('links a rejected document observation to its checklist point and keeps one per point', async () => {
+    const observationRepo = {
+      create: jest.fn((o) => o),
+      save: jest.fn(async (o) => o),
+    };
+    let point: any[] = [{ id: 'point-a' }];
+    let existing: any[] = [];
+    const query = jest.fn(async (sql: string) => {
+      if (sql.includes('FROM branch_documents'))
+        return [{ docType: 'PF', fileName: 'pf.pdf', category: null }];
+      if (sql.includes('FROM audit_checklist_items')) return point;
+      if (sql.includes('FROM audit_observations')) return existing;
+      return [];
+    });
+    const service: any = new AuditDocumentReviewService(
+      {} as any,
+      observationRepo as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      { query } as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+    );
+    const run = () =>
+      service.autoCreateObservationFromRejection(
+        'audit-a',
+        'doc-a',
+        'branch_documents',
+        'Challan missing',
+        'auditor-a',
+        { auditType: 'PAYROLL' },
+      );
+    await run();
+    expect(observationRepo.save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        checklistItemId: 'point-a',
+        observation: 'PF found Non-Compliant. Challan missing',
+      }),
+    );
+    expect(query).toHaveBeenCalledWith(
+      expect.stringContaining('checklist_item_id = $2'),
+      ['audit-a', 'point-a'],
+    );
+
+    // The point already has an observation: nothing more is created.
+    existing = [{ id: 'observation-a' }];
+    await run();
+    expect(observationRepo.save).toHaveBeenCalledTimes(1);
+
+    // No matched point: only this document type's own generated text counts,
+    // not the type appearing somewhere inside another observation.
+    point = [];
+    existing = [];
+    await run();
+    expect(query).toHaveBeenCalledWith(
+      expect.stringContaining('left(observation, length($2)) = $2'),
+      ['audit-a', 'PF found Non-Compliant.'],
+    );
+    expect(observationRepo.save).toHaveBeenLastCalledWith(
+      expect.objectContaining({ checklistItemId: null, sequenceNumber: 1 }),
+    );
   });
 });

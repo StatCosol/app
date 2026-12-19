@@ -17,6 +17,9 @@ module.exports = defineConfig([
     rules: {
       // Temporarily relax migration-heavy rules to unblock lint; revisit after control-flow/@inject migration.
       "@angular-eslint/prefer-inject": "off",
+      // Angular 22 migration retains eager updates for existing screens.
+      // Move each component to OnPush only with a separate behavior review.
+      "@angular-eslint/prefer-on-push-component-change-detection": "off",
       "@typescript-eslint/no-explicit-any": "off",
       "@typescript-eslint/no-unused-vars": [
         "warn",

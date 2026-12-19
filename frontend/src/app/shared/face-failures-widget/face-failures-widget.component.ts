@@ -4,8 +4,11 @@ import {
   ChangeDetectorRef,
   Component,
   Input,
+  OnDestroy,
   OnInit,
 } from '@angular/core';
+import { Subject } from 'rxjs';
+import { takeUntil } from 'rxjs/operators';
 
 import { RouterModule } from '@angular/router';
 import {
@@ -99,12 +102,13 @@ import {
     </div>
   `,
 })
-export class FaceFailuresWidgetComponent implements OnInit {
+export class FaceFailuresWidgetComponent implements OnInit, OnDestroy {
   @Input() route = '/client/face-failures';
 
   loading = true;
   stats: FailedScanStats | null = null;
   alertsCount = 0;
+  private readonly destroy$ = new Subject<void>();
 
   constructor(
     private svc: ClientMobileAttendanceService,
@@ -116,26 +120,27 @@ export class FaceFailuresWidgetComponent implements OnInit {
     const weekAgo = new Date(today.getTime() - 6 * 24 * 60 * 60 * 1000);
     const from = `${this.toIsoDate(weekAgo)}T00:00:00.000Z`;
     const to = `${this.toIsoDate(today)}T23:59:59.999Z`;
-    this.svc.failedScanStats({ from, to }).subscribe({
-      next: (s) => {
-        this.stats = s;
-        this.loading = false;
-        this.cdr.markForCheck();
-      },
-      error: () => {
-        this.loading = false;
-        this.cdr.markForCheck();
-      },
-    });
-    this.svc.listFaceFailureAlerts(20).subscribe({
-      next: (rows) => {
-        this.alertsCount = rows?.length ?? 0;
-        this.cdr.markForCheck();
-      },
-      error: () => {
-        this.alertsCount = 0;
-      },
-    });
+    this.svc
+      .loadFailureWidgetSummary({ from, to }, 20)
+      .pipe(takeUntil(this.destroy$))
+      .subscribe({
+        next: ({ stats, alertsCount }) => {
+          this.stats = stats;
+          this.alertsCount = alertsCount;
+          this.loading = false;
+          this.cdr.markForCheck();
+        },
+        error: () => {
+          this.alertsCount = 0;
+          this.loading = false;
+          this.cdr.markForCheck();
+        },
+      });
+  }
+
+  ngOnDestroy(): void {
+    this.destroy$.next();
+    this.destroy$.complete();
   }
 
   topReason(): { reason: string; count: number } | null {

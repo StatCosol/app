@@ -104,12 +104,31 @@ export class AuditsService {
     return this.http.post(`${this.baseUrl}/api/v1/cco/audit-action-approvals/${id}/review`, {decision,note});
   }
 
+  ccoReportQaQueue(): Observable<any> {
+    return this.http.get(`${this.baseUrl}/api/v1/cco/report-qa`);
+  }
+
+  ccoReportQaDetail(reportId: string): Observable<any> {
+    return this.http.get(`${this.baseUrl}/api/v1/cco/report-qa/${reportId}`);
+  }
+
+  ccoReportQaPreview(reportId: string): Observable<Blob> {
+    return this.http.get(`${this.baseUrl}/api/v1/cco/report-qa/${reportId}/preview`, { responseType: 'blob' });
+  }
+
+  ccoReviewReport(reportId: string, review: Record<string, unknown>): Observable<any> {
+    return this.http.post(`${this.baseUrl}/api/v1/cco/report-qa/${reportId}`, review);
+  }
+
   // CRM: assign auditor / due date / notes update
   crmAssignAuditor(
     id: string,
     payload: { assignedAuditorId?: string; dueDate?: string | null; notes?: string | null },
   ): Observable<any> {
-    return this.http.post(`${this.crmBase}/${id}/assign-auditor`, payload);
+    // The schedule form shows its own message; the global toast would stack a second one.
+    return this.http.post(`${this.crmBase}/${id}/assign-auditor`, payload, {
+      context: new HttpContext().set(SKIP_ERROR_TOAST, true),
+    });
   }
 
   // CRM: readiness checklist for audit cockpit
@@ -122,21 +141,22 @@ export class AuditsService {
     return this.http.get(`${this.crmBase}/${id}/report-status`);
   }
 
-  crmApproveReport(id: string, remarks?: string): Observable<any> {
+  /** `seenUpdatedAt` is the report-status updatedAt the CRM was shown; the server refuses a report changed since. */
+  crmApproveReport(id: string, remarks?: string, seenUpdatedAt?: string | null): Observable<any> {
     return this.http.post(`${this.crmBase}/${id}/report/approve`, {
-      remarks: remarks || null,
+      remarks: remarks || null, seenUpdatedAt,
     });
   }
 
-  crmPublishReport(id: string, remarks?: string): Observable<any> {
+  crmPublishReport(id: string, remarks?: string, seenUpdatedAt?: string | null): Observable<any> {
     return this.http.post(`${this.crmBase}/${id}/report/publish`, {
-      remarks: remarks || null,
+      remarks: remarks || null, seenUpdatedAt,
     });
   }
 
-  crmSendBackReport(id: string, remarks: string): Observable<any> {
+  crmSendBackReport(id: string, remarks: string, seenUpdatedAt?: string | null): Observable<any> {
     return this.http.post(`${this.crmBase}/${id}/report/send-back`, {
-      remarks,
+      remarks, seenUpdatedAt,
     });
   }
 
@@ -151,10 +171,10 @@ export class AuditsService {
   }
 
   // Auditor: list assigned audits with optional filters
-  auditorListAllAudits(recordScope: 'ACTUAL' | 'TEST' = 'ACTUAL'): Observable<any[]> {
-    return this.auditorListAudits({ page: 1, pageSize: 250, recordScope }).pipe(
+  auditorListAllAudits(recordScope: 'ACTUAL' | 'TEST' = 'ACTUAL', filters: { clientId?: string } = {}): Observable<any[]> {
+    return this.auditorListAudits({ ...filters, page: 1, pageSize: 250, recordScope }).pipe(
       expand((res: any) => !Array.isArray(res) && res.page * res.pageSize < res.total
-        ? this.auditorListAudits({ page: res.page + 1, pageSize: 250, recordScope }) : EMPTY),
+        ? this.auditorListAudits({ ...filters, page: res.page + 1, pageSize: 250, recordScope }) : EMPTY),
       reduce((rows: any[], res: any) => rows.concat(Array.isArray(res) ? res : res?.data || res?.items || []), []),
     );
   }
@@ -208,6 +228,10 @@ export class AuditsService {
   // Auditor: review a document (COMPLIED / NON_COMPLIED)
   auditorReviewDocument(auditId: string, docId: string, decision: string, remarks?: string, sourceTable?: string): Observable<any> {
     return this.http.post(`${this.auditorBase}/${auditId}/documents/${docId}/review`, { decision, remarks, sourceTable });
+  }
+
+  auditorReverseDocumentApproval(auditId: string, docId: string, sourceTable: string, reviewId: string, reason: string): Observable<any> {
+    return this.http.post(`${this.auditorBase}/${auditId}/documents/${docId}/reverse-approval`, { sourceTable, reviewId, reason });
   }
 
   // Auditor: submit audit (complete + score)
@@ -293,6 +317,11 @@ export class AuditsService {
   }
 
   // ── AuditXpert: Audit Detail / Workspace ───────────────────────
+  /** Statutory checklist of one audit: scope, points and saved answers. */
+  auditorGetStatutoryEntry(auditId: string): Observable<any> {
+    return this.http.get(`${this.baseUrl}/api/v1/auditor/statutory-audit-entry/${auditId}`);
+  }
+
   auditorGetAuditInfo(auditId: string): Observable<any> {
     return this.http.get(`${this.auditorBase}/${auditId}/info`);
   }
@@ -405,10 +434,6 @@ export class AuditsService {
     remarks?: string;
   }): Observable<any> {
     return this.http.post(`${this.scheduleBase}/manual`, payload);
-  }
-
-  autoGenerateSchedules(): Observable<any> {
-    return this.http.post(`${this.scheduleBase}/auto-generate`, {});
   }
 
   getAuditorSchedules(params: {

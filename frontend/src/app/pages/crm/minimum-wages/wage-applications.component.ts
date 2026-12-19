@@ -15,7 +15,7 @@ import { ActionButtonComponent } from '../../../shared/ui';
     <section class="card p-4 mb-5">
       <h2 class="text-lg font-semibold">Apply published wages</h2>
       <p class="text-sm text-gray-600 mb-4">Choose an Admin-published rate for your assigned client or branch.
-        It applies only to matching state, skill and schedule from the selected date. Existing payroll and balances are not recalculated.</p>
+        It applies only to matching state, skill, schedule, zone and occupation from the selected date. Existing payroll and balances are not recalculated.</p>
       @if (error) { <p role="alert" class="text-red-700 mb-3">{{ error }}</p>
         <ui-button variant="secondary" (clicked)="reload()" [disabled]="busy">Retry</ui-button> }
       @if (message) { <p role="status" class="text-green-800 mb-3">{{ message }}</p> }
@@ -39,7 +39,7 @@ import { ActionButtonComponent } from '../../../shared/ui';
             [disabled]="busy || loading || !clientId">
             <option value="">Select published rate</option>
             @for (rate of availableRates; track rate.id) {
-              <option [value]="rate.id">{{ rate.snapshot.state_code }} · {{ rate.snapshot.skill_category }} · {{ rate.snapshot.scheduled_employment || 'Default schedule' }} · ₹{{ rate.snapshot.monthly_wage }} · from {{ rate.snapshot.effective_from }}</option>
+              <option [value]="rate.id">{{ rate.snapshot.state_code }} · {{ rate.snapshot.skill_category }} · {{ rate.snapshot.scheduled_employment || 'Default schedule' }} · {{ rate.snapshot.zone || 'Zone unverified' }} · {{ rate.snapshot.occupation || 'Occupation unverified' }} · ₹{{ rate.snapshot.monthly_wage }} · from {{ rate.snapshot.effective_from }}</option>
             }
           </select>
         </label>
@@ -53,9 +53,10 @@ import { ActionButtonComponent } from '../../../shared/ui';
       </div>
       @if (selectedRate) {
         <p class="text-sm mt-3 break-words"><strong>{{ selectedRate.snapshot.state_code }} · {{ selectedRate.snapshot.skill_category }} · {{ selectedRate.snapshot.scheduled_employment || 'Default schedule' }}</strong> · Monthly ₹{{ selectedRate.snapshot.monthly_wage | number:'1.2-2' }} · Effective from {{ selectedRate.snapshot.effective_from }}</p>
-        <p class="text-sm mt-3 break-words">Source: {{ selectedRate.snapshot.source }} · Valid through {{ selectedRate.snapshot.effective_to || 'Until revised' }}</p>
+        <p class="text-sm mt-3 break-words">Source: {{ selectedRate.snapshot.source }} · Zone: {{ selectedRate.snapshot.zone }} · Occupation: {{ selectedRate.snapshot.occupation }} · Basis: {{ selectedRate.snapshot.rate_type }} · Valid through {{ selectedRate.snapshot.effective_to || 'Until revised' }}</p>
       }
-      @if (clientId && !loading && !error && !availableRates.length) { <p class="text-sm mt-3">No published rates match this branch state. Ask Admin to verify and publish the applicable rate.</p> }
+      @if (selectedRate && (selectedRate.snapshot.zone !== 'ALL' || selectedRate.snapshot.occupation !== 'ALL')) { <p class="text-sm mt-3">This rate requires an explicit matching zone and occupation. Payroll without that classification will not use it automatically.</p> }
+      @if (clientId && !loading && !error && !availableRates.length) { <p class="text-sm mt-3">No fully classified published rates match this branch state. Ask Admin to verify and publish the applicable rate.</p> }
       <div class="mt-4">
         <ui-button variant="primary" (clicked)="apply()" [disabled]="busy || loading || !!error || !clientId || !publicationId || !effectiveFrom || reason.trim().length < 8">
           {{ busy ? 'Applying…' : 'Apply published rate' }}
@@ -68,7 +69,7 @@ import { ActionButtonComponent } from '../../../shared/ui';
         @for (item of history; track item.id) {
           <div class="border-t py-3 text-sm break-words">
             <strong>{{ item.branch_name || 'All matching branches' }}</strong> · {{ item.snapshot.state_code }} · {{ item.snapshot.skill_category }} · {{ item.snapshot.scheduled_employment || 'Default schedule' }}
-            · ₹{{ item.snapshot.monthly_wage }} · Applies from {{ item.effective_from | date:'dd MMM yyyy' }}
+            · ₹{{ item.snapshot.monthly_wage }} · {{ item.snapshot.zone || 'Legacy zone unverified' }} · {{ item.snapshot.occupation || 'Legacy occupation unverified' }} · Applies from {{ item.effective_from | date:'dd MMM yyyy' }}
             <p>{{ item.reason }}</p>
           </div>
         }
@@ -88,7 +89,7 @@ export class WageApplicationsComponent implements OnInit, OnDestroy {
   constructor(private api: CrmMinimumWagesService, private cdr: ChangeDetectorRef) {}
   get availableRates() {
     const states = this.branches.filter(b => !this.branchId || b.id === this.branchId).map(b => b.stateCode?.toUpperCase());
-    return this.publications.filter(p => states.includes(p.snapshot.state_code?.toUpperCase()));
+    return this.publications.filter(p => p.snapshot.rate_type === 'TOTAL' && p.snapshot.zone?.trim() && p.snapshot.occupation?.trim() && states.includes(p.snapshot.state_code?.toUpperCase()));
   }
   get selectedRate() { return this.availableRates.find(p => p.id === this.publicationId); }
   ngOnInit() { this.reload(); }

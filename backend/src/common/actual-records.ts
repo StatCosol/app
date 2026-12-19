@@ -18,6 +18,7 @@ export const LEGACY_TEST_AUDIT_CODES = [
   'AX-2099-1F65C3C9590D',
 ] as const;
 const TEST_MARKER = '^(TEST ONLY|SYNTHETIC TEST ONLY)([ _-]|$)';
+const AUDIT_TEST_MARKER = '^(TEST ONLY|SYNTHETIC TEST ONLY)([ .:_-]|$)';
 /** Entity counterpart of actualAuditSql for suppressing synthetic notifications. */
 export function isTestAudit(audit: {
   notes?: string | null;
@@ -25,7 +26,7 @@ export function isTestAudit(audit: {
   auditCode?: string | null;
 }): boolean {
   return (
-    new RegExp(TEST_MARKER, 'i').test(audit.notes || '') ||
+    new RegExp(AUDIT_TEST_MARKER, 'i').test(audit.notes || '') ||
     (audit.branchId === '94ad1c42-ea05-460e-b494-0a7e634de127' &&
       (LEGACY_TEST_AUDIT_CODES as readonly string[]).includes(
         audit.auditCode || '',
@@ -94,5 +95,5 @@ export function actualAuditSql(alias = 'a'): string {
   const codes = LEGACY_TEST_AUDIT_CODES.map((code) => "'" + code + "'").join(
     ',',
   );
-  return `(COALESCE(${column(alias, 'notes')}, '') !~* '${TEST_MARKER}' AND NOT (${column(alias, 'branch_id')} IS NOT DISTINCT FROM '94ad1c42-ea05-460e-b494-0a7e634de127'::uuid AND COALESCE(${column(alias, 'audit_code')}, '') IN (${codes})))`;
+  return `(COALESCE(${column(alias, 'notes')}, '') !~* '${AUDIT_TEST_MARKER}' AND NOT (${column(alias, 'branch_id')} IS NOT DISTINCT FROM '94ad1c42-ea05-460e-b494-0a7e634de127'::uuid AND COALESCE(${column(alias, 'audit_code')}, '') IN (${codes})))`;
 }

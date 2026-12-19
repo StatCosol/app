@@ -4,7 +4,7 @@ import {
   HttpRequest,
   HttpResponse,
 } from '@angular/common/http';
-import { inject } from '@angular/core';
+import { inject, NgZone } from '@angular/core';
 import { from, Observable, of, switchMap, map } from 'rxjs';
 import { CryptoService } from '../crypto.service';
 
@@ -36,6 +36,7 @@ export function encryptionInterceptor(
   next: HttpHandlerFn,
 ): Observable<HttpEvent<unknown>> {
   const crypto = inject(CryptoService);
+  const zone = inject(NgZone);
 
   // Skip if no key or endpoint is excluded
   if (!crypto.hasKey() || shouldSkip(req.url)) {
@@ -73,11 +74,18 @@ export function encryptionInterceptor(
             event.body !== null &&
             'payload' in (event.body as Record<string, unknown>)
           ) {
-            return from(
-              crypto.decrypt((event.body as Record<string, string>)['payload']),
-            ).pipe(
-              map((decrypted) => event.clone({ body: decrypted })),
-            );
+            return new Observable<HttpEvent<unknown>>((observer) => {
+              crypto
+                .decrypt((event.body as Record<string, string>)['payload'])
+                .then(
+                  (decrypted) =>
+                    zone.run(() => {
+                      observer.next(event.clone({ body: decrypted }));
+                      observer.complete();
+                    }),
+                  (err) => zone.run(() => observer.error(err)),
+                );
+            });
           }
           return of(event);
         }),

@@ -26,7 +26,19 @@ describe('PayrollRunsComponent', () => {
     controller = TestBed.inject(HttpTestingController);
   });
 
+  it('allows deletion only for editable payroll runs', () => {
+    const component = TestBed.createComponent(PayrollRunsComponent).componentInstance;
+    for (const status of ['APPROVED', 'SUBMITTED', 'UNKNOWN']) {
+      expect(component.canDeleteRun({ status } as any)).toBe(false);
+    }
+    for (const status of ['DRAFT', 'PROCESSED', 'REJECTED', 'IN_PROGRESS']) {
+      expect(component.canDeleteRun({ status } as any)).toBe(true);
+    }
+  });
+
   afterEach(() => {
+    // The pre-release check panel loads its own report for non-draft runs.
+    controller.match((r) => r.url.endsWith('/precheck')).forEach((r) => r.flush(null));
     try { controller.verify(); } finally { TestBed.resetTestingModule(); }
   });
 
@@ -52,6 +64,43 @@ function processedFixture() {
     controller.expectOne('/api/v1/payroll/runs/test-run/employees').flush([{ empCode: 'TEST-E001', netPay: 1200 }]);
     controller.expectOne('/api/v1/payroll/runs/test-run/approval-status').flush({ status });
   }
+
+  it('shows conflicting zero-pay days even with an older report and clears them on run change', () => {
+    const { fixture, component } = processedFixture();
+    component.selectRun(component.selectedRun!);
+    const zero = { totalDays: 30, lopDays: 0, grossEarnings: 0, netPay: 0, components: { PAYABLE_DAYS: 0 } };
+    controller.expectOne('/api/v1/payroll/runs/test-run/employees').flush({ employees: [
+      { ...zero, empCode: 'TEST-A' },
+      { ...zero, empCode: 'TEST-B', lopDays: 30 },
+      { ...zero, empCode: 'TEST-C', grossEarnings: 500, netPay: 500 },
+      { ...zero, empCode: 'TEST-D', lopDays: 29.5, components: { PAYABLE_DAYS: 0.5 } },
+    ] });
+    controller.expectOne('/api/v1/payroll/runs/test-run/approval-status').flush({ status: 'PROCESSED' });
+    fixture.detectChanges();
+    expect(component.zeroPayConflicts).toEqual([
+      { code: 'TEST-A', payable: 0, afterLop: 30 },
+      { code: 'TEST-D', payable: 0.5, afterLop: 0.5 },
+    ]);
+    controller.expectOne('/api/v1/payroll/runs/test-run/precheck').flush(null);
+    const warning = fixture.nativeElement.querySelector('.zero-pay-review');
+    expect(warning.textContent).toContain('TEST-A');
+    expect(warning.textContent).not.toContain('TEST-B');
+    controller.expectNone(req => req.method !== 'GET');
+    component.selectRun({ ...component.selectedRun!, id: 'other' });
+    expect(component.zeroPayConflicts).toEqual([]);
+    controller.expectOne('/api/v1/payroll/runs/other/employees').flush([]);
+    controller.expectOne('/api/v1/payroll/runs/other/approval-status').flush({ status: 'PROCESSED' });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.zero-pay-review')).toBeNull();
+  });
+
+  it('includes a separately recorded PF recovery only once in the displayed deduction', () => {
+    const { component } = processedFixture();
+    const row = { components: { PF_EMP: 100, PF_ER_FROM_EMP: 75, PF_ER: 75 } } as any;
+    expect(component.componentValue(row, 'PF_EMP')).toBe(175);
+    expect(component.componentValue(row, 'PF_ER_FROM_EMP')).toBe(0);
+    expect(component.componentValue(row, 'PF_ER')).toBe(0);
+  });
 
   it('offers Process after editing an employee and Submit only after full processing', async () => {
     const { fixture, component } = processedFixture();
@@ -171,7 +220,92 @@ function processedFixture() {
     expect(component.selectedRun?.status).toBe('APPROVED');
   });
 
-it('prevents a prior-month editor from writing the same employee in another run', () => {
+  it('preserves explicit zero payable days in the paysheet, export and editor', async () => {
+    const { component } = processedFixture();
+    const row = { empCode: 'TEST-E001', daysPresent: 30, totalDays: 30, otHours: 2,
+      components: { WORKED_DAYS: 0, PAYABLE_DAYS: 0 } } as any;
+    component.runEmployees = [row];
+    component.startEditEmployee(row);
+    expect(component.editEmpForm.workingDays).toBe(0);
+    expect(component.editEmpForm.payableDays).toBe(0);
+    expect(component.editEmpForm.otHours).toBe(2);
+    const create = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:test');
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    try {
+      component.downloadPayheetCsv();
+      const csv = await (create.mock.calls[0][0] as Blob).text();
+      expect(csv.split('\n')[1].split(',')[9].replaceAll('"', '')).toBe('0');
+    } finally {
+      click.mockRestore();
+      create.mockRestore();
+    }
+  });
+
+  it('keeps worked days separate from paid holidays and falls back only for older rows', () => {
+    const { component } = processedFixture();
+    const row = { empCode: 'TEST-E001', daysPresent: 30,
+      components: { WORKED_DAYS: 24.5, PAYABLE_DAYS: 29.5 } } as any;
+    component.startEditEmployee(row);
+    expect(component.editEmpForm.workingDays).toBe(24.5);
+    expect(component.editEmpForm.payableDays).toBe(29.5);
+    expect(component.payableDaysFor(row)).toBe(29.5);
+    expect(component.payableDaysFor({ daysPresent: 20 } as any)).toBe(20);
+  });
+
+  it('preserves paid holidays and overtime when only a note changes', () => {
+    const { component } = processedFixture();
+    const row = { empCode: 'TEST-E001', daysPresent: 30, totalDays: 30,
+      components: { WORKED_DAYS: 25, PAYABLE_DAYS: 30, OT_HOURS: 3 } } as any;
+    component.startEditEmployee(row);
+    component.editEmpForm.otherEarningsNote = 'TEST';
+    component.saveEmployeeEdit(row);
+    const save = controller.expectOne('/api/v1/payroll/runs/test-run/employees/TEST-E001/edit-inputs');
+    expect(save.request.body.otherEarningsNote).toBe('TEST');
+    for (const key of ['workedDays', 'payableDays', 'otHours']) {
+      expect(save.request.body).not.toHaveProperty(key);
+    }
+    save.flush({});
+    flushInputRefresh();
+  });
+
+  it('sends explicit zero overtime without creating day overrides', () => {
+    const { component } = processedFixture();
+    const row = { empCode: 'TEST-E001', daysPresent: 30, totalDays: 30,
+      components: { WORKED_DAYS: 0, PAYABLE_DAYS: 0, OT_HOURS: 3 } } as any;
+    component.startEditEmployee(row);
+    component.editEmpForm.otHours = 0;
+    component.saveEmployeeEdit(row);
+    const save = controller.expectOne('/api/v1/payroll/runs/test-run/employees/TEST-E001/edit-inputs');
+    expect(save.request.body.otHours).toBe(0);
+    expect(save.request.body).not.toHaveProperty('workedDays');
+    expect(save.request.body).not.toHaveProperty('payableDays');
+    save.flush({});
+    flushInputRefresh();
+  });
+
+    it('allows corrected worked days while retaining paid leave', () => {
+    const { component } = processedFixture();
+    const row = { empCode: 'TEST-E001', totalDays: 30, components: { WORKED_DAYS: 25, PAYABLE_DAYS: 30 } } as any;
+    component.startEditEmployee(row);
+    component.editEmpForm.workingDays = 24;
+    component.saveEmployeeEdit(row);
+    const save = controller.expectOne('/api/v1/payroll/runs/test-run/employees/TEST-E001/edit-inputs');
+    expect(save.request.body).toMatchObject({ workedDays: 24, payableDays: 30 });
+    save.flush({});
+    flushInputRefresh();
+  });
+
+  it.each([[31, 30], [25, 31], [-1, 20], [20, -1], [NaN, 0]])(
+    'rejects out-of-period day inputs %i and %i',
+    (workingDays, payableDays) => {
+      const { component } = processedFixture();
+      Object.assign(component.editEmpForm, { workingDays, payableDays });
+      component.saveEmployeeEdit({ empCode: 'TEST-E001', totalDays: 30 } as any);
+      controller.expectNone(request => request.method === 'POST');
+    },
+  );
+
+    it('prevents a prior-month editor from writing the same employee in another run', () => {
     const { component } = processedFixture();
     component.editEmpForm.payableDays = 7;
     component.selectRun({ id: 'february', status: 'PROCESSED', periodMonth: 2, periodYear: 2026 } as any);
@@ -330,7 +464,7 @@ it('prevents a prior-month editor from writing the same employee in another run'
     component.loadOtValidation();
     controller.expectOne('/api/v1/payroll/runs/test-run/ot-validation').flush({ rows: [{
       empCode: 'TEST-OT', employeeName: 'Test', employeeId: 'test-employee',
-      attendanceSheetOt: 2, branchClientOt: 0, essOt: 1, maxDiff: 1, status: 'MISMATCH',
+      attendanceSheetOt: 2, approvedAttendanceOt: 1.75, branchClientOt: 0, essOt: 1, maxDiff: 1, status: 'MISMATCH',
       sheetAvailable: true, branchAvailable: false, essAvailable: true,
     }] });
     expect(component.otValidationRows[0].resolveSource).toBe('ESS');
@@ -342,6 +476,8 @@ it('prevents a prior-month editor from writing the same employee in another run'
     expect(source.querySelector<HTMLOptionElement>('option[value="BRANCH"]')!.disabled).toBe(true);
     expect(source.querySelector<HTMLOptionElement>('option[value="ESS"]')!.disabled).toBe(false);
     expect(source.closest('tr')!.textContent).toContain('Unavailable');
+    expect(tableRow.textContent).toContain('1.75');
+    expect(source.textContent).not.toContain('1.75');
   });
 
 });

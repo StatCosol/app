@@ -495,9 +495,9 @@
 <div class="modal-backdrop" (click)="closeRequestModal()"></div>
 }
 @if (requestModalOpen) {
-<section class="modal-panel">
+<section class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="br-request-title" uiDialogFocus (uiDialogEscape)="closeRequestModal()">
   <header>
-    <h3>Actual Registration Request Wizard</h3>
+    <h3 id="br-request-title">Actual Registration Request Wizard</h3>
     <button type="button" (click)="closeRequestModal()" class="compact-action" title="Close" aria-label="Close" data-action-label="Close" data-action-icon="x-mark"><ui-icon name="x-mark" [size]="20" /></button>
   </header>
 

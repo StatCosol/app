@@ -1,3 +1,4 @@
+import { syncReuploadTask } from './audit-entry-reupload-task';
 import { operationalDate } from '../common/operational-date';
 import {
   BadRequestException,
@@ -8,6 +9,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, Repository } from 'typeorm';
 import { ReqUser } from '../access/access-scope.service';
+import { entryPoint } from './statutory-audit-entry.catalogue';
 import { AuditFollowUpsService } from './audit-follow-ups.service';
 import { AuditEntity } from './entities/audit.entity';
 import { AuditDocumentReviewEntity } from './entities/audit-document-review.entity';
@@ -109,14 +111,6 @@ export class AuditNcService {
       throw new ForbiddenException('You do not have access to this audit');
     }
 
-    if (!audit.preliminaryPublishedAt) {
-      return {
-        auditId,
-        publishedAt: null,
-        message: 'Preliminary findings have not been published yet.',
-        items: [],
-      };
-    }
     if (audit.status === 'CANCELLED') {
       return {
         auditId,
@@ -131,11 +125,38 @@ export class AuditNcService {
       where: { auditId },
       order: { createdAt: 'DESC' },
     });
-    const visible = ncs.filter((n) => !!n.publishedAt);
+    // Each finding carries its own publication date: submitting a statutory
+    // checklist sends its findings without a separate preliminary publication.
+    // A contractor can answer only what was asked of them, so that is all they see.
+    const visible = ncs.filter(
+      (n) =>
+        !!n.publishedAt &&
+        (!isContractor || n.requestedToUserId === user.userId),
+    );
+    if (!visible.length && !audit.preliminaryPublishedAt) {
+      return {
+        auditId,
+        publishedAt: null,
+        message: 'Preliminary findings have not been published yet.',
+        items: [],
+      };
+    }
     const todayStr = operationalDate();
+    const linked: Array<{ id: string; itemId: string }> =
+      (await this.dataSource.query(
+        `SELECT id, entry_item_id AS "itemId" FROM audit_non_compliances
+          WHERE audit_id = $1 AND entry_item_id IS NOT NULL`,
+        [auditId],
+      )) || [];
+    const pointOf = new Map(linked.map((row) => [row.id, row.itemId]));
     return {
       auditId,
-      publishedAt: audit.preliminaryPublishedAt,
+      publishedAt:
+        audit.preliminaryPublishedAt ||
+        visible.reduce(
+          (first, n) => (n.publishedAt! < first ? n.publishedAt! : first),
+          visible[0].publishedAt!,
+        ),
       vendorWindowDays: audit.vendorWindowDays,
       counts: {
         total: visible.length,
@@ -151,6 +172,7 @@ export class AuditNcService {
       },
       items: visible.map((n) => ({
         id: n.id,
+        point: entryPoint(pointOf.get(n.id)),
         documentName: n.documentName,
         remark: n.remark,
         status: n.status,
@@ -320,9 +342,16 @@ export class AuditNcService {
         nc.closedAt = new Date();
       } else {
         nc.status = 'NC_RAISED'; // re-raise
-        audit.status = 'CORRECTION_PENDING';
         nc.closedAt = null;
-        await auditRepo.save(audit);
+        // Before the first submission fieldwork goes on: the checklist and the
+        // auditee's uploads must stay open while this file is corrected again.
+        const inFieldwork =
+          ['PLANNED', 'IN_PROGRESS'].includes(audit.status) &&
+          !audit.submittedAt;
+        if (!inFieldwork) {
+          audit.status = 'CORRECTION_PENDING';
+          await auditRepo.save(audit);
+        }
       }
       nc.remark = remark || nc.remark;
       await ncRepo.save(nc);
@@ -413,9 +442,14 @@ export class AuditNcService {
           { auditId: nc.auditId, status: 'CLOSED' },
         ],
       });
-      if (openNcs > 0 && openNcs === closedNcs) {
+      if (
+        openNcs > 0 &&
+        openNcs === closedNcs &&
+        ['CORRECTION_PENDING', 'REVERIFICATION_PENDING'].includes(audit.status)
+      ) {
         audit.status = 'IN_PROGRESS';
         await auditRepo.save(audit);
+        await syncReuploadTask(manager, nc.auditId);
       }
       const event = decision === 'COMPLIED' ? 'NC_ACCEPTED' : 'NC_REJECTED';
       const jobId = await this.followUps.enqueue(manager, {
@@ -472,7 +506,13 @@ export class AuditNcService {
               COUNT(*)::int               AS "occurrences",
               COUNT(DISTINCT nc.audit_id)::int AS "audits",
               MAX(nc.created_at)          AS "lastSeenAt",
-              MAX(nc.recurrence_count)::int AS "maxRecurrenceCount"
+              MAX(nc.recurrence_count)::int AS "maxRecurrenceCount",
+              (array_agg(nc.remark ORDER BY nc.created_at DESC))[1] AS "remark",
+              json_agg(DISTINCT jsonb_build_object(
+                'auditId', a.id,
+                'auditCode', a.audit_code,
+                'mine', COALESCE(a.assigned_auditor_id = $2::uuid, false)
+              )) AS "auditRefs"
          FROM audit_non_compliances nc
          JOIN audits a ON a.id = nc.audit_id
         WHERE a.client_id = $1
@@ -481,7 +521,7 @@ export class AuditNcService {
        HAVING COUNT(DISTINCT nc.audit_id) > 1
         ORDER BY COUNT(*) DESC, MAX(nc.created_at) DESC
         LIMIT 100`,
-      [clientId],
+      [clientId, user.userId ?? user.id],
     );
     return {
       clientId,
@@ -529,8 +569,10 @@ export class AuditNcService {
   }
 
   async getNonCompliancesForContractor(user: ReqUser) {
-    return this.dataSource.query(
+    const rows: Array<Record<string, any>> = await this.dataSource.query(
       `SELECT nc.id, nc.audit_id AS "auditId", nc.document_name AS "documentName",
+              nc.entry_item_id AS "entryItemId",
+              nc.document_id AS "documentId", nc.vendor_window_until::text AS "vendorWindowUntil",
               nc.remark, nc.status, nc.raised_at AS "raisedAt",
               a.audit_code AS "auditCode", a.audit_type AS "auditType",
               cb.branchname AS "branchName"
@@ -539,10 +581,15 @@ export class AuditNcService {
        LEFT JOIN client_branches cb ON cb.id = a.branch_id
        WHERE nc.requested_to_user_id = $1
          AND nc.status NOT IN ('CLOSED','ACCEPTED')
+         AND (nc.published_at IS NOT NULL OR a.preliminary_published_at IS NOT NULL)
          AND a.status <> 'CANCELLED'
        ORDER BY nc.raised_at DESC`,
       [user.userId],
     );
+    return rows.map(({ entryItemId, ...row }) => ({
+      ...row,
+      point: entryPoint(entryItemId),
+    }));
   }
 
   async uploadCorrectedFile(
@@ -557,7 +604,28 @@ export class AuditNcService {
   ) {
     const result = await this.dataSource.transaction(async (manager) => {
       const { nc, audit } = await this.lockNcForUpdate(manager, ncId);
-      if (nc.requestedToUserId !== (user.userId || user.id)) {
+      const actorId = user.userId || user.id;
+      // The request names one person, but any user of that branch may answer it:
+      // the named one can be on leave, or no longer mapped to the branch.
+      let isBranchFallback =
+        !!actorId &&
+        ['BRANCH', 'CLIENT'].includes(nc.requestedToRole || '') &&
+        user.roleCode === 'CLIENT' &&
+        user.clientId === audit.clientId;
+      if (isBranchFallback) {
+        const mappedBranches: Array<{ branchId: string }> = await manager.query(
+          `SELECT branch_id AS "branchId" FROM user_branches WHERE user_id = $1`,
+          [actorId],
+        );
+        // Master users (0 rows in user_branches) have company-wide access;
+        // branch-restricted users must be mapped to this audit's branch.
+        if (mappedBranches.length > 0) {
+          isBranchFallback =
+            !!audit.branchId &&
+            mappedBranches.some((row) => row.branchId === audit.branchId);
+        }
+      }
+      if (nc.requestedToUserId !== actorId && !isBranchFallback) {
         throw new ForbiddenException('Not your NC');
       }
       this.assertCorrectionOpen(audit);

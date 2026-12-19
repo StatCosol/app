@@ -1,4 +1,4 @@
-import { Component, Input, Output, EventEmitter } from '@angular/core';
+import { Component, Input, Output, EventEmitter, ChangeDetectionStrategy } from '@angular/core';
 
 import { BulkAction } from '../../models/table.model';
 
@@ -6,6 +6,7 @@ import { BulkAction } from '../../models/table.model';
   selector: 'app-bulk-actions',
   standalone: true,
   imports: [],
+  changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './bulk-actions.component.html',
 })
 export class BulkActionsComponent {

@@ -1,5 +1,6 @@
 import { RegistrationRequestsComponent } from '../../../shared/registration-requests/registration-requests.component';
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
+import { DialogFocusDirective } from '../../../shared/directives/dialog-focus.directive';
 import {
   ChangeDetectionStrategy,
   ChangeDetectorRef,
@@ -92,7 +93,7 @@ interface RequestWizardModel {
 @Component({
   selector: 'app-branch-registrations',
   standalone: true,
-  imports: [IconComponent, CommonModule, FormsModule, SharedTimelineComponent, RegistrationRequestsComponent],
+  imports: [IconComponent, DialogFocusDirective, CommonModule, FormsModule, SharedTimelineComponent, RegistrationRequestsComponent],
   templateUrl: './branch-registrations.component.html',
   styleUrls: ['./branch-registrations.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -506,8 +507,13 @@ export class BranchRegistrationsComponent implements OnInit, OnDestroy {
       ]);
     }
 
+    const safeCsv = (raw: unknown): string => {
+      let s = String(raw ?? '');
+      if (/^[\s]*[=+\-@\t\r]/.test(s)) s = `'${s}`;
+      return `"${s.replace(/"/g, '""')}"`;
+    };
     const csv = ['"Field","Value"']
-      .concat(rows.map(([k, v]) => `"${k.replace(/"/g, '""')}","${String(v).replace(/"/g, '""')}"`))
+      .concat(rows.map(([k, v]) => `${safeCsv(k)},${safeCsv(v)}`))
       .join('\n');
 
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
@@ -772,6 +778,8 @@ export class BranchRegistrationsComponent implements OnInit, OnDestroy {
       authority: raw?.authority ?? null,
       issuedDate: raw?.issuedDate ? new Date(raw.issuedDate).toISOString() : null,
       expiryDate: raw?.expiryDate ? new Date(raw.expiryDate).toISOString() : null,
+      renewalDueDate: raw?.renewalDueDate ?? null,
+      licensedWorkerLimit: raw?.licensedWorkerLimit ?? null,
       documentUrl: raw?.documentUrl ?? raw?.documentPath ?? null,
       renewalDocumentUrl: raw?.renewalDocumentUrl ?? null,
       renewedOn: raw?.renewedOn ? new Date(raw.renewedOn).toISOString() : null,

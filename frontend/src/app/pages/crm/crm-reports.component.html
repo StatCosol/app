@@ -41,7 +41,7 @@
         <select id="cr-status" name="status" class="w-full rounded-lg border-gray-300 focus:border-accent-500 focus:ring-accent-500" [(ngModel)]="filters.status">
           <option value="">All</option>
           @for (s of statusOptions; track s) {
-<option [value]="s">{{ s }}</option>
+<option [value]="s">{{ s.replace('_', ' ') | titlecase }}</option>
 }
         </select>
       </div>

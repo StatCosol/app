@@ -40,6 +40,12 @@ const GUARD_FROM = '20260901';
  * applies the change.
  */
 const APPLIED_ANOTHER_WAY: Record<string, string> = {
+  '20261201_automation_rules.sql':
+    'Boot patch in main.ts runs AUTOMATION_RULES_SCHEMA_SQL (idempotent CREATE ... IF NOT EXISTS). ' +
+    'The file is the record and the path for a fresh database; rule-schema.spec.ts keeps both identical.',
+  '20261201_whatsapp_notifications.sql':
+    'Boot patch in main.ts creates the whatsapp_* tables (CREATE TABLE IF NOT ' +
+    'EXISTS). The file is the record and the path for a fresh database.',
   '20260912_critical_workflow_query_indexes.sql':
     'Manual DBA maintenance migration: apply this file using psql --single-transaction ' +
     '-v ON_ERROR_STOP=1 -f during an agreed window. The generic db:migrate:sql runner ' +
@@ -54,6 +60,11 @@ const APPLIED_ANOTHER_WAY: Record<string, string> = {
     'Documentation only — every statement is commented out. It records the removal ' +
     'of the boot-time UPDATE that reset identification_mode, and the manual ' +
     'follow-up for clients forced back to PIN_THEN_FACE.',
+  '20261201_monthly_reports.sql':
+    'Boot patch in main.ts (ensureMonthlyReportSchema) creates monthly_reports and ' +
+    'adds MONTHLY_REPORT to the client_communication_policies comm_type check. The ' +
+    'file is the record and the path for a fresh database; the boot patch is what ' +
+    'reaches production.',
   '20260911_invoice_bcc_email.sql':
     'Boot patch in main.ts adds billing_clients.bcc_email and ' +
     'invoice_email_logs.bcc_email. The file is the record and the path for a ' +
@@ -62,6 +73,20 @@ const APPLIED_ANOTHER_WAY: Record<string, string> = {
     'Boot patch in main.ts adds payroll_statutory_slabs.effective_from/effective_to ' +
     'and backfills effective_from from created_at. The file is the record and the ' +
     'path for a fresh database; the boot patch is what reaches production.',
+  '20261201_payroll_precheck.sql':
+    'Boot patch in main.ts creates the payroll pre-release check tables ' +
+    '(settings, results, findings, acks) with CREATE TABLE IF NOT EXISTS. The file ' +
+    'is the record and the path for a fresh database; the boot patch is what ' +
+    'reaches production.',
+  '20261201_audit_copilot_suggestions.sql':
+    'Boot patch in main.ts runs AUDIT_COPILOT_SUGGESTIONS_DDL (CREATE TABLE/INDEX ' +
+    'IF NOT EXISTS audit_copilot_suggestions). The file is the record and the path ' +
+    'for a fresh database; the boot patch is what reaches production.',
+  '20261201_predictive_risk.sql':
+    'Boot patch in main.ts runs PREDICTIVE_RISK_DDL (src/predictive-risk/' +
+    'predictive-risk.schema.ts): CREATE TABLE/INDEX IF NOT EXISTS for ' +
+    'predictive_risk_predictions and predictive_risk_runs. The file is the record ' +
+    'and the path for a fresh database; the boot patch is what reaches production.',
 };
 
 /** Mirrors the runner's own filter, so this test sees what it sees. */

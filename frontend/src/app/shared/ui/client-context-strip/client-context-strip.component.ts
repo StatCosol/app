@@ -20,7 +20,7 @@ export interface ContextBadge {
 <div class="client-context-strip" [class.strip-inline]="inline">
       <div class="strip-left">
         @if (backRoute) {
-<a [routerLink]="backRoute" class="strip-back" title="Back">
+<a [routerLink]="backRoute" class="strip-back" title="Back" aria-label="Back">
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M10 12L6 8l4-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </a>
 }
@@ -64,8 +64,8 @@ export interface ContextBadge {
       display: flex;
       align-items: center;
       justify-content: center;
-      width: 1.5rem;
-      height: 1.5rem;
+      width: 2rem;
+      height: 2rem;
       border-radius: 6px;
       color: #4338ca;
       transition: background 0.15s;

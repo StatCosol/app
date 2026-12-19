@@ -1,16 +1,17 @@
 import { safePortalReturnUrl } from '../../shared/navigation/return-url';
-import { Component, OnDestroy, OnInit, ChangeDetectorRef } from '@angular/core';
+import { Component, OnDestroy, OnInit, ChangeDetectorRef, ChangeDetectionStrategy } from '@angular/core';
 
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
-import { Subject } from 'rxjs';
-import { finalize, takeUntil, timeout } from 'rxjs/operators';
+import { Subject, of } from 'rxjs';
+import { catchError, defaultIfEmpty, finalize, switchMap, take, takeUntil, timeout } from 'rxjs/operators';
 import { AuthService } from '../../core/auth.service';
 
 @Component({
   standalone: true,
   imports: [FormsModule, RouterLink],
   templateUrl: './login.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['./login.component.scss'],
 })
 export class LoginComponent implements OnInit, OnDestroy {
@@ -41,6 +42,7 @@ export class LoginComponent implements OnInit, OnDestroy {
   }
 
   submit(): void {
+    if (this.isLoading) return;
     this.error = '';
 
     if (!this.email.trim() || !this.password) {
@@ -51,21 +53,20 @@ export class LoginComponent implements OnInit, OnDestroy {
     this.isLoading = true;
 
     this.auth.login(this.email.trim(), this.password).pipe(
-      takeUntil(this.destroy$),
       timeout(10000),
-      finalize(() => { this.isLoading = false; this.cdr.detectChanges(); }),
+      // Login already supplies the role and scope. Profile enrichment must not
+      // leave a successful sign-in waiting forever on the login page.
+      switchMap(() => this.auth.fetchMe().pipe(
+        timeout(5000),
+        take(1),
+        catchError(() => of(null)),
+        defaultIfEmpty(null),
+      )),
+      takeUntil(this.destroy$),
+      finalize(() => { this.isLoading = false; this.cdr.markForCheck(); }),
     ).subscribe({
       next: () => {
-        this.isLoading = false;
-
-        this.auth.fetchMe().subscribe({
-          next: () => {
-            this.redirectByRole();
-          },
-          error: () => {
-            this.redirectByRole();
-          }
-        });
+        if (this.auth.isLoggedIn()) this.redirectByRole();
       },
       error: (e) => {
         this.isLoading = false;

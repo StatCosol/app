@@ -1,5 +1,5 @@
 import { IconComponent } from '../../../ui/icon/icon.component';
-import { Component, Input } from '@angular/core';
+import { Component, Input, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule, DatePipe } from '@angular/common';
 import { FileHistoryItem } from '../../models/file.model';
 
@@ -7,6 +7,7 @@ import { FileHistoryItem } from '../../models/file.model';
   selector: 'app-file-history',
   standalone: true,
   imports: [IconComponent, CommonModule, DatePipe],
+  changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './file-history.component.html',
 })
 export class FileHistoryComponent {

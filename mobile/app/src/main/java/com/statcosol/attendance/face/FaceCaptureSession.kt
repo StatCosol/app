@@ -14,8 +14,10 @@ import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 import com.google.mlkit.vision.face.Face
 import com.google.mlkit.vision.face.FaceLandmark
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import java.io.ByteArrayOutputStream
@@ -65,22 +67,71 @@ class FaceCaptureSession(
     private val onPreview: ((FaceScanPreview) -> Unit)? = null,
 ) : ImageAnalysis.Analyzer {
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val scopeJob = SupervisorJob()
+    private val scope = CoroutineScope(scopeJob + Dispatchers.Default)
     private val processing = AtomicBoolean(false)
+    private val stateLock = Any()
+    @Volatile private var closed = false
+    private var inFlightJob: Job? = null
+    private val pendingOnDrained = mutableListOf<() -> Unit>()
 
     @ExperimentalGetImage
     override fun analyze(imageProxy: ImageProxy) {
-        if (!processing.compareAndSet(false, true)) {
-            imageProxy.close()
-            return
-        }
-        scope.launch {
-            try {
-                processFrame(imageProxy)
-            } finally {
-                processing.set(false)
-                imageProxy.close()
+        val launched = synchronized(stateLock) {
+            if (closed || !processing.compareAndSet(false, true)) {
+                false
+            } else {
+                val job = scope.launch {
+                    try {
+                        processFrame(imageProxy)
+                    } catch (_: CancellationException) {
+                        // Session closed while frame processing was in flight.
+                    }
+                }
+                inFlightJob = job
+                job.invokeOnCompletion {
+                    imageProxy.close()
+                    val callbacks: List<() -> Unit>
+                    synchronized(stateLock) {
+                        if (inFlightJob === job) {
+                            inFlightJob = null
+                        }
+                        processing.set(false)
+                        callbacks = if (closed && pendingOnDrained.isNotEmpty()) {
+                            pendingOnDrained.toList().also { pendingOnDrained.clear() }
+                        } else {
+                            emptyList()
+                        }
+                    }
+                    callbacks.forEach { it() }
+                }
+                true
             }
+        }
+        if (!launched) {
+            imageProxy.close()
+        }
+    }
+
+    /**
+     * Stop admitting new frames, cancel any in-flight frame coroutine, and run
+     * [onDrained] only after in-flight processing has fully exited. Safe to
+     * call multiple times without blocking the UI thread.
+     */
+    fun close(onDrained: (() -> Unit)? = null) {
+        val runImmediately: Boolean
+        synchronized(stateLock) {
+            closed = true
+            if (inFlightJob == null) {
+                runImmediately = true
+            } else {
+                if (onDrained != null) pendingOnDrained.add(onDrained)
+                runImmediately = false
+            }
+        }
+        scopeJob.cancel()
+        if (runImmediately) {
+            onDrained?.invoke()
         }
     }
 
@@ -98,6 +149,7 @@ class FaceCaptureSession(
         }
 
         val faces = detector.detect(imageProxy)
+        if (closed) return
 
         if (faces.isEmpty()) {
             emitPreview(null, null, "No face detected — please look at the camera", false)
@@ -264,7 +316,9 @@ class FaceCaptureSession(
             (sizeScore * 0.35f + sharpScore * 0.45f + brightScore * 0.20f).toDouble()
         val metrics = computeMetrics(face, captureQuality)
 
+        if (closed) return
         val embedding = embedder.embed(embeddingFace)
+        if (closed) return
         val fullFrameEmbedding =
             if (computeFullFrameProbe) embedder.embed(bitmap) else FloatArray(0)
         // Stored photo (human-viewable, never matched): additionally white-balance
@@ -279,6 +333,7 @@ class FaceCaptureSession(
                 null
             }
 
+        if (closed) return
         emitPreview(normBox, metrics, null, true)
         onFace(embedding, fullFrameEmbedding, metrics, photoB64)
     }

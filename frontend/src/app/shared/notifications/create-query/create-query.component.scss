@@ -5,6 +5,14 @@
   padding: 16px;
 }
 
+/* On a phone the form already sits inside the page's own card: no second frame, so the fields keep their width. */
+@media (max-width: 639.98px) {
+  .card {
+    padding: 0;
+    border: 0;
+  }
+}
+
 .row {
   display: grid;
   gap: 6px;

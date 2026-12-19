@@ -56,7 +56,6 @@ data.rules.push(
   ...[
     ['monthly_filings', 'Periodic filings'],
     ['monthly_cycles', 'Monthly compliance cycles'],
-    ['audit_schedules', 'Audit scheduling'],
     ['applicability', 'Applicability checks'],
     ['gap_review', 'AI gap review'],
   ].map(([key, name]) => ({

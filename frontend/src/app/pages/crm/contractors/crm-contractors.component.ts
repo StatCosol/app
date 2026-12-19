@@ -1,7 +1,8 @@
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
+import { DialogFocusDirective } from '../../../shared/directives/dialog-focus.directive';
 import * as XLSX from 'xlsx';
 import { downloadBlob } from '../../../shared/utils/download-blob';
-import { ChangeDetectorRef, Component, OnInit, OnDestroy } from '@angular/core';
+import { ChangeDetectorRef, Component, OnInit, OnDestroy, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Subject } from 'rxjs';
@@ -12,11 +13,14 @@ import { ActivatedRoute } from '@angular/router';
 import { PageHeaderComponent, LoadingSpinnerComponent, ActionButtonComponent, DataTableComponent, TableCellDirective, TableColumn, ClientContextStripComponent } from '../../../shared/ui';
 import { ToastService } from '../../../shared/toast/toast.service';
 
+// The server accepts quotation uploads only as Excel; a File built in the browser has no type unless given one.
+const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 @Component({
   standalone: true,
   selector: 'app-crm-contractors',
-  imports: [IconComponent, CommonModule, FormsModule, PageHeaderComponent, LoadingSpinnerComponent, ActionButtonComponent, DataTableComponent, TableCellDirective, ClientContextStripComponent],
+  imports: [IconComponent, DialogFocusDirective, CommonModule, FormsModule, PageHeaderComponent, LoadingSpinnerComponent, ActionButtonComponent, DataTableComponent, TableCellDirective, ClientContextStripComponent],
   templateUrl: './crm-contractors.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['./crm-contractors.component.scss'],
 })
 export class CrmContractorsComponent implements OnInit, OnDestroy {
@@ -59,6 +63,7 @@ export class CrmContractorsComponent implements OnInit, OnDestroy {
   quoteDesignation = '';
   quoteSkill = '';
   quoteRounding = 'RUPEE';
+  quoteOvertimeRate: 'SINGLE' | 'DOUBLE' = 'SINGLE';
   quoteComponents = [this.newQuoteComponent()];
 
   newQuoteComponent() {
@@ -74,6 +79,8 @@ export class CrmContractorsComponent implements OnInit, OnDestroy {
   manualQuoteFile(): File {
     if (!this.quoteDesignation.trim() || !this.quoteSkill || !this.quoteComponents.length)
       throw new Error('Enter a designation, skill category and at least one component');
+    if (this.quoteOvertimeRate === 'DOUBLE' && !this.quoteComponents.some(c => c.method === 'HOURLY'))
+      throw new Error('Double overtime needs an "Hourly rate" line holding the normal hourly wage');
     const codes = new Set<string>();
     const rows = this.quoteComponents.map(c => {
       const code = c.code.trim().toUpperCase();
@@ -84,7 +91,7 @@ export class CrmContractorsComponent implements OnInit, OnDestroy {
       if (c.method === 'PERCENT' && (!basis.length || basis.some(v => !codes.has(v))))
         throw new Error('Percentage components must reference codes entered in earlier rows');
       codes.add(code);
-      return { skill_category: this.quoteSkill, designation: this.quoteDesignation.trim(),
+      return { overtime_rate: this.quoteOvertimeRate, skill_category: this.quoteSkill, designation: this.quoteDesignation.trim(),
         effective_from: this.quoteEffectiveFrom, divisor: '', rounding: this.quoteRounding,
         component_code: code, label: c.label.trim() || code, category: c.category, method: c.method,
         value: c.method === 'FORMULA' ? '' : c.value, basis: c.method === 'PERCENT' ? basis.join(',') : '',
@@ -93,7 +100,7 @@ export class CrmContractorsComponent implements OnInit, OnDestroy {
     });
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Components');
-    return new File([XLSX.write(wb, { type: 'array', bookType: 'xlsx' })], 'branch-quotation.xlsx');
+    return new File([XLSX.write(wb, { type: 'array', bookType: 'xlsx' })], 'branch-quotation.xlsx', { type: XLSX_MIME });
   }
 
   onVendorFileSelected(event: Event) {
@@ -186,7 +193,7 @@ export class CrmContractorsComponent implements OnInit, OnDestroy {
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Components');
     const name = (this.vendorRead?.fileName || 'vendor-breakup').replace(/\.xlsx?$/i, '');
-    return new File([XLSX.write(wb, { type: 'array', bookType: 'xlsx' })], `${name} - quotation.xlsx`);
+    return new File([XLSX.write(wb, { type: 'array', bookType: 'xlsx' })], `${name} - quotation.xlsx`, { type: XLSX_MIME });
   }
 
   quoteUploading = false;
@@ -349,6 +356,7 @@ export class CrmContractorsComponent implements OnInit, OnDestroy {
     this.quoteDesignation = '';
     this.quoteSkill = '';
     this.quoteRounding = 'RUPEE';
+    this.quoteOvertimeRate = 'SINGLE';
     this.quoteComponents = [this.newQuoteComponent()];
     this.vendorFile = null;
     this.vendorRead = null;

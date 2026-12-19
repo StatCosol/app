@@ -1,5 +1,13 @@
+import {
+  CLIENT_AUDIT_FINISHED,
+  CLIENT_AUDIT_SCORE,
+  ISSUED_REPORT_JOIN,
+} from '../../audits/client-audit-progress';
 import { readIssuedReport } from '../../audits/issued-report';
-import { fieldworkAppendix } from '../../audits/audit-fieldwork-report';
+import {
+  fieldworkAppendix,
+  siteVisitLines,
+} from '../../audits/audit-fieldwork-report';
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, DataSource, EntityManager } from 'typeorm';
@@ -7,6 +15,7 @@ import { AuditEntity } from '../../audits/entities/audit.entity';
 import { AuditDocumentReviewEntity } from '../../audits/entities/audit-document-review.entity';
 import { AuditNonComplianceEntity } from '../../audits/entities/audit-non-compliance.entity';
 import { NotificationsService } from '../../notifications/notifications.service';
+import { findClientNoticeRecipient } from '../../notifications/client-notice-recipient';
 import { AutomationNotificationService } from './automation-notification.service';
 import { generateAuditReportPdfBuffer } from '../../audits/utils/report-pdf';
 import { actualAuditSql, isTestAudit } from '../../common/actual-records';
@@ -89,7 +98,7 @@ export class AuditOutputEngineService {
               ar.status, ar.held_at, ar.approved_date, ar.published_date
        FROM audit_reports ar
        WHERE ar.audit_id = $1${publishedOnly ? " AND ar.status = 'PUBLISHED' AND ar.held_at IS NULL AND ar.report_type = 'CLIENT'" : ''}
-       ORDER BY ar.updated_at DESC, ar.created_at DESC
+       ORDER BY COALESCE(ar.version_no, 1) DESC, ar.updated_at DESC, ar.created_at DESC, ar.id DESC
        LIMIT 1${manager ? ' FOR UPDATE OF ar' : ''}`,
       [auditId],
     );
@@ -152,8 +161,13 @@ export class AuditOutputEngineService {
         manager ?? this.dataSource,
         auditId,
       );
+      const siteVisits = await siteVisitLines(
+        manager ?? this.dataSource,
+        auditId,
+      );
       pdfBuffer = await generateAuditReportPdfBuffer({
         fieldwork,
+        siteVisits,
         auditId,
         auditCode: audit.auditCode || audit.id,
         clientName: audit.client?.clientName || null,
@@ -248,9 +262,8 @@ export class AuditOutputEngineService {
         crmRows[0]?.assigned_to_user_id || audit.createdByUserId;
 
       // Notify CRM
-      await this.notificationsService.createTicket(
+      await this.notificationsService.notifyUser(
         crmUserId,
-        'CRM',
         {
           queryType: 'COMPLIANCE',
           subject: `Audit Correction Updated — ${auditCode} (${scoreText})`,
@@ -258,22 +271,22 @@ export class AuditOutputEngineService {
           clientId: audit.clientId,
           branchId: audit.branchId || undefined,
         },
-        manager,
+        { manager },
       );
 
-      // Find a client-portal user for this client
-      const clientUserRows = await (manager ?? this.dataSource).query(
-        `SELECT id FROM users
-         WHERE client_id = $1 AND is_active = true AND deleted_at IS NULL
-         ORDER BY created_at ASC LIMIT 1`,
-        [audit.clientId],
+      // A client user of this company (never a contractor or time-office
+      // account that merely carries the company's id). With none, the notice
+      // goes to the CRM, who can pass it on.
+      const clientUser = await findClientNoticeRecipient(
+        manager ?? this.dataSource,
+        audit.clientId,
+        audit.branchId,
       );
-      const clientUserId = clientUserRows[0]?.id || crmUserId;
+      const clientUserId = clientUser?.id || crmUserId;
 
       // Notify Client
-      await this.notificationsService.createTicket(
+      await this.notificationsService.notifyUser(
         clientUserId,
-        'CLIENT',
         {
           queryType: 'AUDIT',
           subject: `Audit Report Updated — ${auditCode} (${scoreText})`,
@@ -281,7 +294,7 @@ export class AuditOutputEngineService {
           clientId: audit.clientId,
           branchId: audit.branchId || undefined,
         },
-        manager,
+        { manager },
       );
     } catch (error) {
       this.logger.warn(
@@ -406,21 +419,23 @@ export class AuditOutputEngineService {
   }
 
   /**
-   * Get CRM-level audit summaries for all clients assigned to a CRM.
+   * Get CRM-level audit summaries for all clients assigned to a CRM. Finished and
+   * scored as the client counts it: a published report ends the audit.
    */
   async getCrmAuditSummaries(crmUserId: string): Promise<any[]> {
     return this.dataSource.query(
       `SELECT c.id AS client_id, c.client_name AS client_name,
               COUNT(a.id)::int AS total_audits,
-              COUNT(*) FILTER (WHERE a.status IN ('COMPLETED','CLOSED'))::int AS completed,
-              COUNT(*) FILTER (WHERE a.status IN ('IN_PROGRESS','OPEN','SUBMITTED','CORRECTION_PENDING','REVERIFICATION_PENDING'))::int AS in_progress,
+              COUNT(*) FILTER (WHERE ${CLIENT_AUDIT_FINISHED})::int AS completed,
+              COUNT(*) FILTER (WHERE NOT ${CLIENT_AUDIT_FINISHED} AND a.status NOT IN ('PLANNED','CANCELLED'))::int AS in_progress,
               COUNT(*) FILTER (WHERE a.status = 'PLANNED')::int AS scheduled,
               COUNT(*) FILTER (WHERE a.status = 'CANCELLED')::int AS cancelled,
-              COUNT(a.score) FILTER (WHERE a.status IN ('COMPLETED','CLOSED'))::int AS scored_audits,
-              COALESCE(SUM(a.score) FILTER (WHERE a.status IN ('COMPLETED','CLOSED')),0)::float AS score_total,
-              ROUND(AVG(a.score) FILTER (WHERE a.status IN ('COMPLETED','CLOSED')),1)::float AS avg_score
+              COUNT(${CLIENT_AUDIT_SCORE})::int AS scored_audits,
+              COALESCE(SUM(${CLIENT_AUDIT_SCORE}),0)::float AS score_total,
+              ROUND(AVG(${CLIENT_AUDIT_SCORE}),1)::float AS avg_score
        FROM clients c
        LEFT JOIN audits a ON a.client_id = c.id AND ${actualAuditSql('a')}
+       ${ISSUED_REPORT_JOIN}
        WHERE COALESCE(c.is_deleted,false) = false
          AND EXISTS (SELECT 1 FROM client_assignments_current cac
            WHERE cac.client_id = c.id AND cac.assigned_to_user_id = $1 AND cac.assignment_type = 'CRM')
@@ -438,17 +453,18 @@ export class AuditOutputEngineService {
     branchIds?: string[],
   ): Promise<any[]> {
     const aggregates = `COUNT(a.id)::int AS total_audits,
-      COUNT(*) FILTER (WHERE a.status IN ('COMPLETED','CLOSED'))::int AS completed,
-      COUNT(*) FILTER (WHERE a.status IN ('IN_PROGRESS','OPEN','SUBMITTED','CORRECTION_PENDING','REVERIFICATION_PENDING'))::int AS in_progress,
+      COUNT(*) FILTER (WHERE a.client_finished)::int AS completed,
+      COUNT(*) FILTER (WHERE NOT a.client_finished AND a.status NOT IN ('PLANNED','CANCELLED'))::int AS in_progress,
       COUNT(*) FILTER (WHERE a.status = 'PLANNED')::int AS scheduled,
       COUNT(*) FILTER (WHERE a.status = 'CANCELLED')::int AS cancelled,
-      COUNT(a.score) FILTER (WHERE a.status IN ('COMPLETED','CLOSED'))::int AS scored_audits,
-      COALESCE(SUM(a.score) FILTER (WHERE a.status IN ('COMPLETED','CLOSED')),0)::float AS score_total,
-      ROUND(AVG(a.score) FILTER (WHERE a.status IN ('COMPLETED','CLOSED')),1)::float AS avg_score,
+      COUNT(a.client_score)::int AS scored_audits,
+      COALESCE(SUM(a.client_score),0)::float AS score_total,
+      ROUND(AVG(a.client_score),1)::float AS avg_score,
       MAX(a.updated_at) AS last_audit_date`;
     return this.dataSource.query(
       `WITH scoped_audits AS (
-        SELECT a.* FROM audits a WHERE a.client_id = $1 AND ${actualAuditSql('a')}
+        SELECT a.*, ${CLIENT_AUDIT_FINISHED} AS client_finished, ${CLIENT_AUDIT_SCORE} AS client_score
+        FROM audits a ${ISSUED_REPORT_JOIN} WHERE a.client_id = $1 AND ${actualAuditSql('a')}
         ${
           branchIds
             ? `AND (a.branch_id = ANY($2::uuid[]) OR (

@@ -1,3 +1,4 @@
+import { currentFilingTaskSql } from '../returns/filing-task-owner';
 import { WorkQueryDto } from './work-query.dto';
 import { actualAuditSql } from '../common/actual-records';
 import { BadRequestException, Injectable } from '@nestjs/common';
@@ -156,6 +157,7 @@ export class TaskCenterService {
   }
   private itemsQuery(params: Parameters<TaskCenterService['getMyItems']>[0]) {
     const where: string[] = [
+      currentFilingTaskSql,
       params.assignedRoles !== undefined
         ? 't.assigned_role = ANY($1::text[])'
         : 't.assigned_role = $1',
@@ -250,6 +252,88 @@ export class TaskCenterService {
     return { sql, values };
   }
 
+  /**
+   * Work an auditor owns that no stored task represents. Every row is tied to
+   * the signed-in auditor by the record itself (assigned auditor, assignee),
+   * so it cannot reach another auditor's audit or query.
+   */
+  private auditorDerivedSql(me: string, today: string): string {
+    const testMarker = "'^(TEST ONLY|SYNTHETIC TEST ONLY)([ _-]|$)'";
+    return `
+      SELECT a.id, 'AUDIT'::varchar AS module,
+        ((CASE WHEN a.status::text = 'PLANNED' THEN 'Start audit ' ELSE 'Continue audit ' END)
+          || COALESCE(a.audit_code, ''))::varchar AS title,
+        (INITCAP(REPLACE(a.audit_type::text, '_', ' ')) || ' audit, period ' || a.period_code)::text AS description,
+        a.id AS reference_id, 'AUDIT'::varchar AS reference_type, 'MEDIUM'::varchar AS priority,
+        'AUDITOR'::varchar AS assigned_role, a.assigned_auditor_id AS assigned_user_id,
+        a.client_id, a.branch_id, a.contractor_user_id AS contractor_id,
+        a.due_date::text AS due_date,
+        (CASE WHEN a.status::text = 'PLANNED' THEN 'OPEN' ELSE 'IN_PROGRESS' END)::varchar AS status,
+        a.created_at, a.id AS audit_id
+      FROM audits a
+      WHERE a.assigned_auditor_id = ${me}::uuid
+        AND a.status::text IN ('PLANNED', 'IN_PROGRESS')
+        AND ${actualAuditSql('a')}
+      UNION ALL
+      SELECT nc.id, 'AUDIT'::varchar,
+        ('Overdue correction: ' || COALESCE(NULLIF(nc.document_name, ''), 'audit document'))::varchar,
+        nc.remark::text,
+        nc.id, 'AUDIT_OVERDUE_NC'::varchar, 'HIGH'::varchar,
+        'AUDITOR'::varchar, a.assigned_auditor_id,
+        a.client_id, a.branch_id, a.contractor_user_id,
+        nc.vendor_window_until::text,
+        'OPEN'::varchar, nc.created_at, a.id
+      FROM audit_non_compliances nc
+      JOIN audits a ON a.id = nc.audit_id
+      WHERE a.assigned_auditor_id = ${me}::uuid
+        AND nc.status IN ('NC_RAISED', 'AWAITING_REUPLOAD')
+        AND nc.vendor_window_until IS NOT NULL
+        AND nc.vendor_window_until < ${today}::text::date
+        AND nc.closed_at IS NULL
+        AND a.status::text <> 'CANCELLED'
+        AND ${actualAuditSql('a')}
+        AND COALESCE(nc.document_name, '') !~* ${testMarker}
+        AND NOT EXISTS (
+          SELECT 1 FROM system_tasks own
+          WHERE own.reference_type = 'AUDIT_NON_COMPLIANCE' AND own.reference_id = nc.id
+            AND own.assigned_role = 'AUDITOR' AND own.status NOT IN ('CLOSED', 'CANCELLED'))
+      UNION ALL
+      SELECT a.id, 'AUDIT'::varchar,
+        ('Verify corrected evidence ' || COALESCE(a.audit_code, ''))::varchar,
+        (p.count || ' audit point(s) have new evidence. Check it and record your decision.')::text,
+        a.id, 'AUDIT_CHECKPOINTS'::varchar, 'HIGH'::varchar,
+        'AUDITOR'::varchar, a.assigned_auditor_id,
+        a.client_id, a.branch_id, a.contractor_user_id,
+        NULL::text,
+        'REUPLOADED'::varchar, p.since, a.id
+      FROM audits a
+      JOIN LATERAL (
+        SELECT count(*)::int AS count, max(i.updated_at)::timestamp AS since
+        FROM audit_checklist_items i
+        WHERE i.audit_id = a.id AND i.status = 'UPLOADED' AND i.evidence_revision > 0) p ON p.count > 0
+      WHERE a.assigned_auditor_id = ${me}::uuid
+        AND a.status::text IN ('CORRECTION_PENDING', 'REVERIFICATION_PENDING')
+        AND ${actualAuditSql('a')}
+      UNION ALL
+      SELECT n.id, 'QUERY'::varchar,
+        ('Reply to query: ' || n.subject)::varchar,
+        NULL::text,
+        n.id, 'NOTIFICATION_THREAD'::varchar, 'MEDIUM'::varchar,
+        'AUDITOR'::varchar, n.assigned_to_user_id,
+        n.client_id, n.branch_id, NULL::uuid,
+        NULL::text,
+        'OPEN'::varchar, n.created_at, NULL::uuid
+      FROM notifications n
+      WHERE n.assigned_to_user_id = ${me}::uuid
+        AND n.created_by_user_id <> ${me}::uuid
+        AND n.status NOT IN ('CLOSED', 'RESOLVED')
+        AND n.is_archived = false
+        AND n.source_key IS NULL
+        AND (SELECT m.sender_user_id FROM notification_messages m
+              WHERE m.notification_id = n.id
+              ORDER BY m.created_at DESC LIMIT 1) IS DISTINCT FROM ${me}::uuid`;
+  }
+
   async getWorkspace(
     scope: Parameters<TaskCenterService['getMyItems']>[0],
     q: WorkQueryDto,
@@ -262,6 +346,8 @@ export class TaskCenterService {
     };
     const today = bind(operationalDate());
     const filters: string[] = ['TRUE'];
+    if (q.unassigned === 'client') filters.push('client_id IS NULL');
+    if (q.unassigned === 'branch') filters.push('branch_id IS NULL');
     if (q.clientId) filters.push('client_id = ' + bind(q.clientId) + '::uuid');
     if (q.branchId) filters.push('branch_id = ' + bind(q.branchId) + '::uuid');
     if (q.month) filters.push('LEFT(due_date,7) = ' + bind(q.month));
@@ -292,7 +378,38 @@ export class TaskCenterService {
       throw new BadRequestException('Invalid page or page size');
     const limit = bind(pageSize),
       page = bind(requestedPage);
-    const sql = `WITH scoped AS (${source.sql}),
+    // An auditor's work is mostly not stored as tasks: the audits to carry
+    // out, corrections that are late and queries waiting for a reply are read
+    // from their own records and listed beside the stored tasks.
+    // The record naming the auditor is not enough: an audit or query keeps
+    // the auditor's id after the company assignment is removed or rotated.
+    // The same current company and branch scope as stored tasks applies.
+    // Bound only for an auditor: PostgreSQL refuses a query that is handed
+    // a value its text never uses, which is every other role's query here.
+    const forAuditor = scope.role === 'AUDITOR' && !!scope.userId;
+    const derivedScope: string[] = ['TRUE'];
+    if (forAuditor && scope.clientId)
+      derivedScope.push(
+        'derived.client_id = ' + bind(scope.clientId) + '::uuid',
+      );
+    if (forAuditor && scope.clientIds !== undefined)
+      derivedScope.push(
+        'derived.client_id = ANY(' + bind(scope.clientIds) + '::uuid[])',
+      );
+    if (forAuditor && scope.branchId)
+      derivedScope.push(
+        'derived.branch_id = ' + bind(scope.branchId) + '::uuid',
+      );
+    else if (forAuditor && scope.branchIds !== undefined)
+      derivedScope.push(
+        'derived.branch_id = ANY(' + bind(scope.branchIds) + '::uuid[])',
+      );
+    const scopedSql = forAuditor
+      ? `SELECT stored.*, NULL::uuid AS audit_id FROM (${source.sql}) stored
+           UNION ALL SELECT derived.* FROM (${this.auditorDerivedSql(bind(scope.userId), today)}) derived
+           WHERE ${derivedScope.join(' AND ')}`
+      : source.sql;
+    const sql = `WITH scoped AS (${scopedSql}),
     named AS (SELECT t.*, c.client_name AS company_name, b.branchname AS branch_name,
       t.status NOT IN ('CLOSED','CANCELLED') AS active,
       t.status NOT IN ('CLOSED','CANCELLED') AND t.due_date < ${today} AS overdue,
@@ -308,6 +425,20 @@ export class TaskCenterService {
       (SELECT json_build_object('all',COUNT(*),'active',COUNT(*) FILTER(WHERE active),'overdue',COUNT(*) FILTER(WHERE overdue),
        'soon',COUNT(*) FILTER(WHERE soon),'returned',COUNT(*) FILTER(WHERE active AND status='AWAITING_REUPLOAD'),'closed',COUNT(*) FILTER(WHERE status='CLOSED')) FROM filtered) AS summary,
       COALESCE((SELECT json_agg(paged) FROM paged),'[]'::json) AS items,
+      COALESCE((SELECT json_agg(g ORDER BY g.overdue DESC, g.name) FROM (
+        SELECT client_id AS id, COALESCE(company_name,'General work') AS name,
+          COUNT(*)::int AS total, COUNT(*) FILTER(WHERE overdue)::int AS overdue,
+          COUNT(*) FILTER(WHERE active AND status='AWAITING_REUPLOAD')::int AS returned,
+          MIN(due_date) AS due_date
+        FROM selected GROUP BY client_id,company_name
+      ) g),'[]'::json) AS "clientGroups",
+      COALESCE((SELECT json_agg(g ORDER BY g.overdue DESC, g.name) FROM (
+        SELECT branch_id AS id, COALESCE(branch_name,'Company-level work') AS name,
+          COUNT(*)::int AS total, COUNT(*) FILTER(WHERE overdue)::int AS overdue,
+          COUNT(*) FILTER(WHERE active AND status='AWAITING_REUPLOAD')::int AS returned,
+          MIN(due_date) AS due_date
+        FROM selected GROUP BY branch_id,branch_name
+      ) g),'[]'::json) AS "branchGroups",
       COALESCE((SELECT json_agg(x ORDER BY x.name) FROM (SELECT DISTINCT client_id AS id,company_name AS name FROM named WHERE client_id IS NOT NULL) x),'[]'::json) AS companies,
       COALESCE((SELECT json_agg(x ORDER BY x.name) FROM (SELECT DISTINCT branch_id AS id,branch_name AS name,client_id AS "clientId" FROM named WHERE branch_id IS NOT NULL) x),'[]'::json) AS branches,
       COALESCE((SELECT json_agg(x.module ORDER BY x.module) FROM (SELECT DISTINCT module FROM named) x),'[]'::json) AS modules`;
@@ -315,6 +446,9 @@ export class TaskCenterService {
     const auditTasks = (result?.items || []).filter(
       (item) => item.reference_type === 'AUDIT_NON_COMPLIANCE',
     );
+    for (const item of result?.items || [])
+      if (item.reference_type === 'AUDIT_CHECKPOINTS')
+        item.audit_id = item.reference_id;
     if (auditTasks.length) {
       const contexts = await this.dataSource.query(
         `SELECT t.id, a.id AS audit_id

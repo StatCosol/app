@@ -11,6 +11,12 @@ export interface TableColumn {
   exportValue?: (row: any) => unknown;
   /** Text shown by a custom cell, independently of its CSV representation. */
   searchValue?: (row: any) => unknown;
+  /** Override substring matching for a column with overlapping labels. The term is trimmed and lowercased. */
+  matchesSearch?: (row: any, term: string) => boolean;
+  /** Only with phoneCards on: this cell is the card's name line, its status line or its button strip. */
+  card?: 'title' | 'status' | 'actions';
+  /** Only with phoneCards on: the name shown beside the value on a card (default: the header; none for the title). */
+  cardLabel?: string;
 }
 
 export interface SortEvent {
@@ -79,13 +85,14 @@ export class TableCellDirective {
 
       </div>
       <!-- Table -->
-      <div class="table-scroll overflow-x-auto" role="region" [attr.aria-label]="tableLabel" tabindex="0" [attr.aria-busy]="loading">
-        <table class="table table-hover w-full table-fixed" [style.min-width]="minWidth">
+      <div class="table-scroll overflow-x-auto" [class.phone-cards-fit-760]="phoneCards === 760" [class.phone-cards-fit-1000]="phoneCards === 1000" [class.phone-cards-fit-1150]="phoneCards === 1150" role="region" [attr.aria-label]="tableLabel" tabindex="0" [attr.aria-busy]="loading">
+        <table class="table table-hover w-full table-fixed" [class.phone-cards]="!!phoneCards" [attr.role]="cardRole('table')" [style.min-width]="minWidth" [style.--table-floor]="smallScreenFloor">
           <thead>
-            <tr>
+            <tr [attr.role]="cardRole('row')">
               @for (col of visibleColumns; track col) {
 <th
                   scope="col"
+                  [attr.role]="cardRole('columnheader')"
                   [style.width]="col.width"
                   [ngClass]="getHeaderClasses(col)"
                   [attr.aria-sort]="col.sortable ? (sortColumn === col.key ? (sortDirection === 'asc' ? 'ascending' : sortDirection === 'desc' ? 'descending' : 'none') : 'none') : null"
@@ -122,8 +129,8 @@ export class TableCellDirective {
           <tbody class="divide-y divide-gray-100">
             @if (loading) {
 
-              <tr>
-                <td [attr.colspan]="visibleColumns.length" class="px-6 py-16 text-center">
+              <tr [attr.role]="cardRole('row')">
+                <td [attr.colspan]="visibleColumns.length" [attr.role]="cardRole('cell')" class="px-6 py-16 text-center">
                   <div class="flex flex-col items-center justify-center gap-3">
                     <svg class="animate-spin h-8 w-8 text-accent-500" fill="none" viewBox="0 0 24 24">
                       <circle class="opacity-20" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
@@ -137,8 +144,8 @@ export class TableCellDirective {
 }
             @if (!loading && displayedRows.length === 0) {
 
-              <tr>
-                <td [attr.colspan]="visibleColumns.length" class="px-6 py-16 text-center">
+              <tr [attr.role]="cardRole('row')">
+                <td [attr.colspan]="visibleColumns.length" [attr.role]="cardRole('cell')" class="px-6 py-16 text-center">
                   <div class="flex flex-col items-center">
                     <div class="w-14 h-14 rounded-2xl bg-gray-100 flex items-center justify-center mb-3">
                       <svg class="h-7 w-7 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -158,12 +165,13 @@ export class TableCellDirective {
                 @let row = entry.row;
 <tr
                   class="hover:bg-gray-50/80 transition-colors duration-150"
+                  [attr.role]="cardRole('row')"
                   [class.cursor-pointer]="clickable"
                   [attr.tabindex]="clickable ? 0 : null"
                   (keydown.enter)="activateRow($event, row, entry.index)"
                   (click)="onRowClick(row, entry.index)">
                 @for (col of visibleColumns; track col) {
-<td [ngClass]="getCellClasses(col)">
+<td [ngClass]="getCellClasses(col)" [attr.role]="cardRole('cell')" [attr.data-label]="cardLabel(col)">
                   @if (getCellTemplate(col.key); as tmpl) {
 
                     <ng-container *ngTemplateOutlet="tmpl; context: { $implicit: row, row: row, value: row[col.key], index: entry.index }"></ng-container>
@@ -240,7 +248,14 @@ export class TableCellDirective {
       </div>
 }
     </div>
-  `
+  `,
+  styles: [`
+    /* Scroll sideways rather than cut every value to two letters. */
+    @media (max-width: 1023.98px) {
+      table { min-width: var(--table-floor) !important; }
+      td { white-space: normal; overflow-wrap: anywhere; }
+    }
+  `],
 })
 export class DataTableComponent {
   @Input() columns: TableColumn[] = [];
@@ -256,6 +271,7 @@ export class DataTableComponent {
     return this.data.map((row, index) => ({ row, index })).filter(({ row }) =>
       !term || this.columns.some(col => {
         if (!col.header) return false;
+        if (col.matchesSearch) return col.matchesSearch(row, term);
         const value = col.searchValue ? col.searchValue(row)
           : col.exportValue ? col.exportValue(row) : row?.[col.key];
         return value != null && String(value).toLocaleLowerCase().includes(term);
@@ -292,6 +308,30 @@ export class DataTableComponent {
    * overridable ("0") where the column count does not need the floor.
    */
   @Input() minWidth = '600px';
+  /** Phones and tablets: room for each column, unless the table opted out with "0". */
+  get smallScreenFloor(): string {
+    // A column with a fixed width takes exactly that; the others need a readable share.
+    const columns = this.visibleColumns.map((c) => (/^[\d.]+(px|rem)$/.test(c.width ?? '') ? c.width : '8.5rem'));
+    return parseFloat(this.minWidth) === 0
+      ? '0px'
+      : `max(${this.minWidth}, ${columns.join(' + ') || '0px'})`;
+  }
+  /**
+   * Opt-in: show each row as a card (styles/phone-cards.scss) where the table
+   * would scroll sideways. true = below 640px of window; 760, 1000 or 1150 =
+   * also whenever the list itself is narrower than that (a tablet, or a sidebar
+   * beside it). Name the card's parts with TableColumn.card; every other value
+   * gets its column header beside it. Off (the default) renders exactly as before.
+   */
+  @Input() phoneCards: boolean | 760 | 1000 | 1150 = false;
+  /** Table roles kept on the cards, which are no longer table boxes (Safari and VoiceOver drop them otherwise). */
+  cardRole(role: string): string | null {
+    return this.phoneCards ? role : null;
+  }
+  cardLabel(col: TableColumn): string | null {
+    if (!this.phoneCards || col.card === 'title') return null;
+    return (col.cardLabel ?? col.header) || null;
+  }
   @Input() clickable = false;
   /** When set, an "Export CSV" button is shown that downloads the current rows as <name>.csv */
   @Input() exportFileName = '';
@@ -329,7 +369,7 @@ export class DataTableComponent {
   getCellClasses(col: TableColumn): string {
     const base = 'px-4 py-4 text-sm text-gray-700 truncate max-w-0';
     const align = col.align === 'center' ? 'text-center' : col.align === 'right' ? 'text-right' : 'text-left';
-    return `${base} ${align}`;
+    return this.phoneCards && col.card ? `${base} ${align} phone-cards__${col.card}` : `${base} ${align}`;
   }
 
   onSort(column: string): void {

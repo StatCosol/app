@@ -85,6 +85,6 @@ import { InvoiceFileInventoryService } from './services/invoice-file-inventory.s
     BillingReportsService,
     RecurringInvoiceCron,
   ],
-  exports: [InvoicesService, BillingClientsService],
+  exports: [InvoicesService, BillingClientsService, InvoicePaymentsService],
 })
 export class AccountsBillingModule {}

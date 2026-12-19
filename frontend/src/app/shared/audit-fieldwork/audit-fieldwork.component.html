@@ -3,13 +3,9 @@
     <div>
       <span class="eyebrow">AUDITXPERT / {{ auditor ? 'FIELDWORK' : 'AUDIT EVIDENCE' }}</span>
       <h2>{{ auditor ? 'Evidence & site inspection' : 'Documents for your audit' }}</h2>
-      <p>
-        {{
-          auditor
-            ? 'Review client documents. Capture site observations, photos and your decision at each audit point.'
-            : 'Choose an audit point, upload supporting documents and track the auditor’s feedback.'
-        }}
-      </p>
+      @if (!auditor) {
+        <p>Choose an audit point, upload supporting documents and track the auditor’s feedback.</p>
+      }
     </div>
     <button type="button" class="fw-button" (click)="load()" [disabled]="loading || busy">
       Refresh evidence
@@ -25,6 +21,7 @@
     <p class="notice" role="status">Loading audit evidence…</p>
   }
   @if (audit) {
+    @if (!auditor) {
     <div class="scope">
       <strong>{{ audit.clientName }}</strong
       ><span>{{ audit.branchName || 'Company-wide audit' }}</span
@@ -32,6 +29,7 @@
       ><span>{{ audit.period }}</span
       ><span>{{ audit.code }}</span>
     </div>
+    }
     <div class="fw-metrics">
       <div>
         <strong>{{ counts.total }}</strong
@@ -128,7 +126,7 @@
           >Show<select [(ngModel)]="filter" (ngModelChange)="changeFilters()">
             <option value="ALL">All audit points</option>
             <option value="PENDING">Needs review</option>
-            <option value="UPLOADED">Evidence uploaded</option>
+            <option value="UPLOADED">Ready for review</option>
             <option value="NON_COMPLIED">Correction needed</option>
             <option value="SITE_INSPECTION">Site inspections</option>
             <option value="DOCUMENT">Document reviews</option>
@@ -136,6 +134,27 @@
             <option value="COMPLIED">Verified</option>
           </select></label
         >
+        @if (position.total > 1 && position.index >= 0) {
+          <div class="point-stepper">
+            <button
+              type="button"
+              class="text-button"
+              (click)="step(-1)"
+              [disabled]="busy || position.index === 0"
+            >
+              Previous
+            </button>
+            <span>Point {{ position.index + 1 }} of {{ position.total }}</span>
+            <button
+              type="button"
+              class="text-button"
+              (click)="step(1)"
+              [disabled]="busy || position.index === position.total - 1"
+            >
+              Next
+            </button>
+          </div>
+        }
         <div class="points" aria-label="Select an audit point">
           @for (item of visible; track item.id) {
             <button
@@ -148,8 +167,8 @@
             >
               <span class="point-title">{{ item.itemLabel }}</span
               ><span class="point-meta"
-                ><span class="status" [attr.data-status]="item.status">{{
-                  label(item.status)
+                ><span class="status" [attr.data-status]="readyForReview(item) ? 'UPLOADED' : item.status">{{
+                  pointLabel(item)
                 }}</span
                 ><span
                   >{{ item.evidence.length }} file{{ item.evidence.length === 1 ? '' : 's' }}</span
@@ -161,14 +180,14 @@
           }
         </div>
       </aside>
-      <main class="point-detail">
+      <section class="point-detail" aria-label="Selected audit point">
         @if (selected; as point) {
           <header class="detail-heading">
             <div>
               <span class="eyebrow">{{ label(point.kind) }}</span>
               <h3>{{ point.itemLabel }}</h3>
             </div>
-            <span class="status" [attr.data-status]="point.status">{{ label(point.status) }}</span>
+            <span class="status" [attr.data-status]="readyForReview(point) ? 'UPLOADED' : point.status">{{ pointLabel(point) }}</span>
           </header>
           @if (point.status === 'NON_COMPLIED') {
             <div class="notice warning">
@@ -298,7 +317,7 @@
                 <small>Review all attached evidence before saving</small>
               </div>
               @if (point.automatedRemarks) {
-                <details>
+                <details [open]="!draft.verified">
                   <summary>Generated suggestions</summary>
                   <p>{{ point.automatedRemarks }}</p>
                   <label class="checkbox"
@@ -327,15 +346,37 @@
                     <option value="NON_COMPLIED">Correction needed / non-complied</option>
                     <option value="NOT_APPLICABLE">Not applicable</option>
                   </select></label
-                ><button
-                  type="button"
-                  class="fw-button primary"
-                  (click)="saveReview()"
-                  [disabled]="!canEdit || busy || loading || draft.remarks.trim().length < 5"
+                ><span class="review-actions"
+                  ><button
+                    type="button"
+                    class="fw-button"
+                    (click)="saveReview()"
+                    [disabled]="!canEdit || busy || loading || !!reviewBlocker"
+                  >
+                    Save</button
+                  ><button
+                    type="button"
+                    class="fw-button primary"
+                    (click)="saveReview(true)"
+                    [disabled]="!canEdit || busy || loading || !!reviewBlocker || draft.decision === 'PENDING'"
+                  >
+                    Save and next point
+                  </button>@if (auditor && point.status === 'NON_COMPLIED') {<button
+                    type="button"
+                    class="fw-button"
+                    (click)="logObservation.emit(point)"
+                    [disabled]="busy || loading"
+                  >
+                    Log observation
+                  </button>}</span
                 >
-                  Save verification
-                </button>
               </div>
+              @if (noEvidenceWarning) {
+                <p class="review-blocker" role="status">{{ noEvidenceWarning }}</p>
+              }
+              @if (reviewBlocker) {
+                <p class="review-blocker" role="status">{{ reviewBlocker }}</p>
+              }
             </section>
           }
           @if (!auditor && point.remarks && point.status !== 'NON_COMPLIED') {
@@ -372,7 +413,7 @@
             {{ items.length ? 'No audit point matches these filters. Change the search or filter to select a point.' : 'No audit points are available. The assigned auditor can add the review criteria.' }}
           </p>
         }
-      </main>
+      </section>
     </div>
   }
 </section>

@@ -1,9 +1,9 @@
-import { IconComponent } from '../../shared/ui/icon/icon.component';
-import { ChangeDetectionStrategy, ChangeDetectorRef, Component, OnDestroy, OnInit } from '@angular/core';
+import { ChangeDetectionStrategy, ChangeDetectorRef, Component, ElementRef, OnDestroy, OnInit, ViewChild } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
-import { Subject, forkJoin, of } from 'rxjs';
-import { catchError, finalize, takeUntil } from 'rxjs/operators';
+import { Observable, Subject, forkJoin, of } from 'rxjs';
+import { catchError, finalize, switchMap, takeUntil } from 'rxjs/operators';
 
 import { DashboardService } from '../../core/dashboard.service';
 import { CrmDueItemsService } from '../../core/crm-due-items.service';
@@ -11,11 +11,17 @@ import { CrmReturnsService } from '../../core/crm-returns.service';
 import { ToastService } from '../../shared/toast/toast.service';
 import {
   ActionButtonComponent,
+  ChartCardComponent,
+  ChartCardDataset,
+  DashboardHeroComponent,
   EmptyStateComponent,
+  HeroMetric,
+  IconComponent,
+  KpiTileComponent,
   LoadingSpinnerComponent,
-  PageHeaderComponent,
   StatusBadgeComponent,
 } from '../../shared/ui';
+import { AtRiskNextMonthComponent } from '../../shared/ui/at-risk-next-month/at-risk-next-month.component';
 import { ComplianceChartsComponent } from '../../shared/components/compliance-charts/compliance-charts.component';
 import { ComplianceRiskTilesComponent } from '../../shared/components/compliance-risk-tiles/compliance-risk-tiles.component';
 import {
@@ -51,6 +57,10 @@ interface AgeingBucket {
   pct: number;
 }
 
+const CLOSED_RETURN_STATUSES = new Set(['APPROVED', 'SUBMITTED', 'FILED', 'NOT_APPLICABLE']);
+
+const DUE_LIST_LIMIT = '200';
+
 function coerceDateValue(value: unknown): string {
   if (typeof value === 'string' || typeof value === 'number') {
     return String(value);
@@ -64,9 +74,14 @@ function coerceDateValue(value: unknown): string {
 @Component({
   selector: 'app-crm-dashboard',
   standalone: true,
-  imports: [IconComponent,
+  imports: [
     CommonModule,
-    PageHeaderComponent,
+    FormsModule,
+    AtRiskNextMonthComponent,
+    IconComponent,
+    DashboardHeroComponent,
+    KpiTileComponent,
+    ChartCardComponent,
     ActionButtonComponent,
     LoadingSpinnerComponent,
     EmptyStateComponent,
@@ -79,18 +94,20 @@ function coerceDateValue(value: unknown): string {
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class CrmDashboardComponent implements OnInit, OnDestroy {
+  @ViewChild('dueSection') dueSection?: ElementRef<HTMLElement>;
   dataUnavailable = false;
-  private unavailable<T>(fallback: T) {
-    this.dataUnavailable = true;
-    this.cdr.markForCheck();
-    return of(fallback);
-  }
+  partialWarning = '';
 
   private readonly destroy$ = new Subject<void>();
+  private readonly reload$ = new Subject<number>();
+  private readonly dueTabReload$ = new Subject<{ tab: DueTab; seq: number }>();
+  private loadSeq = 0;
+  private dueTabSeq = 0;
 
   loading = false;
   detailLoading = false;
   errorMsg = '';
+  searchTerm = '';
 
   dueTab: DueTab = 'OVERDUE';
 
@@ -98,6 +115,7 @@ export class CrmDashboardComponent implements OnInit, OnDestroy {
     assignedClientsCount: 0,
     compliancePct: 0,
     pendingReviewCount: 0,
+    contractorPendingReviewCount: 0,
     reuploadRequiredCount: 0,
     overdueCount: 0,
     expiring30Count: 0,
@@ -109,9 +127,13 @@ export class CrmDashboardComponent implements OnInit, OnDestroy {
     reuploadOpenBranch: 0,
     reuploadSubmittedClient: 0,
     reuploadSubmittedBranch: 0,
+    onBehalfTotal: 0,
+    onBehalfApproved: 0,
+    onBehalfPending: 0,
   };
 
   dueItems: ComplianceDueItem[] = [];
+  dueTotal = 0;
   lowCoverage: CrmLowCoverageResponse['items'] = [];
   pendingDocs: CrmPendingDocumentsResponse['items'] = [];
   openQueries: CrmQueriesResponse['items'] = [];
@@ -125,12 +147,14 @@ export class CrmDashboardComponent implements OnInit, OnDestroy {
 
   trend: TrendPoint[] = [];
   ageing: AgeingBucket[] = [];
+  trendChartLabels: string[] = [];
+  trendChartDatasets: ChartCardDataset[] = [];
 
   returnTasksForDashboard: any[] = [];
   expiryTasksForDashboard: any[] = [];
 
   readonly shortcuts: ActionShortcut[] = [
-    { label: 'Open Review Queue', route: '/crm/branch-docs-review' },
+    { label: 'Review Queue', route: '/crm/branch-docs-review' },
     { label: 'Returns Workspace', route: '/crm/returns' },
     { label: 'Renewals Workspace', route: '/crm/renewals' },
     { label: 'Amendments Workspace', route: '/crm/amendments' },
@@ -148,82 +172,89 @@ export class CrmDashboardComponent implements OnInit, OnDestroy {
   ) {}
 
   ngOnInit(): void {
+    this.setupPipelines();
     this.loadAll();
   }
 
   ngOnDestroy(): void {
+    this.loadSeq += 1;
+    this.dueTabSeq += 1;
     this.destroy$.next();
     this.destroy$.complete();
   }
 
+  get openReturnsCount(): number {
+    return (this.returnTasksForDashboard || []).filter(
+      (row) => !CLOSED_RETURN_STATUSES.has(String(row?.status || '').toUpperCase()),
+    ).length;
+  }
+
+  get complianceTileColor(): 'emerald' | 'amber' | 'red' {
+    if (this.kpis.compliancePct >= 80) return 'emerald';
+    if (this.kpis.compliancePct >= 50) return 'amber';
+    return 'red';
+  }
+
+  get heroMetrics(): HeroMetric[] {
+    return [
+      { label: 'Assigned Clients', value: this.kpis.assignedClientsCount, tone: 'sky' },
+      {
+        label: 'Overdue Items',
+        value: this.kpis.overdueCount,
+        tone: this.kpis.overdueCount > 0 ? 'red' : 'emerald',
+      },
+      {
+        label: 'Pending Reviews',
+        value:
+          (this.kpis.pendingReviewCount || 0) +
+          (this.kpis.contractorPendingReviewCount || 0),
+        tone: 'amber',
+      },
+      {
+        label: 'Open Observations',
+        value: this.kpis.openObservationsCount,
+        tone: this.kpis.openObservationsCount > 0 ? 'red' : 'emerald',
+      },
+    ];
+  }
+
+  get filteredDueItems(): ComplianceDueItem[] {
+    const q = this.searchTerm.trim().toLowerCase();
+    if (!q) return this.dueItems;
+    return this.dueItems.filter((r) =>
+      `${r.clientName || ''} ${r.branchName || ''} ${r.complianceItem || ''}`
+        .toLowerCase()
+        .includes(q),
+    );
+  }
+
+  get filteredLowCoverage(): CrmLowCoverageResponse['items'] {
+    const q = this.searchTerm.trim().toLowerCase();
+    if (!q) return this.lowCoverage;
+    return this.lowCoverage.filter((r) =>
+      `${r.clientName || ''} ${r.branchName || ''}`.toLowerCase().includes(q),
+    );
+  }
+
+  get filteredRiskClients(): RiskClient[] {
+    const q = this.searchTerm.trim().toLowerCase();
+    if (!q) return this.riskClients;
+    return this.riskClients.filter((r) => (r.clientName || '').toLowerCase().includes(q));
+  }
+
+  get filteredUpcomingAudits(): UpcomingAudit[] {
+    const q = this.searchTerm.trim().toLowerCase();
+    if (!q) return this.upcomingAudits;
+    return this.upcomingAudits.filter((r) =>
+      `${r.auditCode || ''} ${r.auditType || ''} ${r.clientName || ''} ${r.branchName || ''}`
+        .toLowerCase()
+        .includes(q),
+    );
+  }
+
   loadAll(): void {
-    this.dataUnavailable = false;
-    this.loading = true;
-    this.errorMsg = '';
-
-    forkJoin({
-      kpis: this.dashboardSvc.getCrmKpis().pipe(catchError(() => this.unavailable(this.kpis))),
-      due: this.dashboardSvc.getCrmDueCompliances({ tab: this.dueTab, limit: '20' }).pipe(
-        catchError(() => this.unavailable({ items: [] as ComplianceDueItem[] })),
-      ),
-      lowCoverage: this.dashboardSvc.getCrmLowCoverage({ limit: '12' }).pipe(
-        catchError(() => this.unavailable({ items: [] })),
-      ),
-      pendingDocs: this.dashboardSvc.getCrmPendingDocuments({ limit: '12' }).pipe(
-        catchError(() => this.unavailable({ items: [] })),
-      ),
-      queries: this.dashboardSvc.getCrmQueries({ status: 'UNREAD', limit: '8' }).pipe(
-        catchError(() => this.unavailable({ items: [] })),
-      ),
-      priority: this.dashboardSvc.getCrmPriorityToday(12).pipe(catchError(() => this.unavailable({ items: [] }))),
-      risk: this.dashboardSvc.getCrmTopRiskClients(8).pipe(catchError(() => this.unavailable({ items: [] }))),
-      audits: this.dashboardSvc.getCrmUpcomingAudits(15).pipe(catchError(() => this.unavailable({ items: [] }))),
-    })
-      .pipe(
-        takeUntil(this.destroy$),
-        finalize(() => {
-          this.loading = false;
-          this.cdr.markForCheck();
-        }),
-      )
-      .subscribe({
-        next: ({ kpis, due, lowCoverage, pendingDocs, queries, priority, risk, audits }) => {
-          if (this.dataUnavailable) return;
-          this.kpis = kpis || this.kpis;
-          this.dueItems = (due?.items || []).map((row) => ({
-            ...row,
-            dueDate: coerceDateValue(row?.dueDate),
-          }));
-          this.lowCoverage = lowCoverage?.items || [];
-          this.pendingDocs = (pendingDocs?.items || []).map((row) => ({
-            ...row,
-            requestedOn: coerceDateValue((row as any)?.requestedOn ?? (row as any)?.uploadedAt),
-          }));
-          this.openQueries = queries?.items || [];
-          this.priorityItems = (priority?.items || []).map((row) => ({
-            ...row,
-            branchName: row?.branchName ?? (row as any)?.branchname ?? '',
-          }));
-          this.riskClients = risk?.items || [];
-          this.upcomingAudits = (audits?.items || []).map((row) => ({
-            ...row,
-            dueDate: coerceDateValue(row?.dueDate),
-          }));
-
-          if (!kpis || !due?.items) {
-            this.errorMsg = 'Some dashboard widgets could not be loaded. Partial data shown.';
-          }
-
-          this.computeAgeing();
-          this.loadCrossWorkflowCounts();
-          this.loadTrend();
-          this.loadComplianceDashboardData();
-        },
-        error: (err) => {
-          this.errorMsg = err?.error?.message || 'Failed to load CRM dashboard.';
-          this.toast.error('Load Failed', this.errorMsg);
-        },
-      });
+    const seq = ++this.loadSeq;
+    this.reload$.next(seq);
   }
 
   setDueTab(tab: DueTab): void {
@@ -232,29 +263,15 @@ export class CrmDashboardComponent implements OnInit, OnDestroy {
     this.loadDueTab();
   }
 
+  /** Overdue Items and Due Next 30d tiles: open that tab and bring the list into view (on a phone it sits far below). */
+  showDueList(tab: DueTab): void {
+    this.setDueTab(tab);
+    setTimeout(() => this.dueSection?.nativeElement.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  }
+
   loadDueTab(): void {
-    this.detailLoading = true;
-    this.dashboardSvc
-      .getCrmDueCompliances({ tab: this.dueTab, limit: '20' })
-      .pipe(
-        takeUntil(this.destroy$),
-        finalize(() => {
-          this.detailLoading = false;
-          this.cdr.markForCheck();
-        }),
-      )
-      .subscribe({
-        next: (res) => {
-          this.dueItems = (res?.items || []).map((row) => ({
-            ...row,
-            dueDate: coerceDateValue(row?.dueDate),
-          }));
-        },
-        error: () => {
-          this.dueItems = [];
-          this.toast.error('Unable to load due compliances tab.');
-        },
-      });
+    const seq = ++this.dueTabSeq;
+    this.dueTabReload$.next({ tab: this.dueTab, seq });
   }
 
   openShortcut(shortcut: ActionShortcut): void {
@@ -263,8 +280,14 @@ export class CrmDashboardComponent implements OnInit, OnDestroy {
     });
   }
 
-  openReviewQueue(): void {
-    this.router.navigate(['/crm/branch-docs-review']);
+  openContractorReviews(): void {
+    this.router.navigate(['/crm/compliance-tracker'], {
+      queryParams: { tab: 'DOCS', status: 'AWAITING_REVIEW' },
+    });
+  }
+
+  openClients(): void {
+    this.router.navigate(['/crm/clients']);
   }
 
   openClientWorkspace(clientId: string): void {
@@ -306,66 +329,231 @@ export class CrmDashboardComponent implements OnInit, OnDestroy {
     return Math.max(8, Math.round((row.completed / max) * 100));
   }
 
-  trackById(_idx: number, row: any): string {
-    return String(
-      row?.id ||
-        row?.clientId ||
-        row?.queryId ||
-        row?.refId ||
-        row?.auditId ||
-        row?.branchId ||
-        _idx,
-    );
-  }
-
-  private loadCrossWorkflowCounts(): void {
-    const month = this.currentMonth();
-    forkJoin({
-      renewals: this.dueItemsSvc
-        .list({ month, tab: 'OVERDUE', category: 'RENEWAL', page: 1, limit: 1 })
-        .pipe(catchError(() => this.unavailable({ total: 0 } as any))),
-      amendments: this.dueItemsSvc
-        .list({ month, tab: 'OVERDUE', category: 'AMENDMENT', page: 1, limit: 1 })
-        .pipe(catchError(() => this.unavailable({ total: 0 } as any))),
-      registrationsHint: this.dashboardSvc
-        .getCrmDueCompliances({ tab: 'OVERDUE', limit: '100' })
-        .pipe(catchError(() => this.unavailable({ items: [] as ComplianceDueItem[] }))),
-    })
-      .pipe(takeUntil(this.destroy$))
-      .subscribe({
-        next: ({ renewals, amendments, registrationsHint }) => {
-          this.renewalsCount = Number(renewals?.total || 0);
-          this.amendmentsCount = Number(amendments?.total || 0);
-          this.registrationsHintCount = (registrationsHint?.items || []).filter((item) =>
-            String(item?.complianceItem || '')
-              .toLowerCase()
-              .includes('regist'),
-          ).length;
+  private setupPipelines(): void {
+    this.reload$
+      .pipe(
+        switchMap((seq) => {
+          this.dataUnavailable = false;
+          this.partialWarning = '';
+          this.errorMsg = '';
+          this.loading = true;
           this.cdr.markForCheck();
-        },
-      });
-  }
 
-  private loadTrend(): void {
-    const months = this.lastMonths(4);
-    const calls = months.map((month) =>
-      this.dueItemsSvc
-        .getKpis({ month })
-        .pipe(catchError(() => this.unavailable({ overdue: 0, dueSoon: 0, thisMonth: 0, completed: 0 } as DueKpis))),
-    );
+          const failed = new Set<string>();
+          const capture = <T, F = T>(
+            obs$: Observable<T>,
+            key: string,
+            fallback: F,
+          ): Observable<T | F> =>
+            obs$.pipe(
+              catchError(() => {
+                failed.add(key);
+                return of(fallback);
+              }),
+            );
 
-    forkJoin(calls)
-      .pipe(takeUntil(this.destroy$))
+          const months = this.lastMonths(4);
+
+          return forkJoin({
+            kpis: capture<CrmKpis, CrmKpis | null>(
+              this.dashboardSvc.getCrmKpis(),
+              'KPIs',
+              null,
+            ),
+            due: capture(
+              this.dashboardSvc.getCrmDueCompliances({ tab: this.dueTab, limit: DUE_LIST_LIMIT }),
+              'Due Compliances',
+              { items: [] as ComplianceDueItem[], total: 0 },
+            ),
+            lowCoverage: capture(
+              this.dashboardSvc.getCrmLowCoverage({ limit: '12' }),
+              'Low Coverage Branches',
+              { items: [] },
+            ),
+            pendingDocs: capture(
+              this.dashboardSvc.getCrmPendingDocuments({ limit: '12' }),
+              'Pending Contractor Docs',
+              { items: [] },
+            ),
+            queries: capture(
+              this.dashboardSvc.getCrmQueries({ status: 'UNREAD', limit: '8' }),
+              'Open Queries',
+              { items: [] },
+            ),
+            priority: capture(
+              this.dashboardSvc.getCrmPriorityToday(12),
+              'Priority Queue',
+              { items: [] },
+            ),
+            risk: capture(
+              this.dashboardSvc.getCrmTopRiskClients(8),
+              'Top Risk Clients',
+              { items: [] },
+            ),
+            audits: capture(
+              this.dashboardSvc.getCrmUpcomingAudits(15),
+              'Upcoming Audits',
+              { items: [] },
+            ),
+            renewals: capture(
+              this.dueItemsSvc.list({ tab: 'OVERDUE', category: 'RENEWAL', page: 1, limit: 1 }),
+              'Renewals',
+              { total: 0 } as any,
+            ),
+            amendments: capture(
+              this.dueItemsSvc.list({ tab: 'OVERDUE', category: 'AMENDMENT', page: 1, limit: 1 }),
+              'Amendments',
+              { total: 0 } as any,
+            ),
+            returns: capture(this.crmReturnsSvc.listFilings({}), 'Returns', [] as any[]),
+            trendRows: forkJoin(
+              months.map((m) =>
+                capture(this.dueItemsSvc.getKpis({ month: m }), 'Trend', {
+                  overdue: 0,
+                  dueSoon: 0,
+                  thisMonth: 0,
+                  completed: 0,
+                } as DueKpis),
+              ),
+            ),
+          }).pipe(
+            finalize(() => {
+              if (seq === this.loadSeq) {
+                this.loading = false;
+                this.cdr.markForCheck();
+              }
+            }),
+            switchMap((res) => of({ res, failed, months, seq })),
+          );
+        }),
+        takeUntil(this.destroy$),
+      )
       .subscribe({
-        next: (rows) => {
-          this.trend = rows.map((kpi, idx) => ({
+        next: ({ res, failed, months, seq }) => {
+          if (seq !== this.loadSeq) return;
+
+          const coreFailed =
+            failed.has('KPIs') &&
+            failed.has('Due Compliances') &&
+            failed.has('Priority Queue') &&
+            failed.has('Top Risk Clients');
+
+          if (coreFailed) {
+            this.dataUnavailable = true;
+            this.errorMsg = 'CRM dashboard data could not be loaded. Please retry.';
+            this.cdr.markForCheck();
+            return;
+          }
+
+          if (res.kpis) {
+            this.kpis = res.kpis;
+          }
+          this.dueTotal = res.due?.total ?? 0;
+          this.dueItems = (res.due?.items || []).map((row) => ({
+            ...row,
+            dueDate: coerceDateValue(row?.dueDate),
+          }));
+          this.lowCoverage = res.lowCoverage?.items || [];
+          this.pendingDocs = (res.pendingDocs?.items || []).map((row) => ({
+            ...row,
+            requestedOn: coerceDateValue((row as any)?.requestedOn ?? (row as any)?.uploadedAt),
+          }));
+          this.openQueries = res.queries?.items || [];
+          this.priorityItems = (res.priority?.items || []).map((row) => ({
+            ...row,
+            branchName: row?.branchName ?? (row as any)?.branchname ?? '',
+          }));
+          this.riskClients = res.risk?.items || [];
+          this.upcomingAudits = (res.audits?.items || []).map((row) => ({
+            ...row,
+            branchName: row?.branchName ?? (row as any)?.branchname ?? '',
+            dueDate: coerceDateValue(row?.dueDate),
+          }));
+          this.renewalsCount = Number(res.renewals?.total || 0);
+          this.amendmentsCount = Number(res.amendments?.total || 0);
+          this.returnTasksForDashboard = Array.isArray(res.returns) ? res.returns : [];
+
+          if (this.dueTab === 'OVERDUE') {
+            this.registrationsHintCount = this.dueItems.filter((item) =>
+              String(item?.complianceItem || '')
+                .toLowerCase()
+                .includes('regist'),
+            ).length;
+          }
+
+          this.trend = (res.trendRows || []).map((kpi, idx) => ({
             month: months[idx],
             overdue: Number(kpi?.overdue || 0),
             completed: Number(kpi?.completed || 0),
             thisMonth: Number(kpi?.thisMonth || 0),
           }));
+          this.trendChartLabels = this.trend.map((t) => t.month);
+          this.trendChartDatasets = [
+            {
+              label: 'Overdue',
+              data: this.trend.map((t) => t.overdue),
+              backgroundColor: '#ef4444',
+            },
+            {
+              label: 'Completed',
+              data: this.trend.map((t) => t.completed),
+              backgroundColor: '#10b981',
+            },
+          ];
+
+          this.computeAgeing();
+
+          if (failed.size > 0) {
+            this.partialWarning = `Some sections could not be refreshed (${Array.from(failed).join(', ')}). Showing available data.`;
+          }
           this.cdr.markForCheck();
         },
+        error: (err) => {
+          this.dataUnavailable = true;
+          this.errorMsg = err?.error?.message || 'Failed to load CRM dashboard.';
+          this.toast.error('Load Failed', this.errorMsg);
+          this.cdr.markForCheck();
+        },
+      });
+
+    this.dueTabReload$
+      .pipe(
+        switchMap(({ tab, seq }) => {
+          this.detailLoading = true;
+          this.cdr.markForCheck();
+          return this.dashboardSvc
+            .getCrmDueCompliances({ tab, limit: DUE_LIST_LIMIT })
+            .pipe(
+              catchError(() => {
+                this.toast.error('Unable to load due compliances tab.');
+                return of({ items: [] as ComplianceDueItem[], total: 0 });
+              }),
+              finalize(() => {
+                if (seq === this.dueTabSeq) {
+                  this.detailLoading = false;
+                  this.cdr.markForCheck();
+                }
+              }),
+              switchMap((res) => of({ res, seq })),
+            );
+        }),
+        takeUntil(this.destroy$),
+      )
+      .subscribe(({ res, seq }) => {
+        if (seq !== this.dueTabSeq) return;
+        this.dueTotal = res?.total ?? 0;
+        this.dueItems = (res?.items || []).map((row) => ({
+          ...row,
+          dueDate: coerceDateValue(row?.dueDate),
+        }));
+        if (this.dueTab === 'OVERDUE') {
+          this.registrationsHintCount = this.dueItems.filter((item) =>
+            String(item?.complianceItem || '')
+              .toLowerCase()
+              .includes('regist'),
+          ).length;
+        }
+        this.cdr.markForCheck();
       });
   }
 
@@ -383,26 +571,6 @@ export class CrmDashboardComponent implements OnInit, OnDestroy {
       { label: '4-7d', count: buckets['4-7d'], pct: Math.round((buckets['4-7d'] / total) * 100) },
       { label: '8+d', count: buckets['8+d'], pct: Math.round((buckets['8+d'] / total) * 100) },
     ];
-  }
-
-  private loadComplianceDashboardData(): void {
-    this.crmReturnsSvc
-      .listFilings({})
-      .pipe(
-        takeUntil(this.destroy$),
-        catchError(() => this.unavailable([])),
-      )
-      .subscribe({
-        next: (rows) => {
-          this.returnTasksForDashboard = rows || [];
-          this.cdr.markForCheck();
-        },
-      });
-  }
-
-  private currentMonth(): string {
-    const d = new Date();
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
   }
 
   private lastMonths(count: number): string[] {

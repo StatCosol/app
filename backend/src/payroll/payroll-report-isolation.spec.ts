@@ -7,6 +7,7 @@ describe('Operational payroll report isolation', () => {
     const qb: any = {};
     for (const name of [
       'select',
+      'addSelect',
       'innerJoin',
       'groupBy',
       'orderBy',
@@ -66,6 +67,50 @@ describe('Operational payroll report isolation', () => {
       expect(result.csv.split('\n')).toHaveLength(1);
     },
   );
+  it('separates approved attendance from payroll amounts and unavailable days', async () => {
+    const { service, qb } = setup();
+    const row = {
+      r_period_year: 2026,
+      r_period_month: 11,
+      re_days_present: 30,
+      re_lop_days: 3,
+    };
+    qb.getRawMany.mockResolvedValueOnce([
+      {
+        ...row,
+        attendance: {
+          records: 7,
+          present: 1.5,
+          absent: 0,
+          holidays: 1,
+          leave: 2,
+          weeklyOffs: 2,
+        },
+        payroll_days: { PAYABLE_DAYS: { amount: 6.5, source: 'CALCULATED' } },
+      },
+      {
+        ...row,
+        attendance: { records: 0 },
+        payroll_days: { PAYABLE_DAYS: { amount: 0, source: 'UPLOADED' } },
+      },
+      { ...row, attendance: { records: 0 } },
+    ]);
+    const { csv } = await service.generateMusterRoll(
+      user,
+      'client-a',
+      2026,
+      11,
+    );
+    const [, current, missing, legacy] = csv
+      .split('\n')
+      .map((line) => line.split(','));
+    expect(current.slice(5, 7)).toEqual(['1.5', '0']);
+    expect(current.slice(10, 16)).toEqual(['2', '1', '2', '7', '6.5', '3']);
+    expect(missing.slice(5, 7)).toEqual(['Unavailable', 'Unavailable']);
+    expect(missing.slice(13, 16)).toEqual(['0', '0', '3']);
+    expect(legacy.slice(14, 16)).toEqual(['Unavailable', '3']);
+  });
+
   it('does not bypass isolation for an explicit run id', async () => {
     const { service, params } = setup();
     await service.generateBankStatement(user, 'test-run');

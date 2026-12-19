@@ -155,6 +155,7 @@ export class PayrollStructuresComponent implements OnInit, OnDestroy {
     employeeId: string;
     workedDays: number;
     payableDays: number;
+    otHours: number;
   } = {
     grossAmount: 25000,
     asOfDate: new Date().toISOString().slice(0, 10),
@@ -162,6 +163,7 @@ export class PayrollStructuresComponent implements OnInit, OnDestroy {
     employeeId: '',
     workedDays: 0,
     payableDays: 0,
+    otHours: 0,
   };
   previewRows: Array<{ component: string; amount: number }> = [];
   previewEarnings: Array<{ component: string; amount: number }> = [];
@@ -1231,6 +1233,11 @@ export class PayrollStructuresComponent implements OnInit, OnDestroy {
       this.toast.error('Select an as-of date for preview');
       return;
     }
+    const hours = this.previewForm.otHours;
+    if (!Number.isFinite(hours) || hours < 0 || hours > 744 || Number(hours.toFixed(2)) !== hours) {
+      this.previewError = 'Enter overtime hours from 0 to 744 with up to two decimal places.';
+      return;
+    }
     if ([this.previewForm.workedDays, this.previewForm.payableDays].some(days => !Number.isFinite(days) || days < 0 || days > 31)) {
       this.previewError = 'Enter worked and payable days between 0 and 31.';
       return;
@@ -1247,6 +1254,7 @@ export class PayrollStructuresComponent implements OnInit, OnDestroy {
         asOfDate: this.previewForm.asOfDate,
         workedDays: this.previewForm.workedDays,
         payableDays: this.previewForm.payableDays,
+        otHours: hours,
       })
       .pipe(
         takeUntil(this.destroy$),

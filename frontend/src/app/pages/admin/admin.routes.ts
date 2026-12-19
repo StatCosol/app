@@ -19,6 +19,8 @@ const AdminHelpdeskCenterPageComponent = () =>
   );
 const AdminDigestComponent = () =>
   import('./digest/admin-digest.component').then((m) => m.AdminDigestComponent);
+const AdminWhatsAppComponent = () =>
+  import('./whatsapp/admin-whatsapp.component').then((m) => m.AdminWhatsAppComponent);
 const AdminPayrollAssignmentsComponent = () =>
   import('./payroll-assignments/admin-payroll-assignments.component').then(
     (m) => m.AdminPayrollAssignmentsComponent,
@@ -89,9 +91,12 @@ export const ADMIN_ROUTES: Routes = [
     canActivate: [roleGuard(['ADMIN'])],
     children: [
       { path: 'minimum-wages', loadComponent: () => import('../crm/minimum-wages/crm-minimum-wages.component').then(m => m.CrmMinimumWagesComponent) },
+      { path: 'law-tracker', loadComponent: () => import('./law-tracker/admin-law-tracker.component').then(m => m.AdminLawTrackerComponent) },
       { path: 'audit-follow-ups', loadComponent: () => import('./audit-follow-ups/audit-follow-ups.component').then(m => m.AuditFollowUpsComponent) },
+      { path: 'automation-rules', loadComponent: () => import('../../shared/automation-rules/automation-rules.component').then(m => m.AutomationRulesComponent) },
       { path: 'automation', loadComponent: () => import('../../shared/automation-control/automation-control.component').then(m => m.AutomationControlComponent) },
       { path: 'my-work', loadComponent: () => import('../../shared/my-work/my-work.component').then(m => m.MyWorkComponent) },
+      { path: 'registers', loadComponent: () => import('../crm/registers/register-review.component').then(m => m.RegisterReviewComponent) },
       { path: 'dashboard', loadComponent: AdminDashboardComponent },
       { path: 'reports', loadComponent: AdminReportsComponent },
       { path: 'users', loadComponent: UsersComponent },
@@ -107,6 +112,7 @@ export const ADMIN_ROUTES: Routes = [
       { path: 'approvals', loadComponent: AdminApprovalsComponent },
       { path: 'notifications', loadComponent: AdminHelpdeskCenterPageComponent },
       { path: 'digest', loadComponent: AdminDigestComponent },
+      { path: 'whatsapp', loadComponent: AdminWhatsAppComponent },
       { path: 'ai-hub', loadComponent: AiDashboardComponent },
       { path: 'ai-risk', loadComponent: AiRiskComponent },
       { path: 'ai-audit', loadComponent: AiAuditComponent },

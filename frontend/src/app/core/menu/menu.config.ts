@@ -47,6 +47,7 @@ export const APP_MENUS: MenuItem[] = [
   { label: 'Clients', route: '/crm/clients', roles: ['CRM'] },
   { label: 'Compliance Tracker', route: '/crm/compliance-tracker', roles: ['CRM'] },
   { label: 'Returns / Filings', route: '/crm/returns', roles: ['CRM'] },
+  { label: 'Registers', route: '/crm/registers', roles: ['CRM'] },
   { label: 'Schedule Audit', route: '/crm/audits', roles: ['CRM'] },
   { label: 'Helpdesk / Notifications', route: '/crm/helpdesk', roles: ['CRM'] },
   { label: 'Reports', route: '/crm/reports', roles: ['CRM'] },
@@ -58,11 +59,10 @@ export const APP_MENUS: MenuItem[] = [
 
   // AUDITOR (AuditXpert)
   { label: 'Dashboard', route: '/auditor/dashboard', roles: ['AUDITOR'] },
-  { label: 'Audits', route: '/auditor/audits', roles: ['AUDITOR'] },
-  { label: 'Conduct Audit', route: '/auditor/conduct-audit', roles: ['AUDITOR'] },
-  { label: 'Observations', route: '/auditor/observations', roles: ['AUDITOR'] },
+  { label: 'My Audits', route: '/auditor/audits', roles: ['AUDITOR'] },
+  { label: 'Corrections', route: '/auditor/observations', roles: ['AUDITOR'] },
   { label: 'Reports', route: '/auditor/reports', roles: ['AUDITOR'] },
-  { label: 'Notifications', route: '/auditor/notifications', roles: ['AUDITOR'] },
+  { label: 'Messages', route: '/auditor/notifications', roles: ['AUDITOR'] },
 
   // CLIENT (LegitX) — navigation handled by sidebar in client-layout
 

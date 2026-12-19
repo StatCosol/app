@@ -1,3 +1,8 @@
+import { InvoiceVerificationController } from './invoice-verification.controller';
+import { InvoiceVerificationService } from './invoice-verification.service';
+import { ContractorDailyPunchesController } from './contractor-daily-punches.controller';
+import { ContractorDailyPunchesService } from './contractor-daily-punches.service';
+import { PayrollPrecheckModule } from '../payroll/precheck/payroll-precheck.module';
 import { PayrollDocumentReconciliationModule } from '../payroll-reconciliation/payroll-document-reconciliation.module';
 import { BiometricModule } from '../biometric/biometric.module';
 import { ContractorPayrollWorkflowService } from './contractor-payroll-workflow.service';
@@ -82,6 +87,7 @@ import { PayrollClientSetupEntity } from '../payroll/entities/payroll-client-set
 
 @Module({
   imports: [
+    PayrollPrecheckModule,
     PayrollDocumentReconciliationModule,
     BiometricModule,
     // Same PT/LWF resolution employee payroll uses — see StateSlabModule.
@@ -126,7 +132,9 @@ import { PayrollClientSetupEntity } from '../payroll/entities/payroll-client-set
     ServiceEntitlementsModule,
   ],
   controllers: [
+    ContractorDailyPunchesController,
     ContractorAttendanceController,
+    InvoiceVerificationController,
     ContractorPayrollWorkflowController,
     ContractorController,
     AdminContractorsController,
@@ -148,6 +156,8 @@ import { PayrollClientSetupEntity } from '../payroll/entities/payroll-client-set
     ClientContractorComputationController,
   ],
   providers: [
+    ContractorDailyPunchesService,
+    InvoiceVerificationService,
     ContractorPayrollWorkflowService,
     ContractorService,
     ContractorDocumentsService,
@@ -159,6 +169,12 @@ import { PayrollClientSetupEntity } from '../payroll/entities/payroll-client-set
     MinimumWageApplicationsService,
     ClraAssignmentsService,
     ClraAccessService,
+    ContractorComputationService,
+  ],
+  exports: [
+    ContractorDocumentsService,
+    ContractorRequiredDocumentsService,
+    // Ask StatCo's confirmed attendance review calls the same service the page does.
     ContractorComputationService,
   ],
 })

@@ -907,9 +907,26 @@ export class CompliancePortalTasksService {
     year: number,
     month: number,
   ): number {
+    // Preserve the existing advisory key during rolling deployments.
+    if (
+      typeof clientId !== 'string' ||
+      clientId.length > 36 ||
+      typeof branchId !== 'string' ||
+      branchId.length > 36 ||
+      !Number.isInteger(year) ||
+      year < 1 ||
+      year > 9999 ||
+      !Number.isInteger(month) ||
+      month < 1 ||
+      month > 12
+    ) {
+      throw new BadRequestException('Invalid monthly task scope');
+    }
     const str = `autogen:${clientId}:${branchId}:${year}:${month}`;
+    // Eight prefix characters, two UUIDs, three separators, YYYY and MM.
+    const maxLength = 8 + 2 * 36 + 3 + 4 + 2;
     let hash = 0;
-    for (let i = 0; i < str.length; i++) {
+    for (let i = 0; i < maxLength && i < str.length; i++) {
       hash = ((hash << 5) - hash + str.charCodeAt(i)) | 0;
     }
     return hash;
@@ -928,15 +945,10 @@ export class CompliancePortalTasksService {
     year: number,
     month: number,
   ): Promise<number> {
+    const lockKey = this.computeAutoGenLockKey(clientId, branchId, year, month);
     try {
       // Use a transaction with advisory lock to prevent race conditions
       return await this.tasks.manager.transaction(async (em) => {
-        const lockKey = this.computeAutoGenLockKey(
-          clientId,
-          branchId,
-          year,
-          month,
-        );
         await em.query('SELECT pg_advisory_xact_lock($1)', [lockKey]);
 
         // Check no tasks exist (safe under advisory lock)

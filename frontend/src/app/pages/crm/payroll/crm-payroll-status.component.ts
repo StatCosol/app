@@ -1,6 +1,6 @@
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
 import { CommonModule } from '@angular/common';
-import { Component, OnInit, OnDestroy, signal } from '@angular/core';
+import { Component, OnInit, OnDestroy, signal, ChangeDetectionStrategy } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
@@ -36,6 +36,7 @@ interface PayrollRun {
   standalone: true,
   selector: 'app-crm-payroll-status',
   imports: [IconComponent, CommonModule, PageHeaderComponent, FormsModule, ClientContextStripComponent],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <main class="max-w-7xl mx-auto px-4 sm:px-6 py-6">
       <ui-page-header title="Payroll Status" description="Payroll processing status for your assigned clients">

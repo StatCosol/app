@@ -1,7 +1,9 @@
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
+import { DialogFocusDirective } from '../../../shared/directives/dialog-focus.directive';
+import { AuditSchedulesComponent } from '../../../shared/audit-schedules/audit-schedules.component';
 import { contractorScopeReadiness } from '../../../shared/audit-planning-readiness';
 import { CommonModule } from '@angular/common';
-import { Router } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { HttpClient } from '@angular/common/http';
 import { AuditFilePreviewComponent, AuditFilePreview } from '../../../shared/files/components/audit-file-preview.component';
 import {
@@ -10,9 +12,10 @@ import {
   Component,
   OnDestroy,
   OnInit,
+  Optional,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { Subject, forkJoin, of } from 'rxjs';
+import { Subject, Subscription, forkJoin, of } from 'rxjs';
 import { catchError, finalize, takeUntil } from 'rxjs/operators';
 
 import { environment } from '../../../../environments/environment';
@@ -29,6 +32,9 @@ import {
   PageHeaderComponent,
   StatusBadgeComponent,
 } from '../../../shared/ui';
+import { ElementRef, ViewChild } from '@angular/core';
+import { auditTypeLabel } from '../../auditor/audit-context';
+import { describeApiError } from '../../../shared/utils/api-error.util';
 
 type AuditStatus = 'PLANNED' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
 type AuditFrequency =
@@ -41,6 +47,7 @@ type AuditFrequency =
 interface AuditRow {
   reportStatus?: string | null;
   reportHeld?: boolean;
+  publishedReportAvailable?: boolean;
   id: string;
   auditCode: string;
   clientId: string;
@@ -101,8 +108,10 @@ interface ReadinessResponse {
 }
 
 interface ReportStatusResponse {
+  publicationQa?: { blocked: boolean; verdict: string | null; note: string | null } | null;
   stage?: 'NOT_STARTED' | 'DRAFT' | 'FINAL';
   status?: string | null;
+  version?: 'INTERNAL' | 'CLIENT';
   updatedAt?: string | null;
   held?: boolean;
   holdRemarks?: string | null;
@@ -144,8 +153,9 @@ interface ClientAssignmentPreview {
 @Component({
   selector: 'app-crm-audit-management-page',
   standalone: true,
-  imports: [AuditFilePreviewComponent, IconComponent,
+  imports: [AuditSchedulesComponent, AuditFilePreviewComponent, IconComponent, DialogFocusDirective,
     CommonModule,
+    RouterLink,
     FormsModule,
     PageHeaderComponent,
     LoadingSpinnerComponent,
@@ -173,6 +183,11 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
   auditors: AuditorOption[] = [];
   branchesByClient: Record<string, BranchDto[]> = {};
   contractorsByClient: Record<string, ContractorOption[]> = {};
+  private branchLookup?: Subscription;
+  private branchContractors?: { branchId: string; ids: Set<string> };
+  private branchLookupFailed = false;
+  readonly failedBranchLists = new Set<string>();
+  private readonly failedClientLookups = new Set<string>();
 
   audits: AuditRow[] = [];
   filteredAudits: AuditRow[] = [];
@@ -189,8 +204,10 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
   yearFilter = '';
   typeFilter = '';
   recordScope: 'ACTUAL' | 'TEST' = 'ACTUAL';
+  showProgrammes = false;
 
   showScheduleModal = false;
+  private scheduleOpener: HTMLElement | null = null;
   scheduleSaving = false;
   scheduleError = '';
   clientWideSchedule = false;
@@ -202,7 +219,6 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
   latestReadiness: ReadinessResponse | null = null;
   latestReportStatus: ReportStatusResponse | null = null;
   actionRequests: any[] = [];
-  autoGenerating = false;
   governanceBusy = false;
   private reviewRemarksDraft: { auditId: string; action: string; value: string } | null = null;
   reportPreview: AuditFilePreview | null = null;
@@ -243,6 +259,13 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
     { value: 'YEARLY', label: 'Yearly' },
   ];
 
+  /** Audits recorded point by point: factory, shops, warehouse and any audit of a contractor. */
+  hasStatutoryPoints(audit: { auditType: string; contractorUserId?: string | null }): boolean {
+    return (
+      !!audit.contractorUserId ||
+      ['FACTORY', 'SHOPS_ESTABLISHMENT', 'WAREHOUSE', 'CONTRACTOR'].includes(audit.auditType)
+    );
+  }
   readonly auditTypes = [
     { value: 'CONTRACTOR', label: 'Contractor Audit' },
     { value: 'FACTORY', label: 'Factory Audit' },
@@ -268,10 +291,31 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
     private readonly dialog: ConfirmDialogService,
     private readonly router: Router,
     private readonly cdr: ChangeDetectorRef,
+    @Optional() private readonly route?: ActivatedRoute,
   ) {}
 
   ngOnInit(): void {
     this.loadInitialData();
+    this.route?.queryParamMap.pipe(takeUntil(this.destroy$)).subscribe((params) => {
+      this.linkedAuditId = params.get('auditId');
+      if (!this.loading && !this.listBusy) this.openLinkedAudit();
+    });
+  }
+
+  /** An audit opened from the search: selected once the list is there. */
+  private linkedAuditId: string | null = null;
+
+  private openLinkedAudit(): void {
+    const id = this.linkedAuditId;
+    if (!id || this.loadError) return;
+    this.linkedAuditId = null;
+    const row = this.audits.find((x) => x.id === id);
+    if (!row) {
+      this.toast.error('This audit is not in the list shown here. If it is a test audit, choose the test audits first.');
+      return;
+    }
+    if (!this.filteredAudits.includes(row)) this.clearFilters();
+    this.selectAudit(row);
   }
 
   goBack(): void {
@@ -299,18 +343,21 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
     return this.filteredAudits.filter((x) => x.status === 'IN_PROGRESS').length;
   }
 
+  /** An audit stays SUBMITTED after the client has its report; it is finished all the same. */
+  private isFinished(x: { status: string; publishedReportAvailable?: boolean }): boolean {
+    return ['COMPLETED', 'CLOSED'].includes(x.status) || (x.status === 'SUBMITTED' && !!x.publishedReportAvailable);
+  }
+
   get completedCount(): number {
-    return this.filteredAudits.filter((x) => x.status === 'COMPLETED').length;
+    return this.filteredAudits.filter((x) => this.isFinished(x)).length;
   }
 
   get overdueCount(): number {
-    const now = Date.now();
-    return this.filteredAudits.filter((x) => {
-      if (!x.dueDate) return false;
-      if (x.status === 'COMPLETED' || x.status === 'CANCELLED') return false;
-      const due = new Date(x.dueDate).getTime();
-      return !Number.isNaN(due) && due < now;
-    }).length;
+    // Calendar dates in India: an audit due today is not overdue yet.
+    const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+    return this.filteredAudits.filter(
+      (x) => !!x.dueDate && x.status !== 'CANCELLED' && !this.isFinished(x) && x.dueDate.slice(0, 10) < today,
+    ).length;
   }
 
   get completionPct(): number {
@@ -348,6 +395,7 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
     const stage = this.latestReportStatus?.stage;
     if (this.latestReportStatus?.held) return 'On hold';
     if (this.latestReportStatus?.status === 'PUBLISHED') return 'Published';
+    if (this.latestReportStatus?.publicationQa?.blocked) return this.latestReportStatus.publicationQa.verdict ? 'CCO requested corrections' : 'Awaiting CCO sample review';
     if (this.latestReportStatus?.status === 'APPROVED') return 'Approved — ready to publish';
     if (stage === 'FINAL') return 'Submitted for review';
     if (stage === 'DRAFT') return 'Draft in progress';
@@ -457,6 +505,7 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
           this.auditClientName(row),
           this.auditAuditorName(row),
           row.auditType,
+          auditTypeLabel(row.auditType),
           row.periodCode,
         ]
           .join(' ')
@@ -499,6 +548,14 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
     this.actionRequests = [];
     this.reportPreview = null;
     this.detailBusy = false;
+  }
+
+  readonly typeLabel = auditTypeLabel;
+  @ViewChild('auditDetail') private detailCard?: ElementRef<HTMLElement>;
+  /** On a phone or tablet the details open below the list: take the reader there. */
+  showDetail(): void {
+    const card = this.detailCard?.nativeElement;
+    if (card && card.getBoundingClientRect().top > window.innerHeight - 100) card.scrollIntoView({ block: 'start' });
   }
 
   selectAudit(row: AuditRow): void {
@@ -582,9 +639,11 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
 
   async openScheduleModal(base?: AuditRow): Promise<void> {
     if (base && ['CANCELLED', 'COMPLETED', 'CLOSED'].includes(base.status)) return;
+    this.scheduleOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     this.scheduleError = '';
     this.clientWideSchedule = false;
     this.assignmentPreview = null;
+    this.loadContractorsForBranch('');
     this.scheduleModel = this.defaultScheduleModel();
     this.scheduleMode = base ? 'ASSIGN' : 'CREATE';
     this.scheduleAuditId = base?.id || null;
@@ -612,6 +671,7 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
 
   closeScheduleModal(): void {
     if (this.scheduleSaving) return;
+    this.scheduleOpener = null; // the dialog itself returns focus on cancel
     this.showScheduleModal = false;
     this.scheduleMode = 'CREATE';
     this.scheduleAuditId = null;
@@ -619,6 +679,7 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
 
   onScheduleClientChange(): void {
     this.scheduleError = '';
+    this.loadContractorsForBranch('');
     this.scheduleModel.branchId = '';
     this.scheduleModel.contractorUserId = '';
     if (this.scheduleModel.clientId) {
@@ -627,10 +688,28 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
     }
   }
 
+  get contractorLookupState(): 'branch' | 'loading' | 'failed' | 'ready' {
+    const { clientId, branchId } = this.scheduleModel;
+    if (this.isAssignMode) return 'ready';
+    if (!branchId && this.isContractorSchedule) return 'branch';
+    if (this.failedClientLookups.has(clientId) || (branchId && this.branchLookupFailed)) return 'failed';
+    if (clientId && !this.contractorsByClient[clientId]) return 'loading';
+    if (branchId && this.branchContractors?.branchId !== branchId) return 'loading';
+    return 'ready';
+  }
+
   get modalContractors(): ContractorOption[] {
-    const clientId = this.scheduleModel.clientId;
-    if (!clientId) return [];
-    return this.contractorsByClient[clientId] || [];
+    if (this.contractorLookupState !== 'ready') return [];
+    const { clientId, branchId } = this.scheduleModel;
+    const all = this.contractorsByClient[clientId] || [];
+    if (this.isAssignMode || !branchId) return all;
+    return all.filter((c) => this.branchContractors?.ids.has(c.id));
+  }
+
+  retryContractors(): void {
+    const { clientId, branchId } = this.scheduleModel;
+    if (this.failedClientLookups.has(clientId)) this.loadContractorsForClient(clientId);
+    if (this.branchLookupFailed) this.loadContractorsForBranch(branchId);
   }
 
   get isContractorSchedule(): boolean {
@@ -638,13 +717,16 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
   }
 
   get contractorScheduleScopeIncomplete(): boolean {
-    return !this.isAssignMode && !this.clientWideSchedule && this.isContractorSchedule &&
-      (!this.scheduleModel.branchId?.trim() || !this.scheduleModel.contractorUserId?.trim());
+    if (this.isAssignMode || this.clientWideSchedule) return false;
+    const { branchId, contractorUserId } = this.scheduleModel;
+    if (this.isContractorSchedule && (!branchId || !contractorUserId)) return true;
+    return !!contractorUserId && !this.modalContractors.some((c) => c.id === contractorUserId);
   }
 
   onScheduleBranchChange(): void {
     this.scheduleError = '';
     this.scheduleModel.contractorUserId = '';
+    this.loadContractorsForBranch(this.scheduleModel.branchId);
   }
 
   get currentAssignmentPreview(): ClientAssignmentPreview | null {
@@ -770,7 +852,7 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
             this.showScheduleModal = false;
             this.refreshWorkspace(this.scheduleAuditId);
           },
-          error: (err) => this.toast.error(err?.error?.message || 'Unable to update assignment'),
+          error: (err) => this.toast.error(describeApiError(err, 'Unable to update assignment')),
         });
       return;
     }
@@ -800,27 +882,6 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
   setCalendarMonth(value: string): void {
     this.calendarMonth = value || this.currentMonth();
     this.rebuildCalendar();
-  }
-
-  autoGenerateSchedules(): void {
-    if (this.autoGenerating) return;
-    this.autoGenerating = true;
-    this.cdr.markForCheck();
-
-    this.auditsService.autoGenerateSchedules()
-      .pipe(
-        takeUntil(this.destroy$),
-        finalize(() => { this.autoGenerating = false; this.cdr.markForCheck(); }),
-      )
-      .subscribe({
-        next: (res) => {
-          const created = res?.created ?? 0;
-          const skipped = res?.skipped ?? 0;
-          this.toast.success(`Auto-generated ${created} schedules (${skipped} skipped).`);
-          this.loadInitialData();
-        },
-        error: (err) => this.toast.error(err?.error?.message || 'Auto-generation failed'),
-      });
   }
 
   auditClientName(row: AuditRow): string {
@@ -897,8 +958,20 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
           this.audits = (audits?.data || []) as AuditRow[];
           this.closuresByAuditId = this.toClosureMap(closures?.data || []);
           this.applyFilters();
+          this.openLinkedAudit();
         },
       });
+  }
+
+  /** After a successful schedule the opener is disabled while the list reloads; give focus back once it is usable. */
+  private returnFocusAfterSchedule(): void {
+    const opener = this.scheduleOpener;
+    if (!opener || this.showScheduleModal) return;
+    this.scheduleOpener = null;
+    setTimeout(() => {
+      this.cdr.detectChanges();
+      if (opener.isConnected) opener.focus();
+    });
   }
 
   refreshWorkspace(preferredAuditId: string | null): void {
@@ -915,6 +988,7 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
         finalize(() => {
           this.listBusy = false;
           this.cdr.markForCheck();
+          this.returnFocusAfterSchedule();
         }),
       )
       .subscribe({
@@ -926,6 +1000,7 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
             const found = this.filteredAudits.find((x) => x.id === preferredAuditId);
             if (found) this.selectAudit(found);
           }
+          this.openLinkedAudit();
         },
         error: () => this.toast.error('Failed to refresh audits'),
       });
@@ -1008,18 +1083,41 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
       });
   }
 
-  private loadBranchesForClient(clientId: string): void {
+  loadBranchesForClient(clientId: string): void {
     if (!clientId || this.branchesByClient[clientId]) return;
+    this.failedBranchLists.delete(clientId);
     this.crmClientsApi
       .getBranchesForClient(clientId)
       .pipe(takeUntil(this.destroy$))
       .subscribe({
         next: (rows) => {
+          this.failedBranchLists.delete(clientId);
           this.branchesByClient[clientId] = rows || [];
           this.cdr.markForCheck();
         },
         error: () => {
-          this.branchesByClient[clientId] = [];
+          this.failedBranchLists.add(clientId);
+          this.cdr.markForCheck();
+        },
+      });
+  }
+
+  private loadContractorsForBranch(branchId: string): void {
+    // A late response must not restore stale mappings, even on A → B → A.
+    this.branchLookup?.unsubscribe();
+    this.branchContractors = undefined;
+    this.branchLookupFailed = false;
+    if (!branchId || this.isAssignMode) return;
+    this.branchLookup = this.crmClientsApi
+      .listBranchContractors(branchId)
+      .pipe(takeUntil(this.destroy$))
+      .subscribe({
+        next: (rows) => {
+          this.branchContractors = { branchId, ids: new Set((rows || []).map((r) => r.userId)) };
+          this.cdr.markForCheck();
+        },
+        error: () => {
+          this.branchLookupFailed = true;
           this.cdr.markForCheck();
         },
       });
@@ -1027,6 +1125,7 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
 
   private loadContractorsForClient(clientId: string): void {
     if (!clientId || this.contractorsByClient[clientId]) return;
+    this.failedClientLookups.delete(clientId);
     this.http
       .get<ContractorOption[]>(`${this.baseUrl}/api/v1/crm/users/contractors`, {
         params: { clientId },
@@ -1034,11 +1133,12 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
       .pipe(takeUntil(this.destroy$))
       .subscribe({
         next: (rows) => {
+          this.failedClientLookups.delete(clientId);
           this.contractorsByClient[clientId] = rows || [];
           this.cdr.markForCheck();
         },
         error: () => {
-          this.contractorsByClient[clientId] = [];
+          this.failedClientLookups.add(clientId);
           this.cdr.markForCheck();
         },
       });
@@ -1059,7 +1159,7 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
       };
       if (row.status === 'PLANNED') found.planned += 1;
       if (row.status === 'IN_PROGRESS') found.inProgress += 1;
-      if (row.status === 'COMPLETED') found.completed += 1;
+      if (this.isFinished(row)) found.completed += 1;
       found.total += 1;
       map.set(key, found);
     }
@@ -1126,6 +1226,12 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
     return Number.isNaN(value) ? Number.MAX_SAFE_INTEGER : value;
   }
 
+  /** The client and branch only ever receive a report saved as the Client version. */
+  get internalReport(): boolean {
+    return this.latestReportStatus?.version === 'INTERNAL' && !!this.latestReportStatus?.status
+      && this.latestReportStatus.status !== 'DRAFT';
+  }
+
   approveReport(): Promise<void> {
     return this.reviewReport('approve');
   }
@@ -1138,10 +1244,13 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
     const id = this.currentAudit?.id;
     const requiredStatus = action === 'approve' ? 'SUBMITTED' : 'APPROVED';
     if (!id || this.governanceBusy || this.latestReportStatus?.held || this.latestReportStatus?.status !== requiredStatus) return;
+    const seen = this.latestReportStatus.updatedAt;
     this.governanceBusy = true;
     const result = await this.dialog.prompt(
       action === 'approve' ? 'Approve report' : 'Publish report',
-      'Review remarks (optional, up to 2000 characters). These will be saved with this report decision.',
+      (this.internalReport
+        ? 'This is the internal version. The client and branch will not receive it, even after it is published. To issue their report, send this one back and ask the auditor for the Client version.\n\n'
+        : '') + 'Review remarks (optional, up to 2000 characters). These will be saved with this report decision.',
       {
         placeholder: 'Review remarks',
         confirmText: action === 'approve' ? 'Approve' : 'Publish',
@@ -1162,40 +1271,58 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
       this.cdr.markForCheck();
       return;
     }
+    const internal = this.internalReport;
     const request = action === 'approve'
-      ? this.auditsService.crmApproveReport(id, remarks)
-      : this.auditsService.crmPublishReport(id, remarks);
+      ? this.auditsService.crmApproveReport(id, remarks, seen)
+      : this.auditsService.crmPublishReport(id, remarks, seen);
     request.pipe(takeUntil(this.destroy$)).subscribe({
       next: () => {
-        this.toast.success(action === 'approve' ? 'Report approved' : 'Report published');
+        if (action === 'publish' && internal) this.toast.warning('Internal report published. The client has not received a report.');
+        else this.toast.success(action === 'approve' ? 'Report approved' : 'Report published');
         this.reviewRemarksDraft = null;
         this.governanceBusy = false;
-        if (this.currentAudit?.id === id) this.loadAuditInsights(id);
+        // The list owns the client publication flag, including earlier issued revisions.
+        if (action === 'publish') this.refreshWorkspace(this.currentAudit?.id ?? null);
+        else if (this.currentAudit?.id === id) this.loadAuditInsights(id);
         this.cdr.markForCheck();
       },
       error: (e: any) => {
         this.toast.error(e?.error?.message || 'Failed to save report decision');
         this.governanceBusy = false;
+        this.reloadRefusedReport(id, e);
         this.cdr.markForCheck();
       },
     });
   }
 
+  /** The server refused the decision, so the report on screen is out of date: show the current one. */
+  private reloadRefusedReport(id: string, e: any): void {
+    if ([400, 409].includes(e?.status) && this.currentAudit?.id === id) {
+      this.reportPreview = null;
+      this.loadAuditInsights(id);
+    }
+  }
+
   async sendBackReport(): Promise<void> {
     const id = this.currentAudit?.id;
     if (!id || this.governanceBusy) return;
+    const seen = this.latestReportStatus?.updatedAt;
+    const draft = this.reviewRemarksDraft;
     const result = await this.dialog.prompt(
       'Send Back Report',
       'Reason for sending back (required):',
-      { placeholder: 'Reason', confirmText: 'Send Back' },
+      { placeholder: 'Reason', confirmText: 'Send Back',
+        defaultValue: draft?.auditId === id && draft.action === 'send-back' ? draft.value : '' },
     );
     if (!result.confirmed) return;
     const reason = (result.value ?? '').trim();
+    this.reviewRemarksDraft = { auditId: id, action: 'send-back', value: reason };
     if (!reason) { this.toast.error('Enter the corrections the auditor needs to make'); return; }
     this.governanceBusy = true;
-    this.auditsService.crmSendBackReport(id, reason).pipe(takeUntil(this.destroy$)).subscribe({
+    this.auditsService.crmSendBackReport(id, reason, seen).pipe(takeUntil(this.destroy$)).subscribe({
       next: () => {
         this.toast.success('Report sent back to auditor');
+        this.reviewRemarksDraft = null;
         this.governanceBusy = false;
         this.loadAuditInsights(id);
         this.cdr.markForCheck();
@@ -1203,6 +1330,7 @@ export class CrmAuditManagementPageComponent implements OnInit, OnDestroy {
       error: (e: any) => {
         this.toast.error(e?.error?.message || 'Failed to send back report');
         this.governanceBusy = false;
+        this.reloadRefusedReport(id, e);
         this.cdr.markForCheck();
       },
     });

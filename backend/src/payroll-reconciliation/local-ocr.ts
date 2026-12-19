@@ -3,7 +3,17 @@ import * as path from 'node:path';
 import { OcrPage } from './ocr-table';
 
 let active = false;
-export async function runLocalOcr(buffer: Buffer): Promise<OcrPage[]> {
+/** Every page of a document of at most five pages; longer ones are refused. */
+export async function runLocalOcr(buffer: Buffer): Promise<OcrPage[]>;
+/** The first five pages of a document of any length, with its page count. */
+export async function runLocalOcr(
+  buffer: Buffer,
+  opts: { firstPagesOnly: true },
+): Promise<{ pages: OcrPage[]; total: number }>;
+export async function runLocalOcr(
+  buffer: Buffer,
+  opts: { firstPagesOnly?: boolean } = {},
+): Promise<OcrPage[] | { pages: OcrPage[]; total: number }> {
   if (active) throw new Error('OCR busy; retry comparison shortly');
   active = true;
   try {
@@ -13,6 +23,7 @@ export async function runLocalOcr(buffer: Buffer): Promise<OcrPage[]> {
         [
           '--max-old-space-size=384',
           path.resolve(__dirname, '../../..', 'scripts/payroll-ocr-worker.cjs'),
+          ...(opts.firstPagesOnly ? ['--first-pages'] : []),
         ],
         {
           timeout: 45000,

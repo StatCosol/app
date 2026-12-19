@@ -69,7 +69,10 @@ describe('ComplianceReuploadService', () => {
       ),
       getAssignedClientsForCrm: jest.fn(async () => []),
     };
-    const notifications = { createTicket: jest.fn(async () => undefined) };
+    const notifications = {
+      createTicket: jest.fn(async () => undefined),
+      notifyUser: jest.fn(async () => undefined),
+    };
     const email = { send: jest.fn(async () => undefined) };
     const service = new ComplianceReuploadService(
       tasks as any,
@@ -338,7 +341,10 @@ describe('CompliancePortalTasksService contractor transitions', () => {
       {
         getUserRoleCode: jest.fn(async () => opts.role ?? 'CONTRACTOR'),
       } as any,
-      { createTicket: jest.fn(async () => undefined) } as any,
+      {
+        createTicket: jest.fn(async () => undefined),
+        notifyUser: jest.fn(async () => undefined),
+      } as any,
       email as any,
       { invalidateBranch: jest.fn(async () => undefined) } as any,
     );

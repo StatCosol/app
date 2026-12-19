@@ -7,3 +7,22 @@
 .btn-xs { @apply px-2 py-1 text-xs rounded-md; }
 .link { @apply text-brand-700 hover:underline; }
 .table th, .table td { @apply align-middle; }
+
+.ack-number { @apply w-32 rounded-md border border-slate-300 bg-white px-2 py-1 text-xs; }
+.upload-proof { @apply relative cursor-pointer border border-slate-300; min-height: 2.25rem; }
+.upload-proof:focus-within { @apply ring-2 ring-brand-600; }
+.crm-note { @apply mt-1 max-w-xs text-xs text-slate-600; overflow-wrap: anywhere; }
+
+/* Cards when the list is too narrow for the table, so Upload and Submit stay in view. */
+:host { display: block; container-type: inline-size; }
+@container (max-width: 1000px) {
+  .filings-list { max-height: none; }
+  .filings-list thead { @apply sr-only; }
+  .filings-list table { display: block !important; width: 100%; min-width: 0; }
+  .filings-list tbody { display: block; }
+  .filings-list tr { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.5rem; padding: 1rem; }
+  .proof > .w-20 { width: 4rem; }
+  .filings-list td > div, .proof { min-width: 0 !important; }
+  .filings-list td { display: block; padding: 0; border: 0; }
+  .filings-list td[data-label]::before { content: attr(data-label) ': '; @apply text-slate-500; }
+}

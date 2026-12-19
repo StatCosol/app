@@ -4,6 +4,7 @@ import {
   Controller,
   Get,
   Param,
+  ParseUUIDPipe,
   Post,
   Query,
   UploadedFile,
@@ -23,6 +24,8 @@ import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { ReqUser } from '../access/access-scope.service';
 import { makeSafeUploadOptions, assertSafeFile } from '../common/safe-upload';
+import { Throttle } from '@nestjs/throttler';
+import { ContractorDocumentPrecheckDto } from '../ai/dto/document-precheck.dto';
 
 const fileUploadOptions = makeSafeUploadOptions({
   folder: 'contractor-documents',
@@ -33,6 +36,13 @@ const fileUploadOptions = makeSafeUploadOptions({
     'image/jpeg',
     'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   ],
+});
+
+/** Pre-check reads the bytes in memory and never writes them to disk. */
+const precheckUploadOptions = makeSafeUploadOptions({
+  memory: true,
+  maxMb: 10,
+  allowedMimes: ['application/pdf', 'image/png', 'image/jpeg'],
 });
 
 @ApiTags('Contractor')
@@ -61,12 +71,29 @@ export class ContractorDocumentsController {
     return this.svc.contractorUpload(user, dto, file);
   }
 
+  /**
+   * AI reads the file before it is uploaded; nothing is saved to the
+   * document list. The uploader sees the result and may upload anyway.
+   */
+  @ApiOperation({ summary: 'AI pre-check before upload' })
+  @Post('ai-precheck')
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
+  @UseInterceptors(FileInterceptor('file', precheckUploadOptions))
+  precheck(
+    @CurrentUser() user: ReqUser,
+    @Body() dto: ContractorDocumentPrecheckDto,
+    @UploadedFile() file: Express.Multer.File,
+  ) {
+    assertSafeFile(file);
+    return this.svc.precheckUpload(user, dto, file);
+  }
+
   @ApiOperation({ summary: 'Reupload' })
   @Post('reupload/:id')
   @UseInterceptors(FileInterceptor('file', fileUploadOptions))
   reupload(
     @CurrentUser() user: ReqUser,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: ContractorDocumentReuploadDto,
     @UploadedFile() file: Express.Multer.File,
   ) {

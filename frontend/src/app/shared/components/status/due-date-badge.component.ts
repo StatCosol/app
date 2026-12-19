@@ -1,4 +1,4 @@
-import { Component, Input } from '@angular/core';
+import { Component, Input, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 
 @Component({
@@ -10,6 +10,7 @@ import { CommonModule } from '@angular/common';
       {{ dueDate ? (dueDate | date:'d MMM y') : 'No Due Date' }}
     </span>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [
     `.chip { font-size: 11px; font-weight: 600; border-radius: 9999px; padding: 2px 8px; }`,
     `.ok { background:#dcfce7; color:#166534; }`,

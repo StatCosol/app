@@ -128,6 +128,8 @@ export class AuditorThreadApiService implements ThreadApi {
 
     return {
       id: String(thread?.id ?? ''),
+      clientId: thread?.clientId ?? null,
+      branchId: thread?.branchId ?? null,
       type: this.normalizeType(thread?.queryType ?? thread?.query_type),
       status: thread?.status ?? 'OPEN',
       subject: thread?.subject ?? thread?.title ?? '(No subject)',

@@ -18,7 +18,10 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { BranchDocumentsService } from './branch-documents.service';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { ReqUser } from '../access/access-scope.service';
-import { makeSafeUploadOptions, assertSafeFile } from '../common/safe-upload';
+import {
+  makeSafeUploadOptions,
+  assertSafeFileOnDisk,
+} from '../common/safe-upload';
 
 const branchUploadsOptions = makeSafeUploadOptions({
   folder: 'branch-documents',
@@ -105,7 +108,7 @@ export class BranchUploadsController {
     },
     @UploadedFile() file: Express.Multer.File,
   ) {
-    assertSafeFile(file);
+    assertSafeFileOnDisk(file);
     if (!body.documentType?.trim()) {
       throw new BadRequestException('documentType is required');
     }

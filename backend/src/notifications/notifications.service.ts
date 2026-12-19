@@ -8,7 +8,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, EntityManager, IsNull, Repository } from 'typeorm';
+import { DataSource, EntityManager, Repository } from 'typeorm';
 import * as fs from 'fs';
 import * as path from 'path';
 import type { Response } from 'express';
@@ -82,6 +82,8 @@ export class NotificationsService {
   private async resolveAssigneeUserId(
     dto: CreateNotificationDto,
     manager?: EntityManager,
+    actorUserId?: string,
+    actorRole?: string,
   ): Promise<string> {
     // TECHNICAL always goes to Admin
     if (dto.queryType === 'TECHNICAL') return this.findAnyAdminUserId(manager);
@@ -89,23 +91,50 @@ export class NotificationsService {
     // If there is no client context, route to Admin as safe fallback
     if (!dto.clientId) return this.findAnyAdminUserId(manager);
 
-    const assignment = await (
-      manager?.getRepository(ClientAssignment) ?? this.assignmentsRepo
-    ).findOne({
-      where: { clientId: dto.clientId, endDate: IsNull() },
-    });
-
-    if (dto.queryType === 'COMPLIANCE') {
-      if (assignment?.crmUserId) return assignment.crmUserId;
-      return this.findAnyAdminUserId(manager);
-    }
-
-    if (dto.queryType === 'AUDIT') {
-      if (assignment?.auditorUserId) return assignment.auditorUserId;
-      return this.findAnyAdminUserId(manager);
-    }
-
+    // An audit notice raised by an auditor is news about the audit, not a
+    // question for an auditor: "Audit report for task", "Overdue audit NC".
+    // It goes to the company's CRM, who acts on it. Audit queries from
+    // everyone else still go to the company's auditor.
+    const assignmentType =
+      dto.queryType === 'COMPLIANCE'
+        ? 'CRM'
+        : dto.queryType === 'AUDIT'
+          ? actorRole === 'AUDITOR'
+            ? 'CRM'
+            : 'AUDITOR'
+          : null;
     // GENERAL -> Admin by default (keeps behaviour predictable)
+    if (!assignmentType) return this.findAnyAdminUserId(manager);
+
+    /*
+     * client_assignments_current, not the legacy client_assignments table.
+     *
+     * Assignment changes and the automatic rotation write
+     * client_assignments_current; nothing in the application writes the
+     * legacy table. Routing from it sent a query to whoever was assigned when
+     * that table was last populated, or to Admin when it held no row, instead
+     * of the company's present CRM or auditor. raise() already reads the
+     * current table; this is the same lookup.
+     */
+    const rows: Array<{ user_id: string }> = await (
+      manager ?? this.dataSource
+    ).query(
+      `
+      SELECT ca.assigned_to_user_id AS user_id
+      FROM client_assignments_current ca
+      JOIN users u ON u.id = ca.assigned_to_user_id
+      WHERE ca.client_id = $1
+        AND ca.assignment_type = $2
+        AND u.is_active = true AND u.deleted_at IS NULL
+      LIMIT 1
+      `,
+      [dto.clientId, assignmentType],
+    );
+    const assignedUserId = rows?.[0]?.user_id;
+    // A query is never routed back to the person raising it. A notice the
+    // assigned CRM raises themselves keeps going to Admin, as it did while
+    // the legacy table had no match.
+    if (assignedUserId && assignedUserId !== actorUserId) return assignedUserId;
     return this.findAnyAdminUserId(manager);
   }
 
@@ -142,59 +171,141 @@ export class NotificationsService {
     assignedTo: { userId: string | null; roleCode: RoleCode | null };
     status: 'OPEN' | 'CLOSED';
   }> {
-    const toUserId = await this.resolveAssigneeUserId(dto, transactionManager);
+    const toUserId = await this.resolveAssigneeUserId(
+      dto,
+      transactionManager,
+      actorUserId,
+      _actorRole,
+    );
 
-    const create = async (manager: EntityManager) => {
-      const notification = manager.create(NotificationEntity, {
-        subject: dto.subject,
-        queryType: dto.queryType,
-        priority: 2,
-        status: 'OPEN',
-        createdByUserId: actorUserId,
-        createdByRole: _actorRole,
-        clientId: dto.clientId ?? null,
-        branchId: dto.branchId ?? null,
-        assignedToUserId: toUserId,
-        assignedToRole: null,
+    const create = (manager: EntityManager) =>
+      this.saveThread(manager, {
+        dto,
+        fromUserId: actorUserId,
+        fromRole: _actorRole,
+        toUserId,
+        markSenderRead: true,
       });
-      const saved = await manager.save(NotificationEntity, notification);
-
-      const firstMsg = manager.create(NotificationMessageEntity, {
-        notificationId: saved.id,
-        senderUserId: actorUserId,
-        message: dto.message,
-        attachmentPath: null,
-      });
-      await manager.save(NotificationMessageEntity, firstMsg);
-
-      await manager.save(NotificationReadEntity, {
-        notificationId: saved.id,
-        userId: actorUserId,
-        lastReadAt: new Date(),
-      });
-
-      // Determine role of assignee (via DB)
-      const roleRows = await manager.query(
-        `
-        SELECT r.code
-        FROM users u
-        JOIN roles r ON r.id = u.role_id
-        WHERE u.id = $1
-        LIMIT 1
-        `,
-        [toUserId],
-      );
-      const roleCode = (roleRows?.[0]?.code ?? null) as RoleCode | null;
-
-      return {
-        threadId: saved.id,
-        assignedTo: { userId: toUserId, roleCode },
-        status: 'OPEN' as const,
-      };
-    };
     return transactionManager
       ? create(transactionManager)
       : this.dataSource.transaction(create);
+  }
+
+  /**
+   * Deliver a notice to one named person.
+   *
+   * createTicket() treats its first argument as the person RAISING a query
+   * and works out the recipient from the query type. Reminders used to be
+   * sent through it with the person the reminder was FOR in that position,
+   * so a "Task Due Soon" meant for a contractor was recorded as raised by
+   * the contractor, marked as already read for them, and routed on to the
+   * company's CRM as if the contractor had asked something.
+   *
+   * This addresses the thread to toUserId and leaves it unread for them.
+   * Without fromUserId the sender is the system (recorded against an Admin
+   * user with role SYSTEM); with it, the sender is the person whose action
+   * caused the notice, so a reply goes back to them.
+   *
+   * Every such thread carries a source key. A thread without one is a query
+   * a person wrote and is waiting on; the auditor's My Work queue lists
+   * those as queries to answer. A notice needs no answer, and the key keeps
+   * it out of that list the same way it does for automation notices.
+   */
+  async notifyUser(
+    toUserId: string,
+    dto: CreateNotificationDto,
+    options: {
+      fromUserId?: string;
+      fromRole?: string;
+      manager?: EntityManager;
+    } = {},
+  ): Promise<{
+    threadId: string;
+    assignedTo: { userId: string | null; roleCode: RoleCode | null };
+    status: 'OPEN' | 'CLOSED';
+  }> {
+    if (!toUserId) throw new BadRequestException('Recipient is required.');
+    const fromUserId =
+      options.fromUserId ?? (await this.findAnyAdminUserId(options.manager));
+    const fromRole = options.fromUserId
+      ? (options.fromRole ?? 'SYSTEM')
+      : 'SYSTEM';
+    const create = (manager: EntityManager) =>
+      this.saveThread(manager, {
+        dto,
+        fromUserId,
+        fromRole,
+        toUserId,
+        // The sender has seen their own notice; the recipient has not, even
+        // when the system sender and the recipient are the same Admin user.
+        markSenderRead: fromUserId !== toUserId,
+        sourceKey: `notice:${randomUUID()}`,
+      });
+    return options.manager
+      ? create(options.manager)
+      : this.dataSource.transaction(create);
+  }
+
+  private async saveThread(
+    manager: EntityManager,
+    input: {
+      dto: CreateNotificationDto;
+      fromUserId: string;
+      fromRole: string;
+      toUserId: string;
+      markSenderRead: boolean;
+      sourceKey?: string;
+    },
+  ) {
+    const { dto, fromUserId, fromRole, toUserId } = input;
+    const notification = manager.create(NotificationEntity, {
+      subject: dto.subject,
+      queryType: dto.queryType,
+      priority: 2,
+      status: 'OPEN',
+      createdByUserId: fromUserId,
+      createdByRole: fromRole,
+      clientId: dto.clientId ?? null,
+      branchId: dto.branchId ?? null,
+      assignedToUserId: toUserId,
+      assignedToRole: null,
+      sourceKey: input.sourceKey ?? null,
+    });
+    const saved = await manager.save(NotificationEntity, notification);
+
+    const firstMsg = manager.create(NotificationMessageEntity, {
+      notificationId: saved.id,
+      senderUserId: fromUserId,
+      message: dto.message,
+      attachmentPath: null,
+    });
+    await manager.save(NotificationMessageEntity, firstMsg);
+
+    if (input.markSenderRead)
+      await manager.save(NotificationReadEntity, {
+        notificationId: saved.id,
+        userId: fromUserId,
+        lastReadAt: new Date(),
+      });
+
+    // Determine role of assignee (via DB)
+    const roleRows = await manager.query(
+      `
+      SELECT r.code
+      FROM users u
+      JOIN roles r ON r.id = u.role_id
+      WHERE u.id = $1
+      LIMIT 1
+      `,
+      [toUserId],
+    );
+    const roleCode = (roleRows?.[0]?.code ?? null) as RoleCode | null;
+
+    return {
+      threadId: saved.id,
+      assignedTo: { userId: toUserId, roleCode },
+      status: 'OPEN' as const,
+    };
   }
 
   // -------------------------
@@ -208,10 +319,22 @@ export class NotificationsService {
   }
 
   private canAccessThread(user: ReqUser, thread: NotificationEntity): boolean {
-    const role: RoleCode | undefined = user?.roleCode as RoleCode | undefined;
+    const roleCode = String(user?.roleCode || '');
     const userId: string | undefined = user?.id;
-    if (!role || !userId) return false;
-    if (role === 'ADMIN' || role === 'CEO' || role === 'CCO') return true;
+    if (!roleCode || !userId) return false;
+    if (roleCode === 'ADMIN' || roleCode === 'CEO' || roleCode === 'CCO') {
+      return true;
+    }
+    if (
+      (roleCode === 'TIME_OFFICE_EXECUTIVE' ||
+        roleCode === 'TIME_OFFICE_MANAGER') &&
+      user.clientId &&
+      thread.clientId === user.clientId &&
+      typeof thread.sourceKey === 'string' &&
+      thread.sourceKey.startsWith('time-office:')
+    ) {
+      return true;
+    }
     return (
       thread.createdByUserId === userId || thread.assignedToUserId === userId
     );
@@ -290,9 +413,20 @@ export class NotificationsService {
 
     // Scope:
     // - ADMIN/CEO/CCO: all
+    // - TIME_OFFICE_EXECUTIVE / TIME_OFFICE_MANAGER: own threads + shared company Time Office follow-up threads
     // - others: where assigned or created
     if (['ADMIN', 'CEO', 'CCO'].includes(String(user.roleCode))) {
       // no user filter known
+    } else if (
+      ['TIME_OFFICE_EXECUTIVE', 'TIME_OFFICE_MANAGER'].includes(
+        String(user.roleCode),
+      ) &&
+      user.clientId
+    ) {
+      params.push(user.id, user.clientId);
+      wheres.push(
+        `(t.assigned_to_user_id = $1 OR t.created_by_user_id = $1 OR (t.client_id = $2 AND t.source_key LIKE 'time-office:%'))`,
+      );
     } else {
       params.push(user.id);
       wheres.push(`(t.assigned_to_user_id = $1 OR t.created_by_user_id = $1)`);
@@ -485,6 +619,8 @@ export class NotificationsService {
       throw new BadRequestException(
         'Upload the attachment using the file field',
       );
+    if (!Array.isArray(files))
+      throw new BadRequestException('Invalid attachment list');
     if (files.length > 5)
       throw new BadRequestException('At most five attachments are allowed');
     const allowed = new Set([
@@ -496,7 +632,8 @@ export class NotificationsService {
     ]);
     for (const file of files) {
       if (
-        !file.buffer ||
+        !Buffer.isBuffer(file?.buffer) ||
+        typeof file.originalname !== 'string' ||
         file.buffer.length > 10 * 1024 * 1024 ||
         !allowed.has(file.mimetype)
       )

@@ -1,6 +1,7 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { DataSource } from 'typeorm';
+import { CronLockService } from '../common/services/cron-lock.service';
 
 /**
  * Retention cleanup cron — permanently removes soft-deleted records
@@ -19,10 +20,23 @@ export class RetentionCleanupCronService {
   private readonly logger = new Logger(RetentionCleanupCronService.name);
   private static readonly RETENTION_DAYS = 1095; // 3 years
 
-  constructor(private readonly dataSource: DataSource) {}
+  constructor(
+    private readonly dataSource: DataSource,
+    @Optional() private readonly cronLock?: CronLockService,
+  ) {}
 
   @Cron('0 30 3 * * *', { timeZone: 'Asia/Kolkata' }) // 03:30 IST daily
   async handleRetentionCleanup() {
+    if (this.cronLock) {
+      await this.cronLock.runExclusive('retention-cleanup-daily', () =>
+        this.executeRetentionCleanup(),
+      );
+      return;
+    }
+    await this.executeRetentionCleanup();
+  }
+
+  private async executeRetentionCleanup() {
     this.logger.log('Starting 3-year retention cleanup...');
 
     const retentionDays = RetentionCleanupCronService.RETENTION_DAYS;

@@ -7,17 +7,18 @@ import { AuthService } from '../../../core/auth.service';
 import { NewsTickerComponent } from '../../../shared/news/news-ticker.component';
 import { StatcoWordmarkComponent } from '../../../shared/components/statco-wordmark/statco-wordmark.component';
 
+import { HeaderSearchComponent } from '../../../shared/components/header-search/header-search.component';
 @Component({
   selector: 'app-ceo-layout',
   standalone: true,
   host: { class: 'workspace-ui' },
-  changeDetection: ChangeDetectionStrategy.Default,
-  imports: [WorkspaceToolsComponent, RouterOutlet, CeoSidebarComponent, NewsTickerComponent, StatcoWordmarkComponent],
+  changeDetection: ChangeDetectionStrategy.Eager,
+  imports: [HeaderSearchComponent, WorkspaceToolsComponent, RouterOutlet, CeoSidebarComponent, NewsTickerComponent, StatcoWordmarkComponent],
   template: `
     <div class="ceo-shell">
       <!-- Mobile menu toggle -->
       <button
-        class="lg:hidden fixed bottom-6 right-6 z-50 p-3.5 text-white rounded-full shadow-xl hover:shadow-2xl transition-all duration-300 ring-4 ring-white/80 role-fab-ceo"
+        class="lg:hidden fixed bottom-6 left-6 z-50 p-3.5 text-white rounded-full shadow-xl hover:shadow-2xl transition-all duration-300 ring-4 ring-white/80 role-fab-ceo"
         (click)="mobileOpen = true" aria-label="Open navigation" [attr.aria-expanded]="mobileOpen"
       >
         <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -55,6 +56,7 @@ import { StatcoWordmarkComponent } from '../../../shared/components/statco-wordm
 
               <!-- User + Logout -->
               <div class="flex items-center gap-4">
+                <app-header-search class="md:w-64"></app-header-search>
                 @if (clientLogoUrl) {
 <img
 

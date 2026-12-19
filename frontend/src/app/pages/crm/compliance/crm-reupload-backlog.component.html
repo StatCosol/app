@@ -149,70 +149,71 @@
 <!-- ══ Table ══ -->
 <div
   *ngIf="!loading && items.length"
-  class="overflow-x-auto rounded-lg border border-gray-200 shadow-sm"
+  class="overflow-x-auto rounded-lg border border-gray-200 shadow-sm phone-cards-fit-1150"
 >
-  <table class="min-w-full divide-y divide-gray-200 text-sm">
-    <thead class="bg-gray-50">
-      <tr>
-        <th class="px-4 py-3 text-left font-medium text-gray-600">Document Type</th>
-        <th class="px-4 py-3 text-left font-medium text-gray-600">Client</th>
-        <th class="px-4 py-3 text-left font-medium text-gray-600">Unit / Branch</th>
-        <th class="px-4 py-3 text-left font-medium text-gray-600">Target</th>
-        <th class="px-4 py-3 text-left font-medium text-gray-600">Status</th>
-        <th class="px-4 py-3 text-left font-medium text-gray-600">Reason</th>
-        <th class="px-4 py-3 text-left font-medium text-gray-600">Deadline</th>
-        <th class="px-4 py-3 text-left font-medium text-gray-600">Updated</th>
-        <th class="px-4 py-3 text-right font-medium text-gray-600">Action</th>
+  <table role="table" class="min-w-full divide-y divide-gray-200 text-sm phone-cards">
+    <thead role="rowgroup" class="bg-gray-50">
+      <tr role="row">
+        <th role="columnheader" class="px-4 py-3 text-left font-medium text-gray-600">Document Type</th>
+        <th role="columnheader" class="px-4 py-3 text-left font-medium text-gray-600">Client</th>
+        <th role="columnheader" class="px-4 py-3 text-left font-medium text-gray-600">Unit / Branch</th>
+        <th role="columnheader" class="px-4 py-3 text-left font-medium text-gray-600">Target</th>
+        <th role="columnheader" class="px-4 py-3 text-left font-medium text-gray-600">Status</th>
+        <th role="columnheader" class="px-4 py-3 text-left font-medium text-gray-600">Reason</th>
+        <th role="columnheader" class="px-4 py-3 text-left font-medium text-gray-600">Deadline</th>
+        <th role="columnheader" class="px-4 py-3 text-left font-medium text-gray-600">Updated</th>
+        <th role="columnheader" class="px-4 py-3 text-right font-medium text-gray-600">Action</th>
       </tr>
     </thead>
-    <tbody class="bg-white divide-y divide-gray-100">
-      <tr *ngFor="let row of items" class="hover:bg-gray-50 transition-colors">
+    <tbody role="rowgroup" class="bg-white divide-y divide-gray-100">
+      <tr role="row" *ngFor="let row of items" class="hover:bg-gray-50 transition-colors">
         <!-- Document Type -->
-        <td class="px-4 py-3 whitespace-nowrap font-medium text-gray-900">
-          {{ row.documentType }}
+        <td role="cell" class="px-4 py-3 whitespace-nowrap font-medium text-gray-900 phone-cards__title">
+          {{ codeWords(row.documentType) }}
         </td>
 
         <!-- Client -->
-        <td class="px-4 py-3 whitespace-nowrap text-gray-700">
+        <td role="cell" class="px-4 py-3 text-gray-700" data-label="Client">
           {{ row.clientName }}
         </td>
 
         <!-- Unit / Branch -->
-        <td class="px-4 py-3 whitespace-nowrap text-gray-700">
+        <td role="cell" class="px-4 py-3 text-gray-700" data-label="Unit / Branch">
           {{ row.unitName }}
         </td>
 
         <!-- Target Role -->
-        <td class="px-4 py-3 whitespace-nowrap">
+        <td role="cell" class="px-4 py-3 whitespace-nowrap" data-label="Target">
           <span
             class="inline-flex px-2 py-0.5 rounded-full text-xs font-medium"
             [ngClass]="roleBadgeClass(row.targetRole)"
           >
-            {{ row.targetRole }}
+            {{ codeWords(row.targetRole) }}
           </span>
         </td>
 
         <!-- Status -->
-        <td class="px-4 py-3 whitespace-nowrap">
+        <td role="cell" class="px-4 py-3 whitespace-nowrap phone-cards__status" data-label="Status">
           <span
             class="inline-flex px-2 py-0.5 rounded-full text-xs font-medium"
             [ngClass]="statusBadgeClass(row.status)"
           >
-            {{ row.status }}
+            {{ statusWords(row.status) }}
           </span>
           <span *ngIf="isOverdue(row)" class="ml-1 text-xs text-red-600 font-semibold"
-            >OVERDUE</span
+            >Overdue</span
           >
         </td>
 
-        <!-- Reason (truncated) -->
-        <td class="px-4 py-3 max-w-[200px] truncate text-gray-600" [title]="row.reason">
+        <!-- Reason: wraps, never cut -->
+        <td role="cell" class="reason-cell px-4 py-3 min-w-[200px] max-w-[320px] whitespace-normal break-words text-gray-600" data-label="Reason">
           {{ row.reason }}
         </td>
 
         <!-- Deadline -->
-        <td
+        <td role="cell"
           class="px-4 py-3 whitespace-nowrap text-gray-600"
+          data-label="Deadline"
           [class.text-red-600]="isOverdue(row)"
           [class.font-semibold]="isOverdue(row)"
         >
@@ -220,12 +221,12 @@
         </td>
 
         <!-- Updated -->
-        <td class="px-4 py-3 whitespace-nowrap text-gray-500 text-xs">
+        <td role="cell" class="px-4 py-3 text-gray-500 text-xs" data-label="Updated">
           {{ row.updatedAt | date: 'dd MMM yyyy HH:mm' }}
         </td>
 
         <!-- Exact document -->
-        <td class="px-4 py-3 whitespace-nowrap text-right">
+        <td role="cell" class="px-4 py-3 whitespace-nowrap text-right phone-cards__actions" data-label="Action">
           <button
             type="button"
             (click)="viewDocument(row)"

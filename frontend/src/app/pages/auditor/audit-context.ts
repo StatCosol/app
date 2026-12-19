@@ -22,7 +22,7 @@ export function auditContext(a: any) {
     type: auditTypeLabel(a.auditType || a.audit_type),
     period: a.periodCode || a.period_code || 'Period not specified',
     contractor: contractor || (contractorAudit ? 'Contractor not specified' : 'Not a contractor audit'),
-    status: String(a.status || 'Not specified').replace(/_/g, ' '),
+    status: String(a.status || 'Not specified').toLowerCase().replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()),
     warning: !branch || (contractorAudit && !contractor)
       ? `This audit does not identify ${[!branch ? 'a branch' : '', contractorAudit && !contractor ? 'a contractor' : ''].filter(Boolean).join(' or ')}. Confirm the intended scope with CRM before recording decisions; available documents may cover a wider client scope.` : '',
   };

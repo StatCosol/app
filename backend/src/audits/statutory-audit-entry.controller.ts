@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   ParseUUIDPipe,
@@ -23,10 +24,16 @@ import { ReqUser } from '../access/access-scope.service';
 import { assertSafeFile, makeSafeUploadOptions } from '../common/safe-upload';
 import { StatutoryAuditEntryService } from './statutory-audit-entry.service';
 import {
+  AiScrutinyAuditEntryDto,
+  BulkAcceptDocumentsDto,
+  ChangeAuditEntryScopeDto,
   ConfigureAuditEntryDto,
   ReviewAuditEntryDocumentDto,
+  SaveArtifactBriefDto,
   SaveAuditEntryDto,
+  SiteCheckinDto,
 } from './dto/statutory-audit-entry.dto';
+import { VOICE_NOTE_MIMES } from './statutory-entry-field-evidence';
 
 @Controller({ path: 'auditor/statutory-audit-entry', version: '1' })
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -52,6 +59,13 @@ export class StatutoryAuditEntryController {
   ) {
     return this.entry.configure(user, id, dto);
   }
+  @Put(':id/scope') changeScope(
+    @CurrentUser() user: ReqUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ChangeAuditEntryScopeDto,
+  ) {
+    return this.entry.changeScope(user, id, dto);
+  }
   @Put(':id/points/:itemId') save(
     @CurrentUser() user: ReqUser,
     @Param('id', ParseUUIDPipe) id: string,
@@ -67,6 +81,13 @@ export class StatutoryAuditEntryController {
     @Body() dto: ReviewAuditEntryDocumentDto,
   ) {
     return this.entry.reviewDocument(user, id, documentId, dto);
+  }
+  @Post(':id/documents/bulk-accept') acceptDocuments(
+    @CurrentUser() user: ReqUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: BulkAcceptDocumentsDto,
+  ) {
+    return this.entry.acceptDocuments(user, id, dto);
   }
   @Get(':id/documents/:documentId') async document(
     @CurrentUser() user: ReqUser,
@@ -92,9 +113,101 @@ export class StatutoryAuditEntryController {
     @Param('id', ParseUUIDPipe) id: string,
     @Param('itemId') itemId: string,
     @UploadedFile() file: Express.Multer.File,
+    @Body('artifactBrief') artifactBrief?: string,
+    @Body('capturedAt') capturedAt?: string,
+    @Body('latitude') latitude?: string,
+    @Body('longitude') longitude?: string,
+    @Body('accuracyM') accuracyM?: string,
   ) {
     assertSafeFile(file, true);
-    return this.entry.upload(user, id, itemId, file);
+    return this.entry.upload(user, id, itemId, file, artifactBrief || '', {
+      capturedAt,
+      latitude,
+      longitude,
+      accuracyM,
+    });
+  }
+  @Post(':id/site-checkins')
+  checkIn(
+    @CurrentUser() user: ReqUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: SiteCheckinDto,
+  ) {
+    return this.entry.checkIn(user, id, dto);
+  }
+  @Post(':id/points/:itemId/voice-note')
+  @UseInterceptors(
+    FileInterceptor(
+      'file',
+      makeSafeUploadOptions({
+        memory: true,
+        maxMb: 2,
+        allowedMimes: [...VOICE_NOTE_MIMES],
+      }),
+    ),
+  )
+  saveVoiceNote(
+    @CurrentUser() user: ReqUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('itemId') itemId: string,
+    @UploadedFile() file: Express.Multer.File,
+    @Body('durationS') durationS?: string,
+  ) {
+    // The service reads the first bytes itself: the general document check
+    // knows no audio formats.
+    return this.entry.saveVoiceNote(user, id, itemId, file, durationS);
+  }
+  @Get(':id/points/:itemId/voice-note')
+  async voiceNote(
+    @CurrentUser() user: ReqUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('itemId') itemId: string,
+    @Res() res: Response,
+  ) {
+    const note = await this.entry.voiceNote(user, id, itemId);
+    const ext =
+      note.mime_type === 'audio/mp4' ? 'm4a' : note.mime_type.slice(6);
+    res.setHeader('Content-Type', note.mime_type);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="voice-note.${ext}"`,
+    );
+    res.send(note.content);
+  }
+  @Delete(':id/points/:itemId/voice-note')
+  deleteVoiceNote(
+    @CurrentUser() user: ReqUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('itemId') itemId: string,
+  ) {
+    return this.entry.deleteVoiceNote(user, id, itemId);
+  }
+  @Put(':id/points/:itemId/evidence/brief')
+  saveArtifactBrief(
+    @CurrentUser() user: ReqUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('itemId') itemId: string,
+    @Body() dto: SaveArtifactBriefDto,
+  ) {
+    return this.entry.saveArtifactBrief(user, id, itemId, dto.artifactBrief);
+  }
+  @Post(':id/points/:itemId/ai-scrutiny')
+  scrutinizePoint(
+    @CurrentUser() user: ReqUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('itemId') itemId: string,
+    @Body() dto: AiScrutinyAuditEntryDto,
+  ) {
+    return this.entry.scrutinizePoint(user, id, itemId, dto);
+  }
+  @Post(':id/ai-scrutiny/pending')
+  scrutinizePending(
+    @CurrentUser() user: ReqUser,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.entry.scrutinizePending(user, id);
   }
   @Get(':id/points/:itemId/evidence')
   async evidence(

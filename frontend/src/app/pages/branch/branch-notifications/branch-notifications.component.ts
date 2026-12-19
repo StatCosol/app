@@ -1,4 +1,4 @@
-import { Component } from '@angular/core';
+import { Component, ChangeDetectionStrategy } from '@angular/core';
 
 import { ThreadLayoutComponent } from '../../../shared/thread';
 import { PageHeaderComponent } from '../../../shared/ui';
@@ -8,6 +8,7 @@ import { BranchThreadApiService } from '../../../core/branch-thread-api.service'
   selector: 'app-branch-notifications',
   standalone: true,
   imports: [ThreadLayoutComponent, PageHeaderComponent],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <main class="max-w-7xl mx-auto px-4 sm:px-6 py-6">
       <ui-page-header

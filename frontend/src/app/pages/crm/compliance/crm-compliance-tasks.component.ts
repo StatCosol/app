@@ -1,5 +1,5 @@
 import { CrmScopeFilterComponent } from '../../../shared/ui/crm-scope-filter/crm-scope-filter.component';
-import { Component, OnInit, OnDestroy, ChangeDetectorRef } from '@angular/core';
+import { Component, OnInit, OnDestroy, ChangeDetectorRef, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
@@ -33,6 +33,7 @@ import { ToastService } from '../../../shared/toast/toast.service';
     DataTableComponent,
     TableCellDirective,
   ],
+  changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './crm-compliance-tasks.component.html',
 })
 export class CrmComplianceTasksComponent implements OnInit, OnDestroy {
@@ -63,12 +64,13 @@ export class CrmComplianceTasksComponent implements OnInit, OnDestroy {
 
   readonly taskColumns: TableColumn[] = [
     { key: 'select', header: '', width: '40px' },
-    { key: 'taskName', header: 'Task' },
+    { key: 'taskName', header: 'Task', card: 'title' },
     { key: 'clientId', header: 'Client' },
     { key: 'branch', header: 'Branch' },
     { key: 'dueDate', header: 'Due Date' },
-    { key: 'status', header: 'Status' },
-    { key: 'actions', header: 'Actions', align: 'right' },
+    { key: 'status', header: 'Status', card: 'status' },
+    // Wide enough for Approve and Reject side by side, unwrapped, with room for wider (Linux) fonts.
+    { key: 'actions', header: 'Actions', align: 'right', width: '16rem', card: 'actions' },
   ];
 
   // Bulk selection

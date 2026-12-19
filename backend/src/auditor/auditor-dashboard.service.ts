@@ -54,7 +54,13 @@ export interface AuditorObservationDto {
 
 export interface AuditorReportDto {
   auditId: string;
+  reportId: string | null;
   auditCode: string;
+  auditType: string;
+  periodCode: string;
+  auditName: string;
+  score: number | null;
+  contractorName: string | null;
   clientId: string;
   clientName: string;
   branchId: string;

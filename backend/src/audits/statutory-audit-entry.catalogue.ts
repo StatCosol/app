@@ -1,4 +1,6 @@
+import { ESTABLISHMENT_CATEGORIES } from './data/establishment-checklists';
 import { FACTORY_CATEGORIES } from './data/factory-checklist';
+import { FACTORY_DRAFTED_CATEGORIES } from './data/factory-drafted-checklists';
 
 export interface EntryItem {
   id: string;
@@ -16,28 +18,71 @@ export interface EntryItem {
 }
 export interface EntryCategory {
   name: string;
+  /** Audit types this category was written for. Every category stays selectable for any audit. */
+  unitTypes?: string[];
+  provenance?: 'SUPPLIED' | 'INTERNAL_DRAFT';
   items: EntryItem[];
 }
 export const CATALOGUE_VERSION = 'factory-exports-2026-11-04-v1';
-export const ENTRY_CATEGORIES: EntryCategory[] = FACTORY_CATEGORIES;
-export const MISSING_FACTORY_CATEGORIES = [
-  'Telangana Factory_Part A_2018',
-  'Arms Act 2018',
-  'Dangerous Machine 2018',
-  'Telengana_Fire Force_2018',
+export const ENTRY_CATEGORIES: EntryCategory[] = [
+  ...FACTORY_CATEGORIES.map((c) => ({
+    ...c,
+    unitTypes: ['FACTORY'],
+    provenance: 'SUPPLIED' as const,
+  })),
+  ...FACTORY_DRAFTED_CATEGORIES.map((c) => ({
+    ...c,
+    provenance: 'INTERNAL_DRAFT' as const,
+  })),
+  ...ESTABLISHMENT_CATEGORIES.map((c) => ({
+    ...c,
+    provenance: 'INTERNAL_DRAFT' as const,
+  })),
 ];
+/** Factory categories named in the supplied index with no checklist yet. None remain. */
+export const MISSING_FACTORY_CATEGORIES: string[] = [];
 export const ENTRY_TYPES = [
   { value: 'FACTORY', label: 'Factory', available: true },
-  { value: 'FACTORY_VENDOR', label: 'Factory Vendor', available: false },
   {
     value: 'SHOPS_ESTABLISHMENT',
     label: 'Shops & Establishments',
-    available: false,
+    available: true,
   },
-  { value: 'SHOPS_VENDOR', label: 'Shops Vendor', available: false },
-  { value: 'WAREHOUSE', label: 'Warehouse', available: false },
-  { value: 'WAREHOUSE_VENDOR', label: 'Warehouse Vendor', available: false },
+  { value: 'WAREHOUSE', label: 'Warehouse', available: true },
+  { value: 'CONTRACTOR', label: 'Contractor', available: true },
 ];
+
+/** Where a saved point sits in the checklist, so a correction can name it. */
+export function entryPoint(itemId: string | null | undefined) {
+  if (!itemId) return null;
+  for (const category of ENTRY_CATEGORIES) {
+    const item = category.items.find((i) => i.id === itemId);
+    if (item)
+      return {
+        category: category.name,
+        serial: item.serial,
+        requirement: item.description,
+        statute: [item.statute, item.legalProvision]
+          .filter(Boolean)
+          .join(' - '),
+        relevantForm: item.relevantForm,
+      };
+  }
+  return null;
+}
+
+/**
+ * The checklist type of an audit, or null when the audit has no statutory
+ * checklist. An audit of a contractor is a Contractor audit whatever unit it
+ * was raised under.
+ */
+export function entryTypeOf(audit: {
+  auditType?: string | null;
+  contractorUserId?: string | null;
+}): string | null {
+  const type = audit.contractorUserId ? 'CONTRACTOR' : audit.auditType || '';
+  return ENTRY_TYPES.some((t) => t.value === type && t.available) ? type : null;
+}
 
 export function entryScore(
   items: EntryItem[],

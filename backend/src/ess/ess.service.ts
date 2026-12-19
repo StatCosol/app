@@ -3,7 +3,9 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
+import { WhatsAppNotifierService } from '../whatsapp/whatsapp-notifier.service';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, DataSource } from 'typeorm';
 import { EmployeeEntity } from '../employees/entities/employee.entity';
@@ -13,6 +15,12 @@ import { EmployeeNominationMemberEntity } from '../employees/entities/employee-n
 import { LeaveApplicationEntity } from './entities/leave-application.entity';
 import { LeaveBalanceEntity } from './entities/leave-balance.entity';
 import { LeaveLedgerEntity } from './entities/leave-ledger.entity';
+import {
+  applyLeaveApproval,
+  applyLeaveRejection,
+  applyNominationDecision,
+  assertClientBranchScope,
+} from './approval-decisions';
 import { LeavePolicyEntity } from './entities/leave-policy.entity';
 import { PayrollPayslipArchiveEntity } from '../payroll/entities/payroll-payslip-archive.entity';
 import { PayrollRunEntity } from '../payroll/entities/payroll-run.entity';
@@ -92,7 +100,49 @@ export class EssService {
     private readonly discrepancyRepo: Repository<EssDiscrepancyNoteEntity>,
     private readonly attendanceService: AttendanceService,
     private readonly ds: DataSource,
+    @Optional() private readonly whatsapp?: WhatsAppNotifierService,
   ) {}
+
+  /**
+   * WhatsApp "approval request" to the people who can approve this leave:
+   * client users with access to the branch and that branch's desk users.
+   * After commit, so a rejected application never texts anyone.
+   */
+  private async notifyLeaveApprovers(p: {
+    applicationId: string;
+    clientId: string;
+    branchId: string | null;
+    employeeName: string;
+    totalDays: number;
+  }) {
+    if (!this.whatsapp) return;
+    try {
+      const users: Array<{ id: string }> = await this.ds.query(
+        `SELECT DISTINCT u.id FROM users u JOIN roles rl ON rl.id=u.role_id
+          WHERE u.is_active=true AND u.deleted_at IS NULL AND u.client_id=$1 AND (
+            (rl.code='CLIENT' AND (
+              u.user_type='MASTER'
+              OR NOT EXISTS (SELECT 1 FROM user_branches ub WHERE ub.user_id=u.id)
+              OR EXISTS (SELECT 1 FROM user_branches ub WHERE ub.user_id=u.id AND ub.branch_id=$2)))
+            OR (rl.code='BRANCH_DESK' AND EXISTS (
+              SELECT 1 FROM user_branches ub WHERE ub.user_id=u.id AND ub.branch_id=$2)))`,
+        [p.clientId, p.branchId],
+      );
+      await this.whatsapp.notify({
+        alert: 'APPROVAL_REQUEST',
+        userIds: users.map((u) => u.id),
+        clientId: p.clientId,
+        params: [
+          `Leave request from ${p.employeeName} (${p.totalDays} day(s))`,
+        ],
+        link: (role) =>
+          role === 'CLIENT' ? 'client/approvals/leaves' : 'branch/dashboard',
+        dedup: ['leave-approval', p.applicationId],
+      });
+    } catch {
+      // Notification failure never affects the application.
+    }
+  }
 
   // ── Helpers ──────────────────────────────────────────────
   private ensureEmployee(user: EssUser): string {
@@ -226,7 +276,65 @@ export class EssService {
     const emp = await this.empRepo.findOne({ where: { id: empId } });
     if (!emp) throw new NotFoundException('Employee not found');
 
+    // Prevent self-service overwriting of already-configured bank details
+    // (payroll fraud vector) while still allowing first-time onboarding entry
+    // with strict format validation.
+    const incomingAccount =
+      body.bankAccount !== undefined
+        ? body.bankAccount?.trim() || null
+        : undefined;
+    const incomingIfsc =
+      body.ifsc !== undefined
+        ? body.ifsc?.trim().toUpperCase() || null
+        : undefined;
+    const incomingBankName =
+      body.bankName !== undefined ? body.bankName?.trim() || null : undefined;
+
+    if (
+      incomingAccount !== undefined &&
+      emp.bankAccount &&
+      incomingAccount !== emp.bankAccount.trim()
+    ) {
+      throw new ForbiddenException(
+        'Existing bank account cannot be changed via self-service. Please contact HR or Payroll.',
+      );
+    }
+    if (
+      incomingIfsc !== undefined &&
+      emp.ifsc &&
+      incomingIfsc !== emp.ifsc.trim().toUpperCase()
+    ) {
+      throw new ForbiddenException(
+        'Existing IFSC code cannot be changed via self-service. Please contact HR or Payroll.',
+      );
+    }
+    if (incomingAccount && !/^[A-Za-z0-9]{6,24}$/.test(incomingAccount)) {
+      throw new BadRequestException(
+        'Bank account number must be 6–24 alphanumeric characters',
+      );
+    }
+    if (incomingIfsc && !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(incomingIfsc)) {
+      throw new BadRequestException(
+        'IFSC code must match format e.g. SBIN0001234',
+      );
+    }
+    if (
+      incomingBankName &&
+      (/^[\s]*[=+\-@\t\r]/.test(incomingBankName) ||
+        incomingBankName.length > 120)
+    ) {
+      throw new BadRequestException('Invalid bank name');
+    }
+
     // Only allow safe self-service fields — no salary, role, or code changes
+    const sanitizedBody = {
+      ...body,
+      ...(incomingAccount !== undefined
+        ? { bankAccount: incomingAccount }
+        : {}),
+      ...(incomingIfsc !== undefined ? { ifsc: incomingIfsc } : {}),
+      ...(incomingBankName !== undefined ? { bankName: incomingBankName } : {}),
+    };
     const allowed: (keyof typeof body)[] = [
       'phone',
       'email',
@@ -237,8 +345,8 @@ export class EssService {
       'maritalStatus',
     ];
     for (const key of allowed) {
-      if (body[key] !== undefined) {
-        (emp[key] as string | null | undefined) = body[key] ?? null;
+      if (sanitizedBody[key] !== undefined) {
+        (emp[key] as string | null | undefined) = sanitizedBody[key] ?? null;
       }
     }
     return this.empRepo.save(emp);
@@ -300,12 +408,15 @@ export class EssService {
     const [fromY, fromM] = rangeFrom.split('-').map(Number);
     const [toY, toM] = rangeTo.split('-').map(Number);
 
-    // Find payroll run employees for this employee within the period
+    // Find approved/completed payroll run employees for this employee within the period
     const runEmps = await this.runEmpRepo
       .createQueryBuilder('re')
       .innerJoin(PayrollRunEntity, 'r', 'r.id = re.run_id')
       .where('re.employee_code = :code', { code: emp.employeeCode })
       .andWhere('re.client_id = :clientId', { clientId: emp.clientId })
+      .andWhere('r.status IN (:...statuses)', {
+        statuses: ['APPROVED', 'COMPLETED'],
+      })
       .andWhere(
         '(r.period_year * 100 + r.period_month) >= :fromPeriod AND (r.period_year * 100 + r.period_month) <= :toPeriod',
         { fromPeriod: fromY * 100 + fromM, toPeriod: toY * 100 + toM },
@@ -316,25 +427,30 @@ export class EssService {
         'r.period_month AS "periodMonth"',
         're.gross_earnings AS "grossEarnings"',
       ])
-      .orderBy('r.period_year', 'ASC')
-      .addOrderBy('r.period_month', 'ASC')
+      .orderBy('r.period_year', 'DESC')
+      .addOrderBy('r.period_month', 'DESC')
       .getRawMany();
 
     if (!runEmps.length) return [];
 
-    // Get component values for all these run employees
+    // Get component values for all these run employees (canonical + legacy aliases)
     const reIds = runEmps.map((re) => re.runEmployeeId);
     const compValues = await this.compValRepo
       .createQueryBuilder('cv')
       .where('cv.run_employee_id IN (:...ids)', { ids: reIds })
       .andWhere('cv.component_code IN (:...codes)', {
         codes: [
+          'PF_EMP',
           'PF_EE',
           'PF_ER',
+          'PF_DIFF',
+          'PF_EPS',
           'EPS_ER',
+          'ESI_EMP',
           'ESI_EE',
           'ESI_ER',
           'PT',
+          'LWF_EMP',
           'LWF_EE',
           'LWF_ER',
         ],
@@ -349,17 +465,31 @@ export class EssService {
 
     return runEmps.map((re) => {
       const cv = cvMap[re.runEmployeeId] ?? {};
+      // In canonical runs, PF_ER is total employer PF (EPF + EPS) while PF_DIFF is
+      // the non-EPS employer EPF share. Return the non-EPS share as pfEmployer so
+      // ESS PF totals (pfEmployee + pfEmployer + epsEmployer) do not double-count EPS.
+      const pfEmployer =
+        cv['PF_DIFF'] ??
+        (cv['PF_EPS'] !== undefined && cv['PF_ER'] !== undefined
+          ? String(
+              Math.max(
+                0,
+                Math.round((Number(cv['PF_ER']) - Number(cv['PF_EPS'])) * 100) /
+                  100,
+              ),
+            )
+          : (cv['PF_ER'] ?? '0'));
       return {
         periodYear: Number(re.periodYear),
         periodMonth: Number(re.periodMonth),
         grossEarnings: re.grossEarnings,
-        pfEmployee: cv['PF_EE'] ?? '0',
-        pfEmployer: cv['PF_ER'] ?? '0',
-        epsEmployer: cv['EPS_ER'] ?? '0',
-        esiEmployee: cv['ESI_EE'] ?? '0',
+        pfEmployee: cv['PF_EMP'] ?? cv['PF_EE'] ?? '0',
+        pfEmployer,
+        epsEmployer: cv['PF_EPS'] ?? cv['EPS_ER'] ?? '0',
+        esiEmployee: cv['ESI_EMP'] ?? cv['ESI_EE'] ?? '0',
         esiEmployer: cv['ESI_ER'] ?? '0',
         pt: cv['PT'] ?? '0',
-        lwfEmployee: cv['LWF_EE'] ?? '0',
+        lwfEmployee: cv['LWF_EMP'] ?? cv['LWF_EE'] ?? '0',
         lwfEmployer: cv['LWF_ER'] ?? '0',
       };
     });
@@ -371,13 +501,14 @@ export class EssService {
     const emp = await this.empRepo.findOne({ where: { id: empId } });
     if (!emp) throw new NotFoundException('Employee not found');
 
-    const payslip = await this.payslipRepo.findOne({
-      where: {
-        id: payslipId,
-        clientId: emp.clientId,
-        employeeCode: emp.employeeCode,
-      },
-    });
+    const payslip = await this.payslipRepo
+      .createQueryBuilder('p')
+      .leftJoin(PayrollRunEntity, 'r', 'r.id = p.run_id')
+      .where('p.id = :id', { id: payslipId })
+      .andWhere('p.client_id = :clientId', { clientId: emp.clientId })
+      .andWhere('p.employee_code = :code', { code: emp.employeeCode })
+      .andWhere("(r.id IS NULL OR r.status IN ('APPROVED', 'COMPLETED'))")
+      .getOne();
     if (!payslip) throw new NotFoundException('Payslip not found');
 
     // Resolve file path
@@ -1015,22 +1146,45 @@ export class EssService {
     }
 
     if (days > 0) {
-      await this.ds.query(
-        `INSERT INTO comp_off_ledger (id, client_id, employee_id, entry_date, entry_type, days, reason, ref_attendance_id, remarks, created_at)
-         VALUES (gen_random_uuid(), $1, $2, $3::date, 'ACCRUAL', $4, $5, $6, $7, NOW())`,
-        [emp.clientId, emp.id, date, days, reason, attendanceId, remarks],
-      );
+      const accrued = await this.ds.transaction(async (mgr) => {
+        // Serialize per-employee/day Comp-Off accrual so repeated checkout
+        // cycles on the same holiday or week-off cannot accrue duplicate days.
+        await mgr.query(
+          `SELECT pg_advisory_xact_lock(hashtext('comp_off:' || $1 || ':' || $2))`,
+          [emp.id, date],
+        );
+        const existing = await mgr.query(
+          `SELECT 1 FROM comp_off_ledger
+            WHERE employee_id = $1
+              AND entry_date = $2::date
+              AND entry_type = 'ACCRUAL'
+              AND reason = $3
+            LIMIT 1`,
+          [emp.id, date, reason],
+        );
+        if (existing.length > 0) {
+          return 0;
+        }
 
-      // Update leave balance
-      await this.ds.query(
-        `INSERT INTO leave_balances (id, employee_id, client_id, year, leave_type, opening, accrued, used, lapsed, available, created_at)
-         VALUES (gen_random_uuid(), $1, $2, EXTRACT(YEAR FROM $3::date)::int, 'COMP_OFF', 0, $4, 0, 0, $4, NOW())
-         ON CONFLICT (employee_id, year, leave_type)
-         DO UPDATE SET accrued = leave_balances.accrued + $4,
-                       available = leave_balances.available + $4,
-                       last_updated_at = NOW()`,
-        [emp.id, emp.clientId, date, days],
-      );
+        await mgr.query(
+          `INSERT INTO comp_off_ledger (id, client_id, employee_id, entry_date, entry_type, days, reason, ref_attendance_id, remarks, created_at)
+           VALUES (gen_random_uuid(), $1, $2, $3::date, 'ACCRUAL', $4, $5, $6, $7, NOW())`,
+          [emp.clientId, emp.id, date, days, reason, attendanceId, remarks],
+        );
+
+        // Update leave balance
+        await mgr.query(
+          `INSERT INTO leave_balances (id, employee_id, client_id, year, leave_type, opening, accrued, used, lapsed, available, created_at)
+           VALUES (gen_random_uuid(), $1, $2, EXTRACT(YEAR FROM $3::date)::int, 'COMP_OFF', 0, $4, 0, 0, $4, NOW())
+           ON CONFLICT (employee_id, year, leave_type)
+           DO UPDATE SET accrued = leave_balances.accrued + $4,
+                         available = leave_balances.available + $4,
+                         last_updated_at = NOW()`,
+          [emp.id, emp.clientId, date, days],
+        );
+        return days;
+      });
+      return accrued;
     }
     return days;
   }
@@ -1504,7 +1658,7 @@ export class EssService {
     // `available` value and both pass the check even though their combined
     // totalDays exceeds the balance.
     const yr = from.getFullYear();
-    return await this.ds.transaction(async (mgr) => {
+    const result = await this.ds.transaction(async (mgr) => {
       const bal = await mgr
         .createQueryBuilder(LeaveBalanceEntity, 'lb')
         .setLock('pessimistic_write')
@@ -1526,9 +1680,21 @@ export class EssService {
         throw new BadRequestException(
           `No leave policy found for type ${dto.leaveType}`,
         );
-      if (!policy.allowNegative && totalDays > available) {
+      const pendingRows: Array<{ pending?: string | number }> = await mgr.query(
+        `SELECT COALESCE(SUM(CAST(total_days AS DECIMAL(10,2))), 0) AS pending
+           FROM leave_applications
+          WHERE employee_id = $1
+            AND leave_type = $2
+            AND status = 'SUBMITTED'
+            AND EXTRACT(YEAR FROM from_date::date)::int = $3`,
+        [empId, dto.leaveType, yr],
+      );
+      const pendingDays =
+        parseFloat(String(pendingRows?.[0]?.pending ?? 0)) || 0;
+      const effectiveAvailable = Math.max(0, available - pendingDays);
+      if (!policy.allowNegative && totalDays > effectiveAvailable) {
         throw new BadRequestException(
-          `Insufficient leave balance. Available: ${available}, Requested: ${totalDays}`,
+          `Insufficient leave balance. Available: ${effectiveAvailable}, Requested: ${totalDays}`,
         );
       }
 
@@ -1547,6 +1713,14 @@ export class EssService {
       const saved = await mgr.save(LeaveApplicationEntity, app);
       return { id: saved.id, status: saved.status, totalDays };
     });
+    await this.notifyLeaveApprovers({
+      applicationId: result.id,
+      clientId: emp.clientId,
+      branchId: emp.branchId ?? null,
+      employeeName: emp.name || 'an employee',
+      totalDays,
+    });
+    return result;
   }
 
   async cancelLeave(user: EssUser, leaveId: string) {
@@ -1571,10 +1745,15 @@ export class EssService {
     const empId = this.ensureEmployee(user);
     const emp = await this.empRepo.findOne({ where: { id: empId } });
     if (!emp) return [];
-    return this.payslipRepo.find({
-      where: { clientId: emp.clientId, employeeCode: emp.employeeCode },
-      order: { periodYear: 'DESC', periodMonth: 'DESC' },
-    });
+    return this.payslipRepo
+      .createQueryBuilder('p')
+      .leftJoin(PayrollRunEntity, 'r', 'r.id = p.run_id')
+      .where('p.client_id = :clientId', { clientId: emp.clientId })
+      .andWhere('p.employee_code = :code', { code: emp.employeeCode })
+      .andWhere("(r.id IS NULL OR r.status IN ('APPROVED', 'COMPLETED'))")
+      .orderBy('p.period_year', 'DESC')
+      .addOrderBy('p.period_month', 'DESC')
+      .getMany();
   }
 
   // ── Branch Approval: Nominations ─────────────────────────
@@ -1630,17 +1809,7 @@ export class EssService {
     clientId?: string,
     allowedBranchIds?: string[] | 'ALL',
   ) {
-    if (clientId && row.clientId !== clientId) {
-      throw new ForbiddenException('Not in client scope');
-    }
-    if (
-      allowedBranchIds &&
-      allowedBranchIds !== 'ALL' &&
-      row.branchId &&
-      !allowedBranchIds.includes(row.branchId)
-    ) {
-      throw new ForbiddenException('Not in branch scope');
-    }
+    assertClientBranchScope(row, clientId, allowedBranchIds);
   }
 
   async approveNomination(
@@ -1654,10 +1823,9 @@ export class EssService {
     this.assertClientBranchScope(nom, clientId, allowedBranchIds);
     if (nom.status !== 'SUBMITTED')
       throw new BadRequestException('Not in SUBMITTED status');
-    nom.status = 'APPROVED';
-    nom.approvedAt = new Date();
-    nom.approvedByUserId = userId;
-    await this.nomRepo.save(nom);
+    await this.ds.transaction((mgr) =>
+      applyNominationDecision(mgr, nomId, 'APPROVE', userId),
+    );
     return { ok: true };
   }
 
@@ -1673,11 +1841,9 @@ export class EssService {
     this.assertClientBranchScope(nom, clientId, allowedBranchIds);
     if (nom.status !== 'SUBMITTED')
       throw new BadRequestException('Not in SUBMITTED status');
-    nom.status = 'REJECTED';
-    nom.approvedAt = new Date();
-    nom.approvedByUserId = userId;
-    nom.rejectionReason = reason || null;
-    await this.nomRepo.save(nom);
+    await this.ds.transaction((mgr) =>
+      applyNominationDecision(mgr, nomId, 'REJECT', userId, reason),
+    );
     return { ok: true };
   }
 
@@ -1889,72 +2055,10 @@ export class EssService {
     if (app.status !== 'SUBMITTED')
       throw new BadRequestException('Not in SUBMITTED status');
 
+    // The claim, the balance debit and the ledger row are written together;
+    // see applyLeaveApproval for why the transition itself is the guard.
     return this.ds.transaction(async (mgr) => {
-      /*
-       * Claim the application before debiting anything.
-       *
-       * The status check above happens outside this transaction and the write
-       * used to be an unconditional save(), so two approvals racing on the same
-       * application both read SUBMITTED, both proceeded, and both debited the
-       * balance and wrote a ledger row — the employee lost twice the leave they
-       * took. Making the transition itself the guard means the second one
-       * matches no row and stops here, before the debit.
-       */
-      const claimed = await mgr
-        .createQueryBuilder()
-        .update(LeaveApplicationEntity)
-        .set({
-          status: 'APPROVED',
-          approverUserId: userId,
-          actionedAt: new Date(),
-        })
-        .where('id = :id AND status = :expected', {
-          id: leaveId,
-          expected: 'SUBMITTED',
-        })
-        .execute();
-
-      if (!claimed.affected) {
-        throw new BadRequestException('Not in SUBMITTED status');
-      }
-
-      app.status = 'APPROVED';
-      app.approverUserId = userId;
-
-      // Debit leave balance
-      const yr = new Date(app.fromDate).getFullYear();
-      const totalDays = parseFloat(app.totalDays);
-      if (!Number.isFinite(totalDays) || totalDays <= 0) {
-        throw new BadRequestException('Invalid leave total days');
-      }
-      await mgr
-        .createQueryBuilder()
-        .update(LeaveBalanceEntity)
-        .set({
-          used: () => `used + ${totalDays}`,
-          available: () => `available - ${totalDays}`,
-          lastUpdatedAt: new Date(),
-        })
-        .where('employee_id = :eid AND year = :yr AND leave_type = :lt', {
-          eid: app.employeeId,
-          yr,
-          lt: app.leaveType,
-        })
-        .execute();
-
-      // Ledger entry
-      const ledger = mgr.create(LeaveLedgerEntity, {
-        employeeId: app.employeeId,
-        clientId: app.clientId,
-        leaveType: app.leaveType,
-        entryDate: app.fromDate,
-        qty: String(-totalDays),
-        refType: 'APPLICATION',
-        refId: app.id,
-        remarks: `Leave approved ${app.fromDate} to ${app.toDate}`,
-      });
-      await mgr.save(ledger);
-
+      await applyLeaveApproval(mgr, app, userId);
       return { ok: true };
     });
   }
@@ -1971,11 +2075,9 @@ export class EssService {
     this.assertClientBranchScope(app, clientId, allowedBranchIds);
     if (app.status !== 'SUBMITTED')
       throw new BadRequestException('Not in SUBMITTED status');
-    app.status = 'REJECTED';
-    app.approverUserId = userId;
-    app.actionedAt = new Date();
-    app.rejectionReason = reason || null;
-    await this.leaveAppRepo.save(app);
+    await this.ds.transaction((mgr) =>
+      applyLeaveRejection(mgr, leaveId, userId, reason),
+    );
     return { ok: true };
   }
 
@@ -2382,11 +2484,21 @@ export class EssService {
     clientId: string,
     action: 'ACKNOWLEDGED' | 'RESOLVED' | 'DISMISSED',
     hrResponse?: string,
+    allowedBranchIds?: string[] | 'ALL',
   ): Promise<EssDiscrepancyNoteEntity> {
     const note = await this.discrepancyRepo.findOne({
       where: { id: noteId, clientId },
     });
     if (!note) throw new NotFoundException('Discrepancy note not found');
+    if (allowedBranchIds && allowedBranchIds !== 'ALL') {
+      const emp = await this.empRepo.findOne({
+        where: { id: note.employeeId, clientId },
+        select: ['id', 'branchId'],
+      });
+      if (!emp?.branchId || !allowedBranchIds.includes(emp.branchId)) {
+        throw new ForbiddenException('Not in branch scope');
+      }
+    }
     note.status = action;
     note.hrResponse = hrResponse?.trim() ?? null;
     note.hrUserId = hrUserId;
@@ -2396,13 +2508,21 @@ export class EssService {
 
   async listDiscrepancyNotes(
     clientId: string,
-    branchId?: string,
+    allowedBranchIds?: string[] | 'ALL',
     status?: string,
   ): Promise<EssDiscrepancyNoteEntity[]> {
     const qb = this.discrepancyRepo
       .createQueryBuilder('d')
       .where('d.client_id = :clientId', { clientId })
       .orderBy('d.created_at', 'DESC');
+
+    if (allowedBranchIds && allowedBranchIds !== 'ALL') {
+      if (!allowedBranchIds.length) return [];
+      qb.innerJoin('employees', 'e', 'e.id = d.employee_id').andWhere(
+        'e.branch_id IN (:...branchIds)',
+        { branchIds: allowedBranchIds },
+      );
+    }
 
     if (status) {
       qb.andWhere('d.status = :status', { status });

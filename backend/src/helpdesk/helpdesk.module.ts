@@ -34,5 +34,6 @@ import {
     HelpdeskManagementController,
   ],
   providers: [HelpdeskService],
+  exports: [HelpdeskService],
 })
 export class HelpdeskModule {}

@@ -1,4 +1,4 @@
-import { ChangeDetectorRef, Component, Input, OnInit, OnChanges, SimpleChanges } from '@angular/core';
+import { ChangeDetectorRef, Component, Input, OnInit, OnChanges, SimpleChanges, ChangeDetectionStrategy } from '@angular/core';
 import { catchError, finalize, of } from 'rxjs';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -10,6 +10,7 @@ import { LoadingSpinnerComponent, ActionButtonComponent, StatusBadgeComponent } 
   standalone: true,
   imports: [CommonModule, FormsModule, LoadingSpinnerComponent, ActionButtonComponent, StatusBadgeComponent],
   templateUrl: './inbox.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['./inbox.component.scss'],
 })
 export class InboxComponent implements OnInit, OnChanges {

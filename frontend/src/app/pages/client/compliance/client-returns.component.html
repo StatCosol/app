@@ -112,7 +112,9 @@
 }
     </div>
 
-    @if (!visibleFilings.length && !loading) {
+    @if (focusedFilingId && !visibleFilings.length && !loading) {
+      <p class="p-5 text-sm text-slate-700">This item is not in your filings list. Registers are not reviewed as filings: ask your CRM how to send them.</p>
+    } @else if (!visibleFilings.length && !loading) {
 <div class="p-5">
       <ui-empty-state
         icon="document-text"
@@ -123,106 +125,88 @@
 }
 
     @if (visibleFilings.length) {
-<div class="overflow-x-auto max-h-[600px] overflow-y-auto">
+<div class="filings-list overflow-x-auto max-h-[600px] overflow-y-auto">
       <table class="min-w-full">
         <thead>
           <tr class="text-left text-xs uppercase text-slate-500">
-            <th class="px-5 py-3">Branch</th>
-            <th class="px-5 py-3">Return</th>
-            <th class="px-5 py-3">Period</th>
-            <th class="px-5 py-3">Due</th>
-            <th class="px-5 py-3">Status</th>
-            <th class="px-5 py-3">Proofs</th>
-            <th class="px-5 py-3">Actions</th>
+            <th class="px-3 py-3">Branch</th>
+            <th class="px-3 py-3">Return</th>
+            <th class="px-3 py-3">Period</th>
+            <th class="px-3 py-3">Due</th>
+            <th class="px-3 py-3">Status</th>
+            <th class="px-3 py-3">Proofs</th>
+            <th class="px-3 py-3">Actions</th>
           </tr>
         </thead>
         <tbody>
-          @for (f of visibleFilings; track f) {
+          @for (f of visibleFilings; track f.id) {
 <tr
             class="border-t border-gray-100 text-sm"
             [ngClass]="{ 'bg-sky-50': isFocusedFiling(f) }">
-            <td class="px-5 py-3">{{ branchName(f) }}</td>
-            <td class="px-5 py-3 space-y-0.5">
-              <div class="font-semibold text-gray-800">{{ f.returnType }}</div>
+            <td class="px-3 py-3">{{ branchName(f) }}</td>
+            <td class="px-3 py-3 space-y-0.5">
+              <div class="font-semibold text-gray-800">{{ returnName(f) }}</div>
               @if (isFocusedFiling(f)) {
 <div class="text-xs font-semibold text-sky-700">Targeted filing</div>
 }
               <div class="text-xs text-gray-500">{{ f.lawType }}</div>
             </td>
-            <td class="px-5 py-3">{{ periodText(f) }}</td>
-            <td class="px-5 py-3 text-gray-700">{{ f.dueDate ? (f.dueDate | date:'dd MMM yyyy') : '—' }}</td>
-            <td class="px-5 py-3">
+            <td class="px-3 py-3" data-label="Period">{{ periodText(f) }}</td>
+            <td class="px-3 py-3 text-gray-700" data-label="Due">{{ f.dueDate ? (f.dueDate | date:'dd MMM yyyy') : '—' }}</td>
+            <td class="px-3 py-3">
               <ui-status-badge [status]="f.status" size="sm"></ui-status-badge>
+              @if (f.crmLastNote && ['IN_PROGRESS', 'REJECTED'].includes(f.status)) {
+                <p class="crm-note">CRM: {{ f.crmLastNote }}</p>
+              }
             </td>
-            <td class="px-5 py-3">
+            <td class="px-3 py-3">
               <div class="flex flex-col gap-2 text-xs text-slate-700">
-                <div class="flex items-center gap-2">
+                <div class="proof flex flex-wrap items-center gap-2">
                   <span class="w-20 text-slate-500">Ack</span>
                   @if (f.ackFilePath) {
-
-                    <a [href]="f.ackFilePath" target="_blank" class="compact-action link" title="View" aria-label="View" data-action-label="View" data-action-icon="eye"><ui-icon name="eye" [size]="20" /></a>
-
-} @else {
-
-                    @if (canUpload()) {
-<label class="btn btn-ghost btn-xs">
-                      <input type="file" class="hidden" (change)="upload('ack', f, $event)" />
-                      @if (!(uploading[f.id]?.ack)) {
-<span>Upload</span>
-}
-                      @if (uploading[f.id]?.ack) {
-<span>Uploading…</span>
-}
+                    <button type="button" (click)="openFile(f.ackFilePath)" class="compact-action link" title="View acknowledgement" aria-label="View acknowledgement" data-action-label="View acknowledgement" data-action-icon="eye"><ui-icon name="eye" [size]="20" /></button>
+                  } @else if (!canAddProof(f, f.ackFilePath)) {
+                    <span class="text-slate-500">Not uploaded</span>
+                  }
+                  @if (canAddProof(f, f.ackFilePath)) {
+                    <input type="text" class="ack-number" maxlength="100" [(ngModel)]="f.ackNumber" [name]="'ack-' + f.id" placeholder="Ack. number" [attr.aria-label]="'Acknowledgement number for ' + returnName(f)" />
+                    <label class="btn btn-ghost btn-xs upload-proof">
+                      <input type="file" class="sr-only" accept=".pdf,.png,.jpg,.jpeg,.xls,.xlsx" [disabled]="!!uploading[f.id]?.ack" [attr.aria-label]="(f.ackFilePath ? 'Replace' : 'Upload') + ' acknowledgement for ' + returnName(f)" (change)="upload('ack', f, $event)" />
+                      <span>{{ uploading[f.id]?.ack ? 'Uploading…' : f.ackFilePath ? 'Replace' : 'Upload' }}</span>
                     </label>
-}
-                    @if (!canUpload()) {
-<span class="text-slate-400">Branch only</span>
-}
-
-}
-
+                  }
                 </div>
-                <div class="flex items-center gap-2">
+                <div class="proof flex flex-wrap items-center gap-2">
                   <span class="w-20 text-slate-500">Challan</span>
                   @if (f.challanFilePath) {
-
-                    <a [href]="f.challanFilePath" target="_blank" class="compact-action link" title="View" aria-label="View" data-action-label="View" data-action-icon="eye"><ui-icon name="eye" [size]="20" /></a>
-
-} @else {
-
-                    @if (canUpload()) {
-<label class="btn btn-ghost btn-xs">
-                      <input type="file" class="hidden" (change)="upload('challan', f, $event)" />
-                      @if (!(uploading[f.id]?.challan)) {
-<span>Upload</span>
-}
-                      @if (uploading[f.id]?.challan) {
-<span>Uploading…</span>
-}
+                    <button type="button" (click)="openFile(f.challanFilePath)" class="compact-action link" title="View challan" aria-label="View challan" data-action-label="View challan" data-action-icon="eye"><ui-icon name="eye" [size]="20" /></button>
+                  } @else if (!canAddProof(f, f.challanFilePath)) {
+                    <span class="text-slate-500">Not uploaded</span>
+                  }
+                  @if (canAddProof(f, f.challanFilePath)) {
+                    <label class="btn btn-ghost btn-xs upload-proof">
+                      <input type="file" class="sr-only" accept=".pdf,.png,.jpg,.jpeg,.xls,.xlsx" [disabled]="!!uploading[f.id]?.challan" [attr.aria-label]="(f.challanFilePath ? 'Replace' : 'Upload') + ' challan for ' + returnName(f)" (change)="upload('challan', f, $event)" />
+                      <span>{{ uploading[f.id]?.challan ? 'Uploading…' : f.challanFilePath ? 'Replace' : 'Upload' }}</span>
                     </label>
-}
-                    @if (!canUpload()) {
-<span class="text-slate-400">Branch only</span>
-}
-
-}
-
+                  }
                 </div>
               </div>
             </td>
-            <td class="px-5 py-3">
-              <button type="button"
-                class="btn btn-primary btn-xs"
-                (click)="submit(f)"
-                [disabled]="!canUpload() || submitting[f.id] || f.status === 'SUBMITTED' || f.status === 'APPROVED'"
-              >
-                @if (!submitting[f.id]) {
-<span>Submit</span>
+            <td class="px-3 py-3">
+              @if (!canUpload()) {
+<span class="text-slate-500">Handled by your CRM</span>
+} @else {
+              @if (f.uploadedByRole === 'CRM' && f.status !== 'PENDING') {
+                <p class="text-xs text-slate-600">Proof added by your CRM</p>
+              }
+              @if (submitHint(f)) {
+                <span class="text-slate-500">{{ submitHint(f) }}</span>
+              } @else {
+                <button type="button" class="btn btn-primary btn-xs" (click)="submit(f)" [disabled]="submitting[f.id]">
+                  {{ submitting[f.id] ? 'Submitting…' : 'Submit' }}
+                </button>
+              }
 }
-                @if (submitting[f.id]) {
-<span>Submitting…</span>
-}
-              </button>
             </td>
           </tr>
 }

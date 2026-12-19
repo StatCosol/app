@@ -182,4 +182,25 @@
   .toggle-chip, .ghost-btn { @apply px-2.5 py-1.5 text-sm; }
 }
 
+.hero-action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.5rem 0.9rem;
+  border-radius: 0.75rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: #f8fafc;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  cursor: pointer;
+  transition: background 0.15s ease, transform 0.15s ease;
+  &:hover:not(:disabled) { background: rgba(255, 255, 255, 0.2); transform: translateY(-1px); }
+  &:disabled { opacity: 0.55; cursor: default; }
+  &--primary {
+    background: rgba(56, 189, 248, 0.22);
+    border-color: rgba(125, 211, 252, 0.45);
+  }
+}
+
 .filter-bar { align-items: flex-end; }

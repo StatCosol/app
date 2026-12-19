@@ -1,6 +1,8 @@
+import { MenuRegistry } from '../../../shared/navigation/menu-registry';
+import { applyRememberedGroups, toggleRememberedGroup } from '../../../shared/navigation/nav-group-memory';
 import { activeNavigationItem, collapsedNavigationItems } from '../../../shared/navigation/active-navigation-item';
 import { ResponsiveNavigationDirective } from '../../../shared/directives/responsive-navigation.directive';
-import { Component, Input, Output, EventEmitter, OnChanges, OnDestroy, SimpleChanges } from '@angular/core';
+import { Component, Input, Output, EventEmitter, OnChanges, OnDestroy, SimpleChanges, ChangeDetectionStrategy, inject } from '@angular/core';
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 
 import { Router, RouterModule, NavigationEnd } from '@angular/router';
@@ -147,6 +149,7 @@ interface SidebarItem {
 }
     </aside>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [`
     :host { display: contents; }
 
@@ -167,9 +170,12 @@ interface SidebarItem {
     }
 
     @media (min-width: 1024px) {
+      /* Above the z-40 top bar and unclipped, so the half of the collapse button
+         outside the sidebar can be seen and clicked; the panel sits beside the bar. */
       .sidebar-panel {
         position: sticky;
-        z-index: 30;
+        z-index: 41;
+        overflow: visible;
         width: 15rem;
         transform: none;
       }
@@ -198,8 +204,8 @@ interface SidebarItem {
     .sidebar-toggle {
       position: absolute;
       top: 18px;
-      right: -10px;
-      width: 26px;
+      right: -16px;
+      width: 32px;
       height: 32px;
       background: rgba(255, 255, 255, 0.08);
       border-radius: 999px;
@@ -423,6 +429,8 @@ export class CcoSidebarComponent implements OnChanges, OnDestroy {
 
   collapsedLinks: SidebarItem[] = [];
   navGroups: SidebarGroup[] = [];
+  /** Shares this menu with the command palette (null when built outside DI, e.g. unit specs). */
+  private readonly menuRegistry = (() => { try { return inject(MenuRegistry); } catch { return null; } })();
 
   private readonly destroy$ = new Subject<void>();
 
@@ -458,9 +466,8 @@ export class CcoSidebarComponent implements OnChanges, OnDestroy {
   }
 
   toggleGroup(group: SidebarGroup): void {
-    const willExpand = !group.expanded;
-    this.navGroups.forEach(g => g.expanded = false);
-    group.expanded = willExpand;
+    const willExpand = toggleRememberedGroup('cco', group.label, !!group.expanded);
+    this.navGroups.forEach(g => { g.expanded = g.label === group.label ? willExpand : false; });
   }
 
   openGroupOnHover(group: SidebarGroup): void {
@@ -501,15 +508,8 @@ export class CcoSidebarComponent implements OnChanges, OnDestroy {
 
   private syncExpandedWithRoute(url: string): void {
     const active = activeNavigationItem(this.navigationUrl(url), this.navGroups.flatMap(group => group.items));
-    let matched = false;
-    this.navGroups.forEach(g => {
-      const match = g.items.some(item => item === active);
-      g.expanded = match;
-      if (match) matched = true;
-    });
-    if (!matched) {
-      this.navGroups.forEach(g => g.expanded = false);
-    }
+    applyRememberedGroups('cco', this.navGroups, g => g.items.some(item => item === active));
+    this.menuRegistry?.publish(this.navGroups);
   }
 
   private setNavData(): void {
@@ -530,10 +530,12 @@ export class CcoSidebarComponent implements OnChanges, OnDestroy {
       { label: 'Approvals', route: '/cco/approvals', icon: this.svg('M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z') },
       { label: 'Service Packages', route: '/cco/service-package-approvals', icon: this.svg('M12 3l8 4v5c0 5-3.5 9.74-8 11-4.5-1.26-8-6-8-11V7l8-4zm-3 9l2 2 4-4') },
       { label: 'Audit Action Approvals', route: '/cco/audit-action-approvals', icon: this.svg('M9 12l2 2 4-4M5 3h14v18H5z') },
+          { label: 'Report Quality Review', route: '/cco/report-quality', icon: this.svg('M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4') },
       { label: 'Payroll Approvals', route: '/cco/payroll-approvals', icon: this.svg('M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z') },
       { label: 'Oversight', route: '/cco/oversight', icon: this.svg('M15 12a3 3 0 11-6 0 3 3 0 016 0z M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z') },
       { label: 'CRMs Under Me', route: '/cco/crms-under-me', icon: this.svg('M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z') },
       { label: 'CRM Performance', route: '/cco/crm-performance', icon: this.svg('M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z') },
+      { label: 'CEO Monthly Report', route: '/cco/monthly-reports', icon: this.svg('M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z') },
       { label: 'Escalations', route: '/cco/escalations', icon: this.svg('M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z') },
       { label: 'Risk Heatmap', route: '/cco/risk-heatmap', icon: this.svg('M17.657 18.657A8 8 0 016.343 7.343S7 9 9 10c0-2 .5-5 2.986-7C14 5 16.09 5.777 17.656 7.343A7.975 7.975 0 0120 13a7.975 7.975 0 01-2.343 5.657z') },
       { label: 'Controls', route: '/cco/controls', icon: this.svg('M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.066 2.573c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.573 1.066c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.066-2.573c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z M15 12a3 3 0 11-6 0 3 3 0 016 0z') },
@@ -562,6 +564,7 @@ export class CcoSidebarComponent implements OnChanges, OnDestroy {
           { label: 'Approvals', route: '/cco/approvals', icon: this.svg('M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z') },
           { label: 'Service Packages', route: '/cco/service-package-approvals', icon: this.svg('M12 3l8 4v5c0 5-3.5 9.74-8 11-4.5-1.26-8-6-8-11V7l8-4zm-3 9l2 2 4-4') },
           { label: 'Audit Action Approvals', route: '/cco/audit-action-approvals', icon: this.svg('M9 12l2 2 4-4M5 3h14v18H5z') },
+          { label: 'Report Quality Review', route: '/cco/report-quality', icon: this.svg('M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4') },
       { label: 'Payroll Approvals', route: '/cco/payroll-approvals', icon: this.svg('M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z') },
           { label: 'Oversight', route: '/cco/oversight', icon: this.svg('M15 12a3 3 0 11-6 0 3 3 0 016 0z M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z') },
           { label: 'Escalations', route: '/cco/escalations', icon: this.svg('M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z') },
@@ -576,6 +579,7 @@ export class CcoSidebarComponent implements OnChanges, OnDestroy {
         items: [
           { label: 'CRMs Under Me', route: '/cco/crms-under-me', icon: this.svg('M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z') },
           { label: 'CRM Performance', route: '/cco/crm-performance', icon: this.svg('M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z') },
+          { label: 'CEO Monthly Report', route: '/cco/monthly-reports', icon: this.svg('M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z') },
         ],
       },
       {

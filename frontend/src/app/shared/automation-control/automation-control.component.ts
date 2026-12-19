@@ -1,5 +1,5 @@
 import { IconComponent } from '../ui/icon/icon.component';
-import { Component, OnDestroy, OnInit, signal } from '@angular/core';
+import { Component, OnDestroy, OnInit, signal, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
@@ -63,6 +63,7 @@ interface Run {
   standalone: true,
   imports: [IconComponent, CommonModule, FormsModule, RouterLink],
   templateUrl: './automation-control.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './automation-control.component.scss',
 })
 export class AutomationControlComponent implements OnInit, OnDestroy {
@@ -132,7 +133,7 @@ export class AutomationControlComponent implements OnInit, OnDestroy {
       registrationDays: 60,
       documentDays: 30,
       taskDays: 3,
-      auditDays: this.ruleKey === 'audit_schedules' ? 30 : 5,
+      auditDays: 5,
       escalationDays: 7,
       recipientIds: [],
       packageId: 'DEFAULT_INDIA',
@@ -368,7 +369,9 @@ export class AutomationControlComponent implements OnInit, OnDestroy {
         ? name
         : 'Default · all remaining companies and branches';
   }
-  ruleName(key: string) {
+  ruleName(key: string, customName?: string) {
+    // Rules built in Automation Rules record their runs here too (rule_key 'custom_rule').
+    if (key === 'custom_rule') return 'Automation rule: ' + (customName || 'custom');
     return this.overview()?.rules.find((r) => r.key === key)?.name || key;
   }
   statusLabel(status: string) {

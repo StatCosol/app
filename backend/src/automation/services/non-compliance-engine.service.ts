@@ -1,3 +1,4 @@
+import { operationalDate } from '../../common/operational-date';
 import { AutomationScope, scopedRows } from '../automation-scope';
 import {
   actualAuditSql,
@@ -15,6 +16,12 @@ import {
 import { AuditEntity } from '../../audits/entities/audit.entity';
 import { TaskEngineService } from './task-engine.service';
 import { AutomationNotificationService } from './automation-notification.service';
+
+/** Statuses where the corrected document is back and the auditor acts next. */
+const CORRECTION_WITH_AUDITOR: string[] = [
+  'REUPLOADED',
+  'REVERIFICATION_PENDING',
+];
 
 @Injectable()
 export class NonComplianceEngineService {
@@ -49,7 +56,11 @@ export class NonComplianceEngineService {
     if (isTestAudit(audit) || isTestContractorDocument(null, nc.documentName))
       return;
 
-    const dueDate = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000); // 3 days
+    // Returned again inside its correction window: that window still applies.
+    const dueDate =
+      nc.vendorWindowUntil && nc.vendorWindowUntil >= operationalDate()
+        ? new Date(nc.vendorWindowUntil)
+        : new Date(Date.now() + 3 * 24 * 60 * 60 * 1000); // 3 days
 
     await this.taskEngine.createAuditNcTask(
       {
@@ -70,6 +81,18 @@ export class NonComplianceEngineService {
       },
       manager,
     );
+    // Outside a caller's transaction only: a rolled-back raise must not have
+    // texted anyone. Transactional re-raises are covered by the weekly reminder.
+    if (!manager)
+      await this.notificationsService.sendNcCorrectionRequest({
+        ncId: nc.id,
+        userId: nc.requestedToUserId,
+        role: nc.requestedToRole || 'BRANCH',
+        clientId: audit.clientId,
+        branchId: audit.branchId,
+        documentName: nc.documentName,
+        auditCode: audit.auditCode || audit.id.slice(0, 8),
+      });
   }
 
   /** Close every open task (vendor or auditor) attached to this NC. */
@@ -230,6 +253,9 @@ export class NonComplianceEngineService {
       this.dataSource,
       `SELECT nc.id, a.client_id, a.branch_id FROM audit_non_compliances nc
       JOIN audits a ON a.id=nc.audit_id WHERE nc.closed_at IS NULL
+      AND a.status NOT IN ('COMPLETED','CLOSED','CANCELLED')
+      AND NOT EXISTS (SELECT 1 FROM client_branches b WHERE b.id=a.branch_id
+        AND (b.isactive=false OR b.deletedat IS NOT NULL))
       AND ${actualAuditSql('a')}
       AND ${actualAuditNcDocumentSql('nc')}
       AND nc.status IN ('NC_RAISED','AWAITING_REUPLOAD','REUPLOADED','REVERIFICATION_PENDING')`,
@@ -244,16 +270,26 @@ export class NonComplianceEngineService {
   }
 
   /**
-   * Send daily NC reminders to responsible parties.
-   * Called by the NonComplianceRemindersJob cron.
+   * Daily reminder for open audit corrections, to whoever has to act next.
+   *
+   * - A corrected document has come back: the auditor is told it is waiting
+   *   for re-verification.
+   * - Still waiting for the correction: the branch or contractor asked to
+   *   upload it already has a task for it and gets the phone nudge. The
+   *   auditor is not told "please upload", which was never theirs to do; the
+   *   07:30 overdue notice tells them when the deadline has passed.
+   * - Nobody is named to upload it: the auditor is told that, since the
+   *   correction cannot move otherwise.
    */
   async sendDailyReminders(scope: AutomationScope = {}): Promise<{
     failures: number;
     totalOpenNc: number;
     remindersSent: number;
+    waitingOnAuditee: number;
   }> {
     const rows = await this.getOpenNcForDailyReminder(scope);
     let sent = 0,
+      waitingOnAuditee = 0,
       failures = 0;
 
     for (const nc of rows) {
@@ -264,26 +300,50 @@ export class NonComplianceEngineService {
         if (!audit) continue;
 
         const auditCode = audit.auditCode || audit.id.slice(0, 8);
-        const subject = `Pending audit NC — ${auditCode}`;
-        const message =
-          `Please upload corrected document for this audit non-compliance.\n\n` +
+        const details =
           `Audit: ${auditCode}\n` +
           `Document: ${nc.documentName || 'N/A'}\n` +
           `Remark: ${nc.remark || 'N/A'}\n` +
-          `Status: ${nc.status}\n` +
           `Raised: ${nc.raisedAt ? new Date(nc.raisedAt).toDateString() : 'N/A'}`;
+        const toAuditor = async (subject: string, lead: string) => {
+          if (
+            await this.notificationsService.sendNcReminder({
+              ncId: nc.id,
+              userId: audit.assignedAuditorId ?? audit.createdByUserId,
+              clientId: audit.clientId,
+              branchId: audit.branchId,
+              subject,
+              message: `${lead}\n\n${details}`,
+              documentName: nc.documentName,
+              auditCode,
+            })
+          )
+            sent++;
+        };
 
-        if (
-          await this.notificationsService.sendNcReminder({
+        if (CORRECTION_WITH_AUDITOR.includes(nc.status)) {
+          await toAuditor(
+            `Corrected document to verify — ${auditCode}`,
+            'A corrected document has been uploaded for this audit correction. Please verify it and accept or return it.',
+          );
+        } else if (nc.requestedToUserId) {
+          // Their task already lists it; this is the weekly phone nudge.
+          waitingOnAuditee++;
+          await this.notificationsService.sendNcCorrectionRequest({
             ncId: nc.id,
-            userId: audit.assignedAuditorId ?? audit.createdByUserId,
+            userId: nc.requestedToUserId,
+            role: nc.requestedToRole || 'BRANCH',
             clientId: audit.clientId,
             branchId: audit.branchId,
-            subject,
-            message,
-          })
-        )
-          sent++;
+            documentName: nc.documentName,
+            auditCode,
+          });
+        } else {
+          await toAuditor(
+            `Audit correction with nobody to upload it — ${auditCode}`,
+            'This correction is waiting for a corrected document, but no branch or contractor user is named to upload it, so nobody is being reminded.',
+          );
+        }
       } catch (err) {
         failures++;
         this.logger.error(
@@ -292,7 +352,14 @@ export class NonComplianceEngineService {
       }
     }
 
-    this.logger.log(`NC reminders: ${sent}/${rows.length} sent`);
-    return { totalOpenNc: rows.length, remindersSent: sent, failures };
+    this.logger.log(
+      `NC reminders: ${sent} to auditors, ${waitingOnAuditee} waiting on the auditee, of ${rows.length} open`,
+    );
+    return {
+      totalOpenNc: rows.length,
+      remindersSent: sent,
+      waitingOnAuditee,
+      failures,
+    };
   }
 }

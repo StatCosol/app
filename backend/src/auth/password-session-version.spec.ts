@@ -90,6 +90,42 @@ describe('Password reset token families', () => {
     ).rejects.toThrow('already been used');
     expect(update).not.toHaveBeenCalled();
   });
+
+  it('increments sessionVersion and revokes active refresh tokens on resetPassword', async () => {
+    const userUpdate = jest.fn().mockResolvedValue({ affected: 1 });
+    const refreshUpdate = jest.fn().mockResolvedValue({ affected: 2 });
+    const context = {
+      verifyToken: async () => ({ sub: 'fixture', sessionVersion: 2 }),
+      usersRepo: {
+        findOne: async () => ({
+          id: 'fixture',
+          email: 'fixture@example.test',
+          isActive: true,
+          sessionVersion: 2,
+        }),
+        update: userUpdate,
+      },
+      refreshTokenRepo: {
+        update: refreshUpdate,
+      },
+      resetLoginAttempts: jest.fn().mockResolvedValue(undefined),
+      notifyAdminsOfPasswordReset: jest.fn().mockResolvedValue(undefined),
+    };
+    await expect(
+      AuthService.prototype.resetPassword.call(context as any, {
+        token: 'fixture',
+        newPassword: 'Fixture@new-pass-1',
+      }),
+    ).resolves.toEqual({ ok: true });
+    expect(userUpdate).toHaveBeenCalledWith(
+      { id: 'fixture', sessionVersion: 2 },
+      expect.objectContaining({ sessionVersion: 3 }),
+    );
+    expect(refreshUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: 'fixture' }),
+      expect.objectContaining({ revokedAt: expect.any(Date) }),
+    );
+  });
 });
 
 describe('Refresh portal identity', () => {

@@ -1,3 +1,4 @@
+import { branchInvoiceAccessGuard } from './branch-invoice-access';
 import { Routes } from '@angular/router';
 import { branchPortalGuard } from '../../core/branch-portal.guard';
 import { branchPayrollAccessGuard } from '../../core/branch-payroll-access.guard';
@@ -135,6 +136,7 @@ export const BRANCH_ROUTES: Routes = [
       { path: 'employees/:id', loadComponent: BranchEmployeeDetailComponent, canActivate: [moduleAccessGuard('EMPLOYEE_COMPLIANCE')] },
       { path: 'employees', loadComponent: BranchEmployeesComponent, canActivate: [moduleAccessGuard('EMPLOYEE_COMPLIANCE')] },
       { path: 'contractors', loadComponent: BranchContractorsComponent, canActivate: [moduleAccessGuard(['CONTRACTOR_AUDIT', 'CONTRACTOR_DOCUMENTS'])] },
+      { path: 'invoice-verification', loadComponent: () => import('../../shared/contractor-payroll/invoice-verification.component').then(m => m.InvoiceVerificationComponent), data: { portal: 'branch' }, canActivate: [branchInvoiceAccessGuard] },
       { path: 'contractor-payroll', loadComponent: ContractorPayrollComputationPageComponent, data: { portal: 'branch' }, canActivate: [moduleAccessGuard(['CONTRACTOR_AUDIT', 'CONTRACTOR_DOCUMENTS', 'PAYROLL']), branchPayrollAccessGuard] },
 
       // Monthly compliance workbench
@@ -151,7 +153,7 @@ export const BRANCH_ROUTES: Routes = [
       { path: 'uploads/:periodicity', loadComponent: BranchPeriodicUploadsPageComponent, canActivate: [moduleAccessGuard('EMPLOYEE_COMPLIANCE')], runGuardsAndResolvers: 'always' },
 
       // Legacy periodic aliases
-      { path: 'returns-filings', redirectTo: 'uploads/yearly', pathMatch: 'full' },
+      { path: 'returns-filings', loadComponent: () => import('../client/compliance/client-returns.component').then(m => m.ClientReturnsComponent), data: { portal: 'branch' }, canActivate: [moduleAccessGuard('EMPLOYEE_COMPLIANCE')] },
       { path: 'compliance/quarterly', redirectTo: 'uploads/quarterly', pathMatch: 'full' },
       { path: 'compliance/half-yearly', redirectTo: 'uploads/half-yearly', pathMatch: 'full' },
       { path: 'compliance/yearly', redirectTo: 'uploads/yearly', pathMatch: 'full' },
@@ -165,7 +167,7 @@ export const BRANCH_ROUTES: Routes = [
       { path: 'reports', loadComponent: BranchReportsComponent, canActivate: [moduleAccessGuard(['EMPLOYEE_COMPLIANCE', 'CONTRACTOR_AUDIT', 'CONTRACTOR_DOCUMENTS'])] },
       { path: 'payroll', loadComponent: BranchPayrollComponent, canActivate: [moduleAccessGuard('PAYROLL'), branchPayrollAccessGuard] },
       { path: 'registers', loadComponent: () => import('../client/registers/client-registers-download-page.component').then(m => m.ClientRegistersDownloadPageComponent), canActivate: [moduleAccessGuard('PAYROLL'), branchPayrollAccessGuard] },
-      { path: 'branch-ctc', loadComponent: BranchCtcComponent, canActivate: [moduleAccessGuard('PAYROLL')] },
+      { path: 'branch-ctc', loadComponent: BranchCtcComponent, canActivate: [moduleAccessGuard('PAYROLL'), branchPayrollAccessGuard] },
       { path: 'attendance', loadComponent: BranchAttendanceReviewComponent, canActivate: [moduleAccessGuard('EMPLOYEE_ATTENDANCE')] },
       { path: 'attendance/mark', loadComponent: BranchMarkAttendanceComponent, canActivate: [moduleAccessGuard('EMPLOYEE_ATTENDANCE')] },
       { path: 'attendance/daily', loadComponent: BranchDailyAttendanceComponent, canActivate: [moduleAccessGuard('EMPLOYEE_ATTENDANCE')] },

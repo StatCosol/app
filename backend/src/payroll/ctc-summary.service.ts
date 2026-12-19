@@ -76,7 +76,7 @@ export class CtcSummaryService {
 
   /* ─── Branch CTC Summary ─────────────────────────────────── */
   async getBranchCtcSummary(user: ReqUser, year: number, month?: number) {
-    const { clientId, branchIds } = this.requireBranchScope(user);
+    const { clientId, branchIds } = await this.requireBranchScope(user);
     if (!year) throw new BadRequestException('year is required');
 
     if (!branchIds.length) {
@@ -90,7 +90,7 @@ export class CtcSummaryService {
   }
 
   async getBranchYtd(user: ReqUser, year: number) {
-    const { clientId, branchIds } = this.requireBranchScope(user);
+    const { clientId, branchIds } = await this.requireBranchScope(user);
     if (!year) throw new BadRequestException('year is required');
 
     if (!branchIds.length) return this.emptySummary();
@@ -100,7 +100,7 @@ export class CtcSummaryService {
   }
 
   async getBranchMonthlyTrend(user: ReqUser, year: number) {
-    const { clientId, branchIds } = this.requireBranchScope(user);
+    const { clientId, branchIds } = await this.requireBranchScope(user);
     if (!year) throw new BadRequestException('year is required');
 
     if (!branchIds.length) return [];
@@ -112,18 +112,33 @@ export class CtcSummaryService {
   private requireClientId(user: ReqUser): string {
     if (user.roleCode !== 'CLIENT')
       throw new ForbiddenException('Client role required');
+    if (user.userType === 'BRANCH')
+      throw new ForbiddenException('Master client access required');
     if (!user.clientId) throw new BadRequestException('No clientId on token');
     return user.clientId;
   }
 
-  private requireBranchScope(user: ReqUser): {
+  private async requireBranchScope(user: ReqUser): Promise<{
     clientId: string;
     branchIds: string[];
-  } {
+  }> {
     // Branch portal users have roleCode='CLIENT' + userType='BRANCH' (see RolesGuard).
     if (user.roleCode !== 'CLIENT')
       throw new ForbiddenException('Client role required');
     if (!user.clientId) throw new BadRequestException('No clientId on token');
+    if (user.userType === 'BRANCH') {
+      const rows: Array<{ settings?: Record<string, unknown> }> =
+        await this.runRepo.manager.query(
+          `SELECT settings FROM payroll_client_settings WHERE client_id = $1 LIMIT 1`,
+          [user.clientId],
+        );
+      const allowed = rows?.[0]?.settings?.allowBranchPayrollAccess === true;
+      if (!allowed) {
+        throw new ForbiddenException(
+          'Payroll access has not been enabled for branch users',
+        );
+      }
+    }
     return { clientId: user.clientId, branchIds: user.branchIds ?? [] };
   }
 

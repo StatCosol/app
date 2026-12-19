@@ -1,4 +1,6 @@
+import { ThrottlerStorage } from '@nestjs/throttler';
 import { uploadsAuthorization } from './files/uploads-authorization';
+import { ensureMonthlyReportSchema } from './monthly-reports/monthly-report.schema';
 import { JwtStrategy } from './auth/jwt.strategy';
 import 'dotenv/config';
 import { NestFactory } from '@nestjs/core';
@@ -24,6 +26,11 @@ import {
   actualAuditSql,
 } from './common/actual-records';
 import { Logger as PinoLogger } from 'nestjs-pino';
+import { AUDIT_COPILOT_SUGGESTIONS_DDL } from './audits/copilot/audit-copilot-suggestion.entity';
+import { AUDIT_PROGRAMME_DDL } from './audits/audit-programme.schema';
+import { PREDICTIVE_RISK_DDL } from './predictive-risk/predictive-risk.schema';
+import { AUTOMATION_RULES_SCHEMA_SQL } from './automation/rules/rule-schema';
+import { LAW_TRACKER_SCHEMA_SQL } from './law-tracker/law-tracker.schema';
 
 async function bootstrap() {
   const logger = new Logger('Bootstrap');
@@ -173,7 +180,19 @@ async function bootstrap() {
   });
 
   // Payload limits
-  app.use(bodyParser.json({ limit: '2mb' }));
+  // The WhatsApp webhook's HMAC signature covers the exact bytes Meta sent, so
+  // keep them for that one path; everywhere else parses as before.
+  app.use(
+    bodyParser.json({
+      limit: '2mb',
+      verify: (req: any, _res, buf) => {
+        if (
+          String(req.originalUrl || req.url || '').includes('/whatsapp/webhook')
+        )
+          req.rawBody = buf;
+      },
+    }),
+  );
   // eSSL/ZKTeco devices POST attendance logs as plain text (TSV) to /iclock/cdata
   app.use('/iclock', bodyParser.text({ type: '*/*', limit: '2mb' }));
 
@@ -184,7 +203,12 @@ async function bootstrap() {
 
   app.use(
     '/uploads',
-    uploadsAuthorization(jwtService, app.get(JwtStrategy), filesService),
+    uploadsAuthorization(
+      jwtService,
+      app.get(JwtStrategy),
+      filesService,
+      app.get<ThrottlerStorage>(ThrottlerStorage),
+    ),
   );
 
   app.useStaticAssets(join(process.cwd(), 'uploads'), {
@@ -250,6 +274,57 @@ async function bootstrap() {
       logger.log('Schema patch: ess_attendance_punches OK');
     } catch (e: any) {
       logger.warn(`Schema patch ess_attendance_punches skipped: ${e?.message}`);
+    }
+
+    // WhatsApp notification channel (ships OFF): per-client enablement, per-user
+    // consent, STOP opt-outs and the delivery log. Mirrors
+    // migrations/20261201_whatsapp_notifications.sql.
+    try {
+      await ds.query(`
+        CREATE TABLE IF NOT EXISTS whatsapp_client_settings (
+          client_id  uuid PRIMARY KEY,
+          enabled    boolean NOT NULL DEFAULT false,
+          updated_by uuid,
+          updated_at timestamptz NOT NULL DEFAULT now()
+        );
+        CREATE TABLE IF NOT EXISTS whatsapp_user_preferences (
+          user_id    uuid PRIMARY KEY,
+          opted_in   boolean NOT NULL,
+          source     varchar(20) NOT NULL DEFAULT 'APP',
+          updated_at timestamptz NOT NULL DEFAULT now()
+        );
+        CREATE TABLE IF NOT EXISTS whatsapp_phone_opt_outs (
+          phone_e164   varchar(16) PRIMARY KEY,
+          opted_out_at timestamptz NOT NULL DEFAULT now()
+        );
+        CREATE TABLE IF NOT EXISTS whatsapp_delivery_log (
+          id                  uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+          created_at          timestamptz NOT NULL DEFAULT now(),
+          updated_at          timestamptz NOT NULL DEFAULT now(),
+          alert_type          varchar(40) NOT NULL,
+          template_name       varchar(120) NOT NULL,
+          user_id             uuid,
+          client_id           uuid,
+          phone_last4         varchar(4),
+          delivery_key        varchar(64),
+          status              varchar(20) NOT NULL,
+          provider_message_id varchar(160),
+          error               text
+        );
+        CREATE INDEX IF NOT EXISTS idx_whatsapp_delivery_log_created
+          ON whatsapp_delivery_log (created_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_whatsapp_delivery_log_provider_id
+          ON whatsapp_delivery_log (provider_message_id) WHERE provider_message_id IS NOT NULL;
+        CREATE TABLE IF NOT EXISTS automation_delivery_receipts (
+          delivery_key text PRIMARY KEY,
+          created_at timestamptz NOT NULL DEFAULT now()
+        );
+      `);
+      logger.log('Schema patch: whatsapp notification tables OK');
+    } catch (e: any) {
+      logger.warn(
+        `Schema patch whatsapp notification tables skipped: ${e?.message}`,
+      );
     }
 
     // FaceDesk short-day reviews: a branch user's decision on a day that worked
@@ -370,6 +445,19 @@ async function bootstrap() {
         ADD COLUMN IF NOT EXISTS capture_tuning jsonb
     `);
     logger.log('Schema patch: facedesk_face_settings.capture_tuning OK');
+
+    // Link from an audit finding to the checklist point it was raised from
+    // (migrations/20261205_audit_observation_checklist_item.sql). Nullable, so
+    // existing findings and every other writer are unaffected.
+    //
+    // AuditObservationEntity maps this column, so every read of a finding asks
+    // for it. Like capture_tuning above, this must not fail quietly: without
+    // the column the auditor, CRM and client finding screens would all error.
+    await ds.query(`
+      ALTER TABLE audit_observations
+        ADD COLUMN IF NOT EXISTS checklist_item_id uuid
+    `);
+    logger.log('Schema patch: audit_observations.checklist_item_id OK');
 
     // Attendance audit trail. Defined in migrations/20260617_attendance_fixes.sql
     // but that migration never reached production, so approve/reject/edit on a
@@ -1201,8 +1289,6 @@ async function bootstrap() {
         `CREATE TABLE IF NOT EXISTS recurring_invoice_configs (id UUID PRIMARY KEY DEFAULT gen_random_uuid(),billing_client_id UUID NOT NULL REFERENCES billing_clients(id),invoice_name VARCHAR(150) NOT NULL,frequency billing_frequency NOT NULL DEFAULT 'MONTHLY',service_description TEXT NOT NULL,default_amount NUMERIC(14,2) NOT NULL,default_gst_rate NUMERIC(5,2) DEFAULT 18,start_date DATE NOT NULL,end_date DATE,next_run_date DATE NOT NULL,is_active BOOLEAN DEFAULT TRUE,created_by UUID NOT NULL,created_at TIMESTAMP DEFAULT NOW(),updated_at TIMESTAMP DEFAULT NOW())`,
         `CREATE TABLE IF NOT EXISTS invoice_audit_logs (id UUID PRIMARY KEY DEFAULT gen_random_uuid(),invoice_id UUID NOT NULL REFERENCES invoices(id) ON DELETE CASCADE,action VARCHAR(50) NOT NULL,old_status VARCHAR(30),new_status VARCHAR(30),changed_by UUID,payload JSONB,changed_at TIMESTAMP NOT NULL DEFAULT NOW())`,
         `CREATE INDEX IF NOT EXISTS idx_audit_logs_invoice ON invoice_audit_logs(invoice_id)`,
-        `INSERT INTO billing_settings (tenant_id,legal_name,trade_name,gstin,pan,address,state_code,state_name,email,phone,bank_account_name,bank_name,account_number,ifsc_code,branch_name,invoice_prefix,proforma_prefix,credit_note_prefix,default_gst_rate,default_payment_terms_days,authorized_signatory_name,authorized_signatory_designation,terms_and_conditions) SELECT '00000000-0000-0000-0000-000000000000','StatCo Solutions','StatCo Solutions','36LNIPK6065M1Z6','LNIPK6065M','D.No 8-3-228/595/3, Rehamat Nagar, Yusufguda, Hyderabad, Telangana - 500045','36','Telangana','Compliance@statcosol.com','+91 9000607839','Kallepalli Lakshmana Kumar','State Bank of India','44043172246','SBIN0014267','Dolapeta','STS/INV','STS/PI','STS/CN',18,30,'Kallepalli Lakshmana Kumar','Proprietor','We declare that this invoice shows the actual price of the services provided and that all particulars are true and correct.' WHERE NOT EXISTS (SELECT 1 FROM billing_settings LIMIT 1)`,
-        `UPDATE billing_settings SET branch_name='Dolapeta' WHERE branch_name IS NULL OR branch_name='' OR branch_name='Yusufguda'`,
         `ALTER TABLE invoices ALTER COLUMN due_date DROP NOT NULL`,
         // BCC for invoice email. In this list rather than a block of its own:
         // a standalone patch ran before these tables were created, so on a
@@ -1218,6 +1304,42 @@ async function bootstrap() {
           await ds.query(s);
         } catch (e: any) {
           logger.warn(`Billing schema stmt skipped: ${e?.message}`);
+        }
+      }
+      // Optional env-driven initial billing_settings seed for fresh databases.
+      // Existing live databases already hold billing_settings and are never
+      // modified; proprietor GSTIN/PAN/bank details are no longer hardcoded in
+      // source control.
+      const seedGstin = process.env.BILLING_SEED_GSTIN?.trim();
+      const seedPan = process.env.BILLING_SEED_PAN?.trim();
+      if (seedGstin && seedPan) {
+        try {
+          await ds.query(
+            `INSERT INTO billing_settings (tenant_id,legal_name,trade_name,gstin,pan,address,state_code,state_name,email,phone,bank_account_name,bank_name,account_number,ifsc_code,branch_name,invoice_prefix,proforma_prefix,credit_note_prefix,default_gst_rate,default_payment_terms_days,authorized_signatory_name,authorized_signatory_designation,terms_and_conditions)
+             SELECT '00000000-0000-0000-0000-000000000000',$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'STS/INV','STS/PI','STS/CN',18,30,$15,$16,$17
+             WHERE NOT EXISTS (SELECT 1 FROM billing_settings LIMIT 1)`,
+            [
+              process.env.BILLING_SEED_LEGAL_NAME || 'StatCo Solutions',
+              process.env.BILLING_SEED_TRADE_NAME || 'StatCo Solutions',
+              seedGstin,
+              seedPan,
+              process.env.BILLING_SEED_ADDRESS || '',
+              process.env.BILLING_SEED_STATE_CODE || '36',
+              process.env.BILLING_SEED_STATE_NAME || 'Telangana',
+              process.env.BILLING_SEED_EMAIL || 'Compliance@statcosol.com',
+              process.env.BILLING_SEED_PHONE || '',
+              process.env.BILLING_SEED_BANK_ACCOUNT_NAME || '',
+              process.env.BILLING_SEED_BANK_NAME || '',
+              process.env.BILLING_SEED_ACCOUNT_NUMBER || '',
+              process.env.BILLING_SEED_IFSC_CODE || '',
+              process.env.BILLING_SEED_BRANCH_NAME || '',
+              process.env.BILLING_SEED_SIGNATORY_NAME || '',
+              process.env.BILLING_SEED_SIGNATORY_DESIGNATION || 'Proprietor',
+              'We declare that this invoice shows the actual price of the services provided and that all particulars are true and correct.',
+            ],
+          );
+        } catch (e: any) {
+          logger.warn(`Billing settings env seed skipped: ${e?.message}`);
         }
       }
       logger.log('Schema patch: accounts & billing tables OK');
@@ -1576,6 +1698,27 @@ async function bootstrap() {
     logger.warn(`Schema patch contractor wage breakup skipped: ${e?.message}`);
   }
 
+  // AI document check reads the file: store what it read
+  // (migrations/20261201_ai_document_check_extraction.sql).
+  try {
+    await ds.query(`ALTER TABLE ai_document_checks
+      ADD COLUMN IF NOT EXISTS source VARCHAR(20) NOT NULL DEFAULT 'CONTRACTOR',
+      ADD COLUMN IF NOT EXISTS extracted_fields JSONB NULL,
+      ADD COLUMN IF NOT EXISTS extraction_mode VARCHAR(20) NULL,
+      ADD COLUMN IF NOT EXISTS summary TEXT NULL,
+      ADD COLUMN IF NOT EXISTS file_sha256 VARCHAR(64) NULL,
+      ADD COLUMN IF NOT EXISTS ai_model VARCHAR(100) NULL,
+      ADD COLUMN IF NOT EXISTS created_by UUID NULL`);
+    await ds.query(`CREATE INDEX IF NOT EXISTS idx_ai_doc_checks_source_doc
+      ON ai_document_checks (source, document_id, created_at DESC)`);
+    await ds.query(`CREATE INDEX IF NOT EXISTS idx_ai_doc_checks_pending_sha
+      ON ai_document_checks (file_sha256, created_by)
+      WHERE document_id IS NULL`);
+    logger.log('Schema patch: ai_document_checks extraction columns OK');
+  } catch (e: any) {
+    logger.warn(`Schema patch ai_document_checks skipped: ${e?.message}`);
+  }
+
   // Corrections re-uploaded before verification tasks existed: give the
   // assigned auditor a "Verify corrected audit document" task and close the
   // vendor's finished one. Idempotent: only NCs with no open auditor task.
@@ -1619,6 +1762,115 @@ async function bootstrap() {
     logger.warn(
       `Schema patch auditor verification tasks skipped: ${e?.message}`,
     );
+  }
+
+  // Payroll pre-release check tables. Mirrors
+  // migrations/20261201_payroll_precheck.sql. Without them the release gate
+  // fails closed (approvals refused), so this patch must run.
+  try {
+    await ds.query(`
+      CREATE TABLE IF NOT EXISTS payroll_precheck_settings (
+        client_id uuid PRIMARY KEY,
+        settings jsonb NOT NULL DEFAULT '{}'::jsonb,
+        updated_by uuid,
+        updated_at timestamptz NOT NULL DEFAULT now()
+      );
+      CREATE TABLE IF NOT EXISTS payroll_precheck_results (
+        run_kind varchar(20) NOT NULL CHECK (run_kind IN ('EMPLOYEE_RUN','CONTRACTOR_VERSION')),
+        run_id uuid NOT NULL,
+        client_id uuid NOT NULL,
+        checked_at timestamptz NOT NULL DEFAULT now(),
+        checked_by uuid,
+        trigger varchar(20) NOT NULL,
+        ai_status varchar(20),
+        ai_message text,
+        employees_checked integer NOT NULL DEFAULT 0,
+        PRIMARY KEY (run_kind, run_id)
+      );
+      CREATE TABLE IF NOT EXISTS payroll_precheck_findings (
+        id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        run_kind varchar(20) NOT NULL CHECK (run_kind IN ('EMPLOYEE_RUN','CONTRACTOR_VERSION')),
+        run_id uuid NOT NULL,
+        client_id uuid NOT NULL,
+        fingerprint varchar(300) NOT NULL,
+        signature varchar(300) NOT NULL,
+        rule_code varchar(80) NOT NULL,
+        severity varchar(10) NOT NULL CHECK (severity IN ('HIGH','MEDIUM','LOW')),
+        source varchar(10) NOT NULL CHECK (source IN ('RULE','AI')),
+        employee_code varchar(80),
+        employee_name varchar(250),
+        message text NOT NULL,
+        explanation text,
+        details jsonb NOT NULL DEFAULT '{}'::jsonb,
+        created_at timestamptz NOT NULL DEFAULT now()
+      );
+      CREATE INDEX IF NOT EXISTS idx_payroll_precheck_findings_run
+        ON payroll_precheck_findings (run_kind, run_id);
+      CREATE TABLE IF NOT EXISTS payroll_precheck_acks (
+        id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        run_kind varchar(20) NOT NULL CHECK (run_kind IN ('EMPLOYEE_RUN','CONTRACTOR_VERSION')),
+        run_id uuid NOT NULL,
+        client_id uuid NOT NULL,
+        fingerprint varchar(300) NOT NULL,
+        signature varchar(300) NOT NULL,
+        rule_code varchar(80) NOT NULL,
+        severity varchar(10) NOT NULL,
+        employee_code varchar(80),
+        reason text NOT NULL CHECK (length(trim(reason)) >= 10),
+        acknowledged_by uuid NOT NULL,
+        acknowledged_by_role varchar(30),
+        acknowledged_by_name varchar(250),
+        acknowledged_at timestamptz NOT NULL DEFAULT now(),
+        UNIQUE (run_kind, run_id, fingerprint)
+      );
+    `);
+    logger.log('Schema patch: payroll pre-release check OK');
+  } catch (e: any) {
+    logger.warn(
+      `Schema patch payroll pre-release check skipped: ${e?.message}`,
+    );
+  }
+
+  // Auditor AI co-pilot suggestion log (migrations/20261201_audit_copilot_suggestions.sql).
+  try {
+    for (const sql of AUDIT_PROGRAMME_DDL) await ds.query(sql);
+    for (const sql of AUDIT_COPILOT_SUGGESTIONS_DDL) await ds.query(sql);
+    logger.log('Schema patch: audit co-pilot suggestions OK');
+  } catch (e: any) {
+    logger.warn(
+      `Schema patch audit co-pilot suggestions skipped: ${e?.message}`,
+    );
+  }
+
+  try {
+    await ensureMonthlyReportSchema(ds);
+    logger.log('Schema patch: monthly reports OK');
+  } catch (e: any) {
+    logger.warn(`Schema patch monthly reports skipped: ${e?.message}`);
+  }
+
+  // Predictive "at risk next month" storage (migration 20261201_predictive_risk.sql).
+  try {
+    await ds.query(PREDICTIVE_RISK_DDL);
+    logger.log('Schema patch: predictive risk tables OK');
+  } catch (e: any) {
+    logger.warn(`Schema patch predictive risk skipped: ${e?.message}`);
+  }
+
+  // No-code automation rules (migrations/20261201_automation_rules.sql).
+  try {
+    await ds.query(AUTOMATION_RULES_SCHEMA_SQL);
+    logger.log('Schema patch: automation rules OK');
+  } catch (e: any) {
+    logger.warn(`Schema patch automation rules skipped: ${e?.message}`);
+  }
+
+  // Law-change tracker tables (also migrations/20261201_law_change_tracker.sql).
+  try {
+    for (const sql of LAW_TRACKER_SCHEMA_SQL) await ds.query(sql);
+    logger.log('Schema patch: law-change tracker tables OK');
+  } catch (e: any) {
+    logger.warn(`Schema patch law-change tracker skipped: ${e?.message}`);
   }
 
   // ── Production env-var validation (fail-fast) ───────────────

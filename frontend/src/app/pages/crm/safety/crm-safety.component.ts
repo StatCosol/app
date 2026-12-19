@@ -1,10 +1,10 @@
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
-import { Component, OnInit, OnDestroy, ChangeDetectorRef } from '@angular/core';
+import { Component, OnInit, OnDestroy, ChangeDetectorRef, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
-import { Subject } from 'rxjs';
-import { finalize, takeUntil } from 'rxjs/operators';
+import { Subject, of } from 'rxjs';
+import { catchError, finalize, map, switchMap, takeUntil } from 'rxjs/operators';
 import { PageHeaderComponent, LoadingSpinnerComponent, EmptyStateComponent, ClientContextStripComponent } from '../../../shared/ui';
 import {
   SafetyDocumentsApi,
@@ -16,6 +16,7 @@ import {
   SAFETY_DOCUMENT_TYPES,
 } from '../../../core/api/safety-documents.api';
 import { CrmClientsApi } from '../../../core/api/crm-clients.api';
+import { BranchSafetyApiService, SafetyRequiredDoc } from '../../../core/api/branch-safety-api.service';
 import { ToastService } from '../../../shared/toast/toast.service';
 import { ConfirmDialogService } from '../../../shared/ui/confirm-dialog/confirm-dialog.service';
 
@@ -23,6 +24,7 @@ import { ConfirmDialogService } from '../../../shared/ui/confirm-dialog/confirm-
   standalone: true,
   selector: 'app-crm-safety',
   imports: [IconComponent, CommonModule, FormsModule, PageHeaderComponent, LoadingSpinnerComponent, EmptyStateComponent, ClientContextStripComponent],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <main class="max-w-7xl mx-auto px-4 sm:px-6 py-6">
       <ui-page-header title="Safety Documents" subtitle="View and verify safety documents for this client">
@@ -120,7 +122,7 @@ import { ConfirmDialogService } from '../../../shared/ui/confirm-dialog/confirm-
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           <div>
             <label class="block text-xs font-medium text-gray-700 mb-1">Branch *</label>
-            <select [(ngModel)]="uploadForm.branchId" name="uf-branch"
+            <select [(ngModel)]="uploadForm.branchId" name="uf-branch" (ngModelChange)="branchChosen($event)"
               class="form-select w-full rounded-lg border-gray-300 text-sm">
               <option value="">Select Branch</option>
               @for (b of branches; track b) {
@@ -128,6 +130,18 @@ import { ConfirmDialogService } from '../../../shared/ui/confirm-dialog/confirm-
 }
             </select>
           </div>
+          <div>
+            <label for="uf-requirement" class="block text-xs font-medium text-gray-700 mb-1">Requirement</label>
+            <select id="uf-requirement" [(ngModel)]="uploadForm.masterDocumentId" name="uf-requirement" (ngModelChange)="requirementChosen($event)"
+              [disabled]="!uploadForm.branchId || loadingRequirements"
+              class="form-select w-full rounded-lg border-gray-300 text-sm">
+              <option [ngValue]="null">{{ loadingRequirements ? 'Loading...' : 'Not a listed requirement' }}</option>
+              @for (r of branchRequirements; track r.docMasterId) {
+<option [ngValue]="r.docMasterId">{{ r.documentName }} ({{ frequencyLabel(r.frequency) }})</option>
+}
+            </select>
+          </div>
+          @if (!uploadForm.masterDocumentId) {
           <div>
             <label class="block text-xs font-medium text-gray-700 mb-1">Document Type *</label>
             <select [(ngModel)]="uploadForm.documentType" name="uf-doctype"
@@ -138,11 +152,13 @@ import { ConfirmDialogService } from '../../../shared/ui/confirm-dialog/confirm-
 }
             </select>
           </div>
+          }
           <div>
             <label class="block text-xs font-medium text-gray-700 mb-1">Document Name *</label>
             <input type="text" [(ngModel)]="uploadForm.documentName" name="uf-docname"
               class="form-input w-full rounded-lg border-gray-300 text-sm" placeholder="e.g. Fire Safety Certificate">
           </div>
+          @if (!uploadForm.masterDocumentId) {
           <div>
             <label class="block text-xs font-medium text-gray-700 mb-1">Category</label>
             <select [(ngModel)]="uploadForm.category" name="uf-cat"
@@ -163,6 +179,7 @@ import { ConfirmDialogService } from '../../../shared/ui/confirm-dialog/confirm-
 }
             </select>
           </div>
+          }
           <div>
             <label class="block text-xs font-medium text-gray-700 mb-1">Valid To</label>
             <input type="date" [(ngModel)]="uploadForm.validTo" name="uf-validto"
@@ -295,7 +312,13 @@ export class CrmSafetyComponent implements OnInit, OnDestroy {
   uploading = false;
   branches: any[] = [];
   selectedFile: File | null = null;
-  uploadForm: any = { branchId: '', documentType: '', documentName: '', category: '', frequency: '', validTo: '', remarks: '' };
+  uploadForm: any = this.emptyUploadForm();
+  /** Requirements of the branch chosen in the upload form. */
+  branchRequirements: SafetyRequiredDoc[] = [];
+  loadingRequirements = false;
+  /** The name last filled in from a chosen requirement. */
+  private autoName = '';
+  private readonly requirementBranch$ = new Subject<string>();
 
   monthLabels = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 
@@ -306,6 +329,7 @@ export class CrmSafetyComponent implements OnInit, OnDestroy {
     private readonly route: ActivatedRoute,
     private readonly crmClientsApi: CrmClientsApi,
     private readonly dialog: ConfirmDialogService,
+    private readonly branchSafetyApi: BranchSafetyApiService,
   ) {}
 
   ngOnInit(): void {
@@ -318,6 +342,66 @@ export class CrmSafetyComponent implements OnInit, OnDestroy {
         next: (b) => { this.branches = b || []; this.cdr.markForCheck(); },
       });
     }
+    this.requirementBranch$.pipe(
+      switchMap((branchId) => !branchId ? of([] as SafetyRequiredDoc[]) : this.branchSafetyApi.getRequiredDocs(branchId).pipe(
+        map((res: any) => (Array.isArray(res) ? res : res?.required || []) as SafetyRequiredDoc[]),
+        catchError(() => of([] as SafetyRequiredDoc[])),
+        // A branch with no facts recorded lists nothing; its own page then offers
+        // the whole safety list, so this form does the same.
+        switchMap((listed) => listed.length ? of(listed) : this.api.getMasterListCrm().pipe(
+          map((rows) => (rows || []).map((m) => ({
+            docMasterId: m.id, documentName: m.document_name, category: m.category, frequency: m.frequency,
+            applicableTo: m.applicable_to, isMandatory: !!m.is_mandatory, dueStatus: 'DUE' as const,
+          }))),
+          catchError(() => of([] as SafetyRequiredDoc[])),
+        )),
+      )),
+      takeUntil(this.destroy$),
+    ).subscribe((items) => {
+      this.branchRequirements = items;
+      this.loadingRequirements = false;
+      this.cdr.markForCheck();
+    });
+  }
+
+  /**
+   * The chosen branch's requirements, so an upload is filed against the one it
+   * is for rather than guessed from its name. A late answer for a branch no
+   * longer chosen is dropped.
+   */
+  branchChosen(branchId: string): void {
+    this.uploadForm.masterDocumentId = null;
+    this.clearAutoName();
+    this.branchRequirements = [];
+    this.loadingRequirements = !!branchId;
+    this.requirementBranch$.next(branchId);
+  }
+
+  requirementChosen(id: number | null): void {
+    const item = this.branchRequirements.find((r) => r.docMasterId === id);
+    if (!item) {
+      this.clearAutoName();
+      return;
+    }
+    // A name the CRM typed is kept; one filled in for an earlier choice is replaced.
+    if (!this.uploadForm.documentName || this.uploadForm.documentName === this.autoName) {
+      this.uploadForm.documentName = item.documentName;
+      this.autoName = item.documentName;
+    }
+  }
+
+  /** Empties the name if it is still the one filled in for an earlier requirement. */
+  private clearAutoName(): void {
+    if (this.autoName && this.uploadForm.documentName === this.autoName) this.uploadForm.documentName = '';
+    this.autoName = '';
+  }
+
+  frequencyLabel(value: string): string {
+    return SAFETY_FREQUENCIES.find((f) => f.value === value)?.label || value || 'Any';
+  }
+
+  private emptyUploadForm() {
+    return { branchId: '', masterDocumentId: null as number | null, documentType: '', documentName: '', category: '', frequency: '', validTo: '', remarks: '' };
   }
 
   ngOnDestroy(): void {
@@ -386,18 +470,28 @@ export class CrmSafetyComponent implements OnInit, OnDestroy {
 
   submitUpload(): void {
     const f = this.uploadForm;
-    if (!f.branchId || !f.documentType || !f.documentName || !this.selectedFile) {
-      this.toast.error('Branch, Document Type, Document Name, and File are required.');
+    const requirement = this.branchRequirements.find((r) => r.docMasterId === f.masterDocumentId) || null;
+    if (!f.branchId || !(requirement || f.documentType) || !f.documentName || !this.selectedFile) {
+      this.toast.error('Branch, Requirement or Document Type, Document Name, and File are required.');
       return;
     }
     const fd = new FormData();
     fd.append('file', this.selectedFile);
     fd.append('clientId', this.clientId);
     fd.append('branchId', f.branchId);
-    fd.append('documentType', f.documentType);
     fd.append('documentName', f.documentName);
-    if (f.category) fd.append('category', f.category);
-    if (f.frequency) fd.append('frequency', f.frequency);
+    if (requirement) {
+      // The requirement's number files the document against it; its own name,
+      // category and frequency go with it, as an upload from the branch's page does.
+      fd.append('masterDocumentId', String(requirement.docMasterId));
+      fd.append('documentType', requirement.documentName);
+      if (requirement.category) fd.append('category', requirement.category);
+      if (requirement.frequency) fd.append('frequency', requirement.frequency);
+    } else {
+      fd.append('documentType', f.documentType);
+      if (f.category) fd.append('category', f.category);
+      if (f.frequency) fd.append('frequency', f.frequency);
+    }
     if (f.validTo) fd.append('validTo', f.validTo);
     if (f.remarks) fd.append('remarks', f.remarks);
 
@@ -409,7 +503,9 @@ export class CrmSafetyComponent implements OnInit, OnDestroy {
       next: () => {
         this.toast.success('Document uploaded successfully.');
         this.showUploadForm = false;
-        this.uploadForm = { branchId: '', documentType: '', documentName: '', category: '', frequency: '', validTo: '', remarks: '' };
+        this.uploadForm = this.emptyUploadForm();
+        this.autoName = '';
+        this.branchRequirements = [];
         this.selectedFile = null;
         this.loadDocuments();
         this.loadSafetyScore();

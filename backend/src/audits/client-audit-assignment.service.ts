@@ -11,6 +11,7 @@ import { CreateAuditDto } from './dto/create-audit.dto';
 import { ReqUser } from '../access/access-scope.service';
 import { AuditType, Frequency } from '../common/enums';
 import { isTestAudit } from '../common/actual-records';
+import { lockClientSchedule } from './audit-scheduling';
 import { carryForwardAuditDocuments } from './audit-document-carry-forward';
 
 export class ClientAuditAssignmentDto extends CreateAuditDto {
@@ -209,12 +210,7 @@ export class ClientAuditAssignmentService {
     if (!dto.previewToken)
       throw new BadRequestException('Preview the client-wide assignment first');
     return this.db.transaction(async (manager) => {
-      await manager.query(
-        'SELECT pg_advisory_xact_lock(hashtextextended($1,0))',
-        [
-          `client-audit:${dto.clientId}:${dto.auditType}:${dto.frequency}:${dto.periodYear}:${dto.periodCode.trim()}`,
-        ],
-      );
+      await lockClientSchedule(manager, dto);
       const plan = await this.plan(manager, user, dto);
       if (plan.previewToken !== dto.previewToken)
         throw new ConflictException(
@@ -224,7 +220,17 @@ export class ClientAuditAssignmentService {
         throw new BadRequestException(
           'Resolve conflicting or incomplete existing audits before assigning this client',
         );
-      const group = `CA-${randomUUID()}`;
+      // A branch or contractor added later joins the schedule that already
+      // holds the others, rather than starting a second one of the same name.
+      const [joined] = await manager.query(
+        `SELECT p.id FROM audit_programme_members m
+        JOIN audit_programmes p ON p.id=m.programme_id
+        WHERE m.audit_id=ANY($1::uuid[]) AND p.client_id=$2
+        GROUP BY p.id ORDER BY COUNT(*) DESC, p.created_at, p.id LIMIT 1`,
+        [plan.items.flatMap((i) => i.existingIds), dto.clientId],
+      );
+      const programmeId: string = joined?.id || randomUUID();
+      const group = `CA-${programmeId}`;
       const until = new Date(`${dto.dueDate}T00:00:00Z`);
       until.setUTCDate(until.getUTCDate() + 7);
       const created: Array<{ id: string; auditCode: string | null }> = [];
@@ -270,7 +276,27 @@ export class ClientAuditAssignmentService {
           notes,
         });
       }
+      if (created.length && !joined)
+        await manager.query(
+          `INSERT INTO audit_programmes(id,client_id,title,period_code,is_test,created_by)
+          VALUES($1,$2,$3,$4,$5,$6)`,
+          [
+            programmeId,
+            dto.clientId,
+            `${dto.periodCode.trim()} ${dto.auditType} audit schedule`,
+            dto.periodCode.trim(),
+            isTestAudit({ notes: dto.notes }),
+            user.userId,
+          ],
+        );
+      if (created.length)
+        await manager.query(
+          `INSERT INTO audit_programme_members(audit_id,programme_id)
+          SELECT unnest($1::uuid[]),$2::uuid`,
+          [created.map((a) => a.id), programmeId],
+        );
       return {
+        scheduleId: created.length ? programmeId : null,
         assignmentReference: group,
         created,
         existingCount: plan.existingCount,

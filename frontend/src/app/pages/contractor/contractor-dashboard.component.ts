@@ -1,13 +1,15 @@
-import { Component, OnInit, OnDestroy, ChangeDetectorRef , ChangeDetectionStrategy} from '@angular/core';
+import { Component, OnInit, OnDestroy, ChangeDetectorRef, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { Router } from '@angular/router';
 import { timeout, finalize, takeUntil, catchError } from 'rxjs/operators';
-import { Subject, forkJoin, of } from 'rxjs';
+import { Subject, Subscription, forkJoin, of } from 'rxjs';
 import { DashboardService } from '../../core/dashboard.service';
 import { ComplianceService } from '../../core/compliance.service';
 import { ContractorProfileApiService } from '../../core/contractor-profile-api.service';
 import { TaskCenterService, TaskSummary, SystemTask } from '../../core/task-center.service';
 import {
+  DashboardHeroComponent,
+  HeroMetric,
   DataTableComponent,
   TableCellDirective,
   TableColumn,
@@ -69,6 +71,7 @@ interface BranchStatusRow {
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     CommonModule,
+    DashboardHeroComponent,
     DataTableComponent,
     TableCellDirective,
     StatusBadgeComponent,
@@ -80,9 +83,11 @@ interface BranchStatusRow {
   styleUrls: ['./shared/contractor-theme.scss', './contractor-dashboard.component.scss'],
 })
 export class ContractorDashboardComponent implements OnInit, OnDestroy {
-  dataUnavailable = false;
-  private unavailable<T>(fallback: T) {
-    this.dataUnavailable = true;
+  partialWarning: string | null = null;
+  private partialFailures = new Set<string>();
+  private recordPartialFailure<T>(label: string, fallback: T) {
+    this.partialFailures.add(label);
+    this.partialWarning = `Some dashboard sections could not refresh (${Array.from(this.partialFailures).join(', ')}). Showing available data.`;
     this.cdr.markForCheck();
     return of(fallback);
   }
@@ -91,6 +96,10 @@ export class ContractorDashboardComponent implements OnInit, OnDestroy {
   loading = false;
   errorMsg: string | null = null;
   private destroy$ = new Subject<void>();
+  private loadSub?: Subscription;
+  private taskSummarySub?: Subscription;
+  private taskItemsSub?: Subscription;
+  private loadSeq = 0;
 
   tasks: ContractorTaskListItem[] = [];
   reuploads: any[] = [];
@@ -131,6 +140,38 @@ export class ContractorDashboardComponent implements OnInit, OnDestroy {
     if (h < 12) return 'Good morning';
     if (h < 17) return 'Good afternoon';
     return 'Good evening';
+  }
+
+  get heroSubtitle(): string {
+    const branchPart = this.mappedBranches.length
+      ? ` across ${this.mappedBranches.length} ${this.mappedBranches.length === 1 ? 'branch' : 'branches'}`
+      : '';
+    return `Working with ${this.mappedClient}${branchPart}`;
+  }
+
+  get heroCompliancePct(): number | null {
+    const totalUnits = this.tasks.length + this.checklistItems.length;
+    if (!totalUnits) return null;
+    return this.compliancePct;
+  }
+
+  get heroMetrics(): HeroMetric[] {
+    const vendorScoreDisplay = this.scoreTrend.length
+      ? `${this.latestVendorScore}%${this.vendorScoreTrend === 'up' ? ' ▲' : this.vendorScoreTrend === 'down' ? ' ▼' : ''}`
+      : '—';
+    const vendorTone: HeroMetric['tone'] = !this.scoreTrend.length
+      ? 'default'
+      : this.latestVendorScore >= 85
+        ? 'emerald'
+        : this.latestVendorScore >= 70
+          ? 'amber'
+          : 'red';
+    return [
+      { label: 'Total Tasks', value: this.totalRequiredDocs, tone: 'sky' },
+      { label: 'Overdue', value: this.overdueCount, tone: this.overdueCount > 0 ? 'red' : 'emerald' },
+      { label: 'In Review', value: this.awaitingApprovalCount, tone: 'default' },
+      { label: `Vendor Score · ${this.vendorScoreLabel}`, value: vendorScoreDisplay, tone: vendorTone },
+    ];
   }
 
   get trendChartLabels(): string[] {
@@ -281,7 +322,17 @@ export class ContractorDashboardComponent implements OnInit, OnDestroy {
   ) {}
 
   ngOnInit(): void {
-    this.dataUnavailable = false;
+    this.loadDashboard();
+  }
+
+  private loadDashboard(): void {
+    this.loadSub?.unsubscribe();
+    this.taskSummarySub?.unsubscribe();
+    this.taskItemsSub?.unsubscribe();
+    const seq = ++this.loadSeq;
+
+    this.partialFailures.clear();
+    this.partialWarning = null;
     this.loading = true;
     this.errorMsg = null;
 
@@ -298,40 +349,55 @@ export class ContractorDashboardComponent implements OnInit, OnDestroy {
     const checklistMonthDate = new Date(now.getFullYear(), now.getMonth() - 1, 1);
     const checklistMonth = `${checklistMonthDate.getFullYear()}-${String(checklistMonthDate.getMonth() + 1).padStart(2, '0')}`;
 
-    // Load task center data
-    this.taskCenterService.getMySummary({ role: 'CONTRACTOR' })
-      .pipe(takeUntil(this.destroy$), catchError(() => this.unavailable({ open: 0, overdue: 0, dueSoon: 0, total: 0 })))
-      .subscribe(s => { this.taskSummary = s; this.cdr.detectChanges(); });
+    // Load task center data (non-blocking)
+    this.taskSummarySub = this.taskCenterService.getMySummary({ role: 'CONTRACTOR' })
+      .pipe(
+        takeUntil(this.destroy$),
+        catchError(() => this.recordPartialFailure('task summary', { open: 0, overdue: 0, dueSoon: 0, total: 0 })),
+      )
+      .subscribe((s) => {
+        if (seq !== this.loadSeq) return;
+        this.taskSummary = s;
+        this.cdr.markForCheck();
+      });
 
-    this.taskCenterService.getMyItems({ role: 'CONTRACTOR', status: 'OPEN' })
-      .pipe(takeUntil(this.destroy$), catchError(() => this.unavailable([])))
-      .subscribe(items => { this.systemTasks = items.slice(0, 10); this.cdr.detectChanges(); });
+    this.taskItemsSub = this.taskCenterService.getMyItems({ role: 'CONTRACTOR', status: 'OPEN' })
+      .pipe(
+        takeUntil(this.destroy$),
+        catchError(() => this.recordPartialFailure('system tasks', [])),
+      )
+      .subscribe((items) => {
+        if (seq !== this.loadSeq) return;
+        this.systemTasks = items.slice(0, 10);
+        this.cdr.markForCheck();
+      });
 
-    forkJoin({
+    this.loadSub = forkJoin({
       dashboard: this.dash.contractor().pipe(timeout(10000)),
       trend: this.dash.contractorScoreTrend(from, to).pipe(
-        catchError(() => this.unavailable([] as ScoreTrendPoint[])),
+        catchError(() => this.recordPartialFailure('score trend', [] as ScoreTrendPoint[])),
       ),
       tasks: this.compliance.getContractorTasks({}).pipe(
-        catchError(() => this.unavailable({ data: [] as any[] })),
+        catchError(() => this.recordPartialFailure('compliance tasks', { data: [] as any[] })),
       ),
       reuploads: this.compliance.contractorGetReuploadRequests({}).pipe(
-        catchError(() => this.unavailable({ data: [] as any[] })),
+        catchError(() => this.recordPartialFailure('reupload requests', { data: [] as any[] })),
       ),
       checklist: this.contractorProfile.getMonthlyDocChecklist(checklistMonth).pipe(
-        catchError(() => this.unavailable({ month: checklistMonth, items: [] as any[] })),
+        catchError(() => this.recordPartialFailure('monthly checklist', { month: checklistMonth, items: [] as any[] })),
       ),
     })
       .pipe(
         takeUntil(this.destroy$),
         finalize(() => {
+          if (seq !== this.loadSeq) return;
           this.loading = false;
-          this.cdr.detectChanges();
+          this.cdr.markForCheck();
         }),
       )
       .subscribe({
         next: (res) => {
-          if (this.dataUnavailable) return;
+          if (seq !== this.loadSeq) return;
           this.loading = false;
           this.data = res.dashboard || null;
           this.scoreTrend = res.trend || [];
@@ -344,23 +410,31 @@ export class ContractorDashboardComponent implements OnInit, OnDestroy {
           this.computeOperationalWidgets();
           this.buildUpcomingTasks();
           this.computeCompliancePct();
-          this.cdr.detectChanges();
+          this.cdr.markForCheck();
         },
         error: (err) => {
+          if (seq !== this.loadSeq) return;
           this.loading = false;
           this.errorMsg = err?.error?.message || 'Failed to load dashboard';
-          this.cdr.detectChanges();
+          this.cdr.markForCheck();
         },
       });
   }
 
   ngOnDestroy(): void {
+    this.loadSub?.unsubscribe();
+    this.taskSummarySub?.unsubscribe();
+    this.taskItemsSub?.unsubscribe();
     this.destroy$.next();
     this.destroy$.complete();
   }
 
   retry(): void {
-    this.ngOnInit();
+    this.loadDashboard();
+  }
+
+  openSystemTask(_task: SystemTask): void {
+    this.goToTasks('');
   }
 
 
@@ -409,17 +483,13 @@ export class ContractorDashboardComponent implements OnInit, OnDestroy {
       return;
     }
 
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-
     const mapped = this.tasks
       .filter(
         (t: ContractorTaskListItem) =>
           t.status !== 'APPROVED' && t.status !== 'SUBMITTED' && !!t.dueDate,
       )
       .map((t: ContractorTaskListItem) => {
-        const due = new Date(String(t.dueDate));
-        const diff = Math.ceil((due.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+        const diff = this.daysToDue(t.dueDate);
         return {
           id: t.id,
           complianceName: t.title,
@@ -608,11 +678,16 @@ export class ContractorDashboardComponent implements OnInit, OnDestroy {
 
   private daysToDue(dueDate: string | null): number {
     if (!dueDate) return Number.MAX_SAFE_INTEGER;
-    const due = new Date(dueDate);
+    const raw = String(dueDate).trim();
+    const dateOnlyMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw);
+    const due = dateOnlyMatch
+      ? new Date(Number(dateOnlyMatch[1]), Number(dateOnlyMatch[2]) - 1, Number(dateOnlyMatch[3]))
+      : new Date(raw);
+    if (Number.isNaN(due.getTime())) return Number.MAX_SAFE_INTEGER;
     const today = new Date();
     due.setHours(0, 0, 0, 0);
     today.setHours(0, 0, 0, 0);
-    return Math.ceil((due.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+    return Math.round((due.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
   }
 
   private looksLikeLicenseTask(title: string): boolean {

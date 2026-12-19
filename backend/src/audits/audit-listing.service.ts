@@ -1,7 +1,17 @@
 import { addCalendarDays, operationalDate } from '../common/operational-date';
 import { applyClientBranchScope } from '../common/portal-client-scope';
-import { actualAuditSql } from '../common/actual-records';
+import {
+  actualAuditObservationSql,
+  actualAuditSql,
+  isTestAudit,
+} from '../common/actual-records';
+import {
+  CLIENT_AUDIT_FINISHED,
+  CLIENT_AUDIT_SCORE,
+  ISSUED_REPORT_JOIN,
+} from './client-audit-progress';
 import { contractorScopeReadiness } from './contractor-audit-scope';
+import { publishedObservationSql } from './client-audit-progress';
 import {
   BadRequestException,
   ForbiddenException,
@@ -9,7 +19,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, EntityManager, Repository } from 'typeorm';
 import { ReqUser } from '../access/access-scope.service';
 import { AssignmentsService } from '../assignments/assignments.service';
 import { UsersService } from '../users/users.service';
@@ -24,6 +34,32 @@ export interface BranchAuditKpiItem {
   low: number;
   open: number;
   closed: number;
+}
+
+/**
+ * What a client or branch login may read about an audit. Names only: the joined
+ * records also carry the auditor's phone, email and account fields. The score and
+ * final remark reach the client in the published report, not while the audit is
+ * still being reviewed.
+ */
+/**
+ * What the client, a branch and a contractor read of an audit. Notes are left out: the
+ * auditor writes status notes there (a closing note too), not only the CRM.
+ */
+export function clientAuditRow(audit: AuditEntity) {
+  const { score, finalRemark, client, notes, ...a } = audit;
+  return {
+    ...a,
+    branch: a.branch && { id: a.branch.id, branchName: a.branch.branchName },
+    contractorUser: a.contractorUser && {
+      id: a.contractorUser.id,
+      name: a.contractorUser.name,
+    },
+    assignedAuditor: a.assignedAuditor && {
+      id: a.assignedAuditor.id,
+      name: a.assignedAuditor.name,
+    },
+  };
 }
 
 @Injectable()
@@ -131,7 +167,10 @@ export class AuditListingService {
 
     const reports = rows.length
       ? await this.dataSource.query(
-          `SELECT DISTINCT ON (audit_id) audit_id, status, held_at FROM audit_reports
+          `SELECT DISTINCT ON (audit_id) audit_id, status, held_at,
+         bool_or(status = 'PUBLISHED' AND held_at IS NULL AND report_type = 'CLIENT')
+           OVER (PARTITION BY audit_id) AS issued
+       FROM audit_reports
        WHERE audit_id = ANY($1::uuid[]) ORDER BY audit_id, updated_at DESC, created_at DESC`,
           [rows.map((a) => a.id)],
         )
@@ -144,6 +183,7 @@ export class AuditListingService {
           ...a,
           reportStatus: r?.status || null,
           reportHeld: !!r?.held_at,
+          publishedReportAvailable: !!r?.issued,
         };
       }),
       page,
@@ -177,15 +217,32 @@ export class AuditListingService {
       dueDate?: string | null;
       notes?: string | null;
     },
+    manager?: EntityManager,
+    previewOnly = false,
   ) {
     this.assertCrm(user);
-    const audit = await this.repo.findOne({ where: { id: auditId } });
+    // Read under the lock: a second reassignment must see the first one's
+    // auditor, or it would look for open tasks under the wrong person.
+    if (!manager)
+      return this.dataSource.transaction((em) =>
+        this.assignAuditorForCrm(user, auditId, dto, em, previewOnly),
+      );
+    if (!manager.queryRunner?.isTransactionActive)
+      throw new BadRequestException('Active transaction required');
+    const repo = manager.getRepository(AuditEntity);
+    const audit = await repo.findOne({
+      where: { id: auditId },
+      lock: { mode: 'pessimistic_write' },
+    });
     if (!audit) throw new NotFoundException('Audit not found');
 
-    const ok = await this.assignmentsService.isClientAssignedToCrm(
-      audit.clientId,
-      user.userId,
-    );
+    const ok =
+      (
+        await manager.query(
+          "SELECT 1 FROM client_assignments_current WHERE client_id=$1 AND assigned_to_user_id=$2 AND assignment_type='CRM'",
+          [audit.clientId, user.userId],
+        )
+      ).length > 0;
     if (!ok) {
       throw new ForbiddenException('Client not assigned to this CRM');
     }
@@ -196,25 +253,65 @@ export class AuditListingService {
     }
 
     if (dto.assignedAuditorId) {
-      const auditorRole = await this.usersService.getUserRoleCode(
-        dto.assignedAuditorId,
-      );
+      const auditorRole = (
+        await manager.query(
+          'SELECT r.code FROM users u JOIN roles r ON r.id=u.role_id WHERE u.id=$1 AND u.is_active=true',
+          [dto.assignedAuditorId],
+        )
+      )[0]?.code;
       if (auditorRole !== 'AUDITOR') {
         throw new BadRequestException(
           'assignedAuditorId must be an AUDITOR user',
         );
       }
-      audit.assignedAuditorId = dto.assignedAuditorId;
     }
+
+    if (previewOnly) return audit;
+    const before = {
+      auditorId: audit.assignedAuditorId,
+      dueDate: audit.dueDate,
+      test: isTestAudit(audit),
+    };
+    if (dto.assignedAuditorId) audit.assignedAuditorId = dto.assignedAuditorId;
 
     if (dto.dueDate !== undefined) {
       audit.dueDate = dto.dueDate || null;
     }
     if (dto.notes !== undefined) {
       audit.notes = dto.notes?.trim() || null;
+      // Replacing the notes must not turn a test audit into an actual one.
+      if (before.test && !isTestAudit(audit))
+        audit.notes = `TEST ONLY - ${audit.notes || 'Audit scheduling verification'}`;
     }
 
-    const saved = await this.repo.save(audit);
+    const saved = await repo.save(audit);
+    const reassigned = before.auditorId !== saved.assignedAuditorId;
+    // Open verification work follows the audit; the previous auditor can no
+    // longer open it.
+    if (reassigned && before.auditorId)
+      await manager.query(
+        `UPDATE system_tasks t SET assigned_user_id=$3, updated_at=NOW()
+             FROM audit_non_compliances nc
+            WHERE nc.audit_id=$1 AND t.reference_type='AUDIT_NON_COMPLIANCE'
+              AND t.reference_id=nc.id AND t.assigned_role='AUDITOR'
+              AND t.assigned_user_id=$2 AND t.status NOT IN ('CLOSED','CANCELLED')`,
+        [saved.id, before.auditorId, saved.assignedAuditorId],
+      );
+    if (reassigned || before.dueDate !== saved.dueDate)
+      await manager.query(
+        `INSERT INTO audit_logs (entity_type,entity_id,action,performed_by,snapshot)
+           VALUES ('AUDIT',$1,'ASSIGNMENT_CHANGED',$2,$3::jsonb)`,
+        [
+          saved.id,
+          user.userId,
+          JSON.stringify({
+            previousAuditorId: before.auditorId,
+            auditorId: saved.assignedAuditorId,
+            previousDueDate: before.dueDate,
+            dueDate: saved.dueDate,
+          }),
+        ],
+      );
     return {
       id: saved.id,
       assignedAuditorId: saved.assignedAuditorId,
@@ -271,7 +368,9 @@ export class AuditListingService {
         key: 'auditor_assigned',
         label: 'Auditor assigned',
         ok: !!audit.assignedAuditorId,
-        hint: audit.assignedAuditorId || 'Assignment required',
+        hint: audit.assignedAuditorId
+          ? audit.assignedAuditor?.name || 'Assigned'
+          : 'Assignment required',
       },
       {
         key: 'schedule_locked',
@@ -403,9 +502,13 @@ export class AuditListingService {
 
     const qb = this.repo
       .createQueryBuilder('a')
-      .leftJoinAndSelect('a.client', 'client')
-      .leftJoinAndSelect('a.branch', 'branch')
-      .leftJoinAndSelect('a.assignedAuditor', 'assignedAuditor')
+      // Names only: full rows carry staff phone numbers, account fields and client contacts.
+      .leftJoin('a.client', 'client')
+      .addSelect(['client.id', 'client.clientName', 'client.clientCode'])
+      .leftJoin('a.branch', 'branch')
+      .addSelect(['branch.id', 'branch.branchName', 'branch.branchCode'])
+      .leftJoin('a.assignedAuditor', 'assignedAuditor')
+      .addSelect(['assignedAuditor.id', 'assignedAuditor.name'])
       .leftJoin('a.contractorUser', 'contractor')
       .addSelect(['contractor.id', 'contractor.name'])
       .where(
@@ -438,9 +541,8 @@ export class AuditListingService {
     if (q.status) {
       qb.andWhere('a.status = :st', { st: q.status });
     } else {
-      qb.andWhere(
-        "a.status IN ('PLANNED','IN_PROGRESS','CORRECTION_PENDING','REVERIFICATION_PENDING')",
-      );
+      // Finished audits stay in the list, after the ones still being worked on.
+      qb.andWhere("a.status <> 'CANCELLED'");
     }
 
     if (q.year) {
@@ -467,7 +569,44 @@ export class AuditListingService {
       .take(pageSize)
       .getManyAndCount();
 
-    return { data: rows, page, pageSize, total };
+    return {
+      data: await this.withIssuedResults(rows),
+      page,
+      pageSize,
+      total,
+    };
+  }
+
+  /**
+   * A contractor reads the score a client would: the one issued with the report. The
+   * auditor's final remark is shown once the latest version of the report is published.
+   */
+  private async withIssuedResults(audits: AuditEntity[]) {
+    if (!audits.length) return [];
+    const issued: {
+      id: string;
+      score: string | null;
+      published: boolean;
+      issued: boolean;
+    }[] = await this.dataSource.query(
+      `SELECT a.id, ${CLIENT_AUDIT_SCORE} AS score,
+              (${CLIENT_AUDIT_FINISHED} AND issued.id IS NOT NULL) AS issued,
+              (${CLIENT_AUDIT_FINISHED} AND issued.id IS NOT NULL AND NOT EXISTS (
+                SELECT 1 FROM audit_reports r
+                WHERE r.audit_id = a.id AND r.status <> 'PUBLISHED'
+              )) AS published
+       FROM audits a ${ISSUED_REPORT_JOIN}
+       WHERE a.id = ANY($1::uuid[])`,
+      [audits.map((a) => a.id)],
+    );
+    const byId = new Map(issued.map((r) => [r.id, r]));
+    return audits.map(({ notes, ...a }) => ({
+      ...a,
+      // Issued, so an empty score means the report has none.
+      reportIssued: !!byId.get(a.id)?.issued,
+      score: byId.get(a.id)?.score ?? null,
+      finalRemark: byId.get(a.id)?.published ? a.finalRemark : null,
+    }));
   }
 
   async getForAuditor(user: ReqUser, id: string) {
@@ -531,8 +670,7 @@ export class AuditListingService {
       .addOrderBy('a.createdAt', 'DESC')
       .addOrderBy('a.id', 'DESC');
 
-    const rows = await qb.getMany();
-    return rows;
+    return (await qb.getMany()).map(clientAuditRow);
   }
 
   async getSummaryForClient(user: ReqUser) {
@@ -578,7 +716,12 @@ export class AuditListingService {
     return p;
   }
 
-  async getBranchAuditKpi(branchId: string, from: string, to: string) {
+  async getBranchAuditKpi(
+    branchId: string,
+    from: string,
+    to: string,
+    publishedOnly = false,
+  ) {
     const fromP = this.ensurePeriod(from);
     const toP = this.ensurePeriod(to);
 
@@ -594,6 +737,9 @@ export class AuditListingService {
       FROM audit_observations ao
       JOIN audits a ON a.id = ao.audit_id
       WHERE a.branch_id = $1
+        AND ${actualAuditSql('a')}
+        AND ${actualAuditObservationSql('ao')}
+        ${publishedOnly ? `AND ${publishedObservationSql('ao', 'a')}` : ''}
         AND a.period_code >= $2
         AND a.period_code <= $3
       GROUP BY a.period_code
@@ -604,7 +750,11 @@ export class AuditListingService {
     return { branchId, from: fromP, to: toP, items: rows || [] };
   }
 
-  async getBranchAuditKpiSingle(branchId: string, periodCode: string) {
+  async getBranchAuditKpiSingle(
+    branchId: string,
+    periodCode: string,
+    publishedOnly = false,
+  ) {
     const p = this.ensurePeriod(periodCode);
 
     const rows: BranchAuditKpiItem[] = await this.dataSource.query(
@@ -619,6 +769,9 @@ export class AuditListingService {
       FROM audit_observations ao
       JOIN audits a ON a.id = ao.audit_id
       WHERE a.branch_id = $1
+        AND ${actualAuditSql('a')}
+        AND ${actualAuditObservationSql('ao')}
+        ${publishedOnly ? `AND ${publishedObservationSql('ao', 'a')}` : ''}
         AND a.period_code = $2
       GROUP BY a.period_code
       ORDER BY a.period_code`,
@@ -658,10 +811,11 @@ export class AuditListingService {
     this.assertContractor(user);
     const audit = await this.repo.findOne({ where: { id: auditId } });
     if (!audit) throw new NotFoundException('Audit not found');
-    // allow if this contractor is assigned OR if they share the same client
+    // The audits a contractor can list: their own, or their client's not yet assigned.
     if (
-      audit.contractorUserId !== user.userId &&
-      audit.clientId !== user.clientId
+      audit.contractorUserId
+        ? audit.contractorUserId !== user.userId
+        : audit.clientId !== user.clientId
     ) {
       throw new ForbiddenException('Access denied');
     }
@@ -690,10 +844,14 @@ export class AuditListingService {
     const clauses: string[] = [
       'a.assigned_auditor_id = $1',
       "a.status != 'CANCELLED'",
+      actualAuditSql('a'),
     ];
     const params: any[] = [user.userId];
 
-    const p = () => `$${params.length + 1}`;
+    const pushParam = (val: unknown) => {
+      params.push(val);
+      return `$${params.length}`;
+    };
 
     const today = operationalDate();
 
@@ -714,20 +872,16 @@ export class AuditListingService {
     }
 
     if (filters.clientId) {
-      params.push(filters.clientId);
-      clauses.push(`a.client_id = ${p()}`);
+      clauses.push(`a.client_id = ${pushParam(filters.clientId)}`);
     }
     if (filters.auditType) {
-      params.push(filters.auditType);
-      clauses.push(`a.audit_type = ${p()}`);
+      clauses.push(`a.audit_type = ${pushParam(filters.auditType)}`);
     }
     if (filters.fromDate) {
-      params.push(filters.fromDate);
-      clauses.push(`a.due_date >= ${p()}`);
+      clauses.push(`a.due_date >= ${pushParam(filters.fromDate)}`);
     }
     if (filters.toDate) {
-      params.push(filters.toDate);
-      clauses.push(`a.due_date <= ${p()}`);
+      clauses.push(`a.due_date <= ${pushParam(filters.toDate)}`);
     }
 
     const where = clauses.map((c) => `(${c})`).join(' AND ');
@@ -744,7 +898,7 @@ export class AuditListingService {
               CASE
                 WHEN (SELECT COUNT(*) FROM audit_checklist_items ci WHERE ci.audit_id = a.id) = 0 THEN 0
                 ELSE ROUND(
-                  100.0 * (SELECT COUNT(*) FROM audit_checklist_items ci WHERE ci.audit_id = a.id AND ci.status IN ('REVIEWED','APPROVED'))
+                  100.0 * (SELECT COUNT(*) FROM audit_checklist_items ci WHERE ci.audit_id = a.id AND ci.status IN ('COMPLIED','NON_COMPLIED','NOT_APPLICABLE'))
                   / (SELECT COUNT(*) FROM audit_checklist_items ci WHERE ci.audit_id = a.id)
                 )
               END::int AS "progressPct"
@@ -754,7 +908,8 @@ export class AuditListingService {
        WHERE ${where}
        ORDER BY
          CASE WHEN a.status = 'IN_PROGRESS' THEN 0 ELSE 1 END,
-         a.due_date ASC NULLS LAST
+         a.due_date ASC NULLS LAST,
+         a.id DESC
        LIMIT 50`,
       params,
     );

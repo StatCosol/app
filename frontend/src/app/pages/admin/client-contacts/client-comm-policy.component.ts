@@ -1,4 +1,4 @@
-import { Component, Input, OnChanges, OnDestroy, inject, signal } from '@angular/core';
+import { Component, Input, OnChanges, OnDestroy, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
 import { Subscription } from 'rxjs';
@@ -7,13 +7,14 @@ import { environment } from '../../../../environments/environment';
 interface Policy { commType: string; requestDay: number; deadlineDay: number; enabled: boolean; version: number; }
 @Component({
   selector: 'app-client-comm-policy', standalone: true, imports: [FormsModule],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `<section class="bg-white border rounded-xl p-4 space-y-3" aria-label="Client reminder schedule">
     <h2 class="font-semibold">Monthly reminder schedule</h2>
     <p class="text-sm text-gray-600">Requests cover the previous month. Days are in Indian time. These dates control request emails; they do not change statutory or payroll deadlines. No past requests are sent when settings change.</p>
     @if (message()) { <p role="status">{{ message() }}</p> }
     @for (p of policies(); track p.commType) {
       <fieldset class="border rounded-lg p-3 flex flex-wrap gap-3 items-end" [disabled]="busy() || !canEdit">
-        <legend>{{ p.commType === 'MCD_REQUEST' ? 'Contractor documents' : 'Payroll inputs' }}</legend>
+        <legend>{{ p.commType === 'MCD_REQUEST' ? 'Contractor documents' : p.commType === 'MONTHLY_REPORT' ? 'Monthly compliance report email (sent only after CRM approval; only Enabled applies)' : 'Payroll inputs' }}</legend>
         <label><input type="checkbox" [(ngModel)]="p.enabled" /> Enabled</label>
         <label>Request day <input class="w-20 border rounded p-1" type="number" min="1" max="28" [(ngModel)]="p.requestDay" /></label>
         <label>Requested by day <input class="w-20 border rounded p-1" type="number" [min]="p.requestDay" max="28" [(ngModel)]="p.deadlineDay" /></label>

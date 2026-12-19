@@ -1,4 +1,4 @@
-import { Component, Input, OnChanges } from '@angular/core';
+import { Component, Input, OnChanges, ChangeDetectionStrategy } from '@angular/core';
 
 
 @Component({
@@ -40,11 +40,12 @@ import { Component, Input, OnChanges } from '@angular/core';
       </div>
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [
     `
       .charts-grid {
         display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
+        grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr));
         gap: 16px;
       }
       .chart-card {
@@ -60,13 +61,14 @@ import { Component, Input, OnChanges } from '@angular/core';
       }
       .bar-row {
         display: grid;
-        grid-template-columns: 180px 1fr 40px;
+        grid-template-columns: minmax(0, 180px) minmax(40px, 1fr) 40px;
         gap: 10px;
         align-items: center;
         margin-bottom: 10px;
       }
       .label {
         font-size: 13px;
+        overflow-wrap: anywhere;
       }
       .bar-wrap {
         height: 14px;

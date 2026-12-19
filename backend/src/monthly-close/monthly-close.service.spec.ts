@@ -92,17 +92,23 @@ describe('MonthlyCloseService', () => {
     expect(db.query).toHaveBeenCalledTimes(1);
     expect(result.stages[0].issues).toEqual([]);
   });
-  it('distinguishes approved payroll from pending payroll without exposing amounts', async () => {
+  it('distinguishes approved payroll from pending payroll and labels intern runs without exposing amounts', async () => {
     entitlements.getCurrentForClient.mockResolvedValue({
       enabledModules: ['PAYROLL'],
     });
     db.query.mockResolvedValue([
-      { id: 'run1', status: 'APPROVED' },
-      { id: 'run2', status: 'SUBMITTED' },
+      { id: 'run1', status: 'APPROVED', payroll_category: 'REGULAR' },
+      { id: 'run2', status: 'SUBMITTED', payroll_category: 'REGULAR' },
+      { id: 'run3', status: 'DRAFT', payroll_category: 'INTERN' },
     ]);
     const result = await service.get(user, query);
-    expect(result.stages[0].outstanding).toBe(1);
+    expect(result.stages[0].outstanding).toBe(2);
     expect(result.stages[0].issues[0].sourceId).toBe('run2');
+    expect(result.stages[0].issues[0].title).toBe('Payroll run needs approval');
+    expect(result.stages[0].issues[1].sourceId).toBe('run3');
+    expect(result.stages[0].issues[1].title).toBe(
+      'Intern payroll run needs approval',
+    );
     expect(result.stages[0].state).toBe('REVIEW');
   });
   it('does not turn a failed check into zero outstanding and clear', async () => {

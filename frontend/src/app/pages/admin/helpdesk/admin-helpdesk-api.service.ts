@@ -91,8 +91,8 @@ export class AdminHelpdeskApiService {
     return this.http.patch<HdTicket>(`${this.base}/tickets/${ticketId}/assign`, { assignedToUserId });
   }
 
-  updateStatus(ticketId: string, status: string): Observable<HdTicket> {
-    return this.http.patch<HdTicket>(`${this.mgmt}/tickets/${ticketId}/status`, { status });
+  updateStatus(ticketId: string, status: string, reason?: string, expectedStatus?: string): Observable<HdTicket> {
+    return this.http.patch<HdTicket>(`${this.mgmt}/tickets/${ticketId}/status`, reason ? { status, reason, expectedStatus } : { status });
   }
 
   getMessages(ticketId: string): Observable<HdMessage[]> {

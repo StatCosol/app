@@ -8,7 +8,7 @@ import {
 } from '@angular/core';
 
 import { FormsModule } from '@angular/forms';
-import { Subject, forkJoin, of } from 'rxjs';
+import { Subject, Subscription, forkJoin, of } from 'rxjs';
 import { catchError, finalize, takeUntil } from 'rxjs/operators';
 
 import {
@@ -23,7 +23,7 @@ import { PayrollSetupApiService } from './payroll-setup-api.service';
 import { ActivatedRoute } from '@angular/router';
 import { ToastService } from '../../shared/toast/toast.service';
 import { ClientContextStripComponent } from '../../shared/ui/client-context-strip/client-context-strip.component';
-import { PageHeaderComponent } from '../../shared/ui';
+import { DashboardHeroComponent, HeroMetric } from '../../shared/ui';
 
 type SchemeFilter = 'ALL' | 'PF' | 'ESI';
 type RemittanceFilter = 'ALL' | 'READY' | 'IN_PROGRESS' | 'NOT_STARTED' | 'REWORK' | 'UNKNOWN';
@@ -34,17 +34,22 @@ type UploadRegisterType = 'PF_CHALLAN_REGISTER' | 'ESI_CHALLAN_REGISTER' | 'ECR'
 @Component({
   selector: 'app-payroll-pf-esi',
   standalone: true,
-  imports: [IconComponent, FormsModule, ClientContextStripComponent, PageHeaderComponent],
+  imports: [IconComponent, FormsModule, ClientContextStripComponent, DashboardHeroComponent],
   templateUrl: './payroll-pf-esi.component.html',
   styleUrls: ['./payroll-pf-esi.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class PayrollPfEsiComponent implements OnInit, OnDestroy {
   private readonly destroy$ = new Subject<void>();
+  private baseSub?: Subscription;
+  private boardsSub?: Subscription;
+  private baseSeq = 0;
+  private boardsSeq = 0;
 
   loading = true;
   refreshing = false;
   error = '';
+  partialWarning = '';
 
   clients: PayrollClient[] = [];
   selectedClientId = '';
@@ -115,8 +120,25 @@ export class PayrollPfEsiComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.baseSub?.unsubscribe();
+    this.boardsSub?.unsubscribe();
     this.destroy$.next();
     this.destroy$.complete();
+  }
+
+  get combinedCoveragePct(): number | null {
+    const den = this.pfApplicableCount + this.esiApplicableCount;
+    if (!den) return null;
+    return this.percent(this.pfRegisteredCount + this.esiRegisteredCount, den);
+  }
+
+  get heroMetrics(): HeroMetric[] {
+    return [
+      { label: 'PF Registered', value: this.pfRegisteredCount, tone: 'emerald' },
+      { label: 'PF Pending', value: this.pfPendingCount, tone: this.pfPendingCount > 0 ? 'amber' : 'emerald' },
+      { label: 'ESI Registered', value: this.esiRegisteredCount, tone: 'emerald' },
+      { label: 'ESI Pending', value: this.esiPendingCount, tone: this.esiPendingCount > 0 ? 'amber' : 'emerald' },
+    ];
   }
 
   get filteredGapRows(): PfEsiGapRow[] {
@@ -218,7 +240,7 @@ export class PayrollPfEsiComponent implements OnInit, OnDestroy {
   }
 
   refresh(): void {
-    this.reloadBoards(true);
+    this.reloadBoards(true, true);
   }
 
   openException(row: PfEsiGapRow): void {
@@ -406,68 +428,134 @@ export class PayrollPfEsiComponent implements OnInit, OnDestroy {
   }
 
   loadBase(): void {
+    this.baseSub?.unsubscribe();
+    const seq = ++this.baseSeq;
     this.loading = true;
     this.error = '';
+    this.partialWarning = '';
+    let clientsLoadFailed = false;
 
-    forkJoin({
-      clients: this.payrollApi.getAssignedClients().pipe(catchError(() => of([] as PayrollClient[]))),
+    this.baseSub = forkJoin({
+      clients: this.payrollApi.getAssignedClients().pipe(
+        catchError(() => {
+          clientsLoadFailed = true;
+          return of([] as PayrollClient[]);
+        }),
+      ),
       summary: this.payrollApi.getPfEsiSummary(),
     })
       .pipe(
         takeUntil(this.destroy$),
         finalize(() => {
+          if (seq !== this.baseSeq) return;
           this.loading = false;
           this.cdr.markForCheck();
         }),
       )
       .subscribe({
         next: ({ clients, summary }) => {
+          if (seq !== this.baseSeq) return;
           this.clients = clients || [];
           this.summary = summary || null;
 
-          if (this.selectedClientId && !this.clients.find((c) => c.id === this.selectedClientId)) {
+          if (clientsLoadFailed) {
+            this.partialWarning = 'Assigned client list could not be loaded; preserving active selection.';
+          } else if (this.selectedClientId && !this.clients.find((c) => c.id === this.selectedClientId)) {
             this.selectedClientId = '';
           }
 
-          this.reloadBoards();
+          this.gapRows = this.extractGapsFromSummary(this.summary, this.selectedClientId || undefined);
+          this.reloadBoards(false, false);
         },
         error: (err) => {
+          if (seq !== this.baseSeq) return;
           this.error = err?.error?.message || 'Failed to load PF/ESI dashboard';
           this.toast.error(this.error);
         },
       });
   }
 
-  private reloadBoards(showToast = false): void {
-    this.refreshing = true;
+  private extractGapsFromSummary(summary: PfEsiSummaryResponse | null, clientId?: string): PfEsiGapRow[] {
+    const sourceClients = clientId
+      ? (summary?.clients || []).filter((c) => c.clientId === clientId)
+      : (summary?.clients || []);
+    const rows: PfEsiGapRow[] = [];
+    for (const client of sourceClients) {
+      for (const emp of client.pf?.pendingEmployees || []) {
+        rows.push({
+          ...emp,
+          scheme: 'PF',
+          clientId: client.clientId,
+          clientName: client.clientName,
+        });
+      }
+      for (const emp of client.esi?.pendingEmployees || []) {
+        rows.push({
+          ...emp,
+          scheme: 'ESI',
+          clientId: client.clientId,
+          clientName: client.clientName,
+        });
+      }
+    }
+    return rows.sort((a, b) => Number(b.pendingDays || 0) - Number(a.pendingDays || 0));
+  }
 
-    forkJoin({
-      gaps: this.payrollApi.getPfEsiGaps(this.selectedClientId || undefined).pipe(catchError(() => of([] as PfEsiGapRow[]))),
+  private reloadBoards(showToast = false, refreshSummary = false): void {
+    this.boardsSub?.unsubscribe();
+    const seq = ++this.boardsSeq;
+    this.refreshing = true;
+    const failedBoards: string[] = [];
+
+    this.boardsSub = forkJoin({
+      summary: refreshSummary
+        ? this.payrollApi.getPfEsiSummary().pipe(
+            catchError(() => {
+              failedBoards.push('PF/ESI summary');
+              return of(this.summary);
+            }),
+          )
+        : of(this.summary),
       remittances: this.payrollApi
         .getPfEsiRemittances({
           clientId: this.selectedClientId || undefined,
           periodYear: this.selectedYear || undefined,
           periodMonth: this.selectedMonth || undefined,
         })
-        .pipe(catchError(() => of([] as PfEsiRemittanceRow[]))),
+        .pipe(
+          catchError(() => {
+            failedBoards.push('remittances');
+            return of([] as PfEsiRemittanceRow[]);
+          }),
+        ),
       challans: this.payrollApi
         .getPfEsiChallans({
           clientId: this.selectedClientId || undefined,
           periodYear: this.selectedYear || undefined,
           periodMonth: this.selectedMonth || undefined,
         })
-        .pipe(catchError(() => of([] as PfEsiChallanRow[]))),
+        .pipe(
+          catchError(() => {
+            failedBoards.push('challans');
+            return of([] as PfEsiChallanRow[]);
+          }),
+        ),
     })
       .pipe(
         takeUntil(this.destroy$),
         finalize(() => {
+          if (seq !== this.boardsSeq) return;
           this.refreshing = false;
           this.cdr.markForCheck();
         }),
       )
       .subscribe({
-        next: ({ gaps, remittances, challans }) => {
-          this.gapRows = (gaps || []).sort((a, b) => Number(b.pendingDays || 0) - Number(a.pendingDays || 0));
+        next: ({ summary, remittances, challans }) => {
+          if (seq !== this.boardsSeq) return;
+          if (refreshSummary && summary) {
+            this.summary = summary;
+          }
+          this.gapRows = this.extractGapsFromSummary(this.summary, this.selectedClientId || undefined);
           this.remittanceRows = (remittances || [])
             .map((row) => ({ ...row, clientName: row.clientName || this.clientNameFor(row.clientId) }))
             .sort((a, b) => this.periodSort(b.periodYear, b.periodMonth) - this.periodSort(a.periodYear, a.periodMonth));
@@ -476,9 +564,17 @@ export class PayrollPfEsiComponent implements OnInit, OnDestroy {
             clientName: row.clientName || this.clientNameFor(row.clientId),
           }));
 
-          if (showToast) this.toast.success('PF/ESI dashboard refreshed');
+          if (failedBoards.length) {
+            this.partialWarning = `Could not refresh ${failedBoards.join(', ')}. Retry to load complete boards.`;
+            if (showToast) this.toast.error(this.partialWarning);
+          } else {
+            this.partialWarning = '';
+            if (showToast) this.toast.success('PF/ESI dashboard refreshed');
+          }
         },
         error: () => {
+          if (seq !== this.boardsSeq) return;
+          this.partialWarning = 'Refresh failed. Please try again.';
           if (showToast) this.toast.error('Refresh failed');
         },
       });

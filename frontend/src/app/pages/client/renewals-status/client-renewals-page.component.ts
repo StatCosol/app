@@ -1,4 +1,4 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
@@ -8,12 +8,13 @@ import { ClientComplianceService } from '../../../core/client-compliance.service
 import { ReturnsService } from '../../../core/returns.service';
 import { EmptyStateComponent, LoadingSpinnerComponent, PageHeaderComponent } from '../../../shared/ui';
 
-type RenewalTab = 'ALL' | 'OPEN' | 'IN_PROGRESS' | 'COMPLETED' | 'OVERDUE';
+type RenewalTab = 'ALL' | 'PENDING' | 'IN_PROGRESS' | 'COMPLETED' | 'OVERDUE';
 
 @Component({
   standalone: true,
   selector: 'app-client-renewals-page',
   imports: [CommonModule, FormsModule, PageHeaderComponent, LoadingSpinnerComponent, EmptyStateComponent],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <div class="max-w-7xl mx-auto px-4 sm:px-6 py-6">
       <ui-page-header
@@ -27,7 +28,7 @@ type RenewalTab = 'ALL' | 'OPEN' | 'IN_PROGRESS' | 'COMPLETED' | 'OVERDUE';
             [class]="activeTab === tab
               ? 'px-3 py-1 rounded-full text-sm font-medium bg-brand-600 text-white'
               : 'px-3 py-1 rounded-full text-sm font-medium bg-gray-100 text-gray-700 hover:bg-gray-200'">
-            {{ tab === 'IN_PROGRESS' ? 'IN PROGRESS' : tab }}
+            {{ tab === 'IN_PROGRESS' ? 'IN PROGRESS' : tab === 'PENDING' ? 'OPEN' : tab }}
           </button>
         }
       </div>
@@ -47,7 +48,11 @@ type RenewalTab = 'ALL' | 'OPEN' | 'IN_PROGRESS' | 'COMPLETED' | 'OVERDUE';
         <ui-loading-spinner text="Loading renewals..."></ui-loading-spinner>
       }
 
-      @if (!loading && filtered.length === 0) {
+      @if (!loading && loadError) {
+        <p role="alert" class="text-sm text-red-700">Renewals could not be loaded. <button type="button" class="underline" (click)="load()">Retry</button></p>
+      }
+
+      @if (!loading && !loadError && filtered.length === 0) {
         <ui-empty-state title="No renewals found" description="Try another branch, status tab, or search term."></ui-empty-state>
       }
 
@@ -87,11 +92,12 @@ type RenewalTab = 'ALL' | 'OPEN' | 'IN_PROGRESS' | 'COMPLETED' | 'OVERDUE';
   `,
 })
 export class ClientRenewalsPageComponent implements OnInit {
-  tabs: RenewalTab[] = ['ALL', 'OPEN', 'IN_PROGRESS', 'COMPLETED', 'OVERDUE'];
+  tabs: RenewalTab[] = ['ALL', 'PENDING', 'IN_PROGRESS', 'COMPLETED', 'OVERDUE'];
   activeTab: RenewalTab = 'ALL';
   branchId = '';
   searchTerm = '';
   loading = false;
+  loadError = false;
   branches: Array<{ id: string; name?: string; branchName?: string; code?: string }> = [];
 
   rows: any[] = [];
@@ -126,12 +132,13 @@ export class ClientRenewalsPageComponent implements OnInit {
   load(): void {
     if (!this.clientId) return;
     this.loading = true;
+    this.loadError = false;
     this.returnsService
       .getClientExpiryTasks(this.clientId, this.branchId || undefined)
       .pipe(finalize(() => (this.loading = false)))
       .subscribe({
         next: (data) => { this.rows = data || []; this.applyFilter(); },
-        error: (err) => console.error('Failed to load renewals', err?.message || err?.statusText),
+        error: () => { this.rows = []; this.filtered = []; this.loadError = true; },
       });
   }
 
@@ -152,7 +159,7 @@ export class ClientRenewalsPageComponent implements OnInit {
 
   statusBadge(status: string): string {
     const map: Record<string, string> = {
-      OPEN: 'bg-yellow-100 text-yellow-800',
+      PENDING: 'bg-yellow-100 text-yellow-800',
       IN_PROGRESS: 'bg-brand-100 text-brand-800',
       COMPLETED: 'bg-green-100 text-green-800',
       OVERDUE: 'bg-red-200 text-red-900',

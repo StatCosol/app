@@ -1,7 +1,7 @@
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
 import { ProtectedFileService } from '../../../shared/files/services/protected-file.service';
 import { CommonModule } from '@angular/common';
-import { Component, ChangeDetectorRef, OnInit, OnDestroy } from '@angular/core';
+import { Component, ChangeDetectorRef, OnInit, OnDestroy, ChangeDetectionStrategy } from '@angular/core';
 import { ActivatedRoute, RouterModule } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { Subject, takeUntil, finalize } from 'rxjs';
@@ -37,6 +37,7 @@ interface ReuploadRow {
   selector: 'app-crm-reupload-backlog',
   standalone: true,
   imports: [IconComponent, CommonModule, FormsModule, RouterModule, PageHeaderComponent, LoadingSpinnerComponent],
+  changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './crm-reupload-backlog.component.html',
 })
 export class CrmReuploadBacklogComponent implements OnInit, OnDestroy {
@@ -105,7 +106,8 @@ export class CrmReuploadBacklogComponent implements OnInit, OnDestroy {
       REVERIFIED: null,
     };
     const c = counts[tab];
-    return c != null && c > 0 ? `${tab} (${c})` : tab;
+    const name = this.statusWords(tab);
+    return c != null && c > 0 ? `${name} (${c})` : name;
   }
 
   selectTab(tab: StatusTab): void {
@@ -218,6 +220,17 @@ export class CrmReuploadBacklogComponent implements OnInit, OnDestroy {
   }
 
   /* ── Helpers ── */
+  /** A code in words, as on the BranchDesk and LegitX re-upload cards: COMPLIANCE_EVIDENCE -> "Compliance evidence". */
+  codeWords(code: string | null | undefined): string {
+    if (!code) return '-';
+    return String(code).toLowerCase().replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
+  }
+
+  /** The status in words; the filters and badge colours still use the code. */
+  statusWords(status: string | null | undefined): string {
+    return status === 'REVERIFIED' ? 'Re-verified' : this.codeWords(status);
+  }
+
   statusBadgeClass(status: string): string {
     switch (status) {
       case 'OPEN':

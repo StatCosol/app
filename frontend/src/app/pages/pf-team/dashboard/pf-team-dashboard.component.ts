@@ -1,9 +1,11 @@
-import { Component, OnInit, ChangeDetectionStrategy, signal, computed } from '@angular/core';
+import { Component, OnInit, OnDestroy, ChangeDetectionStrategy, signal, computed } from '@angular/core';
 
 import { Router, RouterModule } from '@angular/router';
+import { Subscription } from 'rxjs';
 import { PfTeamApiService, HdTicket } from '../pf-team-api.service';
 import {
-  PageHeaderComponent,
+  DashboardHeroComponent,
+  HeroMetric,
   KpiTileComponent,
   ActionButtonComponent,
   IconComponent,
@@ -30,23 +32,34 @@ interface ClientStat {
   selector: 'app-pf-team-dashboard',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterModule, PageHeaderComponent, KpiTileComponent, ActionButtonComponent, IconComponent, ChartCardComponent],
+  imports: [RouterModule, DashboardHeroComponent, KpiTileComponent, ActionButtonComponent, IconComponent, ChartCardComponent],
   template: `
     <div class="space-y-6">
-      <ui-page-header
-        title="PF & ESI Helpdesk Dashboard"
-        subtitle="Manage employee PF, ESI, and Payslip queries">
-        <ui-button variant="secondary" size="sm" [disabled]="loading()" (clicked)="reload()" icon="refresh" [iconOnly]="true" label="Refresh">
-          <span class="flex items-center gap-1.5">
-            <ui-icon name="refresh" [size]="14" />
-            Refresh
-          </span>
-        </ui-button>
-      </ui-page-header>
+      <ui-dashboard-hero
+        eyebrow="PF &amp; ESIC Support Desk"
+        title="PF &amp; ESI Helpdesk Dashboard"
+        subtitle="Manage employee PF, ESI, and Payslip queries with live SLA tracking"
+        [liveDot]="true"
+        [dotTone]="slaBreachedTickets() > 0 ? 'amber' : 'emerald'"
+        [ringValue]="!loading() && !error() ? slaCompliancePct() : null"
+        ringLabel="On SLA"
+        [ringTone]="slaCompliancePct() >= 90 ? 'emerald' : slaCompliancePct() >= 75 ? 'amber' : 'red'"
+        [metrics]="heroMetrics()">
+        <div slot="actions" class="flex flex-wrap items-center gap-2">
+          <button type="button" class="pf-hero-btn pf-hero-btn--primary" (click)="goToTickets()">
+            <ui-icon name="clipboard" [size]="16" />
+            <span>Open Queue</span>
+          </button>
+          <button type="button" class="pf-hero-btn" [disabled]="loading()" (click)="reload()" aria-label="Refresh">
+            <ui-icon name="refresh" [size]="16" />
+            <span>Refresh</span>
+          </button>
+        </div>
+      </ui-dashboard-hero>
 
       @if (loading()) {
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          @for (i of [1, 2, 3, 4]; track i) {
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+          @for (i of [1, 2, 3, 4, 5]; track i) {
             <div class="skeleton-card"></div>
           }
         </div>
@@ -58,7 +71,7 @@ interface ClientStat {
         </div>
       } @else {
         <!-- Stats -->
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
           <ui-kpi-tile
             label="Total Tickets"
             [value]="totalTickets()"
@@ -71,7 +84,7 @@ interface ClientStat {
             [value]="openTickets()"
             color="amber"
             valueColor="amber"
-            (tileClick)="goToTickets()">
+            (tileClick)="goToTickets({ status: 'OPEN' })">
             <ui-icon slot="icon" name="clock" class="text-amber-600" />
           </ui-kpi-tile>
           <ui-kpi-tile
@@ -79,15 +92,22 @@ interface ClientStat {
             [value]="inProgressTickets()"
             color="violet"
             valueColor="violet"
-            (tileClick)="goToTickets()">
+            (tileClick)="goToTickets({ status: 'IN_PROGRESS' })">
             <ui-icon slot="icon" name="bolt" class="text-brand-600" />
+          </ui-kpi-tile>
+          <ui-kpi-tile
+            label="Awaiting Client"
+            [value]="awaitingClientTickets()"
+            color="blue"
+            (tileClick)="goToTickets({ status: 'AWAITING_CLIENT' })">
+            <ui-icon slot="icon" name="envelope" class="text-sky-600" />
           </ui-kpi-tile>
           <ui-kpi-tile
             label="SLA Breached"
             [value]="slaBreachedTickets()"
             color="red"
             valueColor="red"
-            (tileClick)="goToTickets()">
+            (tileClick)="goToTickets({ sla: 'BREACHED' })">
             <ui-icon slot="icon" name="exclamation-triangle" class="text-red-600" />
           </ui-kpi-tile>
         </div>
@@ -188,29 +208,57 @@ interface ClientStat {
       }
     </div>
   `,
+  styles: [`
+    .pf-hero-btn {
+      display: inline-flex; align-items: center; gap: 0.4rem;
+      padding: 0.5rem 0.9rem; border-radius: 0.75rem;
+      font-size: 0.8125rem; font-weight: 600; color: #f8fafc;
+      background: rgba(255, 255, 255, 0.12); border: 1px solid rgba(255, 255, 255, 0.22);
+      cursor: pointer; transition: background 0.15s ease, transform 0.15s ease;
+    }
+    .pf-hero-btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.2); transform: translateY(-1px); }
+    .pf-hero-btn:disabled { opacity: 0.55; cursor: default; }
+    .pf-hero-btn--primary { background: rgba(56, 189, 248, 0.22); border-color: rgba(125, 211, 252, 0.45); }
+  `],
 })
-export class PfTeamDashboardComponent implements OnInit {
+export class PfTeamDashboardComponent implements OnInit, OnDestroy {
   loading = signal(true);
   error = signal<string | null>(null);
   totalTickets = signal(0);
   openTickets = signal(0);
   inProgressTickets = signal(0);
+  awaitingClientTickets = signal(0);
   slaBreachedTickets = signal(0);
   categoryStats = signal<CategoryStat[]>([]);
   clientStats = signal<ClientStat[]>([]);
   recentOpen = signal<HdTicket[]>([]);
   statusCounts = signal<{ resolved: number; closed: number }>({ resolved: 0, closed: 0 });
+  private loadSub?: Subscription;
+  private loadSeq = 0;
 
-  readonly statusLabels = ['Open', 'In Progress', 'Resolved', 'Closed'];
+  readonly statusLabels = ['Open', 'In Progress', 'Awaiting Client', 'Resolved', 'Closed'];
+  slaCompliancePct = computed(() => {
+    const active = this.openTickets() + this.inProgressTickets() + this.awaitingClientTickets();
+    if (!active) return 100;
+    const withinSla = Math.max(0, active - this.slaBreachedTickets());
+    return Math.round((withinSla / active) * 100);
+  });
+  heroMetrics = computed<HeroMetric[]>(() => [
+    { label: 'Total Tickets', value: this.totalTickets() },
+    { label: 'Active Queue', value: this.openTickets() + this.inProgressTickets(), tone: this.openTickets() > 0 ? 'amber' : 'emerald' },
+    { label: 'Awaiting Client', value: this.awaitingClientTickets(), tone: 'sky' },
+    { label: 'SLA Breached', value: this.slaBreachedTickets(), tone: this.slaBreachedTickets() > 0 ? 'red' : 'emerald' },
+  ]);
   statusDatasets = computed<ChartCardDataset[]>(() => [
     {
       data: [
         this.openTickets(),
         this.inProgressTickets(),
+        this.awaitingClientTickets(),
         this.statusCounts().resolved,
         this.statusCounts().closed,
       ],
-      backgroundColor: ['#f59e0b', '#6366f1', '#10b981', '#64748b'],
+      backgroundColor: ['#f59e0b', '#6366f1', '#0ea5e9', '#10b981', '#64748b'],
     },
   ]);
   categoryLabels = computed(() => this.categoryStats().map((c) => c.label));
@@ -238,81 +286,61 @@ export class PfTeamDashboardComponent implements OnInit {
     this.reload();
   }
 
+  ngOnDestroy(): void {
+    this.loadSub?.unsubscribe();
+  }
+
   reload(): void {
+    this.loadSub?.unsubscribe();
+    const seq = ++this.loadSeq;
     this.loading.set(true);
     this.error.set(null);
-    this.api.listTickets().subscribe({
-      next: (tickets) => {
-        const now = Date.now();
-        this.totalTickets.set(tickets.length);
-        this.openTickets.set(tickets.filter((t) => t.status === 'OPEN').length);
-        this.inProgressTickets.set(tickets.filter((t) => t.status === 'IN_PROGRESS').length);
+    this.loadSub = this.api.getStats().subscribe({
+      next: (stats) => {
+        if (seq !== this.loadSeq) return;
+        this.totalTickets.set(stats.total ?? 0);
+        this.openTickets.set(stats.open ?? 0);
+        this.inProgressTickets.set(stats.inProgress ?? 0);
+        this.awaitingClientTickets.set(stats.awaitingClient ?? 0);
         this.statusCounts.set({
-          resolved: tickets.filter((t) => t.status === 'RESOLVED').length,
-          closed: tickets.filter((t) => t.status === 'CLOSED').length,
+          resolved: stats.resolved ?? 0,
+          closed: stats.closed ?? 0,
         });
-        this.slaBreachedTickets.set(
-          tickets.filter(
-            (t) =>
-              t.slaDueAt &&
-              new Date(t.slaDueAt).getTime() < now &&
-              !['RESOLVED', 'CLOSED'].includes(t.status),
-          ).length,
-        );
+        this.slaBreachedTickets.set(stats.slaBreached ?? 0);
 
-        // category breakdown
-        const catMap = new Map<string, number>();
-        for (const t of tickets) {
-          const key = t.category || 'OTHER';
-          catMap.set(key, (catMap.get(key) || 0) + 1);
-        }
-        const catMax = Math.max(...catMap.values(), 1);
+        const cats = stats.byCategory || [];
+        const catMax = Math.max(...cats.map((c) => c.count), 1);
         this.categoryStats.set(
-          [...catMap.entries()].map(([label, count]) => ({
-            label,
-            count,
-            pct: (count / catMax) * 100,
-            color: this.catColors[label] || '#94a3b8',
+          cats.map((c) => ({
+            label: c.category || 'OTHER',
+            count: c.count,
+            pct: (c.count / catMax) * 100,
+            color: this.catColors[c.category] || '#94a3b8',
           })),
         );
 
-        // client-wise breakdown
-        const clientMap = new Map<string, { clientId: string; clientName: string; total: number; open: number }>();
-        for (const t of tickets) {
-          const cid = t.clientId;
-          const cname = t.client?.clientName || 'Client name unavailable';
-          if (!clientMap.has(cid)) {
-            clientMap.set(cid, { clientId: cid, clientName: cname, total: 0, open: 0 });
-          }
-          const entry = clientMap.get(cid)!;
-          entry.total++;
-          if (t.status === 'OPEN') entry.open++;
-        }
-        const clientMax = Math.max(...[...clientMap.values()].map((c) => c.total), 1);
+        const clients = stats.byClient || [];
+        const clientMax = Math.max(...clients.map((c) => c.total), 1);
         this.clientStats.set(
-          [...clientMap.values()]
-            .sort((a, b) => b.total - a.total)
-            .map((c) => ({ ...c, pct: (c.total / clientMax) * 100 })),
+          clients.map((c) => ({
+            ...c,
+            pct: (c.total / clientMax) * 100,
+          })),
         );
 
-        // recent open
-        this.recentOpen.set(
-          tickets
-            .filter((t) => t.status === 'OPEN')
-            .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
-            .slice(0, 5),
-        );
+        this.recentOpen.set(stats.recentOpen || []);
         this.loading.set(false);
       },
       error: () => {
-        this.error.set('Could not load helpdesk tickets. Please try again.');
+        if (seq !== this.loadSeq) return;
+        this.error.set('Could not load helpdesk statistics. Please try again.');
         this.loading.set(false);
       },
     });
   }
 
-  goToTickets(): void {
-    this.router.navigate(['/pf-team/tickets']);
+  goToTickets(queryParams?: Record<string, string>): void {
+    this.router.navigate(['/pf-team/tickets'], queryParams ? { queryParams } : undefined);
   }
 
   priorityClass(p: string): string {

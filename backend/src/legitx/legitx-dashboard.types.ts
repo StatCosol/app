@@ -2,6 +2,7 @@ export type LegitxToggle = 'ALL' | 'CRITICAL' | 'PENDING';
 
 export interface LegitxDashboardScope {
   allowedBranchIds?: string[] | 'ALL';
+  payrollAccessAllowed?: boolean;
   month: number;
   year: number;
   branchId?: string | number | null;
@@ -52,7 +53,8 @@ export interface LegitxKpiBlock {
     contractorAvgPercent: number;
   };
   audits: {
-    overallAuditScore: number;
+    /** Average issued score; null while no audit has one. */
+    overallAuditScore: number | null;
     completed: number;
     pending: number;
     overdue: number;

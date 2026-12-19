@@ -14,6 +14,7 @@ import { LegitxScopeService } from './legitx-scope.service';
 import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { ReqUser } from '../access/access-scope.service';
+import { seesUnpublishedObservations } from '../audits/client-audit-progress';
 
 @UseGuards(JwtAuthGuard, RolesGuard)
 @Roles('CLIENT', 'BRANCH_DESK', 'CEO', 'CCO', 'CRM', 'AUDITOR', 'ADMIN')
@@ -128,6 +129,7 @@ export class LegitxComplianceStatusController {
       status: q.status ?? null,
       limit: normalizedLimit,
       offset: normalizedOffset,
+      clientView: !seesUnpublishedObservations(user.roleCode),
     };
   }
 

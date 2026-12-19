@@ -1,4 +1,4 @@
-import { Component, InjectionToken, NgZone, OnInit, inject, provideZoneChangeDetection, Type } from '@angular/core';
+import { ChangeDetectionStrategy, Component, InjectionToken, NgZone, OnInit, inject, provideZoneChangeDetection, Type } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router, RouterOutlet } from '@angular/router';
 import { provideHttpClient } from '@angular/common/http';
@@ -21,13 +21,14 @@ import { AccountsLayoutComponent } from './accounts/accounts-layout/accounts-lay
 import { SalesLayoutComponent } from './sales/sales-layout/sales-layout.component';
 
 const DATA = new InjectionToken<Subject<string>>('delayed portal data');
-@Component({ standalone: true, template: '<p class="delayed-data">{{ data }}</p>' })
+// Mirror the migrated production pages; Angular 22 otherwise defaults fixtures to OnPush.
+@Component({ changeDetection: ChangeDetectionStrategy.Eager, standalone: true, template: '<p class="delayed-data">{{ data }}</p>' })
 class DelayedModulePage implements OnInit {
   data = 'Loading module';
   private source = inject(DATA);
   ngOnInit() { this.source.subscribe(value => { this.data = value; }); }
 }
-@Component({ standalone: true, imports: [RouterOutlet], template: '<router-outlet />' })
+@Component({ changeDetection: ChangeDetectionStrategy.Eager, standalone: true, imports: [RouterOutlet], template: '<router-outlet />' })
 class RootHost {}
 
 describe('Portal renders delayed module data on the first visit', () => {

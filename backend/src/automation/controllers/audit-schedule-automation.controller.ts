@@ -34,14 +34,6 @@ export class AuditScheduleAutomationController {
     private readonly auditScheduleEngine: AuditScheduleEngineService,
   ) {}
 
-  /** System-wide generation across every client — administrators only. */
-  @ApiOperation({ summary: 'Generate audit schedules now (system)' })
-  @Roles('ADMIN')
-  @Post('auto-generate')
-  autoGenerateNow(@CurrentUser() user: ReqUser) {
-    return this.controls.legacyRun('audit_schedules', user.userId || user.id);
-  }
-
   @ApiOperation({ summary: 'Create audit schedule manually by CRM' })
   @Post('manual')
   createManual(

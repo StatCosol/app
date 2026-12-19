@@ -1,22 +1,28 @@
 <div class="page-wrap">
   <header class="page-head card">
     <div>
-      <h1>Conduct Audit</h1>
+      <h1>Audit workspace</h1>
     </div>
-  </header>
-  <app-audit-context [audit]="audit" />
-
   @if (hasAuditContext) {
-<div class="head-controls"><button type="button" class="standard-action btn btn-primary" [disabled]="busy || loadingAudit" (click)="openStatutoryEntry()">Statutory audit entry</button><button type="button" class="standard-action btn btn-ghost" [disabled]="busy || loadingAudit" (click)="goBack()" title="Back to audits list">
+<div class="head-controls"><button type="button" class="standard-action btn btn-ghost" [disabled]="busy || loadingAudit" (click)="goBack()" title="Back to audits list">
       Back to audits
     </button><button type="button" class="standard-action btn btn-primary" [disabled]="busy || loadingAudit" (click)="refreshCockpit()" title="Refresh" aria-label="Refresh" data-action-label="Refresh" data-action-icon="refresh"><ui-icon name="refresh" [size]="20" /> <span>Refresh</span></button><details class="report-actions"><summary>Report actions</summary><div class="report-actions__buttons"><button type="button" class="standard-action btn btn-ghost" [disabled]="busy || loadingAudit" (click)="openReportBuilder()" title="Open Report Builder" aria-label="Open Report Builder" data-action-label="Open Report Builder" data-action-icon="eye"><ui-icon name="eye" [size]="20" /> <span>Open Report Builder</span></button><button type="button" class="standard-action btn btn-secondary" [disabled]="busy || loadingAudit" (click)="openPreliminaryDialog()" title="Publish Preliminary Findings" aria-label="Publish Preliminary Findings" data-action-label="Publish Preliminary Findings" data-action-icon="send"><ui-icon name="send" [size]="20" /> <span>Publish Preliminary Findings</span></button><button type="button" class="standard-action btn btn-ghost" [disabled]="busy || loadingAudit" (click)="downloadPreliminaryReport()" title="Preview preliminary findings PDF (after publish)" aria-label="Preview preliminary findings PDF (after publish)" data-action-label="Preview preliminary findings PDF (after publish)" data-action-icon="download"><ui-icon name="download" [size]="20" /> <span>Preview preliminary PDF</span></button></div></details></div>
 }
+  </header>
+  <app-audit-context [audit]="audit" />
+  @if (hasAuditContext) { <section class="card" data-testid="audit-mode-card"><h2>{{ auditMode === 'OFFLINE' ? (statutoryInUse ? 'Physical / Manual onsite audit' : 'Offline site audit') : 'Online document audit' }}</h2>
+    @if (statutoryInUse) {
+    <p>{{ auditMode === 'OFFLINE' ? 'Inspect the documents on site. On each statutory point record your remarks, upload the artifact and brief what it shows. AI checks the artifact and brief and drafts remarks; you check each point.' : 'The auditee uploads a document against each statutory point. AI scrutinises each upload and drafts remarks; you check each point and accept the document or ask for a re-upload.' }} The statutory checklist is this audit's checklist, and you submit once from Finish Audit.</p>
+    } @else {
+    <p>{{ auditMode === 'OFFLINE' ? 'Complete the applicable checklist, attach site artifacts to each point and enter brief remarks. AI drafts answers for your review.' : 'Review the uploaded documents mapped to each checklist point, verify AI suggestions and record your decision and remarks.' }} Submit the completed assessment for CRM approval and score/report publication.</p>
+    }
+  </section> }
 
   <!-- Phase 4: Publish preliminary findings dialog -->
   @if (showPreliminaryDialog) {
 <div class="modal-backdrop fixed inset-0 bg-slate-900/50 flex items-center justify-center z-[1000]" (click)="closePreliminaryDialog()">
-    <div class="modal-card card max-w-[480px] w-[92%] p-5" (click)="$event.stopPropagation()">
-      <h3 class="mb-2 text-base font-semibold">Publish Preliminary Findings</h3>
+    <div class="modal-card card max-w-[480px] w-[92%] p-5" role="dialog" aria-modal="true" aria-labelledby="preliminary-dialog-title" uiDialogFocus (uiDialogEscape)="closePreliminaryDialog()" (click)="$event.stopPropagation()">
+      <h3 id="preliminary-dialog-title" class="mb-2 text-base font-semibold">Publish Preliminary Findings</h3>
       <p class="mb-3 text-xs text-slate-500">All open non-compliances on this audit will be sent to the vendor (contractor / branch) with a closure window. The audit moves to <strong>Correction Pending</strong>.</p>
       <label class="block mb-2.5 text-xs font-semibold">
         Closure window (days)
@@ -35,7 +41,7 @@
 }
 
   @if (loading) {
-<div class="loader">Loading audit cockpit...</div>
+<div class="loader">Loading audit...</div>
 }
 
   @if (!loading && !hasAuditContext) {
@@ -62,7 +68,7 @@
 <tr>
             <td>
               <div class="strong">{{ row.auditCode || 'Audit' }}</div>
-              <div class="minor">{{ row.auditType }} | {{ row.frequency }}</div>
+              <div class="minor">{{ formatLabel(row.auditType) }} | {{ formatLabel(row.frequency) }}</div>
             </td>
             <td>{{ row.client?.clientName || row.clientName || '-' }}</td>
             <td>{{ row.periodCode || '-' }}</td>
@@ -96,7 +102,7 @@
       </article>
       <article class="summary-card summary-card--warn">
         <span class="label">Pending Decisions</span>
-        <strong>{{ pendingReviewCount + (checklistSummary.pending || 0) }}</strong>
+        <strong>{{ pendingReviewCount + checklistOutstanding }}</strong>
         <span class="sub">{{ reviewedDocumentCount }} of {{ auditDocuments.length }} files reviewed</span>
       </article>
       <article class="summary-card summary-card--warn">
@@ -105,7 +111,7 @@
         <span class="sub">{{ correctedPendingReviewCount }} corrected upload(s) ready</span>
       </article>
       <article class="summary-card summary-card--info">
-        <span class="label">Open Findings</span>
+        <span class="label">Open Observations</span>
         <strong>{{ openObservationsCount }}</strong>
         <span class="sub">{{ highRiskCount }} high or critical</span>
       </article>
@@ -117,13 +123,14 @@
       <article class="summary-card" [class.summary-card--good]="hasScore" [class.summary-card--warn]="!hasScore">
         <span class="label">Severity Score</span>
         <strong>{{ hasScore ? auditDetail.score : '-' }}</strong>
-        <span class="sub">{{ hasScore ? 'Ready for final review' : 'Calculate before completion' }}</span>
+        <span class="sub">{{ hasScore ? 'Ready for final review' : 'Calculated when you submit' }}</span>
       </article>
     </section>
+    }
 
     <section class="card workspace-focus">
       <div>
-        <div class="workspace-focus__eyebrow">Recommended next step</div>
+        <div class="workspace-focus__eyebrow">Recommended next step · {{ formatLabel(auditDetail.status) }} · {{ pendingReviewCount + checklistOutstanding }} pending</div>
         <h2>{{ currentFocus.title }}</h2>
         <p>{{ currentFocus.detail }}</p>
       </div>
@@ -131,8 +138,6 @@
         {{ currentFocus.button }}
       </span></button>
     </section>
-
-    }
     <nav class="tab-bar card" aria-label="Audit workflow">
       @for (tab of workspaceTabs; track tab) {
 <button
@@ -143,7 +148,7 @@
         [class.tab-btn--active]="activeTab === tab.key"
         [class.tab-btn--attention]="tab.attention && activeTab !== tab.key"
         (click)="switchTab(tab.key)">
-        <span class="tab-btn__title">{{ tab.label }}</span>
+        <span class="tab-btn__title">@if (tab.step) {<span class="tab-btn__step">{{ tab.step }}</span>}{{ tab.label }}</span>
         <span class="tab-btn__meta">{{ tab.meta }}</span>
       </button>
 }
@@ -165,7 +170,7 @@
           <div><span>Contractor</span><strong>{{ auditInfo.contractorName || (auditInfo.auditType === 'CONTRACTOR' ? 'Contractor not specified' : 'Not a contractor audit') }}</strong></div>
           <div><span>Auditor</span><strong>{{ auditInfo.auditorName || '-' }}</strong></div>
           <div><span>Audit Type</span><strong>{{ formatLabel(auditInfo.auditType) }}</strong></div>
-          <div><span>Frequency</span><strong>{{ auditInfo.frequency }}</strong></div>
+          <div><span>Frequency</span><strong>{{ formatLabel(auditInfo.frequency) }}</strong></div>
           <div><span>Period</span><strong>{{ auditInfo.periodCode || '-' }}</strong></div>
           <div><span>Due Date</span><strong>{{ formatDate(auditInfo.dueDate) }}</strong></div>
           <div><span>Scheduled Date</span><strong>{{ formatDate(auditInfo.scheduledDate) || '-' }}</strong></div>
@@ -206,7 +211,10 @@
               {{ action.label }}
             </span></button>
 }
-            <button type="button" class="standard-action btn btn-primary" [disabled]="busy || ['COMPLETED','CLOSED','CANCELLED'].includes(statusKey(auditDetail.status))" (click)="calculateScore()" title="Calculate Severity Score" aria-label="Calculate Severity Score" data-action-label="Calculate Severity Score" data-action-icon="calculator"><ui-icon name="calculator" [size]="20" /> <span>Calculate Severity Score</span></button>
+            <!-- This previews a score from observations only, which says nothing about a statutory checklist. -->
+            @if (statutoryEntry && !statutoryInUse) {
+            <button type="button" class="standard-action btn btn-primary" [disabled]="busy || ['COMPLETED','CLOSED','CANCELLED'].includes(statusKey(auditDetail.status))" (click)="calculateScore()" title="Calculate the severity score now. It is also calculated when you submit." aria-label="Calculate Severity Score Now" data-action-label="Calculate Severity Score Now" data-action-icon="calculator"><ui-icon name="calculator" [size]="20" /> <span>Calculate Severity Score Now</span></button>
+            }
           </div>
           <label class="notes-box">
             Status Notes
@@ -241,7 +249,7 @@
 }
           </div>
           <header class="section-head mt">
-            <h2>Report Progress</h2>
+            <h2>Audit Progress</h2>
             <span>{{ completedProgressStepCount }}/{{ progressSteps.length }}</span>
           </header>
           <div class="stepper">
@@ -264,7 +272,20 @@
     @if (activeTab === 'documents') {
       <section class="card mb-5" aria-label="Document filters">
         <h2>Documents for this audit</h2>
-        <p class="section-intro">Choose a document group, then narrow the list. Client, audit period and assigned audit remain fixed to the audit shown above.</p>
+        <p class="section-intro">Pick who uploaded, or choose a document group and narrow the list. Client, audit period and assigned audit remain fixed to the audit shown above.</p>
+        @if (documentScopes.length) {
+          <div class="document-scopes" role="group" aria-label="Uploaded for this audit">
+            <p class="document-scopes__title">Uploaded for this audit</p>
+            <div class="document-scopes__list">
+              @for (scope of documentScopes; track scope.key) {
+                <button type="button" class="document-scope" [class.document-scope--active]="isDocumentScopeActive(scope)" [class.document-scope--pending]="scope.pending > 0" [attr.aria-pressed]="isDocumentScopeActive(scope)" (click)="selectDocumentScope(scope)">
+                  <span class="document-scope__name">{{ scope.label }}</span>
+                  <span class="document-scope__count">{{ scope.pending ? scope.pending + ' to review' : 'All reviewed' }} · {{ scope.total }} file(s)</span>
+                </button>
+              }
+            </div>
+          </div>
+        }
         <div class="document-filters">
           <label>Document group
             <select [(ngModel)]="documentGroup" (ngModelChange)="changeDocumentFilters('group')">
@@ -315,7 +336,8 @@
             </label>
           }
         </div>
-        <p role="status">{{ documentSelectionReady ? visibleDocuments.length + ' matching document(s) in the selected scope' : 'Select a document group and its branch / contractor to display documents.' }}</p>
+        <p role="status">{{ documentSelectionReady ? visibleDocuments.length + ' matching document(s) in the selected scope' + (visibleNeedReviewCount ? ' · ' + visibleNeedReviewCount + ' waiting for your review, listed first' : '') : (documentScopes.length ? 'Pick an uploader above, or select a document group and its branch / contractor.' : 'Select a document group and its branch / contractor to display documents.') }}</p>
+        @if (evidenceRefused) { <p class="evidence-access-note">Supporting task evidence for this client is not shared with your login, so it is not listed here. Ask your audit manager if you need it.</p> }
         @if (documentSelectionReady && !visibleDocuments.length && !loadingDocs && !loadingEvidence) { <p>No documents match these filters. Change a filter to see other documents in this audit.</p> }
       </section>
       @if (documentsError) { <div role="alert" class="card">{{ documentsError }} <button type="button" class="standard-action btn btn-secondary" (click)="loadAuditDocuments()" title="Retry documents" aria-label="Retry documents" data-action-label="Retry documents" data-action-icon="refresh"><ui-icon name="refresh" [size]="20" /> <span>Retry documents</span></button></div> }
@@ -349,6 +371,10 @@
                 <td>
                   <div class="strong">{{ doc.fileName }}</div>
                   <div class="minor">by {{ doc.uploadedByName || 'Branch User' }}</div>
+                  <button type="button" class="standard-action link" (click)="aiOpen[doc.id] = !aiOpen[doc.id]" [attr.aria-expanded]="!!aiOpen[doc.id]">{{ aiOpen[doc.id] ? 'Hide AI check' : 'AI check' }}</button>
+                  @if (aiOpen[doc.id]) {
+                    <app-ai-doc-check-panel [documentId]="doc.id" source="BRANCH" />
+                  }
                 </td>
                 <td>{{ doc.branchName || '-' }}</td>
                 <td>{{ doc.category || '-' }}</td>
@@ -390,6 +416,8 @@
 }
                   @if (doc.status === 'APPROVED') {
 <span class="text-emerald-600 font-semibold text-xs">Approved</span>
+<button type="button" class="standard-action btn btn-ghost" [disabled]="!canReverseDocumentApproval || !!reviewingDocId || !doc.reviewId" (click)="reverseDocumentApproval(doc)">Reverse approval</button>
+@if (!canReverseDocumentApproval) { <small class="block">Start a new draft revision before changing this approval.</small> }
 }
                   @if (doc.status === 'REJECTED') {
 <span class="text-red-600 font-semibold text-xs">Rejected</span>
@@ -430,10 +458,14 @@
 <div class="loader">Loading documents...</div>
 }
 
-        @if (!loadingDocs && contractorDocuments.length) {
+        @if (!loadingDocs && filteredContractorDocuments.length) {
 <p class="comparison-help">Payroll comparison is optional and requires your verification. Scanned English PDFs: up to 5 pages and 10 MB. Review larger or unclear documents manually.</p>
+@let contractorRows = filteredContractorDocuments;
 <div class="document-list">
- @for (doc of filteredContractorDocuments; track doc) {
+ @for (doc of contractorRows; track doc.id; let docIndex = $index) {
+  @if (startsContractorBlock(contractorRows, docIndex)) {
+   <h3 class="document-contractor-heading">{{ doc.contractorName || 'No contractor specified' }} <span>{{ contractorBlockSummary(contractorRows, doc) }}</span></h3>
+  }
   <article class="document-review" [attr.aria-label]="'Review ' + (doc.title || doc.fileName)">
    <header class="document-review__heading"><div>
                   <div class="strong">{{ doc.title || doc.fileName }}</div>
@@ -447,7 +479,12 @@
     <div><dt>Contractor</dt><dd>{{ doc.contractorName || '-' }}</dd></div>
     <div><dt>Branch / unit</dt><dd>{{ doc.branchName || '-' }}</dd></div>
     <div><dt>Document type</dt><dd>{{ formatLabel(doc.docType) }}</dd></div>
+    @if (doc.docMonth) { <div><dt>Document month</dt><dd>{{ doc.docMonth + '-01' | date: 'MMM yyyy' }}@if (doc.carriedForward) { · <strong>Carried forward</strong> }</dd></div> }
    </dl>
+   <button type="button" class="standard-action link" (click)="aiOpen[doc.id] = !aiOpen[doc.id]" [attr.aria-expanded]="!!aiOpen[doc.id]">{{ aiOpen[doc.id] ? 'Hide AI check' : 'AI check' }}</button>
+   @if (aiOpen[doc.id]) {
+     <app-ai-doc-check-panel [documentId]="doc.id" source="CONTRACTOR" />
+   }
    <div class="document-review__decision"><label>Auditor remarks
                   <textarea
                     rows="3"
@@ -477,6 +514,8 @@
 }
                   @if (doc.status === 'APPROVED') {
 <span class="text-emerald-600 font-semibold text-xs">Approved</span>
+<button type="button" class="standard-action btn btn-ghost" [disabled]="!canReverseDocumentApproval || !!reviewingDocId || !doc.reviewId" (click)="reverseDocumentApproval(doc)">Reverse approval</button>
+@if (!canReverseDocumentApproval) { <small class="block">Start a new draft revision before changing this approval.</small> }
 }
                   @if (doc.status === 'REJECTED') {
 <span class="text-red-600 font-semibold text-xs">Rejected</span>
@@ -521,7 +560,7 @@
       </section>
 
       }
-      <section class="card"><h2>Audit-specific evidence & site inspections</h2><p>Evidence for individual checklist points is in the evidence workspace, not repeated in these document queues.</p><button type="button" class="standard-action btn btn-primary" (click)="activeTab = 'checklist'">Open evidence & site inspection</button></section>
+      <section class="card"><h2>Audit-specific evidence & site inspections</h2><p>Evidence for individual checklist points is in the evidence workspace, not repeated in these document queues.</p><button type="button" class="standard-action btn btn-primary" (click)="switchTab('checklist')">Open evidence & site inspection</button></section>
 
       @if (documentGroup === 'SUPPORTING' && filteredEvidenceRows.length > 0) {
 <section class="card mb-5">
@@ -546,13 +585,26 @@
 <tr>
                 <td>
                   <div class="strong">{{ row.fileName }}</div>
-                  <div class="minor">{{ row.task?.compliance?.title || '-' }}</div>
                 </td>
                 <td>{{ row.task?.compliance?.title || '-' }}</td>
-                <td><span [class]="statusClass(evidenceStatus(row))">{{ formatLabel(evidenceStatus(row)) }}</span></td>
+                <td><span [class]="statusClass(evidenceStatus(row))">{{ formatLabel(evidenceStatus(row)) }}</span>
+                  @if (evidenceReturn(row)) { <div class="minor" data-testid="evidence-return">{{ evidenceReturnLabel(row) }}</div> }</td>
                 <td>{{ formatDate(row.createdAt) }}</td>
                 <td class="text-right">
-                  <button type="button" class="standard-action link" (click)="openEvidenceFile(getDownloadUrl(row), row.fileName, 'download')" title="Download" aria-label="Download" data-action-label="Download" data-action-icon="download"><ui-icon name="download" [size]="20" /> <span>Download</span></button>
+                  <div class="inline-flex items-center gap-2 justify-end">
+                    <button type="button" class="standard-action link" (click)="openEvidenceFile(getDownloadUrl(row), row.fileName, 'open')" title="View" aria-label="View"><ui-icon name="eye" [size]="18" /> <span>View</span></button>
+                    <button type="button" class="standard-action link" (click)="openEvidenceFile(getDownloadUrl(row), row.fileName, 'download')" title="Download" aria-label="Download" data-action-label="Download" data-action-icon="download"><ui-icon name="download" [size]="18" /> <span>Download</span></button>
+                    @if (evidenceReturn(row)?.status === 'SUBMITTED') {
+                      <button type="button" class="standard-action link" (click)="openCorrectedFile(row)" [attr.aria-label]="'Open the corrected file for ' + row.fileName">Open corrected file</button>
+                      @if (canReviewDocuments) {
+                        <button type="button" class="standard-action btn btn-primary" [disabled]="returningEvidenceId === row.id" (click)="decideCorrectedFile(row, true)">Accept</button>
+                        <button type="button" class="standard-action btn btn-ghost" [disabled]="returningEvidenceId === row.id" (click)="decideCorrectedFile(row, false)">Send back</button>
+                      }
+                    }
+                    @if (canReviewDocuments && row.task?.id && !evidenceReturn(row)) {
+                      <button type="button" class="standard-action btn btn-ghost" [disabled]="returningEvidenceId === row.id" (click)="returnEvidence(row)" [attr.aria-label]="'Return ' + row.fileName + ' for re-upload'">Return for re-upload</button>
+                    }
+                  </div>
                 </td>
               </tr>
 }
@@ -570,7 +622,35 @@
         <header class="section-head">
           <h2>Final Review And Submission</h2>
         </header>
-        <p class="section-intro">Use this area only after document decisions and correction loops are complete.</p>
+        <p class="section-intro">Submit once every checklist point and uploaded document has your decision and all corrections are cleared.</p>
+
+        @if (canReviewDocuments && submitBlockers.length) {
+          <div class="submit-blockers" role="status">
+            <strong>{{ submitBlockers.length === 1 ? 'One thing is' : submitBlockers.length + ' things are' }} left before you can submit</strong>
+            <ul>
+              @for (blocker of submitBlockers; track blocker.text) {
+                <li>
+                  <span>{{ blocker.text }}</span>
+                  <button type="button" class="link-button" (click)="switchTab(blocker.tab)">{{ blocker.button }}</button>
+                </li>
+              }
+            </ul>
+          </div>
+        }
+
+        @if (canReviewDocuments && pointsWithoutFinding.length) {
+          <div class="submit-reminder" role="status">
+            <span>{{ pointsWithoutFinding.length === 1 ? '1 checklist point is' : pointsWithoutFinding.length + ' checklist points are' }} marked Correction needed with no observation recorded. This does not stop submission, but the report's observations will not mention {{ pointsWithoutFinding.length === 1 ? 'it' : 'them' }}.</span>
+            <button type="button" class="link-button" (click)="switchTab('findings')">Open observations</button>
+          </div>
+        }
+
+        @if (canReviewDocuments && statutoryEntry && !statutoryEntry.session) {
+          <div class="submit-reminder" role="status" data-testid="statutory-not-started">
+            <span>The statutory checklist has not been started for this audit. This does not stop submission.</span>
+            <button type="button" class="link-button" (click)="switchTab('statutory')">Open statutory checklist</button>
+          </div>
+        }
 
         @if (['COMPLETED', 'CLOSED'].includes(statusKey(auditDetail.status))) {
 <div class="py-3">
@@ -627,7 +707,16 @@
             <span class="text-sm font-semibold text-amber-600">Corrections Pending</span>
           </div>
           <p class="text-[13px] text-gray-600 mb-2.5">
-            Rejection notices have been sent. Go to the <strong>Review Corrections</strong> tab to check corrected uploads once the stakeholder responds.
+            @if (loadingNc) {
+              Checking outstanding corrections…
+            } @else if (!ncLoaded) {
+              Correction status unavailable.
+              <button type="button" class="btn btn-secondary" (click)="loadNonCompliances()">Retry corrections</button>
+            } @else if (nothingLeftToCorrect) {
+              Nothing is waiting for correction. Choose <strong>Continue Fieldwork</strong> in Overview, then submit the audit.
+            } @else {
+              Rejection notices have been sent. Go to the <strong>Review Corrections</strong> tab to check corrected uploads once the stakeholder responds.
+            }
           </p>
         </div>
 }
@@ -681,7 +770,7 @@
           <!-- Force Finalize: bypass pending docs/NCs -->
           <div class="mt-5 pt-3.5 border-t border-gray-200">
             <p class="text-xs text-gray-500 mb-2">
-              <strong class="text-amber-700">Exceptional review submission:</strong> Submits a review round without closing the audit or finalizing its report. Managed evidence still requires normal review; legacy document decisions may remain outstanding.
+              <strong class="text-amber-700">Exceptional review submission:</strong> Submits a review round without closing the audit or finalizing its report. Checklist evidence still requires normal review; decisions on older uploaded documents may remain outstanding.
             </p>
             <button type="button"
               class="bg-amber-100 border border-amber-500 text-amber-900 rounded-md px-3.5 py-1.5 text-xs font-semibold"
@@ -737,10 +826,44 @@
     @if (activeTab === 'findings') {
       <section class="card mb-5">
         <header class="section-head">
-          <h2>Findings And Observations</h2>
+          <h2>Observations</h2>
           <span>{{ observations.length }} logged</span>
         </header>
         <p class="section-intro">Capture issues, risks, legal references, and corrective actions before final submission.</p>
+
+        @if (pointsWithoutFinding.length) {
+          <div class="points-without-finding" role="status">
+            <strong>{{ pointsWithoutFinding.length === 1 ? '1 checklist point is' : pointsWithoutFinding.length + ' checklist points are' }} marked Correction needed with no observation yet</strong>
+            <ul>
+              @for (item of pointsWithoutFinding; track item.id) {
+                <li>
+                  <span><b>{{ item.itemLabel }}</b>@if (item.remarks) { — {{ item.remarks }} }</span>
+                  <button type="button" class="link-button" [disabled]="busy" (click)="startFindingFromPoint(item)">Start an observation</button>
+                </li>
+              }
+            </ul>
+            <p class="bulk-create">
+              <button type="button" class="btn btn-secondary" [disabled]="busy || !canChangeObservations" (click)="createObservationsForPoints()">
+                {{ pointsWithoutFinding.length === 1 ? 'Create an observation for this point' : 'Create observations for all ' + pointsWithoutFinding.length + ' points' }}
+              </button>
+              <span>Each is created from the point and your remark, at Medium risk. Use Edit in the list below to complete it.</span>
+            </p>
+          </div>
+        }
+
+        @if (editingObservationId) {
+          <p class="finding-link" role="status">
+            You are editing a saved observation.
+            <button type="button" class="link" [disabled]="busy" (click)="cancelObservationEdit()">Cancel editing</button>
+          </p>
+        }
+
+        @if (findingPoint; as linkedPoint) {
+          <p class="finding-link" role="status">
+            This observation will be saved against the checklist point <b>{{ linkedPoint.itemLabel }}</b>.
+            <button type="button" class="link" [disabled]="busy" (click)="findingPointId = ''">Remove the link</button>
+          </p>
+        }
 
         <div class="form-grid">
           <label>
@@ -786,11 +909,30 @@
           </label>
         </div>
 
+        <div class="copilot-draft">
+          <label>
+            Draft from a non-complied checklist point (AI co-pilot)
+            <select id="aaw-copilot-item" name="copilotItem" [(ngModel)]="copilotItemId" [disabled]="!copilotAvailable">
+              <option value="">Select a non-complied point</option>
+              @for (item of nonCompliedItems; track item.id) { <option [value]="item.id">{{ item.itemLabel }}</option> }
+            </select>
+          </label>
+          <button type="button" class="btn btn-secondary" [disabled]="!copilotItemId || copilotDrafting || busy || !copilotAvailable" (click)="draftObservationWithCopilot()">{{ copilotDrafting ? 'Drafting…' : 'Draft observation' }}</button>
+          @if (copilotDraft) {
+            <p class="minor">
+              {{ copilotDraft.source === 'REMARK_MASTER' ? 'Approved standard remark' + (copilotDraft.similarity ? ' (' + copilotDraft.similarity + '% match)' : '') : copilotDraft.source === 'LIBRARY' ? 'Remark library' : copilotDraft.source === 'AI' ? 'AI-generated (' + copilotDraft.model + ')' : 'Rule-based draft' }}
+              · suggested risk {{ copilotDraft.risk }}@if (copilotDraft.reference) { · reference: {{ copilotDraft.reference }} }.
+              Edit below, then Add Observation — or <button type="button" class="link" (click)="discardCopilotDraft()">discard the draft</button>.
+            </p>
+          }
+          @if (!nonCompliedItems.length) { <p class="minor">Mark a checklist point Non-complied to draft its observation.</p> }
+        </div>
+
         @if (aiDraft) {
 <div class="guardrail-card">
           <div class="guardrail-row">
-            <span class="guardrail-label">AI Draft</span>
-            <span class="guardrail-ok">{{ aiDraft.aiModel || 'Rule-based' }}</span>
+            <span class="guardrail-label">{{ aiDraft.aiModel ? 'AI Draft' : 'Draft' }}</span>
+            <span class="guardrail-ok">{{ aiDraft.aiModel || 'Template, no AI analysis' }}</span>
           </div>
           <div class="guardrail-row">
             <span class="guardrail-label">Suggested Risk</span>
@@ -815,7 +957,7 @@
           <button type="button" class="standard-action btn btn-secondary" [disabled]="busy || aiDrafting || !canGenerateAiDraft" (click)="generateAiDraft()" title="Generate with AI" aria-label="Generate with AI" data-action-label="Generate with AI" data-action-icon="document-plus"><ui-icon name="document-plus" [size]="20" /><span class="audit-action-label">
             {{ aiDrafting ? 'Generating AI Draft...' : 'Generate with AI' }}
           </span></button>
-          <button type="button" class="standard-action btn btn-primary" [disabled]="busy || !canSubmitObservation" (click)="submitObservation()" title="Add Observation" aria-label="Add Observation" data-action-label="Add Observation" data-action-icon="plus"><ui-icon name="plus" [size]="20" /> <span>Add Observation</span></button>
+          <button type="button" class="standard-action btn btn-primary" [disabled]="busy || !canSubmitObservation" (click)="submitObservation()" [title]="editingObservationId ? 'Save changes' : 'Add Observation'" [attr.aria-label]="editingObservationId ? 'Save changes' : 'Add Observation'" data-action-label="Add Observation" data-action-icon="plus"><ui-icon name="plus" [size]="20" /> <span>{{ editingObservationId ? 'Save changes' : 'Add Observation' }}</span></button>
         </div>
 
         <div class="risk-summary">
@@ -833,6 +975,7 @@
                 <th>Observation</th>
                 <th>Risk</th>
                 <th>Status</th>
+                <th><span class="sr-only">Actions</span></th>
               </tr>
             </thead>
             <tbody>
@@ -841,9 +984,16 @@
                 <td>
                   <div class="strong">{{ obs.observation || '-' }}</div>
                   <div class="minor">{{ obs.clause || '-' }}</div>
+                  @if (pointLabel(obs.checklistItemId); as point) { <div class="minor">Checklist point: {{ point }}</div> }
                 </td>
                 <td><span [class]="riskClass(obs.risk)">{{ obs.risk || 'LOW' }}</span></td>
                 <td><span [class]="statusClass(obs.status)">{{ formatLabel(obs.status || 'OPEN') }}</span></td>
+                <td>
+                  @if (canEditObservation(obs)) {
+                    <button type="button" class="link-button" [disabled]="busy" (click)="editObservation(obs)" [attr.aria-label]="'Edit observation: ' + (obs.observation || '')">Edit</button>
+                  }
+                  @if (!obs.recommendation) { <div class="minor">No recommendation yet</div> }
+                </td>
               </tr>
 }
             </tbody>
@@ -909,11 +1059,10 @@
           <h2 class="text-sm">NC Overview</h2>
         </header>
         <div class="flex flex-wrap gap-3.5 text-xs text-yellow-900">
-          <span><strong>Open:</strong> {{ ncOverview.openCount ?? ncOverview.open ?? 0 }}</span>
-          <span><strong>Awaiting reupload:</strong> {{ ncOverview.awaitingReuploadCount ?? 0 }}</span>
-          <span><strong>Reverification pending:</strong> {{ ncOverview.reverificationPendingCount ?? 0 }}</span>
-          <span><strong>Closed:</strong> {{ ncOverview.closedCount ?? 0 }}</span>
-          @if (ncOverview.recurringCount; as rc) {
+          <span><strong>Open:</strong> {{ ncOverview.counts?.open ?? 0 }}</span>
+          <span><strong>Corrected, to reverify:</strong> {{ ncOverview.counts?.reuploaded ?? 0 }}</span>
+          <span><strong>Accepted:</strong> {{ ncOverview.counts?.accepted ?? 0 }}</span>
+          @if (ncOverview.counts?.recurring; as rc) {
 <span class="text-rose-800 font-semibold">
             ⚠ Recurring NCs: {{ rc }}
           </span>
@@ -939,12 +1088,17 @@
         @if (loadingNc) {
 <div class="loader">Loading non-compliances...</div>
 }
-        @if (!loadingNc && nonCompliances.length === 0) {
+        @if (!loadingNc && !ncLoaded) {
+          <div class="empty-mini" role="alert">Correction status unavailable.
+            <button type="button" class="btn btn-secondary" (click)="loadNonCompliances()">Retry corrections</button>
+          </div>
+        }
+        @if (!loadingNc && ncLoaded && nonCompliances.length === 0) {
 <div class="empty-mini">No non-compliances found.</div>
 }
-        @if (!loadingNc && nonCompliances.length > 0) {
-<div class="table-wrap">
-          <table>
+        @if (!loadingNc && ncLoaded && nonCompliances.length > 0) {
+<div class="table-wrap corrections-wrap">
+          <table class="corrections-table">
             <thead>
               <tr>
                 <th>Document</th>
@@ -958,13 +1112,13 @@
             <tbody>
               @for (nc of nonCompliances; track nc) {
 <tr>
-                <td>
+                <td data-label="Document">
                   <div class="strong">{{ nc.documentName || nc.document_name || '-' }}</div>
                   <div class="minor">Raised {{ formatDate(nc.raisedAt || nc.raised_at) }}</div>
                 </td>
-                <td><span [class]="statusClass(nc.status)">{{ formatLabel(nc.status) }}</span></td>
-                <td class="text-xs">{{ nc.remark || '-' }}</td>
-                <td>
+                <td data-label="Status"><span [class]="statusClass(nc.status)">{{ formatLabel(nc.status) }}</span></td>
+                <td class="text-xs" data-label="Auditor Remark">{{ nc.remark || '-' }}</td>
+                <td data-label="Corrected Upload">
                   @if (getCorrectedFileUrl(nc); as correctedUrl) {
 
                     <button type="button" class="standard-action link" (click)="openEvidenceFile(correctedUrl, nc.correctedFileName || 'corrected-file')" title="Open corrected file" aria-label="Open corrected file" data-action-label="Open corrected file" data-action-icon="eye"><ui-icon name="eye" [size]="20" /><span class="audit-action-label">
@@ -981,7 +1135,7 @@
 }
 
                 </td>
-                <td>
+                <td data-label="Review Remark">
                   <input
                     type="text"
                     [ngModel]="correctedRemarks[nc.id] || ''"
@@ -990,12 +1144,12 @@
                     class="text-xs px-2 py-1 border border-gray-300 rounded-md w-full min-w-[160px]"
                     [disabled]="!getCorrectedFileUrl(nc) || statusKey(nc.status) === 'ACCEPTED' || statusKey(nc.status) === 'CLOSED'" />
                 </td>
-                <td class="text-right whitespace-nowrap">
+                <td class="text-right correction-actions" data-label="Action">
                   @if (getCorrectedFileUrl(nc) && statusKey(nc.status) !== 'ACCEPTED' && statusKey(nc.status) !== 'CLOSED') {
 <button
 
                     type="button"
-                    class="standard-action btn btn-primary text-[11px] px-2.5 py-0.5 mr-1"
+                    class="standard-action btn btn-primary text-[11px] px-2.5 py-0.5"
                     [disabled]="busy"
                     (click)="reviewCorrectedDocument(nc, 'COMPLIED')" title="Approve" aria-label="Approve" data-action-label="Approve" data-action-icon="check-circle"><ui-icon name="check-circle" [size]="20" /> <span>Approve</span></button>
 }
@@ -1027,7 +1181,13 @@
 </div>
 
 <ng-template #auditChecklist>
- @if(auditId){<app-audit-fieldwork [auditId]="auditId" [auditor]="true" (changed)="loadChecklist()" />}
+ @if(auditId){
+  <details class="card mb-3">
+    <summary class="cursor-pointer font-semibold text-sm text-slate-700">AI Audit Copilot suggestions</summary>
+    <div class="mt-3"><app-audit-copilot-panel [auditId]="auditId" [mode]="auditMode" [canEdit]="copilotAvailable" (applied)="onCopilotApplied()" /></div>
+  </details>
+  <app-audit-fieldwork [auditId]="auditId" [auditor]="true" [refreshToken]="fieldworkVersion" (changed)="loadChecklist()" (logObservation)="openObservationFromFieldwork($event)" />
+ }
 </ng-template>
 
 @if (preview; as file) { <app-audit-file-preview [request]="file" (closed)="preview = null" /> }

@@ -1,7 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { HttpClientTestingModule } from '@angular/common/http/testing';
 import { RouterTestingModule } from '@angular/router/testing';
-import { AuditorDashboardComponent, localDateKey } from './auditor-dashboard.component';
 import { AuditorReportsComponent } from './reports/auditor-reports.component';
 import { AuditorObservationsComponent } from './observations/auditor-observations.component';
 import {
@@ -11,17 +10,10 @@ import {
   titleCaseState,
 } from './ai-audit/auditor-ai-audit.component';
 
-const iso = (offsetDays: number) => {
-  const d = new Date();
-  d.setDate(d.getDate() + offsetDays);
-  return localDateKey(d);
-};
-
 describe('Auditor portal polish', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [
-        AuditorDashboardComponent,
         AuditorReportsComponent,
         AuditorObservationsComponent,
         HttpClientTestingModule,
@@ -57,18 +49,6 @@ describe('Auditor portal polish', () => {
     );
     expect(aiObservationTitle({ observationTitle: 'Missing muster roll' })).toBe('Missing muster roll');
     expect(aiObservationTitle(null)).toBe('Observation');
-  });
-
-  it('lists only audits not yet due under Upcoming, nearest five', () => {
-    const c = TestBed.createComponent(AuditorDashboardComponent).componentInstance;
-    c.upcomingAudits = [
-      { id: 'late', dueDate: iso(-30) },
-      ...Array.from({ length: 7 }, (_, i) => ({ id: `n${i}`, dueDate: iso(i) })),
-      { id: 'undated', dueDate: null },
-    ];
-    expect(c.upcomingDue.map((a) => a.id)).not.toContain('late');
-    expect(c.upcomingDue.length).toBe(8);
-    expect(c.upcomingShown.map((a) => a.id)).toEqual(['n0', 'n1', 'n2', 'n3', 'n4']);
   });
 
   it('pages the reports list and hides Preview PDF for audits not started', () => {

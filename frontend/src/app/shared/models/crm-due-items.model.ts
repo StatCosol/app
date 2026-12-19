@@ -1,4 +1,4 @@
-export type DueTab = 'OVERDUE' | 'DUE_SOON' | 'THIS_MONTH' | 'COMPLETED' | 'PENDING';
+export type DueTab = 'OVERDUE' | 'DUE_SOON' | 'THIS_MONTH' | 'COMPLETED' | 'PENDING' | 'AWAITING_APPROVAL';
 export type DueItemStatus =
   | 'PENDING'
   | 'IN_PROGRESS'
@@ -20,6 +20,9 @@ export interface DueItemRow {
   period?: string;
   dueDate: string;
   status: DueItemStatus;
+  /** Why the server would refuse an approval now; null when it can be approved. */
+  approvalBlockedReason?: string | null;
+  canReject?: boolean;
   assigneeRole?: 'BRANCH' | 'CRM' | 'CLIENT';
   ownerAssigned?: string | null;
   lastReminderAt?: string | null;
@@ -32,5 +35,7 @@ export interface DueKpis {
   overdue: number;
   dueSoon: number;
   thisMonth: number;
+  /** Approved and submitted together; awaitingApproval is the submitted part. */
   completed: number;
+  awaitingApproval?: number;
 }

@@ -13,7 +13,8 @@
     <ui-stat-card label="Overdue" [value]="kpis.overdue" color="error"></ui-stat-card>
     <ui-stat-card label="Due Soon" [value]="kpis.dueSoon" color="warning"></ui-stat-card>
     <ui-stat-card label="This Month" [value]="kpis.thisMonth" color="info"></ui-stat-card>
-    <ui-stat-card label="Completed" [value]="kpis.completed" color="success"></ui-stat-card>
+    <ui-stat-card label="Awaiting Approval" [value]="kpis.awaitingApproval || 0" color="warning"></ui-stat-card>
+    <ui-stat-card label="Completed" [value]="approvedCount" color="success"></ui-stat-card>
     <ui-stat-card label="Evidence Ready" [value]="evidenceCount" color="success"></ui-stat-card>
     <ui-stat-card
       label="Follow-ups Recorded"
@@ -109,7 +110,7 @@
   <div class="tab-strip">
     @for (t of tabs; track t) {
       <button type="button" class="tab-btn" [class.active]="tab === t" (click)="setTab(t)">
-        {{ t === 'DUE_SOON' ? 'Due Soon' : t === 'THIS_MONTH' ? 'This Month' : (t | titlecase) }}
+        {{ t === 'DUE_SOON' ? 'Due Soon' : t === 'THIS_MONTH' ? 'This Month' : t === 'AWAITING_APPROVAL' ? 'Awaiting Approval' : (t | titlecase) }}
       </button>
     }
   </div>
@@ -267,7 +268,7 @@
                 <span>Filed Date</span
                 ><strong>{{
                   selectedDetail?.filedDate
-                    ? (selectedDetail?.filedDate | date: 'dd MMM yyyy')
+                    ? ($safeNavigationMigration(selectedDetail?.filedDate) | date: 'dd MMM yyyy')
                     : '-'
                 }}</strong>
               </div>
@@ -351,7 +352,7 @@
                 variant="danger"
                 size="sm"
                 (clicked)="reject(item)"
-                [disabled]="actionBusy || item.status === 'REJECTED'"
+                [disabled]="actionBusy || item.canReject === false"
                icon="x-circle" [iconOnly]="true" label="Reject">
                 Reject
               </ui-button>
@@ -372,15 +373,15 @@
                 Record Follow-up
               </ui-button>
               @if (item.evidenceUrl) {
-                <a [href]="item.evidenceUrl" target="_blank" class="compact-action evidence-link" title="Open Evidence" aria-label="Open Evidence" data-action-label="Open Evidence" data-action-icon="eye"><ui-icon name="eye" [size]="20" /></a>
+                <button type="button" (click)="openFile(item.evidenceUrl)" class="compact-action evidence-link" title="Open Evidence" aria-label="Open Evidence" data-action-label="Open Evidence" data-action-icon="eye"><ui-icon name="eye" [size]="20" /></button>
               }
               @if (selectedDetail?.ackFilePath) {
-                <a [href]="selectedDetail?.ackFilePath" target="_blank" class="compact-action evidence-link"
-                   title="Open Ack" aria-label="Open Ack" data-action-label="Open Ack" data-action-icon="eye"><ui-icon name="eye" [size]="20" /></a>
+                <button type="button" (click)="openFile(selectedDetail?.ackFilePath)" class="compact-action evidence-link"
+                   title="Open Ack" aria-label="Open Ack" data-action-label="Open Ack" data-action-icon="eye"><ui-icon name="eye" [size]="20" /></button>
               }
               @if (selectedDetail?.challanFilePath) {
-                <a [href]="selectedDetail?.challanFilePath" target="_blank" class="compact-action evidence-link"
-                   title="Open Challan" aria-label="Open Challan" data-action-label="Open Challan" data-action-icon="eye"><ui-icon name="eye" [size]="20" /></a>
+                <button type="button" (click)="openFile(selectedDetail?.challanFilePath)" class="compact-action evidence-link"
+                   title="Open Challan" aria-label="Open Challan" data-action-label="Open Challan" data-action-icon="eye"><ui-icon name="eye" [size]="20" /></button>
               }
             </div>
 

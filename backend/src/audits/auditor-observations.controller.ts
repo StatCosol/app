@@ -1,6 +1,7 @@
 import {
   CreateObservationDto,
   ObservationReasonDto,
+  ObservationsFromPointsDto,
 } from './dto/create-observation.dto';
 import {
   Controller,
@@ -62,6 +63,22 @@ export class AuditorObservationsController {
   @Post()
   create(@CurrentUser() user: ReqUser, @Body() dto: CreateObservationDto) {
     return this.service.create(user, dto);
+  }
+
+  @ApiOperation({
+    summary: 'Create one observation per Correction needed checklist point',
+  })
+  @Post('audit/:auditId/from-checklist-points')
+  createFromChecklistPoints(
+    @CurrentUser() user: ReqUser,
+    @Param('auditId', ParseUUIDPipe) auditId: string,
+    @Body() dto: ObservationsFromPointsDto,
+  ) {
+    return this.service.createFromChecklistPoints(
+      user,
+      auditId,
+      dto.checklistItemIds,
+    );
   }
 
   @ApiOperation({ summary: 'Update' })

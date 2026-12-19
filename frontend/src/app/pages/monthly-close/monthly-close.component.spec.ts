@@ -118,4 +118,14 @@ describe('MonthlyCloseComponent', () => {
     expect(service.get).not.toHaveBeenCalled();
     expect(component.error()).toContain('valid reporting month');
   });
+  it('allows retrying branch loading after a branch request failure on client portal', () => {
+    service.branches.mockReturnValueOnce(throwError(() => new Error('network')));
+    fixture.detectChanges();
+    expect(component.error()).toContain('Could not load branches');
+    expect(fixture.nativeElement.querySelector('[role="alert"] button')).not.toBeNull();
+    service.branches.mockReturnValueOnce(of({ branches: [{ id: 'b1', branchName: 'Test branch' }] }));
+    component.retry();
+    expect(component.branches()).toHaveLength(1);
+    expect(service.get).toHaveBeenCalledWith('c1', 'b1', component.month);
+  });
 });

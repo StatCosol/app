@@ -9,6 +9,7 @@ import {
   UseGuards,
   UseInterceptors,
   BadRequestException,
+  ForbiddenException,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ComplianceService } from '../compliance.service';
@@ -99,30 +100,45 @@ export class ClientComplianceController {
 
   // ── Client Reupload Workflow ──
 
+  private async assertMasterClientForReupload(user: ReqUser): Promise<void> {
+    const isMaster = await this.branchAccess.isMasterUser(user.userId);
+    if (!isMaster) {
+      throw new ForbiddenException(
+        'Only client master users can access client-level reupload requests.',
+      );
+    }
+  }
+
   @ApiOperation({ summary: 'List Reupload Requests' })
   @Get('reupload-requests')
-  listReuploadRequests(
+  async listReuploadRequests(
     @CurrentUser() user: ReqUser,
     @Query() q: Record<string, string>,
   ) {
+    await this.assertMasterClientForReupload(user);
     return this.svc.clientListReuploadRequests(user, q);
   }
 
   @ApiOperation({ summary: 'Reupload File' })
   @Post('reupload-requests/:id/upload')
   @UseInterceptors(FileInterceptor('file', fileUploadOptions))
-  reuploadFile(
+  async reuploadFile(
     @CurrentUser() user: ReqUser,
     @Param('id') requestId: string,
     @UploadedFile() file: Express.Multer.File,
   ) {
     assertSafeFile(file);
+    await this.assertMasterClientForReupload(user);
     return this.svc.clientReuploadFile(user, requestId, file);
   }
 
   @ApiOperation({ summary: 'Submit Reupload' })
   @Post('reupload-requests/:id/submit')
-  submitReupload(@CurrentUser() user: ReqUser, @Param('id') requestId: string) {
+  async submitReupload(
+    @CurrentUser() user: ReqUser,
+    @Param('id') requestId: string,
+  ) {
+    await this.assertMasterClientForReupload(user);
     return this.svc.clientSubmitReupload(user, requestId);
   }
 }

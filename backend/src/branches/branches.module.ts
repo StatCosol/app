@@ -1,3 +1,4 @@
+import { AiModule } from '../ai/ai.module';
 import { AccessModule } from '../access/access.module';
 import { LicenceAlertsController } from './licence-alerts.controller';
 import { LicenceAlertsService } from './licence-alerts.service';
@@ -42,6 +43,7 @@ import { ServiceEntitlementsModule } from '../service-entitlements/service-entit
 @Module({
   imports: [
     AccessModule,
+    AiModule,
     TypeOrmModule.forFeature([
       BranchEntity,
       BranchContractorEntity,

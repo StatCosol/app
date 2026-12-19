@@ -59,3 +59,10 @@ tr.active {
   color: #5b6472;
   font-size: 12px;
 }
+
+/* MCD tracker: as a table it needs about 1030px, and below 1000px of list it
+ * shows cards. In between (a 1366 screen), a shorter coverage bar lets the
+ * table fit instead of scrolling sideways. */
+@container phone-cards-fit (min-width: 1000px) and (max-width: 1059.98px) {
+  .mcd-coverage-bar { width: 4rem; }
+}

@@ -70,11 +70,9 @@ export function authInterceptor(
   const accessToken = authService.getAccessToken();
 
   // Only attach the bearer token to same-origin / own-API requests to avoid
-  // leaking it to any future third-party host the app might call.
+  // leaking it to any third-party host (including protocol-relative //host URLs).
   const isOwnApi = (() => {
     try {
-      // Relative URLs (no scheme) are always same-origin
-      if (!/^https?:\/\//i.test(req.url)) return true;
       const u = new URL(req.url, window.location.origin);
       return u.origin === window.location.origin;
     } catch {
@@ -95,7 +93,7 @@ export function authInterceptor(
     catchError((error: HttpErrorResponse) => {
       const isAuthEndpoint = /\/auth\/(login|ess\/login|refresh|logout)(\b|\/)/.test(authReq.url);
 
-      if (error.status !== 401 || isAuthEndpoint) {
+      if (error.status !== 401 || isAuthEndpoint || !isOwnApi) {
         return throwError(() => error);
       }
 

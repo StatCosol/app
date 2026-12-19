@@ -2,7 +2,7 @@
   <header class="page-head card">
     <div>
       <h1>Audit Report Builder</h1>
-      <p>Draft and finalize audit reports with section editor, observation import, internal/client versions, and export lock controls.</p>
+      <p>Write the report sections, choose the findings to include, then save or submit the report for CRM review.</p>
     </div>
 
   </header>
@@ -71,7 +71,7 @@
     <section class="workspace-grid">
       <article class="card">
         <header class="section-head">
-          <h2>Report Section Editor</h2>
+          <h2>Report sections</h2>
           <span>{{ model.stage }}</span>
         </header>
 
@@ -93,11 +93,38 @@
             Client Version
           </button>
         </div>
+        <p class="version-note" data-testid="report-version-note">
+          @if (model.version === 'CLIENT') {
+            Client version: once CRM publishes it, the client and branch can open this report.
+          } @else {
+            Internal version: kept within StatCo. The client and branch will not see it, even after it is published. Choose Client Version for the report they are to receive.
+          }
+        </p>
 
         <label class="field">
           Executive Summary
           <textarea autocomplete="off" id="arb-executive-summary" rows="3" name="executiveSummary" [(ngModel)]="model.executiveSummary" [disabled]="!canEdit"></textarea>
         </label>
+        <div class="copilot-summary">
+          <button type="button" class="btn btn-secondary" [disabled]="!canEdit || summaryDrafting" (click)="draftSummaryWithCopilot()">{{ summaryDrafting ? 'Drafting summary…' : 'Draft summary with AI co-pilot' }}</button>
+          @if (summaryDraft) {
+            <div class="copilot-summary__preview">
+              <p class="copilot-summary__meta">{{ summaryDraft.source === 'AI' ? 'AI draft (' + summaryDraft.model + ')' : 'Draft from audit counts (AI not configured)' }} — counts, top risks and repeat findings vs the previous audit. Edit after inserting; it is saved only with the report.</p>
+              <p class="copilot-summary__text">{{ summaryDraft.text }}</p>
+              <div class="copilot-summary__actions">
+                <button type="button" class="btn btn-primary" (click)="useSummaryDraft()">Use this draft</button>
+                <button type="button" class="btn btn-secondary" (click)="discardSummaryDraft()">Discard</button>
+              </div>
+            </div>
+          }
+        </div>
+
+        @if (canFillFromAudit) {
+          <div class="copilot-summary">
+            <button type="button" class="btn btn-secondary" (click)="fillEmptySectionsFromAudit()">Fill empty sections from this audit</button>
+            <p class="hint">Fills Scope, Methodology, Findings and Recommendations from what is already recorded. Text you have typed is not changed.</p>
+          </div>
+        }
 
         <label class="field">
           Scope
@@ -123,7 +150,7 @@
       <aside class="detail-stack">
         <article class="card">
           <header class="section-head">
-            <h2>Observation Import Panel</h2>
+            <h2>Findings to include</h2>
             <span>{{ selectedCount }} selected</span>
           </header>
 
@@ -164,12 +191,12 @@
           </header>
 
           <div class="action-row">
-            <button type="button" class="standard-action btn btn-primary" [disabled]="!canEdit || saving" (click)="saveDraft()">
+            <button type="button" class="standard-action btn btn-secondary" [disabled]="!canEdit || saving" (click)="saveDraft()">
               {{ saving ? 'Saving...' : 'Save Draft' }}
             </button>
             <button
               type="button"
-              class="btn btn-secondary"
+              class="standard-action btn btn-primary"
               [disabled]="!canFinalize || saving"
               [title]="canFinalize ? '' : finalizeGuardReason"
               (click)="finalizeDraft()"
@@ -209,7 +236,7 @@
           </div>
 
           <p class="hint">
-            Draft and final stages are persisted to the backend and shared across sessions.
+            Your draft is saved with the audit, so you can continue it later or on another device.
           </p>
         </article>
       </aside>

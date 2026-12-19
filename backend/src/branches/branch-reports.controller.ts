@@ -21,6 +21,10 @@ import { ApiTags, ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { ReqUser } from '../access/access-scope.service';
 import { BranchAccessService } from '../auth/branch-access.service';
+import {
+  publishedObservationSql,
+  seesUnpublishedObservations,
+} from '../audits/client-audit-progress';
 
 /**
  * Branch-portal report endpoints.
@@ -68,10 +72,7 @@ export class BranchReportsController {
       throw new ForbiddenException('Tenant context required');
     }
 
-    const allowed = await this.branchAccess.getAllowedBranchIds(
-      user.userId,
-      user.clientId,
-    );
+    const allowed = await this.branchAccess.registrationScope(user);
 
     if (suppliedBranchId) {
       // Validate the branch belongs to this client (prevents cross-tenant
@@ -244,6 +245,7 @@ export class BranchReportsController {
        WHERE a.client_id = $1 ${where}
          AND ${actualAuditSql('a')}
          AND ${actualAuditObservationSql('o')}
+         ${seesUnpublishedObservations(user.roleCode) ? '' : `AND ${publishedObservationSql('o', 'a')}`}
        ORDER BY
          CASE o.risk
            WHEN 'CRITICAL' THEN 0

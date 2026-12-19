@@ -4,11 +4,13 @@ import android.content.Context
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
+import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.statcosol.attendance.AttendanceApp
+import com.statcosol.attendance.api.MobileAttendanceApiClient
 import com.statcosol.attendance.api.RecordPunchRequest
 import java.util.concurrent.TimeUnit
 
@@ -44,7 +46,7 @@ class PunchSyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(
                     transient++
                 }
             } catch (e: Exception) {
-                val status = parseHttpStatus(e.message.orEmpty())
+                val status = MobileAttendanceApiClient.parseHttpStatus(e)
                 when {
                     status in 400..499 && status !in PERMANENT_KEEP -> dao.delete(q.id)
                     status == 401 || status == 403 -> {
@@ -61,9 +63,6 @@ class PunchSyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(
         return if (transient == 0) Result.success() else Result.retry()
     }
 
-    private fun parseHttpStatus(msg: String): Int =
-        Regex("""\b(\d{3})\b""").find(msg)?.value?.toIntOrNull() ?: 0
-
     companion object {
         private val PERMANENT_KEEP = setOf(401, 403, 408, 409, 429)
 
@@ -74,7 +73,11 @@ class PunchSyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(
                 )
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
                 .build()
-            WorkManager.getInstance(ctx).enqueue(req)
+            WorkManager.getInstance(ctx).enqueueUniqueWork(
+                "punch-sync",
+                ExistingWorkPolicy.APPEND_OR_REPLACE,
+                req,
+            )
         }
     }
 }

@@ -363,7 +363,7 @@ export class ClientBranchesController {
       >(
         `SELECT
            contractor_user_id,
-           COUNT(DISTINCT doc_type) AS uploaded_distinct,
+           COUNT(DISTINCT doc_type) FILTER (WHERE status NOT IN ('REJECTED', 'EXPIRED')) AS uploaded_distinct,
            SUM(CASE WHEN status = 'REJECTED' THEN 1 ELSE 0 END) AS rejected_count,
            SUM(CASE WHEN status = 'EXPIRED' THEN 1 ELSE 0 END) AS expired_count
          FROM contractor_documents

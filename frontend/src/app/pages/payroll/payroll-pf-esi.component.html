@@ -1,9 +1,25 @@
 <div class="page-wrap">
-  <ui-page-header
+  <ui-dashboard-hero
+    eyebrow="Statutory Operations · PF &amp; ESIC"
     title="PF / ESI Compliance Dashboard"
-    subtitle="Track statutory applicability gaps, derived remittance readiness, and challan or return evidence from a single payroll workspace.">
-    <ui-client-context-strip [inline]="true" paramKey="clientId"></ui-client-context-strip>
-  </ui-page-header>
+    subtitle="Track statutory applicability gaps, derived remittance readiness, and challan or ECR evidence"
+    [liveDot]="true"
+    [dotTone]="pfPendingCount + esiPendingCount > 0 ? 'amber' : 'emerald'"
+    [ringValue]="!loading && !error ? combinedCoveragePct : null"
+    ringLabel="Coverage"
+    [ringTone]="(combinedCoveragePct ?? 100) >= 85 ? 'emerald' : (combinedCoveragePct ?? 100) >= 65 ? 'amber' : 'red'"
+    [metrics]="heroMetrics">
+    <div slot="actions" class="flex flex-wrap items-center gap-2">
+      <ui-client-context-strip [inline]="true" paramKey="clientId"></ui-client-context-strip>
+    </div>
+  </ui-dashboard-hero>
+
+  @if (!loading && !error && partialWarning) {
+    <div role="status" class="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-900 flex items-center justify-between gap-3">
+      <span>{{ partialWarning }}</span>
+      <button type="button" class="text-xs font-semibold underline" (click)="refresh()">Retry</button>
+    </div>
+  }
 
   <div class="head-controls">
     <label>

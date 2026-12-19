@@ -1,6 +1,6 @@
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
 import { CommonModule } from '@angular/common';
-import { Component, ChangeDetectorRef, OnInit, OnDestroy } from '@angular/core';
+import { Component, ChangeDetectorRef, OnInit, OnDestroy, ChangeDetectionStrategy } from '@angular/core';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { catchError, finalize, of, Subject, Subscription } from 'rxjs';
 import { takeUntil } from 'rxjs/operators';
@@ -23,6 +23,7 @@ type TrackerTab = 'DOCS' | 'MCD' | 'EXPIRY' | 'AUDIT_CLOSURES' | 'TASKS';
   standalone: true,
   imports: [IconComponent, CommonModule, FormsModule, RouterModule, PageHeaderComponent, LoadingSpinnerComponent, ClientContextStripComponent],
   templateUrl: './crm-compliance.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['./crm-compliance.component.scss'],
 })
 export class CrmComplianceComponent implements OnInit, OnDestroy {
@@ -185,10 +186,23 @@ export class CrmComplianceComponent implements OnInit, OnDestroy {
     if (this.activeTab === 'AUDIT_CLOSURES') this.loadAuditClosures();
   }
 
+  mcdTotal(key: 'submitted' | 'rejected'): number {
+    return this.mcdRows.reduce((sum, row) => sum + Number(row[key] || 0), 0);
+  }
+
+  get openObservationTotal(): number {
+    return this.auditClosures.reduce(
+      (sum, row) => sum + Number(row.criticalOpen || 0) + Number(row.majorOpen || 0) + Number(row.minorOpen || 0), 0);
+  }
+
   /* ═══════ Top N lowest MCD branches ═══════ */
+  // Built once per loaded list: new card objects on every check made Angular rebuild the cards each pass.
+  private lowestMcd: { rows: unknown; limit: number; list: any[] } | null = null;
+
   getTopLowestMcdBranches(limit = 5): any[] {
+    if (this.lowestMcd?.rows === this.mcdRows && this.lowestMcd.limit === limit) return this.lowestMcd.list;
     const rows = Array.isArray(this.mcdRows) ? this.mcdRows : [];
-    return rows
+    const list = rows
       .map((r) => ({
         row: r,
         pct: this.clampPct(this.getPct(r, 'pct', 'pct')),
@@ -203,6 +217,8 @@ export class CrmComplianceComponent implements OnInit, OnDestroy {
       }))
       .sort((a, b) => a.pct - b.pct)
       .slice(0, limit);
+    this.lowestMcd = { rows: this.mcdRows, limit, list };
+    return list;
   }
 
   /* ═══════ Jump to DOCS from MCD card ═══════ */

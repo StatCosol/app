@@ -1,5 +1,6 @@
 @use './styles/responsive-navigation';
 @use './styles/compact-actions';
+@use './styles/phone-cards';
 /* =========================
    Tailwind CSS Directives
    ========================= */
@@ -23,7 +24,8 @@
   --statco-primary: var(--statco-navy);
   --statco-accent: var(--statco-green);
   --card-radius: 1rem;
-  --font-sans: 'Inter', 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  /* Indic fallbacks are system fonts (Windows: Nirmala UI, Android/ChromeOS: Noto) — no downloads. */
+  --font-sans: 'Inter', 'Segoe UI', Roboto, 'Nirmala UI', 'Noto Sans Devanagari', 'Noto Sans Telugu', 'Noto Sans Tamil', 'Noto Sans Kannada', 'Helvetica Neue', Arial, sans-serif;
   --text-primary: #111827;
   --text-secondary: #4b5563;
   --text-muted: #6b7280;
@@ -221,6 +223,13 @@ canvas {
   right: calc(1.5rem + env(safe-area-inset-right));
 }
 
+/* The Ask StatCo button floats in the bottom right corner (up to 64px high with its margin).
+   Each portal page ends below it, so the last buttons can always be scrolled clear of it.
+   (The whole app sits in main#main-content, so only a main inside another portal main is skipped.) */
+.workspace-ui main:not(.workspace-ui main main) {
+  padding-bottom: calc(5rem + env(safe-area-inset-bottom));
+}
+
 /* =========================
    Modern Premium Design System
    ========================= */
@@ -230,7 +239,9 @@ canvas {
      =========================== */
   .role-content {
     @apply w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 min-w-0 overflow-x-hidden;
-    animation: fadeUp 0.4s ease-out both;
+    // Not "both": a kept end frame traps every fixed pop-up inside the page block,
+    // below the header and the Ask StatCo button.
+    animation: fadeUp 0.4s ease-out backwards;
   }
 
   /* Windows laptops (1366x768 etc.) / smaller heights */
@@ -318,6 +329,11 @@ canvas {
       grid-template-columns: 1fr !important;
     }
 
+    /* A spanning field would add a second column and squeeze its neighbours. */
+    :is(.grid-cols-2, .md\:grid-cols-2, .lg\:grid-cols-2) > :is(.col-span-2, .sm\:col-span-2, .md\:col-span-2) {
+      grid-column: 1 / -1 !important;
+    }
+
     /* Tables: ensure horizontal scroll */
     .table-scroll table,
     table {
@@ -343,6 +359,11 @@ canvas {
     .md\:grid-cols-2,
     .lg\:grid-cols-2 {
       grid-template-columns: 1fr !important;
+    }
+
+    /* A spanning field would add a second column and squeeze its neighbours. */
+    :is(.grid-cols-2, .md\:grid-cols-2, .lg\:grid-cols-2) > :is(.col-span-2, .sm\:col-span-2, .md\:col-span-2) {
+      grid-column: 1 / -1 !important;
     }
 
     /* Stat cards: 2x on small tablet, not 1x */
@@ -426,7 +447,7 @@ canvas {
   /* Page Layout */
   .page {
     @apply w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 overflow-x-hidden;
-    animation: fadeUp 0.4s ease-out both;
+    animation: fadeUp 0.4s ease-out backwards;
   }
 
   /* Page Top Header (Title + Menu) */
@@ -1304,7 +1325,7 @@ svg {
     .role-fab-payroll,
     .role-fab-sales
   ) {
-    right: calc(1.5rem + env(safe-area-inset-right)) !important;
+    left: calc(1.5rem + env(safe-area-inset-left)) !important; right: auto !important;
     bottom: calc(1.5rem + env(safe-area-inset-bottom)) !important;
   }
 }

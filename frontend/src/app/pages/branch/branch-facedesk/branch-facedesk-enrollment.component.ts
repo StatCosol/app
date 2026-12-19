@@ -1,4 +1,4 @@
-import { Component } from '@angular/core';
+import { Component, ChangeDetectionStrategy } from '@angular/core';
 import { FaceDeskComponent } from '../../client/facedesk/facedesk.component';
 
 /**
@@ -11,6 +11,7 @@ import { FaceDeskComponent } from '../../client/facedesk/facedesk.component';
   standalone: true,
   selector: 'app-branch-facedesk-enrollment',
   imports: [FaceDeskComponent],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `<app-facedesk [branchMode]="true"></app-facedesk>`,
 })
 export class BranchFaceDeskEnrollmentComponent {}

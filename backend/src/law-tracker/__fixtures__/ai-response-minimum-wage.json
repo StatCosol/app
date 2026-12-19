@@ -1,0 +1,23 @@
+{
+  "relevant": true,
+  "summary": "Telangana revised the minimum wages (inclusive of VDA) for Shops and Commercial Establishments from 1 April 2026.",
+  "changes": [
+    {
+      "type": "VDA",
+      "title": "Telangana Shops & Establishments VDA revision Apr-2026",
+      "states": ["TS"],
+      "acts": ["Minimum Wages Act, 1948"],
+      "effectiveDate": "2026-04-01",
+      "confidence": 0.9,
+      "sourceQuote": "the minimum rates of wages inclusive of Variable Dearness Allowance payable to employees in Shops and Commercial Establishments shall be as follows with effect from 01-04-2026",
+      "sourcePage": 1,
+      "description": "Update Telangana shop wages for Zone I and Zone II.",
+      "wageRows": [
+        {"stateCode": "TS", "skillCategory": "UNSKILLED", "scheduledEmployment": "Shops and Commercial Establishments", "zone": "Zone I", "occupation": null, "rateType": "TOTAL", "monthlyWage": "12,450.00", "dailyWage": null},
+        {"stateCode": "TS", "skillCategory": "Semi-skilled", "scheduledEmployment": "Shops and Commercial Establishments", "zone": "Zone I", "occupation": null, "rateType": "TOTAL", "monthlyWage": 13210, "dailyWage": null},
+        {"stateCode": "TS", "skillCategory": "SKILLED", "scheduledEmployment": "Shops and Commercial Establishments", "zone": "Zone II", "occupation": null, "rateType": "TOTAL", "monthlyWage": 13520, "dailyWage": null},
+        {"stateCode": "XX", "skillCategory": "SKILLED", "monthlyWage": 1}
+      ]
+    }
+  ]
+}

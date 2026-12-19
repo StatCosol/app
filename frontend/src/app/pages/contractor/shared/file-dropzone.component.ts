@@ -1,5 +1,5 @@
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
-import { Component, EventEmitter, Input, Output } from '@angular/core';
+import { Component, EventEmitter, Input, Output, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 
 @Component({
@@ -32,6 +32,7 @@ import { CommonModule } from '@angular/common';
   </div>
 }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [`
     .dz{border:2px dashed #cbd5e1;border-radius:14px;padding:14px;background:#fff}
     .dz.drag{border-color:#2563eb;background:#eff6ff}

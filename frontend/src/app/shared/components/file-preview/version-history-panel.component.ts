@@ -1,5 +1,5 @@
 import { IconComponent } from '../../ui/icon/icon.component';
-import { Component, EventEmitter, Input, Output } from '@angular/core';
+import { Component, EventEmitter, Input, Output, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FileVersionItem } from './file-preview.model';
 
@@ -7,6 +7,7 @@ import { FileVersionItem } from './file-preview.model';
   selector: 'ui-version-history-panel',
   standalone: true,
   imports: [IconComponent, CommonModule],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <div class="border border-gray-200 rounded-lg p-3">
       <div class="text-sm font-semibold text-gray-800 mb-2">Version History</div>

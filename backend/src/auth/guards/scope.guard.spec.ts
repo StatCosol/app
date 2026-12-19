@@ -80,14 +80,16 @@ describe('ScopeGuard', () => {
         ).toThrow(ForbiddenException);
       });
 
-      it('checks the clientId wherever it arrives', () => {
+      it('checks the clientId and companyId wherever they arrive', () => {
         for (const where of ['params', 'query', 'body']) {
-          expect(() =>
-            run(
-              { id: 'u1', roleCode, assignedClientIds: ['itc'] },
-              { [where]: { clientId: 'vedha' } },
-            ),
-          ).toThrow(ForbiddenException);
+          for (const key of ['clientId', 'companyId']) {
+            expect(() =>
+              run(
+                { id: 'u1', roleCode, assignedClientIds: ['itc'] },
+                { [where]: { [key]: 'vedha' } },
+              ),
+            ).toThrow(ForbiddenException);
+          }
         }
       });
     },
@@ -127,22 +129,26 @@ describe('ScopeGuard', () => {
         ).toThrow(ForbiddenException);
       });
 
-      it('denies a foreign clientId wherever it arrives', () => {
+      it('denies a foreign clientId or companyId wherever it arrives', () => {
         for (const where of ['params', 'query', 'body']) {
-          expect(() =>
-            run(
-              { id: 'u1', roleCode, clientId: 'itc' },
-              { [where]: { clientId: 'vedha' } },
-            ),
-          ).toThrow(ForbiddenException);
+          for (const key of ['clientId', 'companyId']) {
+            expect(() =>
+              run(
+                { id: 'u1', roleCode, clientId: 'itc' },
+                { [where]: { [key]: 'vedha' } },
+              ),
+            ).toThrow(ForbiddenException);
+          }
         }
       });
 
-      it('stays out of the way when the token carries no client', () => {
-        // Nothing to compare against; the endpoint must scope itself.
-        expect(
-          run({ id: 'u1', roleCode }, { query: { clientId: 'vedha' } }).allowed,
-        ).toBe(true);
+      it('denies when the token carries no clientId and the request names a client', () => {
+        expect(() =>
+          run({ id: 'u1', roleCode }, { query: { clientId: 'vedha' } }),
+        ).toThrow(ForbiddenException);
+        expect(() =>
+          run({ id: 'u1', roleCode }, { query: { companyId: 'vedha' } }),
+        ).toThrow(ForbiddenException);
       });
     },
   );

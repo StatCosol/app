@@ -1,5 +1,5 @@
 import { WorkspaceToolsComponent } from '../../../shared/components/workspace-tools/workspace-tools.component';
-import { Component, OnDestroy, OnInit } from '@angular/core';
+import { Component, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/core';
 
 import { RouterOutlet } from '@angular/router';
 import { Subject } from 'rxjs';
@@ -7,15 +7,17 @@ import { takeUntil } from 'rxjs/operators';
 import { SalesSidebarComponent } from './sales-sidebar.component';
 import { AuthService } from '../../../core/auth.service';
 
+import { HeaderSearchComponent } from '../../../shared/components/header-search/header-search.component';
 @Component({
   selector: 'app-sales-layout',
   standalone: true,
   host: { class: 'workspace-ui' },
-  imports: [WorkspaceToolsComponent, RouterOutlet, SalesSidebarComponent],
+  imports: [HeaderSearchComponent, WorkspaceToolsComponent, RouterOutlet, SalesSidebarComponent],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <div class="flex min-h-screen">
       <button
-        class="lg:hidden fixed bottom-6 right-6 z-50 p-3 text-white rounded-full shadow-xl bg-emerald-700 hover:bg-emerald-800"
+        class="lg:hidden fixed bottom-6 left-6 z-50 p-3 text-white rounded-full shadow-xl bg-emerald-700 hover:bg-emerald-800"
         (click)="mobileOpen = true"
         aria-label="Open menu"
       >
@@ -39,6 +41,7 @@ import { AuthService } from '../../../core/auth.service';
               </div>
             </div>
             <div class="flex items-center gap-3">
+              <app-header-search class="md:w-64"></app-header-search>
               <span class="hidden sm:block text-sm font-medium text-gray-700">{{ userName }}</span>
               <button
                 (click)="logout()"

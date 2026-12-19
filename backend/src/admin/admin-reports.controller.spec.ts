@@ -14,10 +14,10 @@ describe('Admin audit report hold invariant', () => {
     };
     const query = jest.fn(async (_sql: string, _params?: any[]) => [report]);
     return {
-      controller: new AdminReportsController({
-        query,
-        transaction: (fn: any) => fn({ query }),
-      } as any),
+      controller: new AdminReportsController(
+        { query, transaction: (fn: any) => fn({ query }) } as any,
+        { notifyUser: jest.fn() } as any,
+      ),
       query,
       report,
     };

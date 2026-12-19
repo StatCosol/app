@@ -79,6 +79,38 @@ function fixture() {
 
 describe('Saved salary structure preview', () => {
   it.each([
+    ['1', '8', 1000],
+    ['2', '8', 2000],
+    ['1', '8.5', 941],
+  ])(
+    'uses the saved multiplier %s and %s hour day in the OT preview',
+    async (otMultiplier, otHoursPerDay, amount) => {
+      const { service } = fixture();
+      Object.assign(service, {
+        setupRepo: {
+          findOne: jest.fn().mockResolvedValue({
+            wageBasisDays: 'CALENDAR_DAYS',
+            otDaysInMonth: '26',
+            otHoursPerDay,
+            otMultiplier,
+          }),
+        },
+      });
+      const values = await service.previewEmployee({
+        ...scope,
+        structureId: 'draft',
+        grossAmount: 20800,
+        payableDays: 15.5,
+        otHours: 10,
+      });
+      expect(values).toMatchObject({
+        OT_AMOUNT: amount,
+        GROSS: 10400 + Number(amount),
+      });
+    },
+  );
+
+  it.each([
     ['FIXED_26', 13, 12700],
     ['FIXED_26', 0, 0],
     ['CALENDAR_DAYS', 15.5, 12700],

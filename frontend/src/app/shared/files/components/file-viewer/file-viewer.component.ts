@@ -1,5 +1,5 @@
 import { IconComponent } from '../../../ui/icon/icon.component';
-import { Component, Input } from '@angular/core';
+import { Component, Input, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule, DatePipe } from '@angular/common';
 import { FileMeta } from '../../models/file.model';
 
@@ -7,6 +7,7 @@ import { FileMeta } from '../../models/file.model';
   selector: 'app-file-viewer',
   standalone: true,
   imports: [IconComponent, CommonModule, DatePipe],
+  changeDetection: ChangeDetectionStrategy.Eager,
   templateUrl: './file-viewer.component.html',
 })
 export class FileViewerComponent {

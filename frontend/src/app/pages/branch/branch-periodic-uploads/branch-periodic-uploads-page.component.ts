@@ -1,6 +1,8 @@
+import { SmartUploadComponent } from '../../../shared/smart-upload/smart-upload.component';
+import { BranchPickerComponent, openingBranch } from '../../../shared/branch-picker/branch-picker.component';
 import { uploadStatusSummary } from '../../../shared/compliance/upload-status-summary';
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
-import { Component, OnInit, OnDestroy, ChangeDetectorRef } from '@angular/core';
+import { Component, OnInit, OnDestroy, ChangeDetectorRef, ChangeDetectionStrategy, ViewChild } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
@@ -48,7 +50,7 @@ interface ReviewerNoteEntry {
 @Component({
   selector: 'app-branch-periodic-uploads-page',
   standalone: true,
-  imports: [IconComponent,
+  imports: [IconComponent, SmartUploadComponent, BranchPickerComponent,
     CommonModule,
     FormsModule,
     StatusBadgeComponent,
@@ -58,6 +60,7 @@ interface ReviewerNoteEntry {
     SharedFilePreviewModalComponent,
   ],
   templateUrl: './branch-periodic-uploads-page.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['./branch-periodic-uploads-page.component.scss'],
 })
 export class BranchPeriodicUploadsPageComponent implements OnInit, OnDestroy {
@@ -70,6 +73,8 @@ export class BranchPeriodicUploadsPageComponent implements OnInit, OnDestroy {
   private uploadScope = '';
   private previewVersion = 0;
   private previewSourceUrl: string | null = null;
+
+  @ViewChild(SmartUploadComponent) smart?: SmartUploadComponent;
 
   loading = false;
   errorMessage = '';
@@ -139,8 +144,7 @@ export class BranchPeriodicUploadsPageComponent implements OnInit, OnDestroy {
   showFrequencyTabs = true;
 
   ngOnInit(): void {
-    const ids = this.auth.getBranchIds?.() || [];
-    this.branchId = ids.length ? String(ids[0]) : '';
+    this.branchId = openingBranch(this.auth, this.route);
 
     // Support both /uploads/:periodicity and legacy data-driven route config
     combineLatest([this.route.paramMap, this.route.queryParamMap, this.route.data])
@@ -165,7 +169,7 @@ export class BranchPeriodicUploadsPageComponent implements OnInit, OnDestroy {
             this.showFrequencyTabs = true;
           }
         }
-        if (branchIdFromQuery) this.branchId = branchIdFromQuery;
+        if (branchIdFromQuery) this.branchId = openingBranch(this.auth, this.route);
         if (yearParam >= 2000) this.selectedYear = yearParam;
         if (quarterParam >= 1 && quarterParam <= 4) this.selectedQuarter = quarterParam;
         if (halfParam === 1 || halfParam === 2) this.selectedHalf = halfParam;
@@ -178,6 +182,12 @@ export class BranchPeriodicUploadsPageComponent implements OnInit, OnDestroy {
     this.destroy$.next();
     this.destroy$.complete();
     this.load$.complete();
+  }
+
+  /** load() closes an open upload or preview when the branch differs. */
+  changeBranch(branchId: string): void {
+    this.branchId = branchId;
+    this.load();
   }
 
   setFrequency(freq: string): void {

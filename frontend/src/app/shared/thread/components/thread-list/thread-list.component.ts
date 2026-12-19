@@ -1,4 +1,4 @@
-import { Component, Input, Output, EventEmitter } from '@angular/core';
+import { Component, Input, Output, EventEmitter, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule, DatePipe } from '@angular/common';
 import { ThreadListItem } from '../../models/thread.model';
 
@@ -7,6 +7,7 @@ import { ThreadListItem } from '../../models/thread.model';
   standalone: true,
   imports: [CommonModule, DatePipe],
   templateUrl: './thread-list.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [':host button.thread-card { display: block; min-width: 0; overflow: hidden; } .thread-card > div { min-width: 0; }'],
 })
 export class ThreadListComponent {

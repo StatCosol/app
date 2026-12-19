@@ -6,7 +6,7 @@
   "private": true,
   "license": "UNLICENSED",
   "engines": {
-    "node": ">=20"
+    "node": "^22.22.3 || ^24.15.0 || >=26.0.0"
   },
   "scripts": {
     "build": "node ./node_modules/@nestjs/cli/bin/nest.js build",
@@ -81,7 +81,7 @@
   "devDependencies": {
     "@eslint/eslintrc": "^3.2.0",
     "@eslint/js": "^9.18.0",
-    "@nestjs/cli": "^11.0.0",
+    "@nestjs/cli": "12.0.15",
     "@nestjs/schematics": "^11.0.0",
     "@nestjs/testing": "^11.2.3",
     "@types/archiver": "^6.0.3",
@@ -168,7 +168,8 @@
   "overrides": {
     "multer": "$multer",
     "exceljs": {
-      "uuid": "^11.1.1"
+      "uuid": "^11.1.1",
+      "unzipper": "^0.12.5"
     },
     "@nestjs/swagger": {
       "js-yaml": "^5.4.1"
@@ -179,29 +180,31 @@
     "typeorm": {
       "glob": "^14.0.6"
     },
+    "@typescript-eslint/typescript-estree": {
+      "minimatch": "11.0.18"
+    },
+    "@nestjs/cli": {
+      "minimatch": "11.0.18"
+    },
+    "test-exclude": {
+      ".": "8.0.0",
+      "minimatch": "11.0.18",
+      "glob": "14.0.6"
+    },
     "@jest/reporters": {
       "glob": "14.0.6",
-      "test-exclude": {
-        "glob": "7.2.3"
-      },
       "rimraf": {
         "glob": "7.2.3"
       }
     },
     "jest-config": {
       "glob": "14.0.6",
-      "test-exclude": {
-        "glob": "7.2.3"
-      },
       "rimraf": {
         "glob": "7.2.3"
       }
     },
     "jest-runtime": {
       "glob": "14.0.6",
-      "test-exclude": {
-        "glob": "7.2.3"
-      },
       "rimraf": {
         "glob": "7.2.3"
       }

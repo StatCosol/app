@@ -5,15 +5,18 @@ import { Component, OnInit, ChangeDetectionStrategy, ChangeDetectorRef } from '@
 import { RouterOutlet, Router } from '@angular/router';
 import { ContractorSidebarComponent } from './contractor-sidebar.component';
 import { AuthService } from '../../../core/auth.service';
+import { TranslatePipe } from '../../../core/i18n/i18n.pipes';
+import { LanguageSwitcherComponent } from '../../../core/i18n/language-switcher.component';
 import { NewsTickerComponent } from '../../../shared/news/news-ticker.component';
 import { StatcoWordmarkComponent } from '../../../shared/components/statco-wordmark/statco-wordmark.component';
 
+import { HeaderSearchComponent } from '../../../shared/components/header-search/header-search.component';
 @Component({
   selector: 'app-contractor-layout',
   standalone: true,
   host: { class: 'workspace-ui' },
-  changeDetection: ChangeDetectionStrategy.Default,
-  imports: [PortalPagePurposeComponent, WorkspaceToolsComponent, RouterOutlet, ContractorSidebarComponent, NewsTickerComponent, StatcoWordmarkComponent],
+  changeDetection: ChangeDetectionStrategy.Eager,
+  imports: [HeaderSearchComponent, PortalPagePurposeComponent, WorkspaceToolsComponent, RouterOutlet, ContractorSidebarComponent, NewsTickerComponent, StatcoWordmarkComponent, TranslatePipe, LanguageSwitcherComponent],
   template: `
     <div class="contractor-shell">
       <!-- Mobile menu toggle -->
@@ -44,7 +47,7 @@ import { StatcoWordmarkComponent } from '../../../shared/components/statco-wordm
       </button>
 <app-statco-wordmark></app-statco-wordmark>
                 <!-- Contact links (xl+) -->
-                <div class="hidden xl:flex flex-col items-start gap-0.5 ml-4 text-[11px] text-gray-400 border-l border-gray-100 pl-4">
+                <div class="hidden 2xl:flex flex-col items-start gap-0.5 ml-4 text-[11px] text-gray-400 border-l border-gray-100 pl-4">
                   <a href="mailto:compliance@statcosol.com" class="flex items-center gap-1 hover:text-accent-700 transition-colors">
                     <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/></svg>
                     compliance&#64;statcosol.com
@@ -58,6 +61,7 @@ import { StatcoWordmarkComponent } from '../../../shared/components/statco-wordm
 
               <!-- RIGHT: actions + user -->
               <div class="flex items-center gap-1 sm:gap-2 flex-shrink-0">
+                <app-header-search class="md:w-48 2xl:w-64"></app-header-search>
 
                 <!-- Client logo -->
                 @if (clientLogoUrl) {
@@ -65,7 +69,7 @@ import { StatcoWordmarkComponent } from '../../../shared/components/statco-wordm
 
                   [src]="clientLogoUrl"
                   alt="Client logo"
-                  class="h-8 w-auto hidden sm:block mr-1"
+                  class="h-8 w-auto max-w-[88px] xl:max-w-[140px] object-contain hidden sm:block mr-1"
                   (error)="onLogoError()"
                 />
 }
@@ -96,26 +100,28 @@ import { StatcoWordmarkComponent } from '../../../shared/components/statco-wordm
                 <div class="hidden sm:block w-px h-7 bg-gray-200 mx-1"></div>
 
                 <!-- User avatar + name -->
-                <div class="hidden sm:flex items-center gap-2 px-2 py-1.5 rounded-xl hover:bg-gray-50 transition-colors cursor-default">
+                <div class="hidden lg:flex items-center gap-2 px-2 py-1.5 rounded-xl hover:bg-gray-50 transition-colors cursor-default">
                   <div class="w-8 h-8 rounded-full bg-accent-700 flex items-center justify-center flex-shrink-0 shadow-sm">
                     <span class="text-sm font-bold text-white">{{ userInitial }}</span>
                   </div>
-                  <div class="hidden lg:block leading-tight">
+                  <div class="hidden xl:block leading-tight">
                     <div class="text-sm font-semibold text-gray-900 leading-none">{{ userName }}</div>
-                    <div class="text-[11px] text-gray-400 mt-0.5">Contractor</div>
+                    <div class="text-[11px] text-gray-400 mt-0.5">{{ 'Contractor' | t }}</div>
                   </div>
                 </div>
 
+                <app-language-switcher [compact]="true"></app-language-switcher>
+
                 <!-- Logout -->
                 <button
-                  (click)="logout()" aria-label="Logout"
-                  title="Logout"
+                  (click)="logout()" [attr.aria-label]="'Logout' | t"
+                  [title]="'Logout' | t"
                   class="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-semibold text-white rounded-lg hover:opacity-90 active:scale-95 transition-all role-btn-contractor"
                 >
                   <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/>
                   </svg>
-                  <span class="hidden sm:inline">Logout</span>
+                  <span class="hidden xl:inline">{{ 'Logout' | t }}</span>
                 </button>
               </div>
 

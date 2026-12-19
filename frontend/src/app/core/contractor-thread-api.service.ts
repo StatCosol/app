@@ -9,7 +9,7 @@ import { environment } from '../../environments/environment';
 
 /**
  * ConTrack (Contractor) Queries API adapter for the shared Thread UI.
- * Wraps /api/v1/notifications endpoints with creatorView (my threads).
+ * Wraps /api/v1/notifications endpoints: threads this person raised and notices addressed to them.
  */
 @Injectable({ providedIn: 'root' })
 export class ContractorThreadApiService implements ThreadApi {
@@ -26,7 +26,9 @@ export class ContractorThreadApiService implements ThreadApi {
     if (filters.q) p = p.set('q', filters.q);
     if (filters.unread) p = p.set('unreadOnly', '1');
 
-    return this.http.get<any>(`${this.base}/my`, { params: p }).pipe(
+    // /inbox, not /my: /my lists only threads this person raised, which
+    // leaves out every reminder and outcome notice addressed to them.
+    return this.http.get<any>(`${this.base}/inbox`, { params: p }).pipe(
       map(res => ({
         items: (res?.data ?? res?.rows ?? []).map((r: any) => this.toListItem(r)),
         total: res?.total ?? 0,

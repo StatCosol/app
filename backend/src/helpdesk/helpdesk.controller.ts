@@ -109,6 +109,12 @@ export class ClientHelpdeskController {
 export class PfTeamHelpdeskController {
   constructor(private readonly svc: HelpdeskService) {}
 
+  @ApiOperation({ summary: 'PF Team Dashboard Stats' })
+  @Get('stats')
+  getStats(@CurrentUser() user: ReqUser) {
+    return this.svc.getPfTeamStats(user);
+  }
+
   @ApiOperation({ summary: 'List' })
   @Get('tickets')
   list(@CurrentUser() user: ReqUser, @Query() q: Record<string, string>) {

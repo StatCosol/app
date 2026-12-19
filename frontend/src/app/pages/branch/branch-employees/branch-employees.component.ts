@@ -13,22 +13,41 @@ import { AuthService } from '../../../core/auth.service';
 import { environment } from '../../../../environments/environment';
 import { ConfirmDialogService } from '../../../shared/ui/confirm-dialog/confirm-dialog.service';
 import { ToastService } from '../../../shared/toast/toast.service';
+import { PageHeaderComponent, FilterBarComponent, ActionButtonComponent } from '../../../shared/ui';
 
 @Component({
   selector: 'app-branch-employees',
   standalone: true,
-  imports: [IconComponent, CommonModule, FormsModule, RouterLink],
+  imports: [IconComponent, CommonModule, FormsModule, RouterLink, PageHeaderComponent, FilterBarComponent, ActionButtonComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="page-container">
-      <div class="page-header">
-        <div>
-          <h1 class="page-title">Employees</h1>
-          <p class="page-subtitle">Manage employee and intern registrations for this branch</p>
+      <ui-page-header
+        eyebrow="BRANCH WORKSPACE"
+        title="Employees"
+        description="Manage employee and intern registrations for this branch"
+        icon="users"
+        [badge]="total ? total + ' ' + currentListLabel : ''"
+        badgeTone="default">
+        <div class="flex flex-wrap items-center gap-2">
+          <ui-button variant="secondary" size="sm" icon="upload" (clicked)="showImportDialog = !showImportDialog">Import Excel</ui-button>
+          <ui-button variant="secondary" size="sm" icon="download" (clicked)="downloadEmployees()">Download List</ui-button>
+          <ui-button variant="secondary" size="sm" icon="document" [disabled]="downloadingLetters" (clicked)="downloadAppointmentLetters()">
+            {{ downloadingLetters ? 'Generating...' : 'Appointment Letters' }}
+          </ui-button>
+          <ui-button variant="primary" size="sm" icon="user-plus" (clicked)="registerEmployee()">Register Employee</ui-button>
         </div>
-        <div class="employee-toolbar aligned-filter-controls">
+      </ui-page-header>
+
+      <ui-filter-bar
+        ariaLabel="Branch employee filters"
+        [activeCount]="(searchQuery.trim() ? 1 : 0) + (employmentFilter !== 'ACTIVE' ? 1 : 0)"
+        (cleared)="searchQuery = ''; employmentFilter = 'ACTIVE'; onSearch()">
+        <div class="flex-1 min-w-[220px] max-w-sm">
           <label for="emp-search" class="sr-only">Search employees</label>
-          <input autocomplete="off" id="emp-search" name="searchQuery" type="text" [(ngModel)]="searchQuery" (ngModelChange)="onSearch()" placeholder="Search employees..." class="workspace-search search-input" />
+          <input autocomplete="off" id="emp-search" name="searchQuery" type="text" [(ngModel)]="searchQuery" (ngModelChange)="onSearch()" placeholder="Search employees by name or code..." class="workspace-search search-input w-full" />
+        </div>
+        <div>
           <label for="emp-status-filter" class="sr-only">Employment filter</label>
           <select id="emp-status-filter" name="employmentFilter" [(ngModel)]="employmentFilter" (ngModelChange)="onSearch()" class="filter-select">
             <option value="ACTIVE">Active</option>
@@ -36,36 +55,27 @@ import { ToastService } from '../../../shared/toast/toast.service';
             <option value="INACTIVE">Inactive</option>
             <option value="">All</option>
           </select>
-          <button (click)="showImportDialog = !showImportDialog" class="compact-action btn-secondary" title="Import Excel" aria-label="Import Excel" data-action-label="Import Excel" data-action-icon="upload"><ui-icon name="upload" [size]="20" /></button>
-          <button (click)="downloadEmployees()" class="compact-action btn-secondary" title="Download List" aria-label="Download List" data-action-label="Download List" data-action-icon="download"><ui-icon name="download" [size]="20" /></button>
-          <button [disabled]="downloadingLetters" (click)="downloadAppointmentLetters()" class="compact-action btn-secondary" title="Appointment Letters" aria-label="Appointment Letters" data-action-label="Appointment Letters" data-action-icon="document"><ui-icon name="document" [size]="20" /><span class="compact-action-label">
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
-            </svg>
-            {{ downloadingLetters ? 'Generating...' : 'Appointment Letters' }}
-          </span></button>
-          <button (click)="registerEmployee()" class="compact-action btn-primary" title="Register Employee" aria-label="Register Employee" data-action-label="Register Employee" data-action-icon="user-plus"><ui-icon name="user-plus" [size]="20" /></button>
         </div>
-      </div>
+      </ui-filter-bar>
 
       <!-- Bulk Import Dialog -->
       @if (showImportDialog) {
 <div class="import-dialog">
         <div class="flex items-center justify-between mb-3">
           <h3 class="text-sm font-semibold text-gray-900">Bulk Import Employees from Excel</h3>
-          <button (click)="showImportDialog = false" class="compact-action text-gray-400 hover:text-gray-600" type="button" title="Close" aria-label="Close" data-action-label="Close" data-action-icon="x-mark"><ui-icon name="x-mark" [size]="20" /></button>
+          <button (click)="showImportDialog = false" class="inline-flex items-center gap-1 text-xs font-medium text-gray-500 hover:text-gray-700" type="button" aria-label="Close"><ui-icon name="x-mark" [size]="16" /><span>Close</span></button>
         </div>
         <p class="text-xs text-gray-500 mb-3">Download the template, fill in employee details, then upload the file.</p>
         <div class="flex items-end gap-3 flex-wrap aligned-filter-controls">
-          <button (click)="downloadTemplate()" class="compact-action btn-secondary text-xs" title="Download Template" aria-label="Download Template" data-action-label="Download Template" data-action-icon="download"><ui-icon name="download" [size]="20" /></button>
+          <ui-button variant="secondary" size="sm" icon="download" (clicked)="downloadTemplate()">Download Template</ui-button>
           <div>
             <label class="text-xs font-medium text-gray-600 block mb-1" for="branch-emp-file">Excel File (.xlsx, .xls, .csv)</label>
             <input id="branch-emp-file" type="file" (change)="onImportFileChange($event)" accept=".xlsx,.xls,.csv"
               class="text-xs border border-gray-300 rounded-lg p-1.5 bg-white" />
           </div>
-          <button [disabled]="!importFile || importing" (click)="bulkImport()" class="compact-action btn-primary text-xs" title="Upload & Import" aria-label="Upload & Import" data-action-label="Upload & Import" data-action-icon="upload"><ui-icon name="upload" [size]="20" /><span class="compact-action-label">
+          <ui-button variant="primary" size="sm" icon="upload" [disabled]="!importFile || importing" (clicked)="bulkImport()">
             {{ importing ? 'Importing...' : 'Upload & Import' }}
-          </span></button>
+          </ui-button>
         </div>
         @if (importResult) {
 <div class="mt-3 text-xs rounded-lg p-3" [class.bg-green-50]="!importHasError" [class.text-green-700]="!importHasError" [class.bg-red-50]="importHasError" [class.text-red-700]="importHasError">
@@ -84,9 +94,9 @@ import { ToastService } from '../../../shared/toast/toast.service';
           <div class="text-xs text-amber-800 flex-1">
             Wrong upload? Revert to delete the {{ lastImportNewCount }} newly added employee(s) from this import. Updated existing employees will not be reverted.
           </div>
-          <button [disabled]="reverting" (click)="revertLastImport()" class="compact-action btn-danger text-xs" title="Revert this Import" aria-label="Revert this Import" data-action-label="Revert this Import" data-action-icon="undo"><ui-icon name="undo" [size]="20" /><span class="compact-action-label">
+          <ui-button variant="danger" size="sm" icon="undo" [disabled]="reverting" (clicked)="revertLastImport()">
             {{ reverting ? 'Reverting...' : 'Revert this Import' }}
-          </span></button>
+          </ui-button>
         </div>
 }
       </div>
@@ -204,8 +214,11 @@ import { ToastService } from '../../../shared/toast/toast.service';
 }
 
       @if (err) {
-<div class="mt-3 text-sm text-red-600">{{ err }}</div>
-}
+        <div role="alert" class="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 flex items-center justify-between gap-4">
+          <span>{{ err }}</span>
+          <button type="button" (click)="loadEmployees()" class="px-3 py-1.5 rounded-lg bg-white border border-red-200 text-red-700 text-xs font-semibold hover:bg-red-50 shrink-0">Retry</button>
+        </div>
+      }
     </div>
   `,
   styles: [`

@@ -1,7 +1,9 @@
 <div class="page">
   <ui-page-header
+    eyebrow="RETURNS & FILINGS"
     title="Returns Filing Workspace"
-    subtitle="Prepared, reviewed, filed, acknowledged, and rejected workflow with filing evidence">
+    subtitle="Prepared, reviewed, filed, acknowledged, and rejected workflow with filing evidence"
+    [breadcrumbs]="[{ label: 'CRM Dashboard', route: '/crm/dashboard' }, { label: 'Returns Filing' }]">
     <ui-button variant="secondary" size="sm" (clicked)="goBack()">← Back</ui-button>
   </ui-page-header>
 
@@ -68,11 +70,11 @@
         Pending only
       </label>
 
-      <ui-button variant="secondary" size="sm" (clicked)="loadFilings()" icon="refresh" [iconOnly]="true" label="Refresh">Refresh</ui-button>
-      <ui-button variant="ghost" size="sm" (clicked)="exportCsv()" icon="download" [iconOnly]="true" label="Export">Export</ui-button>
+      <ui-button variant="secondary" size="sm" (clicked)="loadFilings()" icon="refresh">Refresh</ui-button>
+      <ui-button variant="ghost" size="sm" (clicked)="exportCsv()" icon="download">Export CSV</ui-button>
       <ui-button variant="ghost" size="sm" [disabled]="exportingCsv" (clicked)="exportServerCsv()">{{ exportingCsv ? 'Exporting...' : 'Server Export' }}</ui-button>
-      <ui-button variant="ghost" size="sm" [disabled]="exportingXlsx" (clicked)="exportServerXlsx()" icon="download" [iconOnly]="true" label="Export Excel">{{ exportingXlsx ? 'Exporting...' : 'Export Excel' }}</ui-button>
-      <ui-button variant="primary" size="sm" (clicked)="toggleCreateForm()" icon="plus" [iconOnly]="true" label="+ Add Return">{{ showCreateForm ? 'Cancel' : '+ Add Return' }}</ui-button>
+      <ui-button variant="ghost" size="sm" [disabled]="exportingXlsx" (clicked)="exportServerXlsx()" icon="download">{{ exportingXlsx ? 'Exporting...' : 'Export Excel' }}</ui-button>
+      <ui-button variant="primary" size="sm" (clicked)="toggleCreateForm()" icon="plus">{{ showCreateForm ? 'Cancel' : 'Add Return' }}</ui-button>
       <ui-button variant="ghost" size="sm" (clicked)="toggleAutomationPanel()">{{ showAutomationPanel ? 'Hide Auto' : 'Automation' }}</ui-button>
     </div>
   </section>
@@ -354,7 +356,7 @@
       @if (selectedTaskIds.length > 0) {
 <div class="bulk-bar">
         <div>{{ selectedTaskIds.length }} selected</div>
-        <div class="bulk-actions">
+        <div class="bulk-actions phone-action-names">
           <button type="button" class="mini" (click)="bulkReadyForFiling()">Bulk Ready For Filing</button>
           <button type="button" class="mini" (click)="bulkMarkFiled()">Bulk Mark Filed</button>
           <button type="button" class="compact-action mini" (click)="bulkVerify()" title="Bulk Verify" aria-label="Bulk Verify" data-action-label="Bulk Verify" data-action-icon="check-circle"><ui-icon name="check-circle" [size]="20" /></button>
@@ -364,54 +366,65 @@
       </div>
 }
 
-      <div class="table-wrap max-h-[600px] overflow-y-auto">
-        <table class="table">
-          <thead>
-            <tr>
-              <th>
-                <input
-                  type="checkbox"
-                  [checked]="filteredFilings.length > 0 && selectedTaskIds.length === filteredFilings.length"
-                  (change)="toggleAllCurrent($any($event.target).checked)"
-                />
+      <div class="table-wrap returns-queue-wrap max-h-[600px] overflow-y-auto">
+        <table role="table" class="table phone-cards">
+          <thead role="rowgroup">
+            <tr role="row">
+              <th role="columnheader" class="phone-cards__keep">
+                <label class="row-check">
+                  <input
+                    type="checkbox"
+                    aria-label="Select all filings shown"
+                    [checked]="filteredFilings.length > 0 && selectedTaskIds.length === filteredFilings.length"
+                    (change)="toggleAllCurrent($any($event.target).checked)"
+                  />
+                  <span class="phone-cards__only select-all-label" aria-hidden="true">Select all shown</span>
+                </label>
               </th>
-              <th>Return</th>
-              <th>Period</th>
-              <th>Due</th>
-              <th>Reference</th>
-              <th>Source</th>
-              <th>Workflow</th>
-              <th>Status</th>
+              <th role="columnheader">Return<span class="compact-only">, period, reference</span></th>
+              <th role="columnheader" class="compact-hide">Period</th>
+              <th role="columnheader">Due</th>
+              <th role="columnheader" class="compact-hide">Reference</th>
+              <th role="columnheader" class="compact-hide">Source</th>
+              <th role="columnheader" class="compact-hide">Workflow</th>
+              <th role="columnheader">Status<span class="compact-only"> and workflow</span></th>
             </tr>
           </thead>
-          <tbody>
+          <tbody role="rowgroup">
             @for (row of filteredFilings; track trackById($index, row)) {
-<tr
+<tr role="row"
              
               [class.active]="selected?.id === row.id"
-              (click)="selectFiling(row)">
-              <td (click)="$event.stopPropagation()">
-                <input
-                  type="checkbox"
-                  [checked]="isSelected(row.id)"
-                  (change)="toggleTask(row.id, $any($event.target).checked)"
-                />
+              (click)="onFilingRowClick(row)">
+              <td role="cell" class="row-select-cell" (click)="$event.stopPropagation()">
+                <label class="row-check">
+                  <input
+                    type="checkbox"
+                    [attr.aria-label]="'Select ' + (row.returnType || 'filing') + ', ' + periodText(row)"
+                    [checked]="isSelected(row.id)"
+                    (change)="toggleTask(row.id, $any($event.target).checked)"
+                  />
+                </label>
               </td>
-              <td>
+              <td role="cell" class="phone-cards__title">
                 <div class="primary">{{ row.returnType || '-' }}</div>
-                <div class="secondary">{{ row.lawType || '-' }}</div>
+                <div class="secondary">{{ row.lawType || '-' }}<span class="compact-only"> · {{ periodText(row) }}</span></div>
+                <div class="compact-only compact-chips"><span class="reference-chip"><span class="sr-only">Reference: </span>{{ referenceCode(row) }}</span> <span [class]="sourceBadgeClass(row.createdByRole)"><span class="sr-only">Added by: </span>{{ sourceLabel(row.createdByRole) }}</span></div>
               </td>
-              <td>{{ periodText(row) }}</td>
-              <td>
-                <div>{{ row.dueDate ? (row.dueDate | date:'dd MMM yyyy') : '-' }}</div>
+              <td role="cell" class="compact-hide" data-label="Period">{{ periodText(row) }}</td>
+              <td role="cell" data-label="Due">
+                <div class="due-date">{{ row.dueDate ? (row.dueDate | date:'dd MMM yyyy') : '-' }}</div>
                 @if (row.dueDate) {
 <div class="due-note" [class.due-note--bad]="isOverdue(row)">{{ dueHint(row) }}</div>
 }
               </td>
-              <td><span class="reference-chip">{{ referenceCode(row) }}</span></td>
-              <td><span [class]="sourceBadgeClass(row.createdByRole)">{{ sourceLabel(row.createdByRole) }}</span></td>
-              <td><span [class]="workflowClass(row.status)">{{ mapWorkflow(row.status) }}</span></td>
-              <td><ui-status-badge [status]="row.status" size="sm"></ui-status-badge></td>
+              <td role="cell" class="compact-hide" data-label="Reference"><span class="reference-chip">{{ referenceCode(row) }}</span></td>
+              <td role="cell" class="compact-hide" data-label="Source"><span [class]="sourceBadgeClass(row.createdByRole)">{{ sourceLabel(row.createdByRole) }}</span></td>
+              <td role="cell" class="compact-hide" data-label="Workflow"><span [class]="workflowClass(row.status)">{{ mapWorkflow(row.status) }}</span></td>
+              <td role="cell" class="phone-cards__status" data-label="Status"><ui-status-badge [status]="row.status" size="sm"></ui-status-badge><div class="compact-only compact-chips"><span [class]="workflowClass(row.status)"><span class="sr-only">Workflow: </span>{{ mapWorkflow(row.status) }}</span></div></td>
+              <td role="cell" class="phone-cards__actions phone-cards__only">
+                <div><button type="button" class="standard-action mini open-filing" (click)="openFilingDetail(row, $event)">View details</button></div>
+              </td>
             </tr>
 }
           </tbody>
@@ -420,7 +433,7 @@
     </article>
 
     @if (selected; as row) {
-<aside class="detail-panel">
+<aside class="detail-panel" #detailPanel>
       <header class="panel-head">
         <h3>Filing Detail</h3>
         <span>{{ row.returnType || '-' }}</span>

@@ -1,0 +1,248 @@
+<section class="action-dashboard" aria-label="Audit priorities">
+  <header class="heading">
+    <div>
+      <span class="eyebrow">AUDITXPERT · DASHBOARD</span>
+      <h1>Your audit priorities</h1>
+      <p>What changed, what is due, and where to act.</p>
+    </div>
+    <div class="header-actions">
+      <button type="button" (click)="refresh()" [disabled]="loading">
+        {{ loading ? 'Refreshing…' : 'Refresh' }}
+      </button>
+    </div>
+  </header>
+  @if (error) {
+    <div role="alert" class="error">
+      {{ error }} <button type="button" (click)="refresh()">Retry</button>
+    </div>
+  }
+  @if (loading) {
+    <p role="status" class="loading">Loading pending audit actions…</p>
+  }
+  @if (!loading && !error) {
+    <section class="filters" aria-label="Filter audit actions">
+      <label
+        >Client<select [(ngModel)]="client" (ngModelChange)="page = 1">
+          <option value="">All assigned clients</option>
+          @for (c of clients; track c.id) {
+            <option [value]="c.id">{{ c.name }}</option>
+          }
+        </select></label
+      ><label
+        >Find an audit, branch or vendor<input
+          [(ngModel)]="search"
+          (ngModelChange)="page = 1"
+          placeholder="Audit code, branch or vendor" /></label
+      ><label
+        >Action<select [(ngModel)]="kind" (ngModelChange)="page = 1">
+          <option value="ALL">All actions</option>
+          <option value="UPLOAD">Uploads to review</option>
+          <option value="CRM_QUERY">CRM queries to answer</option>
+          <option value="CORRECTION">Resubmissions to verify</option>
+          <option value="MISSING">Missing checklist evidence</option>
+          <option value="WAITING">Awaiting corrections</option>
+          <option value="RETURNED">CRM returned reports</option>
+          <option value="REPORT">Report actions / status</option>
+          <option value="AI_FAILED">AI review failed</option>
+          <option value="AI_READY">AI drafts ready</option>
+          <option value="STATUTORY">Statutory checklist pending</option>
+          <option value="REVIEW">Checklist review pending</option>
+          <option value="SITE_REVIEW">Site inspection pending</option>
+          <option value="CHECKLIST">Not started</option>
+          <option value="CONTINUE">Continue audit</option>
+          <option value="OVERDUE">Overdue</option>
+          <option value="TODAY">Due today</option>
+          <option value="SOON">Next 7 days</option>
+        </select></label
+      >
+    </section>
+    <section class="deadlines" aria-label="Audit deadlines">
+      <button
+        type="button"
+        class="metric-card"
+        [class.selected]="kind === 'OVERDUE'"
+        (click)="select('OVERDUE')"
+      >
+        <span>Overdue</span><strong>{{ count('OVERDUE') }}</strong></button
+      ><button
+        type="button"
+        class="metric-card"
+        [class.selected]="kind === 'TODAY'"
+        (click)="select('TODAY')"
+      >
+        <span>Due today</span><strong>{{ count('TODAY') }}</strong></button
+      ><button
+        type="button"
+        class="metric-card"
+        [class.selected]="kind === 'SOON'"
+        (click)="select('SOON')"
+      >
+        <span>Next 7 days</span><strong>{{ count('SOON') }}</strong></button
+      ><button
+        type="button"
+        class="metric-card"
+        [class.selected]="kind === 'CORRECTION'"
+        (click)="select('CORRECTION')"
+      >
+        <span>Resubmissions to verify</span><strong>{{ count('CORRECTION') }}</strong>
+      </button>
+    </section>
+    <section class="deadlines work" aria-label="Work waiting for you">
+      <button type="button" class="metric-card" [class.selected]="kind === 'CRM_QUERY'" (click)="select('CRM_QUERY')">
+        <span>CRM queries to answer</span><strong>{{ count('CRM_QUERY') }}</strong></button
+      ><button type="button" class="metric-card" [class.selected]="kind === 'AI_READY'" (click)="select('AI_READY')">
+        <span>AI remarks ready to check</span><strong>{{ count('AI_READY') }}</strong></button
+      ><button type="button" class="metric-card" [class.selected]="kind === 'AI_FAILED'" (click)="select('AI_FAILED')">
+        <span>AI could not remark</span><strong>{{ count('AI_FAILED') }}</strong></button
+      ><button type="button" class="metric-card" [class.selected]="kind === 'RETURNED'" (click)="select('RETURNED')">
+        <span>Returned by CRM</span><strong>{{ count('RETURNED') }}</strong></button
+      ><button type="button" class="metric-card" [class.selected]="kind === 'STATUTORY'" (click)="select('STATUTORY')">
+        <span>Statutory checklist pending</span><strong>{{ count('STATUTORY') }}</strong>
+      </button>
+    </section>
+    <div class="feed-heading">
+      <h2>Audit actions</h2>
+      <span>{{ filtered.length }} audit(s)</span>
+      @if (kind !== 'ALL') {
+        <button type="button" (click)="select('ALL')">Show all actions</button>
+      }
+      <div class="view-toggle" role="group" aria-label="How to list the audits">
+        <button type="button" [class.selected]="view === 'LIST'" [attr.aria-pressed]="view === 'LIST'" (click)="view = 'LIST'">
+          Most urgent first
+        </button>
+        <button type="button" [class.selected]="view === 'TREE'" [attr.aria-pressed]="view === 'TREE'" (click)="view = 'TREE'" data-testid="view-by-client">
+          By client
+        </button>
+      </div>
+    </div>
+    @if (view === 'TREE') {
+      <section class="drill" aria-label="Audits by client" data-testid="drilldown">
+        @for (c of tree; track c.id) {
+          <details class="drill-client" [open]="tree.length === 1">
+            <summary>
+              <strong>{{ c.name }}</strong>
+              <span class="drill-count">{{ c.count }} audit{{ c.count === 1 ? '' : 's' }}</span>
+              @if (c.overdue) { <span class="age late">{{ c.overdue }} overdue</span> }
+            </summary>
+            @for (s of c.schedules; track s.key) {
+              <details class="drill-schedule" [open]="c.schedules.length === 1">
+                <summary>
+                  {{ s.label }} <span class="drill-count">{{ s.count }}</span>
+                </summary>
+                @for (u of s.units; track u.key) {
+                  <div class="drill-unit">
+                    <h4>{{ u.label }}</h4>
+                    <ul>
+                      @for (t of u.targets; track t.audit.auditId) {
+                        <li>
+                          <div>
+                            <strong>{{ t.label }}</strong>
+                            <span class="drill-ref">{{ t.audit.auditCode || 'Audit' }}</span>
+                            <span class="event" [class.attention]="t.action.kind === 'AI_FAILED' || t.action.kind === 'MISSING'">{{ kindLabel(t.action.kind) }}</span>
+                            <span class="age" [class.late]="ageing(t.audit) === 'late'" [class.soon]="ageing(t.audit) === 'soon'" [class.ok]="ageing(t.audit) === 'ok'">{{ dueLabel(t.audit) }}</span>
+                          </div>
+                          <a
+                            [routerLink]="actionRoute(t.audit, t.action)"
+                            [queryParams]="params(t.audit, t.action)"
+                            [attr.aria-label]="t.action.button + ' — ' + c.name + ' — ' + u.label + ' — ' + t.label"
+                            >{{ t.action.button }} →</a
+                          >
+                        </li>
+                      }
+                    </ul>
+                  </div>
+                }
+              </details>
+            }
+          </details>
+        } @empty {
+          <div class="empty">
+            <h3>No matching audit actions</h3>
+            <p>{{ items.length ? 'Try another client, action or search.' : 'No active audit assignments are available for your account.' }}</p>
+          </div>
+        }
+      </section>
+    } @else {
+    @for (a of visible; track a.auditId) {
+      <article class="audit-card">
+        <header>
+          <div>
+            <p class="client">{{ a.clientName }}</p>
+            <h3>
+              {{ title(a) }}
+              <span>· {{ a.periodCode || 'Period not specified' }}</span>
+            </h3>
+            @if (a.scheduleTitle) {
+              <p class="reference">Schedule: {{ a.scheduleTitle }}</p>
+            }
+            <p class="scope">
+              {{ a.branchName || 'Branch not specified' }} → {{ label(a.auditType) }}
+              @if (a.contractorName) {
+                <span>→ {{ a.contractorName }}</span>
+              }
+            </p>
+          </div>
+          <div class="deadline" [class.overdue]="actionable(a) && (days(a) ?? 0) < 0">
+            <strong>{{ dueLabel(a) }}</strong>
+            @if (a.dueDate) {
+              <span>{{ a.dueDate.slice(0, 10) + 'T00:00:00Z' | date: 'dd MMM yyyy' : 'UTC' }}</span>
+            }
+            <span>{{ label(a.status) }}</span>
+          </div>
+        </header>
+        @if (!a.branchId || (a.auditType === 'CONTRACTOR' && !a.contractorName)) {
+          <p class="scope-warning">
+            Assignment scope is incomplete. Ask CRM to confirm the branch and contractor before
+            starting.
+          </p>
+        }
+        <ul>
+          @for (action of a.actions; track action.kind) {
+            <li>
+              <div>
+                <span
+                  class="event"
+                  [class.attention]="action.kind === 'AI_FAILED' || action.kind === 'MISSING' || action.kind === 'CRM_QUERY'"
+                  >{{ kindLabel(action.kind) }}</span
+                >
+                <p>{{ action.text }}</p>
+              </div>
+              <a
+                [routerLink]="actionRoute(a, action)"
+                [queryParams]="params(a, action)"
+                [attr.aria-label]="
+                  action.button + ' — ' + a.clientName + ' — ' + (a.auditCode || a.auditId)
+                "
+                >{{ action.button }} →</a
+              >
+            </li>
+          }
+        </ul>
+      </article>
+    } @empty {
+      <div class="empty">
+        <h3>No matching audit actions</h3>
+        <p>
+          {{
+            items.length
+              ? 'Try another client, action or search.'
+              : 'No active audit assignments are available for your account.'
+          }}
+        </p>
+      </div>
+    }
+    @if (pages > 1) {
+      <nav class="pagination" aria-label="Audit action pages">
+        <button type="button" [disabled]="page === 1" (click)="page = page - 1">Previous</button
+        ><span>Page {{ page }} of {{ pages }}</span
+        ><button type="button" [disabled]="page === pages" (click)="page = page + 1">Next</button>
+      </nav>
+    }
+    }
+    <p class="footnote">
+      Counts represent audit components, not individual files. AI drafts require auditor
+      verification. Deadlines use Indian calendar dates. Open an audit to review documents, remarks
+      and submission blockers.
+    </p>
+  }
+</section>

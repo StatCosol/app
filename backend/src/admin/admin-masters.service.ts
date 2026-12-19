@@ -63,7 +63,7 @@ export class AdminMastersService {
       .toUpperCase()
       .replace(/&/g, 'AND')
       .replace(/[^A-Z0-9]+/g, '_')
-      .replace(/^_+|_+$/g, '');
+      .replace(/^_|_$/g, '');
   }
 
   private deriveComplianceCode(...values: unknown[]): string {

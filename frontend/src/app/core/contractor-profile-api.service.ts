@@ -102,11 +102,13 @@ export class ContractorProfileApiService {
   uploadAttendanceForPayroll(params: {
     branchId: string;
     periodMonth: string;
-    file: File;
+    file?: File;
     uploadId?: string | null;
+    reuseOnly?: boolean;
   }): Observable<any> {
     const form = new FormData();
-    form.append('file', params.file);
+    if (params.reuseOnly) form.append('reuseOnly', 'true');
+    if (!params.uploadId && params.file) form.append('file', params.file);
     form.append('branchId', params.branchId);
     form.append('periodMonth', params.periodMonth);
     if (params.uploadId) form.append('uploadId', params.uploadId);

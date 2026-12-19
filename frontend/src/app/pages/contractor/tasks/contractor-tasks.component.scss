@@ -112,9 +112,21 @@
   box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.15);
 }
 
+.uploaded-audit-docs {
+  margin: 0.75rem 0;
+
+  li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    margin-top: 0.5rem;
+  }
+}
+
 .task-center-layout {
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
 }
 
@@ -470,8 +482,8 @@
 
 .wizard-tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: 0;
-  overflow-x: auto;
   border-bottom: 1px solid #dbeafe;
   background: #e8f1fd;
   scrollbar-width: none;
@@ -671,6 +683,10 @@
   }
 
   &__action { display: none; } // no longer used
+
+  @media (max-width: 640px) {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .wizard-file-row {
@@ -720,6 +736,8 @@
 
 .linked-reupload-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
   gap: 0.45rem;
 }
 
@@ -828,16 +846,19 @@
     grid-template-columns: repeat(5, minmax(0, 1fr));
   }
 
+  .task-center-layout {
+    grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.35fr);
+  }
+}
+
+/* Five filters in one row only fit beside the sidebar from ~1280px ("All Frequencies" needs ~130px). */
+@media (min-width: 1280px) {
   .filter-grid {
     grid-template-columns: 2fr repeat(4, minmax(0, 1fr));
   }
 
   .filter-field--search {
     grid-column: span 1;
-  }
-
-  .task-center-layout {
-    grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.35fr);
   }
 }
 

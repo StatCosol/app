@@ -155,6 +155,11 @@ export class ServiceEntitlementsGuard implements CanActivate {
     if (
       ![
         'CLIENT',
+        // Branch users sign in as CLIENT with userType BRANCH, so they are
+        // already covered. BRANCH_DESK is the label the rest of the code also
+        // accepts as a stored role; a login carrying it follows the same
+        // company package instead of skipping the check.
+        'BRANCH_DESK',
         'CONTRACTOR',
         'EMPLOYEE',
         'TIME_OFFICE_EXECUTIVE',

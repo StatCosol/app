@@ -1,7 +1,7 @@
 import { ProtectedFileService } from '../../../shared/files/services/protected-file.service';
 import { ComplianceDocumentRecordsComponent } from '../../../shared/compliance/compliance-document-records.component';
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
-import { Component, ChangeDetectorRef, OnInit, OnDestroy, ViewChild, ElementRef } from '@angular/core';
+import { Component, ChangeDetectorRef, OnInit, OnDestroy, ViewChild, ElementRef, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
@@ -39,6 +39,7 @@ import { ConfirmDialogService } from '../../../shared/ui/confirm-dialog/confirm-
     ClientContextStripComponent,
   ],
   templateUrl: './crm-compliance-docs.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['./crm-compliance-docs.component.scss'],
 })
 export class CrmComplianceDocsComponent implements OnInit, OnDestroy {

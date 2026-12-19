@@ -17,6 +17,8 @@
     .portal-module-search > div { padding: 0; }
     .portal-module-search button { width: 44px; height: 44px; padding: 0; }
     .portal-module-search .module-search-label { display: none; }
+    .portal-module-search :is(.header-search__text, .header-search__kbd) { display: none; }
+    .portal-module-search .header-search { justify-content: center; }
     .sidebar-panel:not(.mobile-open) { visibility: hidden; pointer-events: none; }
     .sidebar-panel.mobile-open { visibility: visible; max-width: calc(100vw - 48px); }
     .sidebar-panel .sidebar-toggle { display: none !important; }
@@ -34,4 +36,28 @@ app-crm-payroll-status .payroll-runs-table {
   min-width: 700px;
   th, td:not(:first-child) { white-space: nowrap; }
   td:first-child { min-width: 180px; }
+}
+
+/* These two headers also carry a language picker, so the logo gives way instead of being covered. */
+:is(app-branch-layout, app-contractor-layout) .portal-nav-toggle + app-statco-wordmark {
+  @media (max-width: 1023.98px) {
+    flex: 0 1 132px;
+    img { width: 100%; min-width: 0; max-width: 132px; }
+  }
+}
+
+/* Below 360px the header's own spacing gives way first, then the logo, so no button lands on it. */
+@media (max-width: 359.98px) {
+  :is(app-client-layout, app-branch-layout, app-crm-layout, app-auditor-layout,
+      app-contractor-layout, app-payroll-layout, app-cco-layout) header.sticky {
+    > div { padding-left: 6px; padding-right: 6px; }
+    > div > div, > div > div > div { gap: 4px; }
+    .portal-nav-toggle + app-statco-wordmark { flex: 0 1 132px; min-width: 0; }
+    .portal-nav-toggle + app-statco-wordmark img { width: 100%; min-width: 0; max-width: 132px; }
+  }
+}
+
+/* These two headers carry one more button (the language picker), so their buttons sit closer on the narrowest phones. */
+@media (max-width: 359.98px) {
+  :is(app-branch-layout, app-contractor-layout) header.sticky > div > div > div:last-child { gap: 2px; }
 }

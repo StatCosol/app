@@ -1,3 +1,4 @@
+import { provideRouter } from '@angular/router';
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { of, Subject } from 'rxjs';
@@ -14,7 +15,7 @@ describe('Client audit record scope', () => {
       list: vi.fn((filters: any) => of(filters.recordScope === 'TEST' ? [test] : [actual])),
       publishedReport: vi.fn(() => of(new Blob())),
     };
-    const component = new ClientAuditsComponent(api as any, { markForCheck: vi.fn() } as any);
+    const component = new ClientAuditsComponent(api as any, { markForCheck: vi.fn() } as any, { queryParamMap: of(new Map()) } as any);
     return { api, component };
   }
 
@@ -47,10 +48,51 @@ describe('Client audit record scope', () => {
     exportSpy.mockRestore(); c.ngOnDestroy();
   });
 
+  it('searches the report label independently of audit status and keeps row actions scoped', async () => {
+    const { api } = setup();
+    const rows = [
+      { ...actual, auditCode: 'WAIT-001', status: 'SUBMITTED', publishedReportAvailable: false },
+      { ...actual, id: 'issued', auditCode: 'ISSUED-002', status: 'SUBMITTED', publishedReportAvailable: true },
+      { ...actual, id: 'legacy', auditCode: 'OLD-003', status: 'CLOSED' },
+    ];
+    const list = vi.fn(() => of(rows));
+    await TestBed.configureTestingModule({
+      imports: [ClientAuditsComponent],
+      providers: [provideHttpClient(), provideRouter([]), { provide: ClientAuditsService, useValue: { ...api, list } }],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(ClientAuditsComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const root: HTMLElement = fixture.nativeElement;
+    const input = root.querySelector<HTMLInputElement>('ui-data-table input[type="search"]')!;
+    const search = (value: string) => {
+      input.value = value;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      fixture.detectChanges();
+      return Array.from(root.querySelectorAll('tbody tr'), row => row.textContent?.trim());
+    };
+
+    expect(search('  NOT published  ')).toEqual([expect.stringContaining('WAIT-001'), expect.stringContaining('OLD-003')]);
+    expect(root.textContent).toContain('2 matching records');
+    expect(search('Not   published')).toHaveLength(2);
+    expect(search('')).toHaveLength(3);
+    expect(search('wait-001')).toEqual([expect.stringContaining('Not published')]);
+    expect(search('Published')).toEqual([expect.stringContaining('ISSUED-002')]);
+    expect(search('View published report')).toEqual([expect.stringContaining('ISSUED-002')]);
+    expect(fixture.componentInstance.auditCounts).toEqual({ total: 3, planned: 0, inProgress: 1, completed: 2 });
+    expect(list).toHaveBeenCalledTimes(1);
+    expect(api.publishedReport).not.toHaveBeenCalled();
+    const open = vi.spyOn(fixture.componentInstance, 'openReport').mockImplementation(() => {});
+    root.querySelector<HTMLButtonElement>('tbody button')!.click();
+    expect(open).toHaveBeenCalledWith(expect.objectContaining({ id: 'issued' }));
+    fixture.destroy();
+    TestBed.resetTestingModule();
+  });
+
   it.each([390, 768, 1440])('shows explicit scope and isolated totals at %s px', async width => {
     await page.viewport(width, 1000);
     const t = setup();
-    await TestBed.configureTestingModule({ imports: [ClientAuditsComponent], providers: [provideHttpClient(), { provide: ClientAuditsService, useValue: t.api }] }).compileComponents();
+    await TestBed.configureTestingModule({ imports: [ClientAuditsComponent], providers: [provideHttpClient(), provideRouter([]), { provide: ClientAuditsService, useValue: t.api }] }).compileComponents();
     const fixture = TestBed.createComponent(ClientAuditsComponent);
     fixture.detectChanges(); await fixture.whenStable();
     const root: HTMLElement = fixture.nativeElement;

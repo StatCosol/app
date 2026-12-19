@@ -1,4 +1,4 @@
-import { Component, ChangeDetectorRef, OnDestroy, OnInit } from '@angular/core';
+import { Component, ChangeDetectorRef, OnDestroy, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { Router } from '@angular/router';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -6,13 +6,14 @@ import { Subject } from 'rxjs';
 import { finalize, takeUntil, timeout } from 'rxjs/operators';
 import { ClientContractorsService } from '../../../core/client-contractors.service';
 import { AuthService } from '../../../core/auth.service';
-import { PageHeaderComponent } from '../../../shared/ui';
+import { PageHeaderComponent, FilterBarComponent, ActionButtonComponent } from '../../../shared/ui';
 
 @Component({
   standalone: true,
   selector: 'app-client-contractors',
-  imports: [CommonModule, FormsModule, PageHeaderComponent],
+  imports: [CommonModule, FormsModule, PageHeaderComponent, FilterBarComponent, ActionButtonComponent],
   templateUrl: './client-contractors.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: ['./client-contractors.component.scss'],
 })
 export class ClientContractorsComponent implements OnInit, OnDestroy {

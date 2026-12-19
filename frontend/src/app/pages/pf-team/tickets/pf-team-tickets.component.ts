@@ -1,4 +1,4 @@
-import { Component, OnInit, OnDestroy } from '@angular/core';
+import { Component, OnInit, OnDestroy, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute, RouterModule } from '@angular/router';
 import { FormsModule } from '@angular/forms';
@@ -10,6 +10,7 @@ import { IconComponent } from '../../../shared/ui/icon/icon.component';
   selector: 'app-pf-team-tickets',
   standalone: true,
   imports: [CommonModule, RouterModule, FormsModule, IconComponent],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <div class="space-y-5">
       <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
@@ -56,6 +57,12 @@ import { IconComponent } from '../../../shared/ui/icon/icon.component';
           <option value="HIGH">High</option>
           <option value="NORMAL">Normal</option>
           <option value="LOW">Low</option>
+        </select>
+
+        <select id="ptt-filter-sla" name="filterSla" [(ngModel)]="filterSla" (ngModelChange)="applyFilter()"
+                class="text-sm border border-gray-300 rounded-lg px-3 py-2 bg-white focus:ring-2 focus:ring-brand-500 focus:border-brand-500">
+          <option value="">All SLA States</option>
+          <option value="BREACHED">SLA Breached</option>
         </select>
       </div>
 
@@ -135,6 +142,7 @@ export class PfTeamTicketsComponent implements OnInit, OnDestroy {
   filterStatus = '';
   filterCategory = '';
   filterPriority = '';
+  filterSla = '';
   loading = false;
   loadError = '';
   currentPage = 1;
@@ -147,9 +155,13 @@ export class PfTeamTicketsComponent implements OnInit, OnDestroy {
   constructor(private api: PfTeamApiService, private route: ActivatedRoute) {}
 
   ngOnInit(): void {
-    // pick up ?clientId= from dashboard link
+    // Pick up queryParams from dashboard KPI & client drill-down links
     const qp = this.route.snapshot.queryParamMap;
     if (qp.has('clientId')) this.filterClient = qp.get('clientId')!;
+    if (qp.has('status')) this.filterStatus = qp.get('status')!;
+    if (qp.has('category')) this.filterCategory = qp.get('category')!;
+    if (qp.has('priority')) this.filterPriority = qp.get('priority')!;
+    if (qp.has('sla')) this.filterSla = qp.get('sla')!;
 
     this.loadTickets();
   }
@@ -194,6 +206,7 @@ export class PfTeamTicketsComponent implements OnInit, OnDestroy {
       if (this.filterStatus && t.status !== this.filterStatus) return false;
       if (this.filterCategory && t.category !== this.filterCategory) return false;
       if (this.filterPriority && t.priority !== this.filterPriority) return false;
+      if (this.filterSla === 'BREACHED' && !this.isSlaBreach(t)) return false;
       return true;
     });
   }

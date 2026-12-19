@@ -1,5 +1,5 @@
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
-import { ChangeDetectorRef, Component, OnInit, inject } from '@angular/core';
+import { ChangeDetectorRef, Component, OnInit, inject, ChangeDetectionStrategy } from '@angular/core';
 
 import { RouterModule } from '@angular/router';
 import { AdminClientsService, Client, Branch } from '../clients/admin-clients.service';
@@ -9,6 +9,7 @@ import { PageHeaderComponent } from '../../../shared/ui';
   selector: 'app-applicability-list',
   standalone: true,
   imports: [IconComponent, RouterModule, PageHeaderComponent],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     <div class="p-6 max-w-6xl mx-auto">
       <ui-page-header

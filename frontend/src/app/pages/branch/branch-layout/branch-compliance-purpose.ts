@@ -2,10 +2,11 @@ import { detailPagePurpose } from '../../../shared/navigation/detail-page-purpos
 import { activeNavigationRoute } from '../../../shared/navigation/active-route';
 
 export const BRANCH_COMPLIANCE_PURPOSE: Record<string, { title: string; purpose: string }> = {
-  '/branch/audit-documents': { title: 'Documents for online audits', purpose: 'Select an online or virtual audit for your branch, upload the requested checklist documents and follow the auditor’s feedback when a replacement is needed.' },
+  '/branch/audit-documents': { title: 'Audit checklists and documents', purpose: 'Select an audit of your branch to see each point the auditor checks. Online audits take a document against each point; for on-site audits keep the records ready.' },
   '/branch/compliance/status': { title: 'Compliance overview', purpose: 'Check completion, overdue work and pending reviews across your assigned branches. Open the relevant work page to upload evidence or respond to a reviewer.' },
   '/branch/compliance/monthly': { title: 'Monthly submissions', purpose: 'Choose a branch and month, upload the required monthly records, and track reviewer decisions. Use Periodic Uploads for quarterly, half-yearly and yearly submissions.' },
   '/branch/uploads': { title: 'Periodic submissions', purpose: 'Upload quarterly, half-yearly and yearly compliance records for your assigned branches. Choose the branch, frequency and period, then submit the file to CRM for review.' },
+  '/branch/returns-filings': { title: 'Statutory returns and proof', purpose: 'Your CRM files most returns and their proof appears here. If your branch files one, upload its acknowledgement and challan and submit it to your CRM. If a filing comes back, read the note and replace the proof.' },
   '/branch/compliance-items': { title: 'Assigned requirements', purpose: 'Check which compliance items apply to your branch and their current status. Open an item to see the evidence or action required.' },
   '/branch/compliance': { title: 'Compliance requirements', purpose: 'Review assigned requirements and their submission status. Follow each item to its monthly or periodic upload workspace.' },
   '/branch/calendar': { title: 'Due dates and reminders', purpose: 'See upcoming and overdue compliance deadlines. Check the branch, due date and task before opening the relevant submission or follow-up.' },

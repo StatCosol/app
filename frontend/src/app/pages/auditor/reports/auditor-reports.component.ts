@@ -2,7 +2,7 @@ import { downloadBlob } from '../../../shared/utils/download-blob';
 import { AuditFilePreviewComponent, AuditFilePreview } from '../../../shared/files/components/audit-file-preview.component';
 import { auditContext, auditOptionLabel } from '../audit-context';
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
-import { Component, OnInit, OnDestroy, ChangeDetectorRef } from '@angular/core';
+import { Component, OnInit, OnDestroy, ChangeDetectorRef, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute, RouterModule } from '@angular/router';
 import { FormsModule } from '@angular/forms';
@@ -29,6 +29,7 @@ import { AuditorReportPending } from '../auditor-dashboard.dto';
   ],
   templateUrl: './auditor-reports.component.html',
   // Keep whole words at phone width; "anywhere" squeezed columns to a few letters.
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [`:host ::ng-deep .reports-table td, :host ::ng-deep .reports-table th { overflow-wrap: break-word; word-break: normal; }`],
 })
 export class AuditorReportsComponent implements OnInit, OnDestroy {
@@ -64,7 +65,8 @@ export class AuditorReportsComponent implements OnInit, OnDestroy {
     { value: 'PLANNED', label: 'Planned' },
     { value: 'ASSIGNED', label: 'Assigned (legacy)' },
     { value: 'IN_PROGRESS', label: 'In Progress' },
-    { value: 'COMPLETED', label: 'Completed / Pending Submission' },
+    { value: 'REPORT_PENDING', label: 'Report to be submitted' },
+    { value: 'COMPLETED', label: 'Completed' },
     { value: 'SUBMITTED', label: 'Submitted' },
     { value: 'CORRECTION_PENDING', label: 'Correction Pending' },
     { value: 'REVERIFICATION_PENDING', label: 'Reverification Pending' },
@@ -90,7 +92,7 @@ export class AuditorReportsComponent implements OnInit, OnDestroy {
   ngOnInit(): void {
     this.route.queryParamMap.pipe(takeUntil(this.destroy$)).subscribe(params => {
       const requested = params.get('status') || '';
-      const status = requested === 'PENDING_SUBMISSION' ? 'COMPLETED' : requested;
+      const status = requested === 'PENDING_SUBMISSION' ? 'REPORT_PENDING' : requested;
       this.statusFilter = this.statusOptions.some(option => option.value === status) ? status : '';
       this.applyFilter();
     });
@@ -151,7 +153,7 @@ export class AuditorReportsComponent implements OnInit, OnDestroy {
   applyFilter(): void {
     let result = [...this.reports];
     if (this.statusFilter) {
-      result = result.filter(r => r.status === this.statusFilter);
+      result = result.filter(r => this.statusFilter === 'REPORT_PENDING' ? this.reportPending(r) : r.status === this.statusFilter);
     }
     if (this.searchTerm) {
       const term = this.searchTerm.toLowerCase();
@@ -204,13 +206,26 @@ export class AuditorReportsComponent implements OnInit, OnDestroy {
     return this.exporting.has(auditId);
   }
 
-  countByStatus(status: string): number {
-    return this.reports.filter(r => r.status === status).length;
+  /** Fieldwork is submitted and the report still has to be. */
+  reportPending(row: AuditorReportPending): boolean {
+    return row.status === 'SUBMITTED' && this.canEditReport(row);
+  }
+
+  get reportPendingCount(): number {
+    return this.reports.filter(r => this.reportPending(r)).length;
+  }
+
+  get submittedCount(): number {
+    return this.reports.filter(r => r.status === 'SUBMITTED' && !this.reportPending(r)).length;
+  }
+
+  get closedCount(): number {
+    return this.reports.filter(r => ['COMPLETED', 'CLOSED'].includes(r.status)).length;
   }
 
   isPastDue(dateStr: string): boolean {
     if (!dateStr) return false;
-    return new Date(dateStr) < new Date();
+    return dateStr.slice(0, 10) < new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
   }
 
   exportAll(): void {

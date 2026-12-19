@@ -6,6 +6,8 @@ const CrmLayoutComponent = () =>
   import('./crm-layout/crm-layout.component').then((m) => m.CrmLayoutComponent);
 const CrmDashboardActionPageComponent = () =>
   import('./crm-dashboard-action-page.component').then((m) => m.CrmDashboardActionPageComponent);
+const MonthlyReportsPageComponent = () =>
+  import('../../shared/monthly-reports/monthly-reports-page.component').then((m) => m.MonthlyReportsPageComponent);
 const CrmReportsComponent = () =>
   import('./crm-reports.component').then((m) => m.CrmReportsComponent);
 const CrmClientBranchesComponent = () =>
@@ -112,7 +114,11 @@ export const CRM_ROUTES: Routes = [
           import('../monthly-close/monthly-close.component').then((m) => m.MonthlyCloseComponent),
       },
       // ── Top-level pages ──
-      { path: 'dashboard', loadComponent: CrmDashboardActionPageComponent },
+      {
+        path: 'dashboard',
+        loadComponent: CrmDashboardActionPageComponent,
+        canActivate: [roleGuard(['CRM'])],
+      },
       {
         path: 'clients',
         children: [
@@ -144,11 +150,15 @@ export const CRM_ROUTES: Routes = [
       { path: 'compliance/tasks', loadComponent: CrmComplianceTasksComponent },
       { path: 'helpdesk', loadComponent: CrmRequestsComponent },
       { path: 'requests', redirectTo: 'helpdesk', pathMatch: 'full' },
+      { path: 'monthly-reports', loadComponent: MonthlyReportsPageComponent, data: { kind: 'CLIENT' } },
       { path: 'reports', loadComponent: CrmReportsComponent },
+      { path: 'automation-rules', loadComponent: () => import('../../shared/automation-rules/automation-rules.component').then(m => m.AutomationRulesComponent) },
       { path: 'audits', loadComponent: CrmAuditManagementPageComponent },
+      { path: 'audits/:auditId/points', loadComponent: () => import('./audits/crm-statutory-points.component').then(m => m.CrmStatutoryPointsComponent) },
       { path: 'audit-monitoring', loadComponent: CrmAuditMonitoringComponent },
       { path: 'audit-analytics/repeat-ncs', loadComponent: CrmRepeatNcAnalyticsComponent },
       { path: 'expiry-tasks', loadComponent: CrmExpiryTasksComponent },
+      { path: 'registers', loadComponent: () => import('./registers/register-review.component').then(m => m.RegisterReviewComponent) },
       { path: 'returns', loadComponent: CrmReturnsWorkspacePageComponent },
       { path: 'registrations', loadComponent: CrmRegistrationsLandingComponent },
       { path: 'renewals', loadComponent: CrmRenewalsWorkspacePageComponent },
@@ -156,6 +166,7 @@ export const CRM_ROUTES: Routes = [
       { path: 'branch-docs-review', loadComponent: CrmBranchDocsReviewComponent },
       { path: 'notices', loadComponent: CrmNoticesComponent },
       { path: 'minimum-wages', loadComponent: CrmMinimumWagesComponent },
+      { path: 'invoice-verification', loadComponent: () => import('../../shared/contractor-payroll/invoice-verification.component').then(m => m.InvoiceVerificationComponent) },
       { path: 'contractor-computation', loadComponent: CrmContractorComputationComponent },
       { path: 'quotation-comparison', loadComponent: CrmQuotationComparisonComponent },
       { path: 'news', loadComponent: NewsDetailComponent },

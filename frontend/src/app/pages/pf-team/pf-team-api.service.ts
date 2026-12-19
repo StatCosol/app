@@ -31,12 +31,29 @@ export interface HdMessage {
   createdAt: string;
 }
 
+export interface PfTeamDashboardStats {
+  total: number;
+  open: number;
+  inProgress: number;
+  awaitingClient: number;
+  resolved: number;
+  closed: number;
+  slaBreached: number;
+  byCategory: Array<{ category: string; count: number }>;
+  byClient: Array<{ clientId: string; clientName: string; total: number; open: number }>;
+  recentOpen: HdTicket[];
+}
+
 @Injectable({ providedIn: 'root' })
 export class PfTeamApiService {
   private readonly base = `${environment.apiBaseUrl}/api/v1/pf-team/helpdesk`;
   private readonly mgmt = `${environment.apiBaseUrl}/api/v1/helpdesk`;
 
   constructor(private http: HttpClient) {}
+
+  getStats(): Observable<PfTeamDashboardStats> {
+    return this.http.get<PfTeamDashboardStats>(`${this.base}/stats`);
+  }
 
   listTickets(params?: {
     status?: string;

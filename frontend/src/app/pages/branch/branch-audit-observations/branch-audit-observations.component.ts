@@ -1,4 +1,6 @@
 import { map } from 'rxjs/operators';
+import { ActivatedRoute } from '@angular/router';
+import { BranchPickerComponent, openingBranch } from '../../../shared/branch-picker/branch-picker.component';
 import { IconComponent } from '../../../shared/ui/icon/icon.component';
 import {
   ChangeDetectionStrategy,
@@ -21,6 +23,7 @@ import { TimelineEvent as SharedTimelineEvent } from '../../../shared/components
 import { SharedFilePreviewModalComponent } from '../../../shared/components/file-preview';
 import { SharedFilePreviewData } from '../../../shared/components/file-preview/file-preview.model';
 import { DueDateBadgeComponent, StatusChipComponent } from '../../../shared/components/status';
+import { PageHeaderComponent } from '../../../shared/ui/page-header/page-header.component';
 
 type ObservationSeverity = 'CRITICAL' | 'MAJOR' | 'MINOR';
 type ObservationStatus = 'OPEN' | 'IN_PROGRESS' | 'CLOSED';
@@ -29,6 +32,7 @@ type CapaWorkflow = 'OPEN' | 'IN_PROGRESS' | 'READY_FOR_VERIFICATION' | 'CLOSED'
 interface ObservationRow {
   id: string;
   observationRef: string;
+  auditCode: string | null;
   category: string;
   description: string;
   raisedDate: string;
@@ -88,6 +92,8 @@ interface ClosureDraft {
     SharedFilePreviewModalComponent,
     StatusChipComponent,
     DueDateBadgeComponent,
+    PageHeaderComponent,
+    BranchPickerComponent,
   ],
   templateUrl: './branch-audit-observations.component.html',
   styleUrls: ['./branch-audit-observations.component.scss'],
@@ -129,11 +135,28 @@ export class BranchAuditObservationsComponent implements OnInit, OnDestroy {
     private readonly helpdeskService: HelpdeskService,
     private readonly toast: ToastService,
     private readonly cdr: ChangeDetectorRef,
+    private readonly route: ActivatedRoute,
   ) {}
 
   ngOnInit(): void {
-    const branchIds = this.auth.getBranchIds();
-    this.branchId = branchIds.length ? String(branchIds[0]) : '';
+    this.branchId = openingBranch(this.auth, this.route);
+    this.loadWorkspace();
+  }
+
+  /** The open observation, its case and its draft belong to the previous branch. */
+  changeBranch(branchId: string): void {
+    this.branchId = branchId;
+    this.messagesRequest?.unsubscribe();
+    this.observations = [];
+    this.filteredObservations = [];
+    this.cases = [];
+    this.selectedObservation = null;
+    this.selectedCases = [];
+    this.selectedMessages = [];
+    this.selectedTimeline = [];
+    this.selectedEvidenceFiles = [];
+    this.failedEvidenceTicketId = null;
+    this.draft = this.emptyDraft();
     this.loadWorkspace();
   }
 
@@ -165,6 +188,12 @@ export class BranchAuditObservationsComponent implements OnInit, OnDestroy {
 
   get closureCaseCount(): number {
     return this.cases.length;
+  }
+
+  /** The branch already responded to an observation the auditor has not published (again) yet. */
+  get respondedButUnpublished(): boolean {
+    const shown = new Set(this.observations.map((o) => o.id));
+    return this.cases.some((c) => !!c.observationId && !shown.has(c.observationId));
   }
 
   get readyForVerificationCount(): number {
@@ -261,7 +290,7 @@ export class BranchAuditObservationsComponent implements OnInit, OnDestroy {
       if (this.statusFilter !== 'ALL' && obs.status !== this.statusFilter) return false;
       if (this.severityFilter !== 'ALL' && obs.severity !== this.severityFilter) return false;
       if (!q) return true;
-      const text = `${obs.observationRef} ${obs.category} ${obs.description}`.toLowerCase();
+      const text = `${obs.observationRef} ${obs.auditCode || ''} ${obs.category} ${obs.description}`.toLowerCase();
       return text.includes(q);
     });
 
@@ -757,6 +786,7 @@ export class BranchAuditObservationsComponent implements OnInit, OnDestroy {
     return {
       id: String(raw?.id || ''),
       observationRef: String(raw?.observationRef || raw?.id?.slice(0, 8) || '-'),
+      auditCode: raw?.auditCode || null,
       category: String(raw?.category || 'General'),
       description: String(raw?.description || ''),
       raisedDate: String(raw?.raisedDate || '-'),

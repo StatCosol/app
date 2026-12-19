@@ -1,3 +1,5 @@
+import { syncCheckpointTask } from './audit-checkpoint-task';
+import { syncReuploadTask } from './audit-entry-reupload-task';
 import { observationScore, submissionScore } from './audit-score';
 import { operationalDate } from '../common/operational-date';
 import { carryForwardAuditDocuments } from './audit-document-carry-forward';
@@ -6,12 +8,22 @@ import {
   contractorScopeReadiness,
 } from './contractor-audit-scope';
 import { StatutoryAuditEntryService } from './statutory-audit-entry.service';
-import { fieldworkScore } from './audit-fieldwork-report';
+import {
+  fieldworkBlocksSubmission,
+  fieldworkScore,
+} from './audit-fieldwork-report';
+import {
+  assertSchedulable,
+  lockClientSchedule,
+  nextAuditCode,
+} from './audit-scheduling';
 import { requestAuditAction } from './audit-action-approval';
+import { tellCcoActionRequested } from './cco-audit-notices';
 import { randomUUID } from 'crypto';
 import { AuditorSummaryQueryDto } from '../auditor/dto/auditor-dashboard-query.dto';
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   Logger,
@@ -28,11 +40,12 @@ import { AuditDocumentReviewEntity } from './entities/audit-document-review.enti
 import { AuditNonComplianceEntity } from './entities/audit-non-compliance.entity';
 import { AuditResubmissionEntity } from './entities/audit-resubmission.entity';
 import { CreateAuditDto } from './dto/create-audit.dto';
+import { isCalendarDate } from './dto/audit-period.validation';
 import { ClientsService } from '../clients/clients.service';
 import { UsersService } from '../users/users.service';
 import { AssignmentsService } from '../assignments/assignments.service';
 import { AuditType, Frequency } from '../common/enums';
-import { isTestAudit } from '../common/actual-records';
+import { actualAuditSql, isTestAudit } from '../common/actual-records';
 import {
   generateAuditReportPdfBuffer,
   generatePreliminaryReportPdfBuffer,
@@ -148,28 +161,6 @@ export class AuditsService implements OnModuleInit {
     return t;
   }
 
-  /**
-   * Generate a human-readable audit code: AUD-YYYY-NNN
-   * e.g. AUD-2026-001, AUD-2026-002
-   */
-  private async generateAuditCode(year: number): Promise<string> {
-    const prefix = `AUD-${year}-`;
-    const latest = await this.repo
-      .createQueryBuilder('a')
-      .select('a.auditCode', 'auditCode')
-      .where('a.auditCode LIKE :p', { p: `${prefix}%` })
-      .orderBy('a.auditCode', 'DESC')
-      .limit(1)
-      .getRawOne<{ auditCode: string }>();
-
-    let seq = 1;
-    if (latest?.auditCode) {
-      const num = parseInt(latest.auditCode.replace(prefix, ''), 10);
-      if (!isNaN(num)) seq = num + 1;
-    }
-    return `${prefix}${String(seq).padStart(3, '0')}`;
-  }
-
   async createForCrm(user: ReqUser, dto: CreateAuditDto) {
     this.assertCrm(user);
 
@@ -244,7 +235,12 @@ export class AuditsService implements OnModuleInit {
       branchId = dto.branchId;
     }
 
-    const auditCode = await this.generateAuditCode(Number(dto.periodYear));
+    await assertSchedulable(this.dataSource, {
+      clientId: dto.clientId,
+      branchId,
+      contractorUserId,
+      assignedAuditorId: dto.assignedAuditorId,
+    });
 
     // Item #9: auto-derive the upload-lock window from the audit's due date.
     // Convention: dueDate marks the day the audit is to be conducted, so we
@@ -255,7 +251,6 @@ export class AuditsService implements OnModuleInit {
     );
 
     const entity = this.repo.create({
-      auditCode,
       clientId: dto.clientId,
       branchId,
       contractorUserId,
@@ -272,11 +267,42 @@ export class AuditsService implements OnModuleInit {
       status: 'PLANNED',
     });
 
-    const saved = await this.repo.save(entity);
+    // One audit per unit, type and period, as the client-wide assignment
+    // already compares them. The lock makes a double click or a
+    // second CRM window wait for the first and then see its audit.
+    const saved = await this.dataSource.transaction(async (manager) => {
+      const scope = [
+        entity.clientId,
+        entity.branchId,
+        entity.contractorUserId,
+        entity.auditType,
+        entity.frequency,
+        entity.periodCode,
+      ];
+      await lockClientSchedule(manager, entity);
+      const [existing] = await manager.query(
+        `SELECT a.audit_code FROM audits a
+          WHERE a.client_id=$1 AND a.branch_id IS NOT DISTINCT FROM $2::uuid
+            AND a.contractor_user_id IS NOT DISTINCT FROM $3::uuid
+            AND a.audit_type=$4 AND a.frequency=$5 AND a.period_code=$6
+            AND a.status<>'CANCELLED'
+            AND (${actualAuditSql('a')})=$7
+          ORDER BY a.created_at LIMIT 1`,
+        [...scope, !isTestAudit(entity)],
+      );
+      if (existing)
+        throw new ConflictException(
+          `This audit is already scheduled for ${entity.periodCode} (${existing.audit_code || 'no audit code'}). Open it, or cancel it before scheduling again.`,
+        );
+      entity.auditCode = await nextAuditCode(manager, entity.periodYear);
+      return manager.getRepository(AuditEntity).save(entity);
+    });
 
     // Item #11: carry forward contractor docs from the most recent prior
     // audit for this client/branch (best-effort; never fails creation).
-    this.carryForwardContractorDocuments(saved).catch((e) =>
+    // Finished before answering: the next audit scheduled copies from this
+    // one, and would otherwise find it still empty.
+    await this.carryForwardContractorDocuments(saved).catch((e) =>
       this.logger.warn(
         `carry-forward failed for audit ${saved.id}: ${e?.message || e}`,
       ),
@@ -421,12 +447,30 @@ export class AuditsService implements OnModuleInit {
     return this.listingService.getSummaryForClient(user);
   }
 
-  async getBranchAuditKpi(branchId: string, from: string, to: string) {
-    return this.listingService.getBranchAuditKpi(branchId, from, to);
+  async getBranchAuditKpi(
+    branchId: string,
+    from: string,
+    to: string,
+    publishedOnly = false,
+  ) {
+    return this.listingService.getBranchAuditKpi(
+      branchId,
+      from,
+      to,
+      publishedOnly,
+    );
   }
 
-  async getBranchAuditKpiSingle(branchId: string, periodCode: string) {
-    return this.listingService.getBranchAuditKpiSingle(branchId, periodCode);
+  async getBranchAuditKpiSingle(
+    branchId: string,
+    periodCode: string,
+    publishedOnly = false,
+  ) {
+    return this.listingService.getBranchAuditKpiSingle(
+      branchId,
+      periodCode,
+      publishedOnly,
+    );
   }
 
   async listContractorsForAuditor(user: ReqUser, clientId: string) {
@@ -503,7 +547,9 @@ export class AuditsService implements OnModuleInit {
         key: 'auditor_assigned',
         label: 'Auditor assigned',
         ok: !!audit.assignedAuditorId,
-        hint: audit.assignedAuditorId || 'Assignment required',
+        hint: audit.assignedAuditorId
+          ? audit.assignedAuditor?.name || 'Assigned'
+          : 'Assignment required',
       },
       {
         key: 'schedule_locked',
@@ -540,16 +586,46 @@ export class AuditsService implements OnModuleInit {
     return this.reportService.getReportStatusForCrm(user, id);
   }
 
-  async approveReportForCrm(user: ReqUser, auditId: string, remarks?: string) {
-    return this.reportService.approveReportForCrm(user, auditId, remarks);
+  async approveReportForCrm(
+    user: ReqUser,
+    auditId: string,
+    remarks?: string,
+    seenUpdatedAt?: string,
+  ) {
+    return this.reportService.approveReportForCrm(
+      user,
+      auditId,
+      remarks,
+      seenUpdatedAt,
+    );
   }
 
-  async publishReportForCrm(user: ReqUser, auditId: string, remarks?: string) {
-    return this.reportService.publishReportForCrm(user, auditId, remarks);
+  async publishReportForCrm(
+    user: ReqUser,
+    auditId: string,
+    remarks?: string,
+    seenUpdatedAt?: string,
+  ) {
+    return this.reportService.publishReportForCrm(
+      user,
+      auditId,
+      remarks,
+      seenUpdatedAt,
+    );
   }
 
-  async sendBackReportForCrm(user: ReqUser, auditId: string, remarks?: string) {
-    return this.reportService.sendBackReportForCrm(user, auditId, remarks);
+  async sendBackReportForCrm(
+    user: ReqUser,
+    auditId: string,
+    remarks?: string,
+    seenUpdatedAt?: string,
+  ) {
+    return this.reportService.sendBackReportForCrm(
+      user,
+      auditId,
+      remarks,
+      seenUpdatedAt,
+    );
   }
 
   async holdReportForCrm(user: ReqUser, auditId: string, remarks?: string) {
@@ -630,8 +706,32 @@ export class AuditsService implements OnModuleInit {
       );
     }
 
+    if (
+      currentStatus === 'CORRECTION_PENDING' &&
+      targetStatus === 'IN_PROGRESS'
+    ) {
+      const pending = await this.ncRepo.count({
+        where: {
+          auditId,
+          status: In([
+            'NC_RAISED',
+            'AWAITING_REUPLOAD',
+            'REUPLOADED',
+            'REVERIFICATION_PENDING',
+          ]),
+        },
+      });
+      if (pending)
+        throw new BadRequestException(
+          'Review outstanding corrections before continuing fieldwork.',
+        );
+    }
+
     if (['COMPLETED', 'CLOSED'].includes(targetStatus)) {
-      await this.assertChecklistReviewed(auditId);
+      const statutory =
+        !!this.statutoryEntry &&
+        (await this.statutoryEntry.hasSession(auditId));
+      await this.assertChecklistReviewed(auditId, statutory);
       const latestReport = await this.reportService.getLatestReportRow(auditId);
       if (latestReport?.held_at)
         throw new BadRequestException(
@@ -680,7 +780,11 @@ export class AuditsService implements OnModuleInit {
     }
     audit.status = targetStatus as AuditStatus;
     if (notes !== undefined) {
-      audit.notes = notes;
+      // Status remarks must not move an existing synthetic audit into live queues.
+      audit.notes =
+        isTestAudit(audit) && !isTestAudit({ notes })
+          ? `TEST ONLY - ${notes}`
+          : notes;
     }
 
     // Auto-calculate score on completion
@@ -698,7 +802,7 @@ export class AuditsService implements OnModuleInit {
       audit.uploadLockUntil = null;
     }
 
-    const saved = await this.repo.save(audit);
+    const saved = await this.saveWithReuploadTask(audit);
 
     // Mirror the COMPLETED status onto the originating audit_schedule (if any)
     // so the auditor's calendar reflects the closed slot.
@@ -730,13 +834,13 @@ export class AuditsService implements OnModuleInit {
     return this.reportService.getReportForAuditor(user, auditId);
   }
 
-  manageSchedule(
+  async manageSchedule(
     user: ReqUser,
     auditId: string,
     action: 'CANCEL' | 'DELETE',
     reason: string,
   ) {
-    return requestAuditAction(
+    const request = await requestAuditAction(
       this.dataSource,
       user,
       auditId,
@@ -745,6 +849,13 @@ export class AuditsService implements OnModuleInit {
       (clientId, userId) =>
         this.assignmentsService.isClientAssignedToCrm(clientId, userId),
     );
+    await tellCcoActionRequested(
+      this.dataSource,
+      this.notificationsService,
+      request.id,
+      user,
+    );
+    return request;
   }
 
   async saveReportDraftForAuditor(
@@ -809,6 +920,24 @@ export class AuditsService implements OnModuleInit {
     return this.documentReviewService.listDocumentsForAudit(user, auditId);
   }
 
+  async reverseDocumentApproval(
+    user: ReqUser,
+    auditId: string,
+    docId: string,
+    sourceTable: string,
+    reviewId: string,
+    reason: string,
+  ) {
+    return this.documentReviewService.reverseApproval(
+      user,
+      auditId,
+      docId,
+      sourceTable,
+      reviewId,
+      reason,
+    );
+  }
+
   async reviewDocumentForAudit(
     user: ReqUser,
     auditId: string,
@@ -846,14 +975,19 @@ export class AuditsService implements OnModuleInit {
         'Reopen the audit before changing its upload lock',
       );
 
-    // Validate dates: must be YYYY-MM-DD or null
-    const dateRe = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
-    if (lockFrom && !dateRe.test(lockFrom))
-      throw new BadRequestException('lockFrom must be YYYY-MM-DD');
-    if (lockUntil && !dateRe.test(lockUntil))
-      throw new BadRequestException('lockUntil must be YYYY-MM-DD');
+    // Validate dates: must be a real YYYY-MM-DD day or null (2025-02-30 was a 500)
+    if (lockFrom && !isCalendarDate(lockFrom))
+      throw new BadRequestException(
+        'Lock start date must be a real date in the form YYYY-MM-DD, for example 2025-03-31',
+      );
+    if (lockUntil && !isCalendarDate(lockUntil))
+      throw new BadRequestException(
+        'Lock end date must be a real date in the form YYYY-MM-DD, for example 2025-03-31',
+      );
     if (lockFrom && lockUntil && lockFrom > lockUntil)
-      throw new BadRequestException('lockFrom must be on or before lockUntil');
+      throw new BadRequestException(
+        'Lock start date must be on or before the lock end date',
+      );
 
     audit.uploadLockFrom = lockFrom ?? null;
     audit.uploadLockUntil = lockUntil ?? null;
@@ -968,13 +1102,32 @@ export class AuditsService implements OnModuleInit {
     }
     if (openNcs.length > 0) {
       await this.ncRepo.save(openNcs);
+      // My Work must show the same deadline as the correction page. The findings
+      // are already sent, so a failure here is logged, not returned.
+      try {
+        await this.dataSource.query(
+          `UPDATE system_tasks SET due_date = $2::date, updated_at = NOW()
+            WHERE reference_type = 'AUDIT_NON_COMPLIANCE'
+              AND reference_id = ANY($1::uuid[])
+              AND status NOT IN ('CLOSED', 'CANCELLED')`,
+          [openNcs.map((n) => n.id), deadlineStr],
+        );
+      } catch (e: any) {
+        this.logger.warn(
+          `Correction task dates not updated for audit ${auditId}: ${e?.message}`,
+        );
+      }
     }
 
     audit.preliminaryPublishedAt = now;
     audit.preliminaryPublishedByUserId = user.userId;
     audit.preliminaryFindingsCount = openNcs.length;
     audit.vendorWindowDays = windowDays;
-    if (audit.status === 'IN_PROGRESS' || audit.status === 'PLANNED') {
+    // With nothing to correct there is nobody to wait for: fieldwork goes on.
+    if (
+      openNcs.length > 0 &&
+      (audit.status === 'IN_PROGRESS' || audit.status === 'PLANNED')
+    ) {
       audit.status = 'CORRECTION_PENDING';
     }
     if (opts.remark) {
@@ -983,7 +1136,7 @@ export class AuditsService implements OnModuleInit {
         `\n[Preliminary publish ${now.toISOString()}] ${opts.remark}`
       ).trim();
     }
-    await this.repo.save(audit);
+    await this.saveWithReuploadTask(audit);
 
     return {
       id: audit.id,
@@ -998,6 +1151,15 @@ export class AuditsService implements OnModuleInit {
           ? `Preliminary findings published. Vendor has ${windowDays} day(s) to upload corrections (until ${deadlineStr}).`
           : 'No open non-compliances to publish.',
     };
+  }
+
+  /** A status change opens or closes the auditee's checklist uploads with it. */
+  private saveWithReuploadTask(audit: AuditEntity): Promise<AuditEntity> {
+    return this.dataSource.transaction(async (em) => {
+      const saved = await em.getRepository(AuditEntity).save(audit);
+      await syncReuploadTask(em, audit.id);
+      return saved;
+    });
   }
 
   /** Stable signature for an NC finding — used to detect recurrence. */
@@ -1043,7 +1205,19 @@ export class AuditsService implements OnModuleInit {
   async listNcsForVendor(user: ReqUser, auditId: string) {
     return this.ncService.listNcsForVendor(user, auditId);
   }
-  private async assertChecklistReviewed(auditId: string): Promise<void> {
+  private async assertChecklistReviewed(
+    auditId: string,
+    statutory = false,
+  ): Promise<void> {
+    if (statutory) {
+      // The statutory checklist is this audit's checklist; the workspace one
+      // only holds the audit back where something on it awaits the auditor.
+      if (await fieldworkBlocksSubmission(this.dataSource, auditId))
+        throw new BadRequestException(
+          'Review the evidence attached in the workspace checklist, and verify its generated remarks, before submitting',
+        );
+      return;
+    }
     const items = await this.checklistRepo.find({ where: { auditId } });
     if (
       !items.length ||
@@ -1070,7 +1244,9 @@ export class AuditsService implements OnModuleInit {
       throw new BadRequestException('Audit already completed/closed/cancelled');
     }
 
-    await this.assertChecklistReviewed(auditId);
+    const statutory =
+      !!this.statutoryEntry && (await this.statutoryEntry.hasSession(auditId));
+    await this.assertChecklistReviewed(auditId, statutory);
 
     // Use this audit's period/vendor scope and its own latest reviews.
     const documents = await this.documentReviewService.listDocumentsForAudit(
@@ -1086,10 +1262,7 @@ export class AuditsService implements OnModuleInit {
         'Review all audit documents before submitting',
       );
     }
-    if (
-      this.statutoryEntry &&
-      (await this.statutoryEntry.hasSession(auditId))
-    ) {
+    if (this.statutoryEntry && statutory) {
       const result = await this.statutoryEntry.submit(
         user,
         auditId,
@@ -1164,7 +1337,11 @@ export class AuditsService implements OnModuleInit {
     } else {
       audit.status = 'SUBMITTED';
     }
-    await this.repo.save(audit);
+    await this.dataSource.transaction(async (em) => {
+      await em.getRepository(AuditEntity).save(audit);
+      await syncCheckpointTask(em, auditId);
+      await syncReuploadTask(em, auditId);
+    });
 
     // Update linked audit schedule status
     await this.updateScheduleStatusOnSubmit(auditId);
@@ -1185,15 +1362,10 @@ export class AuditsService implements OnModuleInit {
           branchId: audit.branchId || undefined,
         });
 
-        // Notify Client master user (routed via GENERAL → admin, but we also
-        // create a direct ticket visible in their notifications feed)
-        await this.notificationsService.createTicket(user.userId, 'AUDITOR', {
-          queryType: 'AUDIT',
-          subject: `Audit Report: ${auditCode} — Score ${scoreText}`,
-          message: `Audit ${auditCode} has been submitted. Score: ${scoreText}. Status: ${status}. The report will be available after CRM approval and publication.`,
-          clientId: audit.clientId,
-          branchId: audit.branchId || undefined,
-        });
+        // One notice only. A second "Audit Report" notice used to follow,
+        // written for the client but never addressed to them: it reached
+        // Admin, and now that an auditor's audit notices go to the CRM it
+        // would be a second copy of the one above.
       } catch {
         // Non-critical: don't fail the audit submission if notifications fail
       }
@@ -1291,6 +1463,12 @@ export class AuditsService implements OnModuleInit {
         submitted_at=NULL, updated_at=clock_timestamp() WHERE id=$1`,
         [auditId],
       );
+      // The statutory checklist opens again with the audit; its saved answers stay.
+      await manager.query(
+        'UPDATE audit_entry_sessions SET submitted_at=NULL,updated_at=now() WHERE audit_id=$1',
+        [auditId],
+      );
+      await syncReuploadTask(manager, auditId);
       await manager.query(
         `UPDATE audit_schedules SET status='IN_PROGRESS', updated_at=clock_timestamp()
         WHERE id=$1 AND status='COMPLETED'`,
@@ -1385,12 +1563,22 @@ export class AuditsService implements OnModuleInit {
       );
     }
 
+    let sortOrder = body.sortOrder;
+    if (sortOrder === undefined || sortOrder === null) {
+      const rows: Array<{ max_sort: number | null }> =
+        await this.checklistRepo.query(
+          `SELECT COALESCE(MAX(sort_order), 0)::int AS max_sort FROM audit_checklist_items WHERE audit_id = $1`,
+          [auditId],
+        );
+      sortOrder = Number(rows?.[0]?.max_sort || 0) + 1;
+    }
+
     const item = this.checklistRepo.create({
       auditId,
       itemLabel: body.itemLabel,
       docType: body.docType || null,
       isRequired: body.isRequired !== false,
-      sortOrder: body.sortOrder || 0,
+      sortOrder,
       status: 'PENDING',
     });
     await this.checklistRepo.save(item);
@@ -1486,7 +1674,10 @@ export class AuditsService implements OnModuleInit {
       item.linkedDocTable = body.linkedDocTable || 'contractor_documents';
     }
 
-    await this.checklistRepo.save(item);
+    await this.dataSource.transaction(async (em) => {
+      await em.getRepository(AuditChecklistItemEntity).save(item);
+      await syncCheckpointTask(em, auditId);
+    });
     return item;
   }
 
@@ -1510,7 +1701,13 @@ export class AuditsService implements OnModuleInit {
       );
     }
 
-    const result = await this.checklistRepo.delete({ id: itemId, auditId });
+    const result = await this.dataSource.transaction(async (em) => {
+      const deleted = await em
+        .getRepository(AuditChecklistItemEntity)
+        .delete({ id: itemId, auditId });
+      await syncCheckpointTask(em, auditId);
+      return deleted;
+    });
     if (result.affected === 0)
       throw new NotFoundException('Checklist item not found');
     return { deleted: true };
@@ -1650,14 +1847,13 @@ export class AuditsService implements OnModuleInit {
     const sch = schedRows[0];
 
     const now = new Date();
-    const auditCode = await this.generateAuditCode(now.getFullYear());
-
     const periodCode = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
     const { uploadLockFrom, uploadLockUntil } = this.deriveUploadLockWindow(
       sch.due_date || null,
     );
-    const inserted = await this.dataSource.query(
-      `INSERT INTO audits
+    const inserted = await this.dataSource.transaction(async (manager) =>
+      manager.query(
+        `INSERT INTO audits
        (audit_code, client_id, branch_id, contractor_user_id,
         frequency, audit_type, period_year, period_code,
         assigned_auditor_id, created_by_user_id,
@@ -1672,20 +1868,21 @@ export class AuditsService implements OnModuleInit {
         $11, $12,
         NOW(), NOW())
        RETURNING id`,
-      [
-        auditCode,
-        sch.client_id,
-        sch.branch_id || null,
-        sch.contractor_id || null,
-        sch.audit_type,
-        now.getFullYear(),
-        periodCode,
-        sch.auditor_user_id || userId,
-        sch.due_date || null,
-        scheduleId,
-        uploadLockFrom,
-        uploadLockUntil,
-      ],
+        [
+          await nextAuditCode(manager, now.getFullYear()),
+          sch.client_id,
+          sch.branch_id || null,
+          sch.contractor_id || null,
+          sch.audit_type,
+          now.getFullYear(),
+          periodCode,
+          sch.auditor_user_id || userId,
+          sch.due_date || null,
+          scheduleId,
+          uploadLockFrom,
+          uploadLockUntil,
+        ],
+      ),
     );
 
     // Mark schedule IN_PROGRESS

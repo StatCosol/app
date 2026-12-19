@@ -1,5 +1,5 @@
 import { WorkspaceToolsComponent } from '../../../shared/components/workspace-tools/workspace-tools.component';
-import { Component, OnInit, OnDestroy } from '@angular/core';
+import { Component, OnInit, OnDestroy, ChangeDetectionStrategy } from '@angular/core';
 
 import { RouterOutlet } from '@angular/router';
 import { Subject } from 'rxjs';
@@ -8,16 +8,17 @@ import { AccountsSidebarComponent } from './accounts-sidebar.component';
 import { AuthService } from '../../../core/auth.service';
 import { StatcoWordmarkComponent } from '../../../shared/components/statco-wordmark/statco-wordmark.component';
 
+import { HeaderSearchComponent } from '../../../shared/components/header-search/header-search.component';
 @Component({
   selector: 'app-accounts-layout',
   standalone: true,
   host: { class: 'workspace-ui' },
-  imports: [WorkspaceToolsComponent, RouterOutlet, AccountsSidebarComponent, StatcoWordmarkComponent],
+  imports: [HeaderSearchComponent, WorkspaceToolsComponent, RouterOutlet, AccountsSidebarComponent, StatcoWordmarkComponent],
   template: `
     <div class="accounts-shell">
       <!-- Mobile menu toggle -->
       <button
-        class="lg:hidden fixed bottom-6 right-6 z-50 p-3.5 text-white rounded-full shadow-xl hover:shadow-2xl transition-all duration-300 ring-4 ring-white/80 bg-emerald-700"
+        class="lg:hidden fixed bottom-6 left-6 z-50 p-3.5 text-white rounded-full shadow-xl hover:shadow-2xl transition-all duration-300 ring-4 ring-white/80 bg-emerald-700"
         (click)="mobileOpen = true" aria-label="Open navigation" [attr.aria-expanded]="mobileOpen"
       >
         <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -55,6 +56,7 @@ import { StatcoWordmarkComponent } from '../../../shared/components/statco-wordm
 
               <!-- User + Logout -->
               <div class="flex items-center gap-4">
+                <app-header-search class="md:w-64"></app-header-search>
                 <div class="hidden sm:block text-sm font-semibold text-gray-900">{{ userName }}</div>
                 <button
                   (click)="logout()"
@@ -79,6 +81,7 @@ import { StatcoWordmarkComponent } from '../../../shared/components/statco-wordm
       </div>
     </div>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [`
     :host { display: block; width: 100%; }
     .accounts-shell { display: flex; min-height: 100vh; }

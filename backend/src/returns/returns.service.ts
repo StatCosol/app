@@ -1,6 +1,8 @@
+import { isUUID } from 'class-validator';
 import { operationalDate } from '../common/operational-date';
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   Logger,
@@ -20,6 +22,9 @@ import { BranchAccessService } from '../auth/branch-access.service';
 import { AuditLogsService } from '../audit-logs/audit-logs.service';
 import type { AuditAction } from '../audit-logs/entities/audit-log.entity';
 import { ComplianceNotificationCenterService } from './services/compliance-notification-center.service';
+import { isFiling, isFilingSql } from './filing-scope';
+import { resolveAnnualMasterDueDate } from './annual-filing-date';
+import { moveFilingTask } from './filing-task-owner';
 import { ClientAssignmentCurrentEntity } from '../assignments/entities/client-assignment-current.entity';
 import { BranchEntity } from '../branches/entities/branch.entity';
 import * as fs from 'fs';
@@ -168,8 +173,14 @@ export class ReturnsService {
   };
 
   private validateTransition(current: ReturnStatus, next: ReturnStatus): void {
-    if (current === next) {
+    const decided: ReturnStatus[] = ['APPROVED', 'REJECTED'];
+    if (current === next && !decided.includes(current)) {
       throw new BadRequestException(`Filing is already ${current}`);
+    }
+    if (decided.includes(current) && decided.includes(next)) {
+      throw new ConflictException(
+        `This filing was already ${current.toLowerCase()}. Reload it before deciding again.`,
+      );
     }
     if (!this.allowedTransitions[current]?.includes(next)) {
       throw new BadRequestException(
@@ -192,6 +203,30 @@ export class ReturnsService {
     private readonly auditLogs: AuditLogsService,
     private readonly notifCenter: ComplianceNotificationCenterService,
   ) {}
+
+  /**
+   * Save a filing only if nobody changed it since it was read: a save writes
+   * the whole record back, so the later of two people acting together would
+   * otherwise undo the first one's decision, proof or note.
+   */
+  private async saveAsRead(
+    rec: ComplianceReturnEntity,
+    wasDeleted = false,
+  ): Promise<ComplianceReturnEntity> {
+    return this.returnsRepo.manager.transaction(async (manager) => {
+      const repo = manager.getRepository(ComplianceReturnEntity);
+      const now = await repo.findOne({
+        where: { id: rec.id, isDeleted: wasDeleted },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!now || now.updatedAt?.getTime() !== rec.updatedAt?.getTime()) {
+        throw new ConflictException(
+          'Someone else changed this filing at the same time. Reload it and check its status before trying again.',
+        );
+      }
+      return repo.save(rec);
+    });
+  }
 
   private normalizeStateCode(value: string | null | undefined): string | null {
     const normalized = String(value || '')
@@ -336,25 +371,6 @@ export class ReturnsService {
     return `FY${periodYear}-${String((periodYear + 1) % 100).padStart(2, '0')}`;
   }
 
-  private resolveAnnualMasterDueDate(
-    master: Pick<ComplianceReturnMasterEntity, 'dueDay' | 'dueDateRule'>,
-    periodYear: number,
-  ): string {
-    const dueDay = master.dueDay ?? 31;
-    switch (master.dueDateRule) {
-      case 'BEFORE_31_JAN':
-        return `${periodYear + 1}-01-${String(Math.min(dueDay, 31)).padStart(2, '0')}`;
-      case 'BEFORE_15_FEB':
-        return `${periodYear + 1}-02-${String(Math.min(dueDay, 28)).padStart(2, '0')}`;
-      case 'BEFORE_30_APR':
-        return `${periodYear + 1}-04-${String(Math.min(dueDay, 30)).padStart(2, '0')}`;
-      case 'END_OF_YEAR':
-        return `${periodYear}-12-${String(Math.min(dueDay, 31)).padStart(2, '0')}`;
-      default:
-        return `${periodYear + 1}-03-${String(Math.min(dueDay, 31)).padStart(2, '0')}`;
-    }
-  }
-
   private async ensureCombinedFilingsForBranch(
     clientId: string,
     branchId: string,
@@ -401,7 +417,7 @@ export class ReturnsService {
         periodYear,
         periodMonth: null,
         periodLabel: this.buildAnnualPeriodLabel(periodYear),
-        dueDate: this.resolveAnnualMasterDueDate(master, periodYear),
+        dueDate: resolveAnnualMasterDueDate(master, periodYear),
         status: 'PENDING',
         createdByRole: 'SYSTEM',
       });
@@ -441,9 +457,19 @@ export class ReturnsService {
       order: { lawArea: 'ASC', returnCode: 'ASC' },
     });
 
+    const filingsOnly =
+      user?.roleCode === 'CLIENT' &&
+      !!user.clientId &&
+      (await this.branchAccess.getAllowedBranchIds(
+        user.userId,
+        user.clientId,
+      )) !== 'ALL';
+
     return rows
-      .filter((r) =>
-        this.isTypeApplicableForState(r.stateCode, branchStateCode),
+      .filter(
+        (r) =>
+          this.isTypeApplicableForState(r.stateCode, branchStateCode) &&
+          (!filingsOnly || isFiling(r.category, r.returnName)),
       )
       .map((r) => ({
         code: r.returnCode,
@@ -465,22 +491,50 @@ export class ReturnsService {
       return [];
     }
 
-    if (q?.branchId && q?.periodYear) {
-      await this.ensureCombinedFilingsForBranch(
-        user.clientId,
-        q.branchId,
-        Number(q.periodYear),
-      );
+    const allowed = await this.branchAccess.getAllowedBranchIds(
+      user.userId,
+      user.clientId,
+    );
+    // Opening a task is a scoped read, even if the link carries an old filter.
+    const filingId = q?.filingId;
+    if (filingId !== undefined && !isUUID(filingId)) return [];
+    if (!filingId && q?.periodYear) {
+      // "All branches" for a branch user is the few branches they work for.
+      const branchIds = q.branchId
+        ? allowed === 'ALL' || allowed.includes(q.branchId)
+          ? [q.branchId]
+          : []
+        : allowed === 'ALL'
+          ? []
+          : allowed;
+      for (const branchId of branchIds) {
+        await this.ensureCombinedFilingsForBranch(
+          user.clientId,
+          branchId,
+          Number(q.periodYear),
+        );
+      }
     }
 
     const qb = this.returnsRepo
       .createQueryBuilder('r')
       .leftJoinAndSelect('r.client', 'client')
       .leftJoinAndSelect('r.branch', 'branch')
-      .where('r.clientId = :clientId', { clientId: user.clientId });
+      .where('r.clientId = :ownerClientId', { ownerClientId: user.clientId });
 
     await this.applyBranchScope(qb, user);
-    this.applyFilters(qb, q);
+    if (filingId) {
+      qb.andWhere('r.id = :filingId', { filingId });
+      this.applyFilters(qb, { branchId: q.branchId });
+    } else {
+      this.applyFilters(qb, q);
+    }
+    if (allowed !== 'ALL') {
+      qb.andWhere(
+        `NOT EXISTS (SELECT 1 FROM compliance_return_master m
+            WHERE m.return_code = r.returnType AND NOT ${isFilingSql('m.category', 'm.return_name')})`,
+      );
+    }
 
     qb.orderBy('r.dueDate', 'DESC', 'NULLS LAST').addOrderBy(
       'r.createdAt',
@@ -558,6 +612,7 @@ export class ReturnsService {
       if (!rec.branchId)
         throw new ForbiddenException('Branch ID missing for filing');
       await this.branchAccess.assertBranchUserOnly(user.userId, rec.branchId);
+      this.assertBranchCanAddProof(rec, kind);
     } else {
       throw new ForbiddenException(
         'Only CRM and CLIENT roles can upload proofs',
@@ -579,16 +634,38 @@ export class ReturnsService {
     }
 
     rec.filedByUserId = user.userId;
-    rec.status = rec.status === 'PENDING' ? 'IN_PROGRESS' : rec.status;
+    // A rejected filing can only be submitted again from In progress.
+    const restarts =
+      rec.status === 'PENDING' ||
+      (rec.status === 'REJECTED' && user.roleCode === 'CLIENT');
+    rec.status = restarts ? 'IN_PROGRESS' : rec.status;
 
     // Tag on-behalf metadata when CRM uploads
     if (user?.roleCode === 'CRM') {
       rec.uploadedByRole = 'CRM';
       rec.actingOnBehalf = true;
       rec.originalOwnerRole = 'BRANCH';
+    } else {
+      rec.uploadedByRole = 'BRANCH';
+      rec.actingOnBehalf = false;
     }
 
-    const saved = await this.returnsRepo.save(rec);
+    let saved: ComplianceReturnEntity;
+    try {
+      saved = await this.saveAsRead(rec);
+    } catch (error) {
+      // The filing was not saved, so nothing points at the stored file.
+      fs.rmSync(
+        path.join(
+          process.cwd(),
+          'uploads',
+          'returns',
+          path.basename(storedPath),
+        ),
+        { force: true },
+      );
+      throw error;
+    }
 
     this.auditLogs
       .log({
@@ -610,6 +687,24 @@ export class ReturnsService {
     return saved;
   }
 
+  /** Proof the CRM is reviewing, or has approved, must stay as it was sent. */
+  private assertBranchCanAddProof(
+    rec: ComplianceReturnEntity,
+    kind: ReturnKind,
+  ): void {
+    if (rec.status === 'APPROVED' || rec.status === 'NOT_APPLICABLE') {
+      throw new BadRequestException(
+        'This filing is closed, so its proof cannot be changed',
+      );
+    }
+    const current = kind === 'ack' ? rec.ackFilePath : rec.challanFilePath;
+    if (rec.status === 'SUBMITTED' && current) {
+      throw new BadRequestException(
+        'This proof is with your CRM for review. Ask them to return the filing if it must be replaced',
+      );
+    }
+  }
+
   async submit(user: ReqUser, id: string) {
     const rec = await this.findOwned(user, id);
     if (rec.branchId) {
@@ -622,7 +717,9 @@ export class ReturnsService {
     rec.filedByUserId = user.userId;
     rec.filedDate = rec.filedDate ?? this.today();
 
-    return this.returnsRepo.save(rec);
+    const saved = await this.saveAsRead(rec);
+    await this.handFilingTask(saved.id, 'CRM');
+    return saved;
   }
 
   // --------- CRM ---------
@@ -721,10 +818,7 @@ export class ReturnsService {
 
     // Exclude register-type items (e.g. attendance registers, safety registers).
     // Only actual returns, renewals, and statutory filings should appear in the CRM Returns Queue.
-    qb.andWhere(
-      '(master.category IS NULL OR master.category NOT IN (:...regCategories))',
-      { regCategories: ['FACTORY', 'LABOUR', 'SAFETY', 'ATTENDANCE_WAGE'] },
-    );
+    qb.andWhere(isFilingSql('master.category', 'master.returnName'));
 
     this.applyFilters(qb, q);
     qb.orderBy('r.dueDate', 'DESC', 'NULLS LAST').addOrderBy(
@@ -767,15 +861,33 @@ export class ReturnsService {
       }
     }
 
+    const oldStatus = rec.status;
+    const remarks =
+      (typeof dto.reason === 'string' ? dto.reason : '')
+        .trim()
+        .substring(0, 5000) || null;
     rec.status = dto.status;
+    rec.statusChangeReason = remarks;
+    // The branch reads the CRM's latest note beside the filing it must correct;
+    // a rejection without a reason must not leave an older reason showing.
+    if (dto.status === 'REJECTED') {
+      rec.crmLastNote =
+        remarks ?? 'Rejected without a reason. Ask your CRM what to correct.';
+      rec.crmLastNoteAt = new Date();
+    }
     if (dto.status === 'SUBMITTED' || dto.status === 'APPROVED') {
       rec.filedDate = rec.filedDate ?? this.today();
     }
     if (dto.status === 'NOT_APPLICABLE') {
       rec.filedDate = null;
     }
-    const oldStatus = rec.status;
-    const saved = await this.returnsRepo.save(rec);
+    const saved = await this.saveAsRead(rec);
+
+    if (dto.status === 'SUBMITTED') {
+      await this.handFilingTask(saved.id, 'CRM');
+    } else if (dto.status === 'REJECTED' && saved.uploadedByRole !== 'CRM') {
+      await this.handFilingTask(saved.id, 'BRANCH');
+    }
 
     // Auto-close related system tasks when filing reaches terminal state
     if (dto.status === 'APPROVED' || dto.status === 'NOT_APPLICABLE') {
@@ -793,6 +905,7 @@ export class ReturnsService {
         performedRole: 'CRM',
         beforeJson: { status: oldStatus },
         afterJson: { status: saved.status, filedDate: saved.filedDate },
+        reason: remarks,
       })
       .catch((e) =>
         this.logger.warn('Audit-log (status update) failed', e?.message),
@@ -807,6 +920,7 @@ export class ReturnsService {
           decision: dto.status,
           actorUserId: user.userId ?? user.id,
           actorRole: 'CRM',
+          remarks,
         })
         .catch((e) =>
           this.logger.warn('Audit-log (approval) failed', e?.message),
@@ -827,7 +941,8 @@ export class ReturnsService {
     const note = (message || '').trim();
 
     // Only a true "return to branch" should change workflow state.
-    if (action === 'RETURN' && rec.status !== 'APPROVED') {
+    const returned = action === 'RETURN' && rec.status !== 'APPROVED';
+    if (returned) {
       rec.status = 'IN_PROGRESS';
     }
 
@@ -847,7 +962,8 @@ export class ReturnsService {
       rec.crmLastNoteAt = new Date();
     }
 
-    const saved = await this.returnsRepo.save(rec);
+    const saved = await this.saveAsRead(rec);
+    if (returned) await this.handFilingTask(saved.id, 'BRANCH');
 
     const actionMap: Record<string, string> = {
       RETURN: 'RETURNED_FOR_CORRECTION',
@@ -879,7 +995,7 @@ export class ReturnsService {
     rec.deletedBy = user.userId;
     rec.deleteReason = reason ?? null;
 
-    const saved = await this.returnsRepo.save(rec);
+    const saved = await this.saveAsRead(rec);
 
     this.auditLogs
       .log({
@@ -922,7 +1038,7 @@ export class ReturnsService {
     if (dto.status === 'APPROVED') {
       rec.filedDate = rec.filedDate ?? this.today();
     }
-    const saved = await this.returnsRepo.save(rec);
+    const saved = await this.saveAsRead(rec);
 
     if (dto.status === 'APPROVED' || dto.status === 'NOT_APPLICABLE') {
       this.autoCloseFilingTask(saved.id).catch((e) =>
@@ -948,7 +1064,7 @@ export class ReturnsService {
     rec.deletedBy = deletedBy ?? null;
     rec.deleteReason = reason ?? rec.deleteReason ?? null;
 
-    return this.returnsRepo.save(rec);
+    return this.saveAsRead(rec);
   }
 
   async restoreAsAdmin(id: string) {
@@ -962,10 +1078,20 @@ export class ReturnsService {
     rec.deletedBy = null;
     rec.deleteReason = null;
 
-    return this.returnsRepo.save(rec);
+    return this.saveAsRead(rec, true);
   }
 
   // --------- Helpers ---------
+  /** The filing is already saved; a task that fails to move must not undo it. */
+  private async handFilingTask(
+    filingId: string,
+    to: 'CRM' | 'BRANCH',
+  ): Promise<void> {
+    await moveFilingTask(this.dataSource, filingId, to).catch((e) =>
+      this.logger.warn(`Moving the filing task to ${to} failed`, e?.message),
+    );
+  }
+
   private async autoCloseFilingTask(filingId: string): Promise<void> {
     await this.dataSource.query(
       `UPDATE system_tasks
@@ -1103,7 +1229,7 @@ export class ReturnsService {
         master.frequency === 'YEARLY' ||
         master.category === 'COMBINED_RETURN'
       ) {
-        return this.resolveAnnualMasterDueDate(master, dto.periodYear);
+        return resolveAnnualMasterDueDate(master, dto.periodYear);
       }
 
       // Non-monthly returns: use end of fiscal year as a fallback due date
@@ -1122,7 +1248,7 @@ export class ReturnsService {
       master.frequency === 'YEARLY' ||
       master.category === 'COMBINED_RETURN'
     ) {
-      return this.resolveAnnualMasterDueDate(master, dto.periodYear);
+      return resolveAnnualMasterDueDate(master, dto.periodYear);
     }
 
     const dueDay = master.dueDay ?? 20;
@@ -1205,7 +1331,7 @@ export class ReturnsService {
     user: ReqUser,
     taskIds: string[],
     status: ReturnStatus,
-    _remarks?: string,
+    remarks?: string,
   ) {
     const results: { taskId: string; ok: boolean; error?: string }[] = [];
 
@@ -1213,7 +1339,8 @@ export class ReturnsService {
       try {
         await this.updateStatusAsCrm(user, taskId, {
           status,
-        } as UpdateReturnStatusDto);
+          reason: remarks,
+        });
         results.push({ taskId, ok: true });
       } catch (error: unknown) {
         results.push({
@@ -1236,7 +1363,8 @@ export class ReturnsService {
         this.validateTransition(rec.status, 'SUBMITTED' as ReturnStatus);
         rec.status = 'SUBMITTED' as ReturnStatus;
         rec.filedDate = filedOn || this.today();
-        await this.returnsRepo.save(rec);
+        const saved = await this.saveAsRead(rec);
+        await this.handFilingTask(saved.id, 'CRM');
         this.auditLogs
           .log({
             entityType: 'RETURN_TASK',
@@ -1293,6 +1421,11 @@ export class ReturnsService {
       try {
         const rec = await this.assertCrmAssigned(user, taskId);
 
+        rec.crmLastReminderAt = new Date();
+        // Only a reminder that is saved reaches the branch: one that loses to
+        // an approval must not tell them to complete an approved filing.
+        await this.saveAsRead(rec);
+
         await this.notifCenter.createNotification({
           clientId: rec.clientId,
           branchId: rec.branchId ?? undefined,
@@ -1304,9 +1437,6 @@ export class ReturnsService {
           entityId: rec.id,
           entityType: 'COMPLIANCE_RETURN',
         });
-
-        rec.crmLastReminderAt = new Date();
-        await this.returnsRepo.save(rec);
 
         this.auditLogs
           .log({

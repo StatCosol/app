@@ -1,6 +1,9 @@
+import { AuditType } from '../common/enums';
 import { operationalDate } from '../common/operational-date';
 import { assertContractorAuditScope } from '../audits/contractor-audit-scope';
+import { carriedForwardDocumentSql } from '../audits/carried-forward-document';
 import {
+  actualContractorDocumentSql,
   isTestAudit,
   isTestContractorDocument,
 } from '../common/actual-records';
@@ -10,7 +13,10 @@ import {
   ConflictException,
   Injectable,
   Logger,
+  Optional,
 } from '@nestjs/common';
+import { AiDocumentCheckService } from '../ai/ai-document-check.service';
+import { isUUID } from 'class-validator';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ContractorDocumentEntity } from './entities/contractor-document.entity';
@@ -20,6 +26,24 @@ import { AuditObservationEntity } from '../audits/entities/audit-observation.ent
 import { AiRiskCacheInvalidatorService } from '../ai/ai-risk-cache-invalidator.service';
 import { ReqUser } from '../access/access-scope.service';
 import * as path from 'path';
+
+/** Stages at which an audit no longer takes documents from the contractor. */
+const AUDIT_UPLOAD_CLOSED = ['SUBMITTED', 'COMPLETED', 'CLOSED', 'CANCELLED'];
+
+/** The upload body is plain-typed, so ids and lengths are checked here, not by the database. */
+function assertIds(values: Record<string, unknown>) {
+  for (const [name, value] of Object.entries(values))
+    if (value && !isUUID(value))
+      throw new BadRequestException(`${name} is not valid`);
+}
+
+function requiredText(value: unknown, name: string): string {
+  const text = typeof value === 'string' ? value.trim() : '';
+  if (!text) throw new BadRequestException(`${name} is required`);
+  if (text.length > 200)
+    throw new BadRequestException(`${name} can have at most 200 characters`);
+  return text;
+}
 
 export type ContractorDocumentCreateDto = {
   clientId?: string; // optional: will default to logged-in user's clientId
@@ -60,7 +84,55 @@ export class ContractorDocumentsService {
     private readonly observationRepo: Repository<AuditObservationEntity>,
     private readonly riskCache: AiRiskCacheInvalidatorService,
     private readonly reconciliation?: PayrollDocumentReconciliationService,
+    @Optional() private readonly aiDocCheck?: AiDocumentCheckService,
   ) {}
+
+  /**
+   * AI reads the saved file in the background for the reviewer. It never
+   * blocks or fails the upload, and never changes the document.
+   */
+  private queueAiCheck(documentId: string, userId: string) {
+    this.aiDocCheck
+      ?.checkAfterUpload('CONTRACTOR', documentId, userId)
+      .catch((e) =>
+        this.logger.warn(`AI document check skipped: ${e?.message}`),
+      );
+  }
+
+  /**
+   * Read a file BEFORE it is uploaded so the contractor sees what AI found
+   * and can choose to upload anyway. Same branch-mapping rule as upload.
+   */
+  async precheckUpload(
+    user: ReqUser,
+    dto: { branchId: string; docType: string; title?: string; month?: string },
+    file: Express.Multer.File,
+  ) {
+    if (!user?.id || !user?.clientId)
+      throw new BadRequestException('Contractor is not linked to a client');
+    if (!file?.buffer) throw new BadRequestException('file is required');
+    const link = await this.branchContractorRepo.findOne({
+      where: {
+        clientId: user.clientId,
+        branchId: dto.branchId,
+        contractorUserId: user.id,
+      },
+    });
+    if (!link)
+      throw new BadRequestException('Contractor is not mapped to this branch');
+    if (!this.aiDocCheck) return { aiAvailable: false, result: 'PENDING' };
+    return this.aiDocCheck.precheckUpload({
+      source: 'CONTRACTOR',
+      buffer: file.buffer,
+      createdBy: user.id,
+      clientId: user.clientId,
+      branchId: dto.branchId,
+      contractorUserId: user.id,
+      docType: dto.docType,
+      title: dto.title ?? null,
+      periodMonth: dto.month ?? null,
+    });
+  }
 
   private toUploadsRelativePath(filePath: string): string {
     const uploadsRoot = path.resolve(process.cwd(), 'uploads');
@@ -106,6 +178,7 @@ export class ContractorDocumentsService {
         'auditType',
         'notes',
         'auditCode',
+        'status',
       ],
     });
     if (!audit) throw new BadRequestException('Audit not found');
@@ -123,6 +196,12 @@ export class ContractorDocumentsService {
     if (audit.contractorUserId && audit.contractorUserId !== contractorUserId) {
       throw new BadRequestException('Audit is not assigned to this contractor');
     }
+    if (AUDIT_UPLOAD_CLOSED.includes(audit.status))
+      throw new BadRequestException(
+        audit.status === 'CANCELLED'
+          ? 'This audit was cancelled. It does not need any more documents.'
+          : 'This audit has been submitted. Answer any correction request instead of uploading a new document.',
+      );
     if (observationId) {
       const obs = await this.observationRepo.findOne({
         where: { id: observationId },
@@ -180,9 +259,14 @@ export class ContractorDocumentsService {
       throw new BadRequestException('Contractor is not linked to a client');
     }
     if (!dto?.branchId) throw new BadRequestException('branchId is required');
-    if (!dto?.docType) throw new BadRequestException('docType is required');
-    if (!dto?.title) throw new BadRequestException('title is required');
+    const docType = requiredText(dto?.docType, 'docType');
+    const title = requiredText(dto?.title, 'title');
     if (!file) throw new BadRequestException('file is required');
+    assertIds({
+      branchId: dto.branchId,
+      auditId: dto.auditId,
+      observationId: dto.observationId,
+    });
 
     const clientId = dto.clientId ?? user.clientId;
     if (clientId !== user.clientId) {
@@ -230,13 +314,13 @@ export class ContractorDocumentsService {
       contractorUserId: user.id,
       clientId,
       branchId: dto.branchId,
-      docType: dto.docType,
+      docType,
       title:
         audit &&
         isTestAudit(audit) &&
-        !isTestContractorDocument(file.originalname, dto.title)
-          ? `TEST ONLY ${dto.title}`
-          : dto.title,
+        !isTestContractorDocument(file.originalname, title)
+          ? `TEST ONLY ${title}`
+          : title,
       auditId: dto.auditId ?? null,
       observationId: dto.observationId ?? null,
       docMonth,
@@ -259,6 +343,7 @@ export class ContractorDocumentsService {
       .catch((e) =>
         this.logger.warn('riskCache invalidation failed', e?.message),
       );
+    this.queueAiCheck(saved.id, user.id);
     return {
       id: saved.id,
       contractorUserId: saved.contractorUserId,
@@ -283,6 +368,12 @@ export class ContractorDocumentsService {
       throw new BadRequestException('Contractor is not linked to a client');
     }
 
+    assertIds({
+      branchId: q?.branchId,
+      auditId: q?.auditId,
+      observationId: q?.observationId,
+    });
+
     const qb = this.repo
       .createQueryBuilder('d')
       .where('d.contractor_user_id = :contractorId', { contractorId: user.id })
@@ -300,8 +391,32 @@ export class ContractorDocumentsService {
       qb.andWhere('d.branch_id = :branchId', { branchId: q.branchId });
     if (q?.branchIds && Array.isArray(q.branchIds) && q.branchIds.length)
       qb.andWhere('d.branch_id IN (:...branchIds)', { branchIds: q.branchIds });
-    if (q?.auditId)
-      qb.andWhere('d.audit_id = :auditId', { auditId: q.auditId });
+    if (q?.auditId) {
+      const audit = await this.auditRepo.findOne({
+        where: {
+          id: q.auditId,
+          clientId: user.clientId,
+          contractorUserId: user.id,
+        },
+      });
+      const period = /^(\d{4})-(0?[1-9]|1[0-2])$/.exec(audit?.periodCode || '');
+      if (
+        audit &&
+        audit.auditType === AuditType.CONTRACTOR &&
+        audit.branchId &&
+        period &&
+        !isTestAudit(audit)
+      ) {
+        qb.andWhere(
+          `(d.audit_id = :auditId OR (d.audit_id IS NULL AND d.observation_id IS NULL AND d.branch_id = :deployment AND d.doc_month = :auditMonth AND ${actualContractorDocumentSql('d')}))`,
+          {
+            auditId: q.auditId,
+            deployment: audit.branchId,
+            auditMonth: period[1] + '-' + period[2].padStart(2, '0'),
+          },
+        );
+      } else qb.andWhere('d.audit_id = :auditId', { auditId: q.auditId });
+    }
     if (q?.observationId)
       qb.andWhere('d.observation_id = :observationId', {
         observationId: q.observationId,
@@ -312,6 +427,17 @@ export class ContractorDocumentsService {
     qb.orderBy('d.created_at', 'DESC');
 
     const rows = await qb.getMany();
+    // Inside one audit, say which files came from an earlier audit.
+    const carried = new Set<string>(
+      q?.auditId && rows.length
+        ? (
+            await this.repo.query(
+              `SELECT d.id FROM contractor_documents d WHERE d.id = ANY($1::uuid[]) AND ${carriedForwardDocumentSql('d')}`,
+              [rows.map((r) => r.id)],
+            )
+          ).map((r: { id: string }) => r.id)
+        : [],
+    );
     return rows.map((r) => ({
       id: r.id,
       contractorUserId: r.contractorUserId,
@@ -331,6 +457,8 @@ export class ContractorDocumentsService {
       reviewedAt: r.reviewedAt,
       reviewedByUserId: r.reviewedByUserId,
       reviewNotes: r.reviewNotes,
+      docMonth: r.docMonth,
+      carriedForward: carried.has(r.id),
       createdAt: r.createdAt,
     }));
   }
@@ -550,23 +678,23 @@ export class ContractorDocumentsService {
       doc.reviewNotes = null;
       doc.expiryDate = null;
       const updated = await repo.save(doc);
-      if (protectedCorrection)
-        await manager.query(
-          `INSERT INTO audit_logs(entity_type,entity_id,action,performed_by,snapshot) VALUES('CONTRACTOR_DOCUMENT',$1,'EVIDENCE_RESUBMITTED',$2,$3::jsonb)`,
-          [
-            id,
-            user.id,
-            JSON.stringify({
-              previous,
-              filePath: updated.filePath,
-              fileName: updated.fileName,
-              status: updated.status,
-              correctionNotes,
-              period: updated.docMonth,
-              submittedAt: new Date().toISOString(),
-            }),
-          ],
-        );
+      // Carry-forward relies on a replacement marker even for optional, non-monthly uploads.
+      await manager.query(
+        `INSERT INTO audit_logs(entity_type,entity_id,action,performed_by,snapshot) VALUES('CONTRACTOR_DOCUMENT',$1,'EVIDENCE_RESUBMITTED',$2,$3::jsonb)`,
+        [
+          id,
+          user.id,
+          JSON.stringify({
+            previous,
+            filePath: updated.filePath,
+            fileName: updated.fileName,
+            status: updated.status,
+            correctionNotes,
+            period: updated.docMonth,
+            submittedAt: new Date().toISOString(),
+          }),
+        ],
+      );
       return updated;
     });
     await this.reconciliation
@@ -579,6 +707,7 @@ export class ContractorDocumentsService {
       .catch((e) =>
         this.logger.warn('riskCache invalidation failed', e?.message),
       );
+    this.queueAiCheck(saved.id, user.id);
     return {
       id: saved.id,
       contractorUserId: saved.contractorUserId,

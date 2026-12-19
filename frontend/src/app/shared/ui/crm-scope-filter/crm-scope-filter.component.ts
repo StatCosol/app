@@ -8,6 +8,7 @@ import {
   OnInit,
   Output,
   SimpleChanges,
+  ChangeDetectionStrategy
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Subject, catchError, of, switchMap, takeUntil } from 'rxjs';
@@ -52,6 +53,7 @@ import { CrmClientsApi } from '../../../core/api/crm-clients.api';
       <small>{{ error }} <button type="button" (click)="load()">Retry</button></small>
     }
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [
     `
       :host {
