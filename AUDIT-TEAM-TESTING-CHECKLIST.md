@@ -197,6 +197,7 @@ The fixes named below count as tested on their own branch; they reach users only
 | #1117 | Checklist for the CRM list round |
 | #1118 | CRM compliance tasks as cards on phones and tablets; the shared data table gets an opt-in card mode |
 | #1119 | CRM compliance tasks show the client name |
+| #1125 | BranchDesk Not Applicable pop-up names the document once; dialog focus and Escape |
 
 ## Decisions needed
 
@@ -231,7 +232,6 @@ The fixes named below count as tested on their own branch; they reach users only
 - A file saved from the viewer tab gets a random name.
 - CRM compliance tasks: in the desktop table the tick box is 32px tall but still 13px wide (#1118).
 - Other pages on the shared data table have no phone layout; each can switch on the card mode from #1118 when needed.
-- The Not Applicable pop-up shows its title twice.
 - CRM returns: at 768 a row click opens the detail panel below the fold, and from 640px rows open it by mouse only, not by keyboard.
 - On a phone, the auditee audit-documents picker still cuts the long audit label; the line above it names the chosen audit (#1108).
 - Search placeholders on auditor observations and client registers were not measured on a phone (their dropdowns are readable).

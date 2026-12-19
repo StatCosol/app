@@ -147,6 +147,45 @@ describe('Monthly documents returned by the CRM', () => {
     expect(f.componentInstance.statusTab).toBe('REJECTED');
     expect(f.nativeElement.querySelectorAll('.space-y-4 > div')).toHaveLength(1);
   });
+
+  it('names the document once in the Not Applicable pop-up, with its unit', () => {
+    const rows = [{ id: 'r1', status: 'OPEN', title: 'Fire safety certificate', unitName: 'Nashik' }];
+    TestBed.overrideProvider(ComplianceApiService, { useValue: { branchListReuploadRequests: () => of({ data: rows }) } });
+    const f = TestBed.createComponent(BranchReuploadInboxComponent);
+    f.detectChanges();
+    const naButton = [...f.nativeElement.querySelectorAll('button')].find((b: any) => b.textContent.trim() === 'Not Applicable') as HTMLElement;
+    naButton.click();
+    f.detectChanges();
+    const dialog = f.nativeElement.querySelector('[role="dialog"]') as HTMLElement;
+    expect(dialog.getAttribute('aria-modal')).toBe('true');
+    expect(f.nativeElement.querySelector('#' + dialog.getAttribute('aria-labelledby')).textContent.trim()).toBe('Mark as Not Applicable');
+    const text = dialog.textContent!.replace(/\s+/g, ' ');
+    expect(text.split('Fire safety certificate')).toHaveLength(2);
+    expect(text).toContain('Nashik');
+    const remarks = dialog.querySelector('textarea') as HTMLTextAreaElement;
+    expect(dialog.querySelector(`label[for="${remarks.id}"]`)?.textContent).toContain('Remarks');
+  });
+
+  it('starts the Not Applicable pop-up in the reason box and closes it with Escape', async () => {
+    const rows = [{ id: 'r1', status: 'OPEN', title: 'Fire safety certificate' }];
+    TestBed.overrideProvider(ComplianceApiService, { useValue: { branchListReuploadRequests: () => of({ data: rows }) } });
+    const f = TestBed.createComponent(BranchReuploadInboxComponent);
+    document.body.appendChild(f.nativeElement);
+    f.detectChanges();
+    const naButton = [...f.nativeElement.querySelectorAll('button')].find((b: any) => b.textContent.trim() === 'Not Applicable') as HTMLElement;
+    naButton.focus();
+    naButton.click();
+    f.detectChanges();
+    await new Promise((r) => setTimeout(r));
+    const remarks = f.nativeElement.querySelector('#branch-na-remarks') as HTMLTextAreaElement;
+    expect(document.activeElement).toBe(remarks);
+    remarks.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    f.detectChanges();
+    await new Promise((r) => setTimeout(r));
+    expect(f.nativeElement.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.activeElement).toBe(naButton);
+    f.nativeElement.remove();
+  });
 });
 
 describe('Periodic uploads for a user of several branches', () => {
