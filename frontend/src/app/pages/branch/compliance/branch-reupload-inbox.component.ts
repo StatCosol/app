@@ -376,16 +376,25 @@ export class BranchReuploadInboxComponent implements OnInit {
     });
   }
 
+  /** The button that opened the pop-up, so focus can go back to it. */
+  private naOpener: HTMLElement | null = null;
+
   openNaModal(row: any): void {
+    this.naOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     this.naRow = row;
     this.naRemarks = '';
     this.showNaModal = true;
+    // Start in the reason box once the pop-up is drawn.
+    setTimeout(() => document.getElementById('branch-na-remarks')?.focus());
   }
 
   closeNaModal(): void {
     this.showNaModal = false;
     this.naRow = null;
     this.naRemarks = '';
+    const opener = this.naOpener;
+    this.naOpener = null;
+    if (opener?.isConnected) setTimeout(() => opener.focus());
   }
 
   submitMarkNa(): void {
