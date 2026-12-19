@@ -133,13 +133,13 @@ The fixes named below count as tested on their own branch; they reach users only
 | Full report opened by the CCO | Verified | Live, and on screen at 375px and 1366px |
 | Cancel and delete requests | Verified | Live: request, approve, reject; the CRM is told the decision |
 | Other roles and other CCOs refused | Verified | Live: six roles and a second CCO |
-| Screens | Partly | Populated CCO report and approval screens tested, including rapid report switching, corrections and cancellation or deletion requests. Service package changes and rejections now have distinct labels and notes, tested with two rows at four widths. Other menu lists from #1110 still need populated row actions. |
+| Screens | Partly | Populated CCO report and approval screens tested, including rapid report switching, corrections and cancellation or deletion requests. Service package changes and rejections now have distinct labels and notes, tested with two rows at four widths. Also checked CRM selection, scoped exports, unknown CRM links, missing versus zero rates and approved register downloads at each width. Other menu lists from #1110 still need populated row actions. |
 
 ## Screens (all modules)
 
 | Workflow | State | Evidence |
 |---|---|---|
-| Desktop | Partly | Expanded 1920 px coverage to selected workflows in all six portals, including assignments, reports, filings and CCO decisions. Added service package review at 1366 and 1920 px. Full desktop coverage of every page remains outstanding. Earlier CRM list checks covered 640 to 1920 px (#1115, #1116). |
+| Desktop | Partly | Expanded 1920 px coverage to selected workflows in all six portals, including assignments, reports, filings and CCO decisions. Added service packages, CRM performance and approved register downloads at 1366 and 1920 px. Full desktop coverage of every page remains outstanding. Earlier CRM list checks covered 640 to 1920 px (#1115, #1116). |
 | Phone | Verified | Every workflow of the six portals tapped at 375×812 with the database checked (Chromium with touch, not a real device). Faults found are fixed in #1106–#1110. Pop-up forms and menus open above the Ask StatCo button and every portal page ends clear of it: `ask-button-layering.browser.spec.ts` |
 | Tablet | Verified | The same workflows tapped at 768×1024 and 1024×768. At 1024 the sidebar leaves about 700px, so layouts that switched on window width were fixed to switch on their own space. #1108, #1109, #1110 |
 | Portal headers | Verified | Eight portals, 11 widths from 320px to 1920px: nothing covers the logo or leaves the header; pop-up messages open below it. `small-screens.browser.spec.ts`, `toast-placement.browser.spec.ts`. #1106 |
@@ -148,7 +148,7 @@ The fixes named below count as tested on their own branch; they reach users only
 
 | PR | Fixes |
 |---|---|
-| #1123 | Audit selection, branch uploads, report previews, filings guidance, CCO change request labels and file downloads |
+| #1123 | Audit selection, branch uploads, report previews, filings guidance, CCO decision labels, selected CRM performance, scoped exports and file downloads |
 | #1054 | Corrections reach the branch that has to make them |
 | #1056 | Reopened audits can be submitted again |
 | #1058 | Auditor dashboard opens the right next step |

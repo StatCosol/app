@@ -110,7 +110,7 @@ export class CcoCrmsUnderMeComponent implements OnInit, OnDestroy {
   }
 
   exportCsv(): void {
-    ReportsService.exportCsv(this.allCrms, [
+    ReportsService.exportCsv(this.filteredCrms, [
       { key: 'name', label: 'Name' },
       { key: 'email', label: 'Email' },
       { key: 'clientCount', label: 'Clients' },
